@@ -298,6 +298,14 @@ class SyncEngine {
 
       this.isOnline = true;
 
+      // Step 1.5: Verify authenticated session
+      if (!apiClient.getToken()) {
+        this.lastError = 'Authentication required to synchronize with cloud database';
+        this.isSyncing = false;
+        this.notifyListeners();
+        return { success: false, pushed: 0, pulled: 0, conflicts: 0 };
+      }
+
       // Step 2: Push pending outbox operations
       const pendingOps = this.outbox.filter(op => op.status === 'PENDING' || op.status === 'FAILED');
 

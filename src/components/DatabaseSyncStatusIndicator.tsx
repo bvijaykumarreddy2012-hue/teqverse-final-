@@ -351,6 +351,16 @@ export const DatabaseSyncStatusIndicator: React.FC<DatabaseSyncStatusIndicatorPr
             </div>
           </div>
 
+          {/* Sync Engine Actionable Error Alert */}
+          {status.lastError && !justSynced && (
+            <div className="mb-3 p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                <span className="text-[11px] leading-tight font-semibold">{status.lastError}</span>
+              </div>
+            </div>
+          )}
+
           {/* Conflict Quarantine Alert if applicable */}
           {status.conflictCount > 0 && (
             <div className="mb-3 p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs flex items-center justify-between">
