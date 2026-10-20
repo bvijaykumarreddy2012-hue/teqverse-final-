@@ -33456,7 +33456,8 @@ var clientHits = /* @__PURE__ */ new Map();
 function rateLimiter(options) {
   const { windowMs, maxHits, message = "Too many requests, please try again later." } = options;
   return (req, res, next) => {
-    const clientIp = req.headers["x-forwarded-for"] || req.socket.remoteAddress || "unknown-client";
+    const forwarded = req.headers["x-forwarded-for"];
+    const clientIp = (Array.isArray(forwarded) ? forwarded[0] : forwarded?.split(",")[0]?.trim()) || req.socket?.remoteAddress || req.ip || "unknown-client";
     const key = `${req.path}:${clientIp}`;
     const now = Date.now();
     const record = clientHits.get(key);
@@ -33580,6 +33581,7 @@ router.post("/login", loginLimiter, async (req, res) => {
           };
         }
       } catch (pgErr) {
+        console.error("[Auth PG Query Failure]:", pgErr?.message || "Unknown database query error");
         if (process.env.NODE_ENV === "production" && process.env.ALLOW_LOCAL_FALLBACK !== "true") {
           res.status(503).json({ error: "Authoritative database unavailable", code: "DATABASE_UNAVAILABLE" });
           return;

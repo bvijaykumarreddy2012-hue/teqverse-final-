@@ -126,6 +126,7 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
           };
         }
       } catch (pgErr: any) {
+        console.error('[Auth PG Query Failure]:', pgErr?.message || 'Unknown database query error');
         if (process.env.NODE_ENV === 'production' && process.env.ALLOW_LOCAL_FALLBACK !== 'true') {
           res.status(503).json({ error: 'Authoritative database unavailable', code: 'DATABASE_UNAVAILABLE' });
           return;

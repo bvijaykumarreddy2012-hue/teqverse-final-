@@ -796,6 +796,27 @@
         "paymentMode": "UPI / QR",
         "institution_id": "inst-teqverse-main"
       }
+    },
+    {
+      "operation_id": "op-test-1",
+      "institution_id": "inst-teqverse-main",
+      "idempotency_key": "idem-test-1",
+      "entity_type": "student",
+      "record_id": "stu-test-1",
+      "action": "CREATE",
+      "actor_id": "usr-root-admin",
+      "client_timestamp": "2026-10-20T17:34:00.000Z",
+      "processed_at": "2026-10-20T17:34:15.907Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "stu-test-1",
+        "admission_number": "ADM-TEST-1",
+        "first_name": "Test",
+        "last_name": "Student",
+        "status": "Active"
+      }
     }
   ],
   "sync_conflicts": [
@@ -969,6 +990,67 @@
       },
       "ip_address": "127.0.0.1",
       "timestamp": "2026-10-20T05:03:17.838Z"
+    },
+    {
+      "id": "aud-1792517623289-3613c2",
+      "institution_id": "inst-teqverse-main",
+      "user_id": "usr-root-admin",
+      "username": "admin",
+      "event_type": "LOGIN_FAILED",
+      "actor_id": "usr-root-admin",
+      "actor_name": "Principal Dr. Rajesh Sharma",
+      "actor_role": "Super Admin",
+      "details": {
+        "reason": "Incorrect password",
+        "failedAttempts": 1
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-10-20T17:33:43.749Z"
+    },
+    {
+      "id": "aud-1792517632447-eaa28b",
+      "institution_id": "inst-teqverse-main",
+      "user_id": "usr-root-admin",
+      "username": "admin",
+      "event_type": "LOGIN_SUCCESS",
+      "actor_id": "usr-root-admin",
+      "actor_name": "Principal Dr. Rajesh Sharma",
+      "actor_role": "Super Admin",
+      "details": {
+        "platform": "curl/7.88.1"
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-10-20T17:33:52.447Z"
+    },
+    {
+      "id": "aud-1792517642194-36a7c4",
+      "institution_id": "inst-teqverse-main",
+      "user_id": "usr-root-admin",
+      "username": "admin",
+      "event_type": "LOGIN_SUCCESS",
+      "actor_id": "usr-root-admin",
+      "actor_name": "Principal Dr. Rajesh Sharma",
+      "actor_role": "Super Admin",
+      "details": {
+        "platform": "curl/7.88.1"
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-10-20T17:34:02.194Z"
+    },
+    {
+      "id": "aud-1792517652000-aed910",
+      "institution_id": "inst-teqverse-main",
+      "user_id": "usr-root-admin",
+      "username": "admin",
+      "event_type": "LOGIN_SUCCESS",
+      "actor_id": "usr-root-admin",
+      "actor_name": "Principal Dr. Rajesh Sharma",
+      "actor_role": "Super Admin",
+      "details": {
+        "platform": "curl/7.88.1"
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-10-20T17:34:12.000Z"
     }
   ],
   "user_sessions": [
@@ -1033,6 +1115,39 @@
       "token_hash": "adb8729ed76a5fbf3cae6ae9530c8b60ebdab1ce32479ff7cd8ab563be7bb568",
       "is_revoked": true,
       "created_at": "2026-10-20T16:48:58.821Z"
+    },
+    {
+      "id": "4270c5f9-6bcf-404b-9d12-0b8ff6b33b8f",
+      "user_id": "usr-root-admin",
+      "institution_id": "inst-teqverse-main",
+      "token_hash": "bd1fe63b8fccce3bf459c703bcfcffea29e0f5c27f4f1f4f754d31348c937e9b",
+      "device_info": "curl/7.88.1",
+      "ip_address": "127.0.0.1",
+      "is_revoked": false,
+      "expires_at": "2026-10-21T17:33:52.447Z",
+      "created_at": "2026-10-20T17:33:52.447Z"
+    },
+    {
+      "id": "670ca72c-cd96-4c55-916d-dc7ba915ebe6",
+      "user_id": "usr-root-admin",
+      "institution_id": "inst-teqverse-main",
+      "token_hash": "a97908352720eafa5fb9314a52949c59d33d5448b7874ffc51be55205b8c858c",
+      "device_info": "curl/7.88.1",
+      "ip_address": "127.0.0.1",
+      "is_revoked": false,
+      "expires_at": "2026-10-21T17:34:02.193Z",
+      "created_at": "2026-10-20T17:34:02.194Z"
+    },
+    {
+      "id": "010ade9b-4f72-4516-97c9-f143d5c8ddee",
+      "user_id": "usr-root-admin",
+      "institution_id": "inst-teqverse-main",
+      "token_hash": "25bffa535a4789b2a3fcc57b13386fdc892758f9fb3c43048150298e7b6c1ed4",
+      "device_info": "curl/7.88.1",
+      "ip_address": "127.0.0.1",
+      "is_revoked": false,
+      "expires_at": "2026-10-21T17:34:11.999Z",
+      "created_at": "2026-10-20T17:34:12.000Z"
     }
   ]
 }
