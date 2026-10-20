@@ -82,10 +82,11 @@ export const HostelView: React.FC<HostelViewProps> = ({ store, onUpdateStore }) 
   const [leaveReason, setLeaveReason] = useState('');
 
   const filteredStudents = hostelStudents.filter(s => {
+    const qLower = (searchTerm || '').toLowerCase();
     const matchesSearch =
-      s.studentName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      s.admissionNo.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      s.roomNumber.toLowerCase().includes(searchTerm.toLowerCase());
+      (s.studentName || '').toLowerCase().includes(qLower) ||
+      (s.admissionNo || '').toLowerCase().includes(qLower) ||
+      (s.roomNumber || '').toLowerCase().includes(qLower);
     const matchesBlock = blockFilter === 'All' || s.blockName === blockFilter;
     const matchesStatus = statusFilter === 'All' || s.status === statusFilter;
     return matchesSearch && matchesBlock && matchesStatus;

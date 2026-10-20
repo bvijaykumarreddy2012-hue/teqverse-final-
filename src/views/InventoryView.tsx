@@ -65,13 +65,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ store, onUpdateSto
   // Filtered Inventory Stock items
   const filteredStock = useMemo(() => {
     return store.inventory.filter(item => {
-      const q = searchTerm.toLowerCase();
+      const q = (searchTerm || '').toLowerCase().trim();
       const matchesSearch =
         !q ||
-        item.name.toLowerCase().includes(q) ||
-        item.itemCode.toLowerCase().includes(q) ||
-        item.category.toLowerCase().includes(q) ||
-        item.supplier.toLowerCase().includes(q);
+        (item.name || '').toLowerCase().includes(q) ||
+        (item.itemCode || '').toLowerCase().includes(q) ||
+        (item.category || '').toLowerCase().includes(q) ||
+        Boolean(item.supplier && item.supplier.toLowerCase().includes(q));
 
       const isOut = item.availableQuantity <= 0;
       const isLow = !isOut && item.availableQuantity <= item.reorderLevel;

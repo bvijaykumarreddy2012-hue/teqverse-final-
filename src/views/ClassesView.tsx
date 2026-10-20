@@ -45,9 +45,10 @@ export const ClassesView: React.FC<ClassesViewProps> = ({ store, onUpdateStore }
 
   const availableTeachers = store.staff.filter(s => s.status === 'Active');
 
-  const filteredClasses = store.classes.filter(c =>
-    c.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    c.sections.some(sec => sec.toLowerCase().includes(searchTerm.toLowerCase()))
+  const qLower = (searchTerm || '').toLowerCase();
+  const filteredClasses = (store.classes || []).filter(c =>
+    (c.name || '').toLowerCase().includes(qLower) ||
+    (c.sections || []).some(sec => (sec || '').toLowerCase().includes(qLower))
   );
 
   const handleCreateClass = (e: React.FormEvent) => {

@@ -254,19 +254,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     setWidgets(prev => prev.map(w => ({ ...w, visible })));
   };
 
-  const activeStudents = countActiveStudents(store.students);
-  const totalStudents = store.students.length;
-  const boysCount = store.students.filter(s => s.gender === 'Male').length;
-  const girlsCount = store.students.filter(s => s.gender === 'Female').length;
+  const activeStudents = countActiveStudents(store.students || []);
+  const totalStudents = (store.students || []).length;
+  const boysCount = (store.students || []).filter(s => s.gender === 'Male').length;
+  const girlsCount = (store.students || []).filter(s => s.gender === 'Female').length;
 
-  const totalStaff = store.staff.length;
-  const teachersCount = store.staff.filter(
-    s => s.role === 'Teacher' || s.role === 'Class Teacher' || s.department.includes('Academic')
+  const totalStaff = (store.staff || []).length;
+  const teachersCount = (store.staff || []).filter(
+    s => s.role === 'Teacher' || s.role === 'Class Teacher' || Boolean(s.department && s.department.includes('Academic'))
   ).length;
   const nonTeachingCount = totalStaff - teachersCount;
 
-  const totalFeesCollected = store.payments.reduce((acc, p) => acc + p.paidAmount, 0);
-  const totalFeesPending = store.payments.reduce((acc, p) => acc + p.dueAmount, 0);
+  const totalFeesCollected = (store.payments || []).reduce((acc, p) => acc + (p.paidAmount || 0), 0);
+  const totalFeesPending = (store.payments || []).reduce((acc, p) => acc + (p.dueAmount || 0), 0);
 
   const activeRoles: string[] =
     store.roles && store.roles.length > 0 ? store.roles.map(r => r.name) : ['Super Admin'];

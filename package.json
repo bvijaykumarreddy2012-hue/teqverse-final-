@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "db:migrate": "tsx server/db/migrate.ts",
     "db:dry-run": "tsx server/db/migrate.ts --dry-run",
+    "verify:db": "tsx scripts/verify-postgres-connection.ts",
     "dist:win": "node scripts/package-windows-zip.cjs",
     "package:win": "node scripts/package-windows-zip.cjs",
     "package:apk": "node scripts/package-android-apk.cjs",

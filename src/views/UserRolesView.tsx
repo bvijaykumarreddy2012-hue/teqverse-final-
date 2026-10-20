@@ -1864,10 +1864,11 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
   const filteredModalModules = useMemo(() => {
     return ALL_MODULES.filter(m => {
       const matchCategory = modalCategoryFilter === 'all' || m.category === modalCategoryFilter;
+      const q = (modalSearchKeyword || '').toLowerCase();
       const matchKeyword =
-        modalSearchKeyword === '' ||
-        m.label.toLowerCase().includes(modalSearchKeyword.toLowerCase()) ||
-        Object.values(m.descriptions).some(d => d.toLowerCase().includes(modalSearchKeyword.toLowerCase()));
+        q === '' ||
+        (m.label || '').toLowerCase().includes(q) ||
+        (m.descriptions ? Object.values(m.descriptions).some(d => typeof d === 'string' && d.toLowerCase().includes(q)) : false);
       return matchCategory && matchKeyword;
     });
   }, [modalCategoryFilter, modalSearchKeyword]);
@@ -2240,10 +2241,11 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
 
                   const filteredModules = ALL_MODULES.filter(m => {
                     const matchCategory = matrixCategoryFilter === 'all' || m.category === matrixCategoryFilter;
+                    const q = (matrixSearchKeyword || '').toLowerCase();
                     const matchSearch =
-                      matrixSearchKeyword === '' ||
-                      m.label.toLowerCase().includes(matrixSearchKeyword.toLowerCase()) ||
-                      Object.values(m.descriptions).some(d => d.toLowerCase().includes(matrixSearchKeyword.toLowerCase()));
+                      q === '' ||
+                      (m.label || '').toLowerCase().includes(q) ||
+                      (m.descriptions ? Object.values(m.descriptions).some(d => typeof d === 'string' && d.toLowerCase().includes(q)) : false);
                     return matchCategory && matchSearch;
                   });
 

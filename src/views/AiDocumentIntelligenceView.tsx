@@ -268,14 +268,14 @@ export const AiDocumentIntelligenceView: React.FC<AiDocumentIntelligenceViewProp
   );
 
   const filteredRepositoryDocs = allStoredDocuments.filter(d => {
-    const q = docSearchQuery.toLowerCase();
+    const q = (docSearchQuery || '').toLowerCase().trim();
     const matchesQuery =
       !q ||
-      d.title.toLowerCase().includes(q) ||
-      d.studentName.toLowerCase().includes(q) ||
-      d.studentAdmissionNo.toLowerCase().includes(q) ||
-      (d.documentNo && d.documentNo.toLowerCase().includes(q)) ||
-      (d.notes && d.notes.toLowerCase().includes(q));
+      (d.title || '').toLowerCase().includes(q) ||
+      Boolean(d.studentName && d.studentName.toLowerCase().includes(q)) ||
+      Boolean(d.studentAdmissionNo && d.studentAdmissionNo.toLowerCase().includes(q)) ||
+      Boolean(d.documentNo && d.documentNo.toLowerCase().includes(q)) ||
+      Boolean(d.notes && d.notes.toLowerCase().includes(q));
 
     const matchesType = docTypeFilter === 'All' || d.category === docTypeFilter;
     return matchesQuery && matchesType;

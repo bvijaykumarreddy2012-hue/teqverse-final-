@@ -237,7 +237,7 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
     FEE_COLUMNS.forEach(col => {
       if (getStudentFeeStatus(student, col.key)) {
         const head = store.feeHeads.find(
-          h => h.category === col.category || h.title.toLowerCase().includes(col.key.toLowerCase())
+          h => h.category === col.category || Boolean(h.title && col.key && h.title.toLowerCase().includes(col.key.toLowerCase()))
         );
         totalApplicable += head ? head.amount : col.defaultAmount;
       }
@@ -402,14 +402,14 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
   // Filtered Payment Transactions with Comprehensive Multi-Criteria Filtering
   const filteredPayments = useMemo(() => {
     return store.payments.filter(p => {
-      const q = searchTerm.toLowerCase().trim();
+      const q = (searchTerm || '').toLowerCase().trim();
       const matchesSearch =
         !q ||
-        p.studentName.toLowerCase().includes(q) ||
-        p.receiptNo.toLowerCase().includes(q) ||
-        p.admissionNo.toLowerCase().includes(q) ||
-        (p.transactionRef && p.transactionRef.toLowerCase().includes(q)) ||
-        p.feeHead.toLowerCase().includes(q);
+        (p.studentName || '').toLowerCase().includes(q) ||
+        (p.receiptNo || '').toLowerCase().includes(q) ||
+        (p.admissionNo || '').toLowerCase().includes(q) ||
+        Boolean(p.transactionRef && p.transactionRef.toLowerCase().includes(q)) ||
+        Boolean(p.feeHead && p.feeHead.toLowerCase().includes(q));
 
       const matchesGrade = gradeFilter === 'All' || p.classGrade === gradeFilter;
       const matchesSection = sectionFilter === 'All' || p.section === sectionFilter;

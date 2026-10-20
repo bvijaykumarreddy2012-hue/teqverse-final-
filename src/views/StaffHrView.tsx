@@ -127,12 +127,13 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
   const departments = Array.from(new Set(store.staff.map(s => s.department))).filter(Boolean);
 
   const filtered = store.staff.filter(s => {
+    const qLower = (searchTerm || '').toLowerCase();
     const matchesSearch =
-      s.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      s.empId.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      s.department.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (s.accountNumber && s.accountNumber.includes(searchTerm)) ||
-      (s.email && s.email.toLowerCase().includes(searchTerm.toLowerCase()));
+      (s.name || '').toLowerCase().includes(qLower) ||
+      (s.empId || '').toLowerCase().includes(qLower) ||
+      (s.department || '').toLowerCase().includes(qLower) ||
+      Boolean(s.accountNumber && s.accountNumber.includes(searchTerm)) ||
+      Boolean(s.email && s.email.toLowerCase().includes(qLower));
 
     const matchesDept = deptFilter === 'All' || s.department === deptFilter;
     const matchesStatus = statusFilter === 'All' || s.status === statusFilter;
@@ -160,20 +161,20 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
       let valA: any = '';
       let valB: any = '';
       if (staffSortField === 'empId') {
-        valA = a.empId.toLowerCase();
-        valB = b.empId.toLowerCase();
+        valA = (a.empId || '').toLowerCase();
+        valB = (b.empId || '').toLowerCase();
       } else if (staffSortField === 'name') {
-        valA = a.name.toLowerCase();
-        valB = b.name.toLowerCase();
+        valA = (a.name || '').toLowerCase();
+        valB = (b.name || '').toLowerCase();
       } else if (staffSortField === 'department') {
-        valA = `${a.department} ${a.designation}`.toLowerCase();
-        valB = `${b.department} ${b.designation}`.toLowerCase();
+        valA = `${a.department || ''} ${a.designation || ''}`.toLowerCase();
+        valB = `${b.department || ''} ${b.designation || ''}`.toLowerCase();
       } else if (staffSortField === 'gross') {
-        valA = a.salaryBasic + a.salaryHra + a.salaryAllowances;
-        valB = b.salaryBasic + b.salaryHra + b.salaryAllowances;
+        valA = (a.salaryBasic || 0) + (a.salaryHra || 0) + (a.salaryAllowances || 0);
+        valB = (b.salaryBasic || 0) + (b.salaryHra || 0) + (b.salaryAllowances || 0);
       } else if (staffSortField === 'status') {
-        valA = a.status.toLowerCase();
-        valB = b.status.toLowerCase();
+        valA = (a.status || '').toLowerCase();
+        valB = (b.status || '').toLowerCase();
       }
 
       if (valA < valB) return staffSortOrder === 'asc' ? -1 : 1;

@@ -85,6 +85,10 @@ class DatabaseAdapter {
       }
     }
 
+    if (process.env.NODE_ENV === 'production' && process.env.ALLOW_LOCAL_FALLBACK !== 'true') {
+      throw new Error('Fatal: Authoritative PostgreSQL connection (DATABASE_URL) required in production. Set ALLOW_LOCAL_FALLBACK=true to explicitly override.');
+    }
+
     // Default: Local durable file persistence (offline desktop or dev fallback)
     this.engine = 'LocalPersistence';
     this.loadLocalState();

@@ -274,11 +274,12 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ store, onUpdateStore }) =>
     return store.students.filter(s => {
       const matchClass = selectedClass === 'All' || s.classGrade === selectedClass;
       const matchSection = selectedSection === 'All' || s.section === selectedSection;
+      const qLower = searchQuery.toLowerCase().trim();
       const matchSearch =
-        searchQuery.trim() === '' ||
-        `${s.firstName} ${s.lastName}`.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        s.admissionNo.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        s.rollNo.toLowerCase().includes(searchQuery.toLowerCase());
+        qLower === '' ||
+        `${s.firstName || ''} ${s.lastName || ''}`.toLowerCase().includes(qLower) ||
+        Boolean(s.admissionNo && s.admissionNo.toLowerCase().includes(qLower)) ||
+        Boolean(s.rollNo && s.rollNo.toLowerCase().includes(qLower));
 
       return matchClass && matchSection && matchSearch;
     });

@@ -106,8 +106,8 @@ export function buildAuthorizedContext(store: SchoolStoreData, role: UserRole): 
         recentPaymentsCount: store.payments.length
       },
       staffSummary: {
-        totalTeachers: store.staff.filter(s => s.role.toLowerCase().includes('teacher')).length,
-        totalNonTeaching: store.staff.filter(s => !s.role.toLowerCase().includes('teacher')).length
+        totalTeachers: (store.staff || []).filter(s => (s.role || '').toLowerCase().includes('teacher')).length,
+        totalNonTeaching: (store.staff || []).filter(s => !(s.role || '').toLowerCase().includes('teacher')).length
       },
       exams: (store.exams || []).map(e => ({ name: e.name, status: e.status, start: e.startDate })),
       events: (store.events || []).map(e => ({ title: e.title, date: e.date })),

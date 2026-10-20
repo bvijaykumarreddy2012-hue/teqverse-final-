@@ -6,7 +6,7 @@ console.log('================================================================');
 console.log('  TEQVERSE ERP — OFFLINE PERSISTENCE & CLOUD SYNC ACCEPTANCE TEST');
 console.log('================================================================');
 
-const testDbFile = path.join(process.cwd(), 'data', 'local-central-db.json');
+const testDbFile = path.join(process.cwd(), 'data', 'temp-acceptance-test-db.json');
 
 // Ensure clean state
 if (fs.existsSync(testDbFile)) {
@@ -109,3 +109,10 @@ console.log('  [PASS] Tenant isolation strictly scoped to institution_id.');
 console.log('================================================================');
 console.log('  ALL OFFLINE PERSISTENCE & SYNC ACCEPTANCE TESTS PASSED (100%)');
 console.log('================================================================');
+
+// Clean up isolated test file
+if (fs.existsSync(testDbFile)) {
+  try {
+    fs.unlinkSync(testDbFile);
+  } catch {}
+}

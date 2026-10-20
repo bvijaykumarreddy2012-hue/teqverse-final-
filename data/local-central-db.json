@@ -18,6 +18,206 @@
       "status": "Active",
       "isDeleted": false,
       "created_at": "2026-10-19T10:56:44.169Z"
+    },
+    {
+      "id": "stu-test-1792465507197",
+      "firstName": "Aarav",
+      "lastName": "Choudhury",
+      "studentId": "TV-2026-901",
+      "admissionNo": "ADM-901",
+      "classGrade": "10",
+      "section": "A",
+      "gender": "Male",
+      "bloodGroup": "B+",
+      "parentPhone": "+91 98765 00001",
+      "institution_id": "inst-teqverse-main",
+      "version": 1
+    },
+    {
+      "id": "stu-diff-a",
+      "name": "Student Alpha Updated",
+      "version": 2,
+      "institution_id": "inst-teqverse-main"
+    },
+    {
+      "id": "stu-diff-b",
+      "name": "Student Beta Updated",
+      "version": 2,
+      "institution_id": "inst-teqverse-main"
+    },
+    {
+      "id": "stu-conflict-1792465507212",
+      "firstName": "Rohan",
+      "lastName": "Mehta",
+      "version": 3,
+      "institution_id": "inst-teqverse-main"
+    },
+    {
+      "id": "stu-school-a",
+      "name": "School A Pupil",
+      "institution_id": "inst-school-a"
+    },
+    {
+      "id": "stu-school-b",
+      "name": "School B Pupil",
+      "institution_id": "inst-school-b"
+    },
+    {
+      "id": "stu-missed-1792465507215",
+      "firstName": "Vikram",
+      "lastName": "Iyer",
+      "institution_id": "inst-teqverse-main",
+      "updated_at": "2026-10-20T03:04:37.215Z"
+    },
+    {
+      "id": "stu-test-1792471927046",
+      "firstName": "Aarav",
+      "lastName": "Choudhury",
+      "studentId": "TV-2026-901",
+      "admissionNo": "ADM-901",
+      "classGrade": "10",
+      "section": "A",
+      "gender": "Male",
+      "bloodGroup": "B+",
+      "parentPhone": "+91 98765 00001",
+      "institution_id": "inst-teqverse-main",
+      "version": 1
+    },
+    {
+      "id": "stu-diff-a",
+      "name": "Student Alpha Updated",
+      "version": 2,
+      "institution_id": "inst-teqverse-main"
+    },
+    {
+      "id": "stu-diff-b",
+      "name": "Student Beta Updated",
+      "version": 2,
+      "institution_id": "inst-teqverse-main"
+    },
+    {
+      "id": "stu-conflict-1792471927048",
+      "firstName": "Rohan",
+      "lastName": "Mehta",
+      "version": 3,
+      "institution_id": "inst-teqverse-main"
+    },
+    {
+      "id": "stu-school-a",
+      "name": "School A Pupil",
+      "institution_id": "inst-school-a"
+    },
+    {
+      "id": "stu-school-b",
+      "name": "School B Pupil",
+      "institution_id": "inst-school-b"
+    },
+    {
+      "id": "stu-missed-1792471927051",
+      "firstName": "Vikram",
+      "lastName": "Iyer",
+      "institution_id": "inst-teqverse-main",
+      "updated_at": "2026-10-20T04:51:37.051Z"
+    },
+    {
+      "id": "stu-test-1792472809113",
+      "firstName": "Aarav",
+      "lastName": "Choudhury",
+      "studentId": "TV-2026-901",
+      "admissionNo": "ADM-901",
+      "classGrade": "10",
+      "section": "A",
+      "gender": "Male",
+      "bloodGroup": "B+",
+      "parentPhone": "+91 98765 00001",
+      "institution_id": "inst-teqverse-main",
+      "version": 1
+    },
+    {
+      "id": "stu-diff-a",
+      "name": "Student Alpha Updated",
+      "version": 2,
+      "institution_id": "inst-teqverse-main"
+    },
+    {
+      "id": "stu-diff-b",
+      "name": "Student Beta Updated",
+      "version": 2,
+      "institution_id": "inst-teqverse-main"
+    },
+    {
+      "id": "stu-conflict-1792472809117",
+      "firstName": "Rohan",
+      "lastName": "Mehta",
+      "version": 3,
+      "institution_id": "inst-teqverse-main"
+    },
+    {
+      "id": "stu-school-a",
+      "name": "School A Pupil",
+      "institution_id": "inst-school-a"
+    },
+    {
+      "id": "stu-school-b",
+      "name": "School B Pupil",
+      "institution_id": "inst-school-b"
+    },
+    {
+      "id": "stu-missed-1792472809123",
+      "firstName": "Vikram",
+      "lastName": "Iyer",
+      "institution_id": "inst-teqverse-main",
+      "updated_at": "2026-10-20T05:06:19.123Z"
+    },
+    {
+      "id": "stu-test-1792474068674",
+      "firstName": "Aarav",
+      "lastName": "Choudhury",
+      "studentId": "TV-2026-901",
+      "admissionNo": "ADM-901",
+      "classGrade": "10",
+      "section": "A",
+      "gender": "Male",
+      "bloodGroup": "B+",
+      "parentPhone": "+91 98765 00001",
+      "institution_id": "inst-teqverse-main",
+      "version": 1
+    },
+    {
+      "id": "stu-diff-a",
+      "name": "Student Alpha Updated",
+      "version": 2,
+      "institution_id": "inst-teqverse-main"
+    },
+    {
+      "id": "stu-diff-b",
+      "name": "Student Beta Updated",
+      "version": 2,
+      "institution_id": "inst-teqverse-main"
+    },
+    {
+      "id": "stu-conflict-1792474068676",
+      "firstName": "Rohan",
+      "lastName": "Mehta",
+      "version": 3,
+      "institution_id": "inst-teqverse-main"
+    },
+    {
+      "id": "stu-school-a",
+      "name": "School A Pupil",
+      "institution_id": "inst-school-a"
+    },
+    {
+      "id": "stu-school-b",
+      "name": "School B Pupil",
+      "institution_id": "inst-school-b"
+    },
+    {
+      "id": "stu-missed-1792474068679",
+      "firstName": "Vikram",
+      "lastName": "Iyer",
+      "institution_id": "inst-teqverse-main",
+      "updated_at": "2026-10-20T05:27:18.679Z"
     }
   ],
   "staff": [],
@@ -28,6 +228,66 @@
       "student_id": "stu_offline_101",
       "date": "2026-10-19",
       "status": "Present"
+    },
+    {
+      "id": "att-apk-1792465507211",
+      "institution_id": "inst-teqverse-main",
+      "date": "2026-10-20",
+      "student_id": "stu-001",
+      "student_name": "Aditya V. Sharma",
+      "class_grade": "10",
+      "section": "A",
+      "status": "Present",
+      "punch_time": "2026-10-20T03:05:07.211Z",
+      "verification_mode": "BIOMETRIC_USB",
+      "version": 1,
+      "created_at": "2026-10-20T03:05:07.211Z",
+      "updated_at": "2026-10-20T03:05:07.211Z"
+    },
+    {
+      "id": "att-apk-1792471927047",
+      "institution_id": "inst-teqverse-main",
+      "date": "2026-10-20",
+      "student_id": "stu-001",
+      "student_name": "Aditya V. Sharma",
+      "class_grade": "10",
+      "section": "A",
+      "status": "Present",
+      "punch_time": "2026-10-20T04:52:07.047Z",
+      "verification_mode": "BIOMETRIC_USB",
+      "version": 1,
+      "created_at": "2026-10-20T04:52:07.047Z",
+      "updated_at": "2026-10-20T04:52:07.047Z"
+    },
+    {
+      "id": "att-apk-1792472809115",
+      "institution_id": "inst-teqverse-main",
+      "date": "2026-10-20",
+      "student_id": "stu-001",
+      "student_name": "Aditya V. Sharma",
+      "class_grade": "10",
+      "section": "A",
+      "status": "Present",
+      "punch_time": "2026-10-20T05:06:49.115Z",
+      "verification_mode": "BIOMETRIC_USB",
+      "version": 1,
+      "created_at": "2026-10-20T05:06:49.115Z",
+      "updated_at": "2026-10-20T05:06:49.115Z"
+    },
+    {
+      "id": "att-apk-1792474068675",
+      "institution_id": "inst-teqverse-main",
+      "date": "2026-10-20",
+      "student_id": "stu-001",
+      "student_name": "Aditya V. Sharma",
+      "class_grade": "10",
+      "section": "A",
+      "status": "Present",
+      "punch_time": "2026-10-20T05:27:48.675Z",
+      "verification_mode": "BIOMETRIC_USB",
+      "version": 1,
+      "created_at": "2026-10-20T05:27:48.675Z",
+      "updated_at": "2026-10-20T05:27:48.675Z"
     }
   ],
   "fee_payments": [
@@ -39,8 +299,561 @@
       "amountPaid": 5000,
       "idempotencyKey": "idem_pay_12345",
       "status": "Completed"
+    },
+    {
+      "id": "pay-idemp-1792465507213",
+      "receiptNo": "REC-TEST-1792465507213-5980",
+      "studentId": "stu-001",
+      "studentName": "Aditya V. Sharma",
+      "amountPaid": 5000,
+      "paymentMode": "UPI / QR",
+      "institution_id": "inst-teqverse-main"
+    },
+    {
+      "id": "pay-idemp-1792471927049",
+      "receiptNo": "REC-TEST-1792471927049-4702",
+      "studentId": "stu-001",
+      "studentName": "Aditya V. Sharma",
+      "amountPaid": 5000,
+      "paymentMode": "UPI / QR",
+      "institution_id": "inst-teqverse-main"
+    },
+    {
+      "id": "pay-idemp-1792472809118",
+      "receiptNo": "REC-TEST-1792472809118-9789",
+      "studentId": "stu-001",
+      "studentName": "Aditya V. Sharma",
+      "amountPaid": 5000,
+      "paymentMode": "UPI / QR",
+      "institution_id": "inst-teqverse-main"
+    },
+    {
+      "id": "pay-idemp-1792474068676",
+      "receiptNo": "REC-TEST-1792474068676-4779",
+      "studentId": "stu-001",
+      "studentName": "Aditya V. Sharma",
+      "amountPaid": 5000,
+      "paymentMode": "UPI / QR",
+      "institution_id": "inst-teqverse-main"
     }
   ],
-  "sync_operations_log": [],
-  "sync_conflicts": []
+  "sync_operations_log": [
+    {
+      "operation_id": "op-win-stu-1792465507197",
+      "institution_id": "inst-teqverse-main",
+      "idempotency_key": "idemp-win-stu-test-1792465507197",
+      "entity_type": "student",
+      "record_id": "stu-test-1792465507197",
+      "action": "CREATE",
+      "actor_id": "usr-admin-test",
+      "client_timestamp": "2026-10-20T03:05:07.197Z",
+      "processed_at": "2026-10-20T03:05:07.211Z",
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "stu-test-1792465507197",
+        "firstName": "Aarav",
+        "lastName": "Choudhury",
+        "studentId": "TV-2026-901",
+        "admissionNo": "ADM-901",
+        "classGrade": "10",
+        "section": "A",
+        "gender": "Male",
+        "bloodGroup": "B+",
+        "parentPhone": "+91 98765 00001",
+        "institution_id": "inst-teqverse-main",
+        "version": 1
+      }
+    },
+    {
+      "operation_id": "op-apk-att-1792465507212",
+      "institution_id": "inst-teqverse-main",
+      "idempotency_key": "idemp-apk-att-att-apk-1792465507211",
+      "entity_type": "attendance",
+      "record_id": "att-apk-1792465507211",
+      "action": "CREATE",
+      "actor_id": "usr-teacher-test",
+      "client_timestamp": "2026-10-20T03:05:07.212Z",
+      "processed_at": "2026-10-20T03:05:07.212Z",
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "att-apk-1792465507211",
+        "institution_id": "inst-teqverse-main",
+        "date": "2026-10-20",
+        "student_id": "stu-001",
+        "student_name": "Aditya V. Sharma",
+        "class_grade": "10",
+        "section": "A",
+        "status": "Present",
+        "punch_time": "2026-10-20T03:05:07.211Z",
+        "verification_mode": "BIOMETRIC_USB",
+        "version": 1,
+        "created_at": "2026-10-20T03:05:07.211Z",
+        "updated_at": "2026-10-20T03:05:07.211Z"
+      }
+    },
+    {
+      "operation_id": "op-pay-1792465507213",
+      "institution_id": "inst-teqverse-main",
+      "idempotency_key": "idemp-fee-receipt-unique-1792465507213",
+      "entity_type": "fee_payment",
+      "record_id": "pay-idemp-1792465507213",
+      "action": "CREATE",
+      "actor_id": "usr-cashier-test",
+      "client_timestamp": "2026-10-20T03:05:07.213Z",
+      "processed_at": "2026-10-20T03:05:07.213Z",
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "pay-idemp-1792465507213",
+        "receiptNo": "REC-TEST-1792465507213-5980",
+        "studentId": "stu-001",
+        "studentName": "Aditya V. Sharma",
+        "amountPaid": 5000,
+        "paymentMode": "UPI / QR",
+        "institution_id": "inst-teqverse-main"
+      }
+    },
+    {
+      "operation_id": "op-win-stu-1792471927046",
+      "institution_id": "inst-teqverse-main",
+      "idempotency_key": "idemp-win-stu-test-1792471927046",
+      "entity_type": "student",
+      "record_id": "stu-test-1792471927046",
+      "action": "CREATE",
+      "actor_id": "usr-admin-test",
+      "client_timestamp": "2026-10-20T04:52:07.046Z",
+      "processed_at": "2026-10-20T04:52:07.046Z",
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "stu-test-1792471927046",
+        "firstName": "Aarav",
+        "lastName": "Choudhury",
+        "studentId": "TV-2026-901",
+        "admissionNo": "ADM-901",
+        "classGrade": "10",
+        "section": "A",
+        "gender": "Male",
+        "bloodGroup": "B+",
+        "parentPhone": "+91 98765 00001",
+        "institution_id": "inst-teqverse-main",
+        "version": 1
+      }
+    },
+    {
+      "operation_id": "op-apk-att-1792471927047",
+      "institution_id": "inst-teqverse-main",
+      "idempotency_key": "idemp-apk-att-att-apk-1792471927047",
+      "entity_type": "attendance",
+      "record_id": "att-apk-1792471927047",
+      "action": "CREATE",
+      "actor_id": "usr-teacher-test",
+      "client_timestamp": "2026-10-20T04:52:07.047Z",
+      "processed_at": "2026-10-20T04:52:07.047Z",
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "att-apk-1792471927047",
+        "institution_id": "inst-teqverse-main",
+        "date": "2026-10-20",
+        "student_id": "stu-001",
+        "student_name": "Aditya V. Sharma",
+        "class_grade": "10",
+        "section": "A",
+        "status": "Present",
+        "punch_time": "2026-10-20T04:52:07.047Z",
+        "verification_mode": "BIOMETRIC_USB",
+        "version": 1,
+        "created_at": "2026-10-20T04:52:07.047Z",
+        "updated_at": "2026-10-20T04:52:07.047Z"
+      }
+    },
+    {
+      "operation_id": "op-pay-1792471927049",
+      "institution_id": "inst-teqverse-main",
+      "idempotency_key": "idemp-fee-receipt-unique-1792471927049",
+      "entity_type": "fee_payment",
+      "record_id": "pay-idemp-1792471927049",
+      "action": "CREATE",
+      "actor_id": "usr-cashier-test",
+      "client_timestamp": "2026-10-20T04:52:07.049Z",
+      "processed_at": "2026-10-20T04:52:07.049Z",
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "pay-idemp-1792471927049",
+        "receiptNo": "REC-TEST-1792471927049-4702",
+        "studentId": "stu-001",
+        "studentName": "Aditya V. Sharma",
+        "amountPaid": 5000,
+        "paymentMode": "UPI / QR",
+        "institution_id": "inst-teqverse-main"
+      }
+    },
+    {
+      "operation_id": "op-win-stu-1792472809113",
+      "institution_id": "inst-teqverse-main",
+      "idempotency_key": "idemp-win-stu-test-1792472809113",
+      "entity_type": "student",
+      "record_id": "stu-test-1792472809113",
+      "action": "CREATE",
+      "actor_id": "usr-admin-test",
+      "client_timestamp": "2026-10-20T05:06:49.113Z",
+      "processed_at": "2026-10-20T05:06:49.114Z",
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "stu-test-1792472809113",
+        "firstName": "Aarav",
+        "lastName": "Choudhury",
+        "studentId": "TV-2026-901",
+        "admissionNo": "ADM-901",
+        "classGrade": "10",
+        "section": "A",
+        "gender": "Male",
+        "bloodGroup": "B+",
+        "parentPhone": "+91 98765 00001",
+        "institution_id": "inst-teqverse-main",
+        "version": 1
+      }
+    },
+    {
+      "operation_id": "op-apk-att-1792472809115",
+      "institution_id": "inst-teqverse-main",
+      "idempotency_key": "idemp-apk-att-att-apk-1792472809115",
+      "entity_type": "attendance",
+      "record_id": "att-apk-1792472809115",
+      "action": "CREATE",
+      "actor_id": "usr-teacher-test",
+      "client_timestamp": "2026-10-20T05:06:49.115Z",
+      "processed_at": "2026-10-20T05:06:49.115Z",
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "att-apk-1792472809115",
+        "institution_id": "inst-teqverse-main",
+        "date": "2026-10-20",
+        "student_id": "stu-001",
+        "student_name": "Aditya V. Sharma",
+        "class_grade": "10",
+        "section": "A",
+        "status": "Present",
+        "punch_time": "2026-10-20T05:06:49.115Z",
+        "verification_mode": "BIOMETRIC_USB",
+        "version": 1,
+        "created_at": "2026-10-20T05:06:49.115Z",
+        "updated_at": "2026-10-20T05:06:49.115Z"
+      }
+    },
+    {
+      "operation_id": "op-pay-1792472809118",
+      "institution_id": "inst-teqverse-main",
+      "idempotency_key": "idemp-fee-receipt-unique-1792472809118",
+      "entity_type": "fee_payment",
+      "record_id": "pay-idemp-1792472809118",
+      "action": "CREATE",
+      "actor_id": "usr-cashier-test",
+      "client_timestamp": "2026-10-20T05:06:49.118Z",
+      "processed_at": "2026-10-20T05:06:49.118Z",
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "pay-idemp-1792472809118",
+        "receiptNo": "REC-TEST-1792472809118-9789",
+        "studentId": "stu-001",
+        "studentName": "Aditya V. Sharma",
+        "amountPaid": 5000,
+        "paymentMode": "UPI / QR",
+        "institution_id": "inst-teqverse-main"
+      }
+    },
+    {
+      "operation_id": "op-win-stu-1792474068674",
+      "institution_id": "inst-teqverse-main",
+      "idempotency_key": "idemp-win-stu-test-1792474068674",
+      "entity_type": "student",
+      "record_id": "stu-test-1792474068674",
+      "action": "CREATE",
+      "actor_id": "usr-admin-test",
+      "client_timestamp": "2026-10-20T05:27:48.674Z",
+      "processed_at": "2026-10-20T05:27:48.674Z",
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "stu-test-1792474068674",
+        "firstName": "Aarav",
+        "lastName": "Choudhury",
+        "studentId": "TV-2026-901",
+        "admissionNo": "ADM-901",
+        "classGrade": "10",
+        "section": "A",
+        "gender": "Male",
+        "bloodGroup": "B+",
+        "parentPhone": "+91 98765 00001",
+        "institution_id": "inst-teqverse-main",
+        "version": 1
+      }
+    },
+    {
+      "operation_id": "op-apk-att-1792474068675",
+      "institution_id": "inst-teqverse-main",
+      "idempotency_key": "idemp-apk-att-att-apk-1792474068675",
+      "entity_type": "attendance",
+      "record_id": "att-apk-1792474068675",
+      "action": "CREATE",
+      "actor_id": "usr-teacher-test",
+      "client_timestamp": "2026-10-20T05:27:48.675Z",
+      "processed_at": "2026-10-20T05:27:48.675Z",
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "att-apk-1792474068675",
+        "institution_id": "inst-teqverse-main",
+        "date": "2026-10-20",
+        "student_id": "stu-001",
+        "student_name": "Aditya V. Sharma",
+        "class_grade": "10",
+        "section": "A",
+        "status": "Present",
+        "punch_time": "2026-10-20T05:27:48.675Z",
+        "verification_mode": "BIOMETRIC_USB",
+        "version": 1,
+        "created_at": "2026-10-20T05:27:48.675Z",
+        "updated_at": "2026-10-20T05:27:48.675Z"
+      }
+    },
+    {
+      "operation_id": "op-pay-1792474068676",
+      "institution_id": "inst-teqverse-main",
+      "idempotency_key": "idemp-fee-receipt-unique-1792474068676",
+      "entity_type": "fee_payment",
+      "record_id": "pay-idemp-1792474068676",
+      "action": "CREATE",
+      "actor_id": "usr-cashier-test",
+      "client_timestamp": "2026-10-20T05:27:48.676Z",
+      "processed_at": "2026-10-20T05:27:48.677Z",
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "pay-idemp-1792474068676",
+        "receiptNo": "REC-TEST-1792474068676-4779",
+        "studentId": "stu-001",
+        "studentName": "Aditya V. Sharma",
+        "amountPaid": 5000,
+        "paymentMode": "UPI / QR",
+        "institution_id": "inst-teqverse-main"
+      }
+    }
+  ],
+  "sync_conflicts": [
+    {
+      "id": "conflict-1792465507212",
+      "institution_id": "inst-teqverse-main",
+      "operation_id": "op-conflict-1792465507212",
+      "entity_type": "student",
+      "record_id": "stu-conflict-1792465507212",
+      "local_version": {
+        "firstName": "Rohan Offline Edit"
+      },
+      "server_version": {
+        "id": "stu-conflict-1792465507212",
+        "firstName": "Rohan",
+        "lastName": "Mehta",
+        "version": 3,
+        "institution_id": "inst-teqverse-main"
+      },
+      "conflict_reason": "Version Mismatch: Server record is version 3, but client expected version 1.",
+      "resolution_status": "PENDING",
+      "created_at": "2026-10-20T03:05:07.212Z"
+    },
+    {
+      "id": "conflict-1792471927048",
+      "institution_id": "inst-teqverse-main",
+      "operation_id": "op-conflict-1792471927048",
+      "entity_type": "student",
+      "record_id": "stu-conflict-1792471927048",
+      "local_version": {
+        "firstName": "Rohan Offline Edit"
+      },
+      "server_version": {
+        "id": "stu-conflict-1792471927048",
+        "firstName": "Rohan",
+        "lastName": "Mehta",
+        "version": 3,
+        "institution_id": "inst-teqverse-main"
+      },
+      "conflict_reason": "Version Mismatch: Server record is version 3, but client expected version 1.",
+      "resolution_status": "PENDING",
+      "created_at": "2026-10-20T04:52:07.048Z"
+    },
+    {
+      "id": "conflict-1792472809117",
+      "institution_id": "inst-teqverse-main",
+      "operation_id": "op-conflict-1792472809117",
+      "entity_type": "student",
+      "record_id": "stu-conflict-1792472809117",
+      "local_version": {
+        "firstName": "Rohan Offline Edit"
+      },
+      "server_version": {
+        "id": "stu-conflict-1792472809117",
+        "firstName": "Rohan",
+        "lastName": "Mehta",
+        "version": 3,
+        "institution_id": "inst-teqverse-main"
+      },
+      "conflict_reason": "Version Mismatch: Server record is version 3, but client expected version 1.",
+      "resolution_status": "PENDING",
+      "created_at": "2026-10-20T05:06:49.117Z"
+    },
+    {
+      "id": "conflict-1792474068676",
+      "institution_id": "inst-teqverse-main",
+      "operation_id": "op-conflict-1792474068676",
+      "entity_type": "student",
+      "record_id": "stu-conflict-1792474068676",
+      "local_version": {
+        "firstName": "Rohan Offline Edit"
+      },
+      "server_version": {
+        "id": "stu-conflict-1792474068676",
+        "firstName": "Rohan",
+        "lastName": "Mehta",
+        "version": 3,
+        "institution_id": "inst-teqverse-main"
+      },
+      "conflict_reason": "Version Mismatch: Server record is version 3, but client expected version 1.",
+      "resolution_status": "PENDING",
+      "created_at": "2026-10-20T05:27:48.676Z"
+    }
+  ],
+  "whatsapp_messages": [],
+  "hall_tickets": [],
+  "certificates": [],
+  "staff_replacements": [],
+  "assets": [],
+  "timetable_slots": [],
+  "identity_policies": [],
+  "user_audit_events": [
+    {
+      "id": "aud-1792471185088-6653a1",
+      "institution_id": "inst-teqverse-main",
+      "user_id": "usr-root-admin",
+      "username": "admin",
+      "event_type": "LOGIN_SUCCESS",
+      "actor_id": "usr-root-admin",
+      "actor_name": "Principal Dr. Rajesh Sharma",
+      "actor_role": "Super Admin",
+      "details": {
+        "platform": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Mobile Safari/537.36"
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-10-20T04:39:45.089Z"
+    },
+    {
+      "id": "aud-1792472575174-9a0871",
+      "institution_id": "inst-teqverse-main",
+      "user_id": "usr-root-admin",
+      "username": "admin",
+      "event_type": "LOGIN_FAILED",
+      "actor_id": "usr-root-admin",
+      "actor_name": "Principal Dr. Rajesh Sharma",
+      "actor_role": "Super Admin",
+      "details": {
+        "reason": "Incorrect password",
+        "failedAttempts": 1
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-10-20T05:02:55.694Z"
+    },
+    {
+      "id": "aud-1792472583941-a138b5",
+      "institution_id": "inst-teqverse-main",
+      "user_id": "usr-root-admin",
+      "username": "admin",
+      "event_type": "LOGIN_FAILED",
+      "actor_id": "usr-root-admin",
+      "actor_name": "Principal Dr. Rajesh Sharma",
+      "actor_role": "Super Admin",
+      "details": {
+        "reason": "Incorrect password",
+        "failedAttempts": 2
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-10-20T05:03:04.387Z"
+    },
+    {
+      "id": "aud-1792472597838-46f79d",
+      "institution_id": "inst-teqverse-main",
+      "user_id": "usr-root-admin",
+      "username": "admin",
+      "event_type": "LOGIN_SUCCESS",
+      "actor_id": "usr-root-admin",
+      "actor_name": "Principal Dr. Rajesh Sharma",
+      "actor_role": "Super Admin",
+      "details": {
+        "platform": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-10-20T05:03:17.838Z"
+    }
+  ],
+  "user_sessions": [
+    {
+      "id": "sess-1792465507214",
+      "user_id": "usr-revoked-user",
+      "institution_id": "inst-teqverse-main",
+      "token_hash": "adb8729ed76a5fbf3cae6ae9530c8b60ebdab1ce32479ff7cd8ab563be7bb568",
+      "is_revoked": true,
+      "created_at": "2026-10-20T03:05:07.214Z"
+    },
+    {
+      "id": "dc1ba5c0-4548-4611-a617-59fb4dc3a1d8",
+      "user_id": "usr-root-admin",
+      "institution_id": "inst-teqverse-main",
+      "token_hash": "2fdf18147c78edc4a7127cdb024a411f887f0e78c498039c03cb9241fad42dc3",
+      "device_info": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Mobile Safari/537.36",
+      "ip_address": "127.0.0.1",
+      "is_revoked": false,
+      "expires_at": "2026-10-21T04:39:45.088Z",
+      "created_at": "2026-10-20T04:39:45.088Z"
+    },
+    {
+      "id": "sess-1792471927050",
+      "user_id": "usr-revoked-user",
+      "institution_id": "inst-teqverse-main",
+      "token_hash": "adb8729ed76a5fbf3cae6ae9530c8b60ebdab1ce32479ff7cd8ab563be7bb568",
+      "is_revoked": true,
+      "created_at": "2026-10-20T04:52:07.050Z"
+    },
+    {
+      "id": "ec99413b-ad0e-4c97-8d1a-f642460ba89c",
+      "user_id": "usr-root-admin",
+      "institution_id": "inst-teqverse-main",
+      "token_hash": "cfe8f18c828fa3feadc9bc3cff3838037873cc426798a8f890a3890e843d32e9",
+      "device_info": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+      "ip_address": "127.0.0.1",
+      "is_revoked": false,
+      "expires_at": "2026-10-21T05:03:17.838Z",
+      "created_at": "2026-10-20T05:03:17.838Z"
+    },
+    {
+      "id": "sess-1792472809120",
+      "user_id": "usr-revoked-user",
+      "institution_id": "inst-teqverse-main",
+      "token_hash": "adb8729ed76a5fbf3cae6ae9530c8b60ebdab1ce32479ff7cd8ab563be7bb568",
+      "is_revoked": true,
+      "created_at": "2026-10-20T05:06:49.121Z"
+    },
+    {
+      "id": "sess-1792474068678",
+      "user_id": "usr-revoked-user",
+      "institution_id": "inst-teqverse-main",
+      "token_hash": "adb8729ed76a5fbf3cae6ae9530c8b60ebdab1ce32479ff7cd8ab563be7bb568",
+      "is_revoked": true,
+      "created_at": "2026-10-20T05:27:48.678Z"
+    }
+  ]
 }
