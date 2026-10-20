@@ -1,17 +1,11 @@
-import { db } from '../server/db/connection';
-import { runMigrations } from '../server/db/migrate';
+process.env.IS_SERVERLESS = 'true';
+process.env.VERCEL = '1';
 
-let appPromise: Promise<any> | null = null;
+import app from './serverApp';
+import { db } from './db/connection';
+import { runMigrations } from './db/migrate';
+
 let migrationPromise: Promise<void> | null = null;
-
-async function getApp() {
-  if (!appPromise) {
-    process.env.IS_SERVERLESS = 'true';
-    process.env.VERCEL = '1';
-    appPromise = import('../server/serverApp.ts').then(m => m.default || m.app);
-  }
-  return appPromise;
-}
 
 export default async function handler(req: any, res: any) {
   // Safe serverless migration guard: only runs if explicitly opted in via env var to prevent concurrent race conditions
@@ -29,6 +23,5 @@ export default async function handler(req: any, res: any) {
     req.url = `/api${req.url.startsWith('/') ? '' : '/'}${req.url}`;
   }
 
-  const app = await getApp();
   return app(req, res);
 }
