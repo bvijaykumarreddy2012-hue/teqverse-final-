@@ -50,15 +50,15 @@ export const DailyDigestCardWidget: React.FC<DailyDigestCardWidgetProps> = ({
 
   // 1. Total New Student Registrations
   // In demo store, check students registered today or the recent cohort
-  const recentRegistrations = store.students.slice(-5);
-  const newRegistrationsCount = store.students.filter(
-    s => s.status === 'Active' && (!s.admissionNo.includes('-00') || s.admissionNo.endsWith('9') || s.admissionNo.endsWith('8'))
+  const recentRegistrations = (store.students || []).slice(-5);
+  const newRegistrationsCount = (store.students || []).filter(
+    s => s && s.status === 'Active' && s.admissionNo && (!s.admissionNo.includes('-00') || s.admissionNo.endsWith('9') || s.admissionNo.endsWith('8'))
   ).length || 4;
 
   // 2. Pending Fee Payments
-  const pendingPaymentsList = store.payments.filter(p => p.dueAmount > 0 || p.status === 'Pending' || p.status === 'Partial');
+  const pendingPaymentsList = (store.payments || []).filter(p => p && ((p.dueAmount || 0) > 0 || p.status === 'Pending' || p.status === 'Partial'));
   const totalPendingAmount = pendingPaymentsList.reduce((acc, p) => acc + (p.dueAmount || 0), 0);
-  const pendingStudentsCount = new Set(pendingPaymentsList.map(p => p.admissionNo)).size;
+  const pendingStudentsCount = new Set(pendingPaymentsList.map(p => p.admissionNo).filter(Boolean)).size;
 
   // 3. Upcoming Events, Meetings & Exams for Today/Upcoming
   const todayEvents = (store.events || []).filter(e => e.date >= todayDateStr).slice(0, 3);

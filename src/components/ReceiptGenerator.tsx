@@ -286,7 +286,7 @@ export const ReceiptGenerator: React.FC<ReceiptGeneratorProps> = ({
               <div className="flex items-center gap-3.5">
                 {/* School Emblem / Seal */}
                 <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-900 via-indigo-950 to-slate-900 text-amber-400 flex items-center justify-center font-black text-2xl font-serif border-2 border-amber-400 shadow-md shrink-0">
-                  {store.profile.name[0]}
+                  {store.profile?.name?.[0] || 'T'}
                 </div>
                 <div>
                   <h1 className="text-xl sm:text-2xl font-black text-slate-950 font-['Outfit'] tracking-tight leading-tight uppercase">

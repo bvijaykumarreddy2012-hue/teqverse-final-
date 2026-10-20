@@ -295,20 +295,20 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-sky-500 to-blue-600 text-white font-bold flex items-center justify-center text-xs shrink-0 overflow-hidden">
             {student.photoUrl ? (
-              <img src={student.photoUrl} alt={student.firstName} className="w-full h-full object-cover" />
+              <img src={student.photoUrl} alt={student.firstName || 'Student'} className="w-full h-full object-cover" />
             ) : (
-              <span>{student.firstName[0]}</span>
+              <span>{student?.firstName?.[0] || student?.lastName?.[0] || 'S'}</span>
             )}
           </div>
           <div>
             <div className="font-bold text-slate-900 dark:text-slate-100">
-              {student.firstName} {student.lastName}
+              {student.firstName || ''} {student.lastName || ''}
             </div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-2">
-              <span>Roll: {student.rollNo}</span>
+              <span>Roll: {student.rollNo || '—'}</span>
               <span className="text-amber-600 dark:text-amber-400 flex items-center gap-0.5">
                 <Droplet className="w-2.5 h-2.5" />
-                {student.bloodGroup}
+                {student.bloodGroup || '—'}
               </span>
             </div>
           </div>
@@ -1518,11 +1518,11 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   {selectedStudent.photoUrl ? (
                     <img
                       src={selectedStudent.photoUrl}
-                      alt={selectedStudent.firstName}
+                      alt={selectedStudent.firstName || 'Student'}
                       className="w-full h-full object-cover"
                     />
                   ) : (
-                    <span>{selectedStudent.firstName[0]}</span>
+                    <span>{selectedStudent?.firstName?.[0] || selectedStudent?.lastName?.[0] || 'S'}</span>
                   )}
                 </div>
                 <div>

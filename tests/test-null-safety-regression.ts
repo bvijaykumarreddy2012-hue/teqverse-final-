@@ -131,8 +131,38 @@ const matchedModules = mockModules.filter(m => {
 });
 assert.equal(matchedModules.length, 1);
 assert.equal(matchedModules[0].key, 'custom_reports');
-console.log('  [PASS] Test 7: UserRolesView matrix search handled undefined module descriptions safely.');
+// 8. Test StudentsView column rendering avatar with missing firstName/lastName
+const sEmpty: any = { id: 's-empty', firstName: undefined, lastName: undefined, rollNo: undefined, bloodGroup: undefined };
+const initial = sEmpty?.firstName?.[0] || sEmpty?.lastName?.[0] || 'S';
+assert.equal(initial, 'S');
+const fullName = `${sEmpty.firstName || ''} ${sEmpty.lastName || ''}`.trim();
+assert.equal(fullName, '');
+console.log('  [PASS] Test 8: StudentsView avatar & name handled undefined firstName/lastName safely.');
+
+// 9. Test DailyDigestCardWidget filtering with undefined admissionNo & payments
+const mockStudentsForDigest: any[] = [
+  { id: 's1', status: 'Active', admissionNo: undefined },
+  { id: 's2', status: 'Active', admissionNo: 'ADM-001' },
+  { id: 's3', status: 'Active', admissionNo: 'ADM-909' },
+  { id: 's4', status: 'Inactive', admissionNo: 'ADM-908' }
+];
+const newRegs = mockStudentsForDigest.filter(
+  s => s && s.status === 'Active' && s.admissionNo && (!s.admissionNo.includes('-00') || s.admissionNo.endsWith('9') || s.admissionNo.endsWith('8'))
+);
+assert.equal(newRegs.length, 1);
+assert.equal(newRegs[0].id, 's3');
+
+const mockPaymentsForDigest: any[] = [
+  { id: 'p1', admissionNo: undefined, dueAmount: 500, status: 'Pending' },
+  { id: 'p2', admissionNo: 'ADM-909', dueAmount: 0, status: 'Completed' }
+];
+const pendingList = mockPaymentsForDigest.filter(p => p && ((p.dueAmount || 0) > 0 || p.status === 'Pending' || p.status === 'Partial'));
+const pendingStudentCount = new Set(pendingList.map(p => p.admissionNo).filter(Boolean)).size;
+assert.equal(pendingList.length, 1);
+assert.equal(pendingStudentCount, 0); // undefined admissionNo filtered out safely
+console.log('  [PASS] Test 9: DailyDigestCardWidget handled undefined admissionNo safely.');
 
 console.log('================================================================');
 console.log('  ALL NULL-SAFETY REGRESSION TESTS PASSED (100% SUCCESS)        ');
 console.log('================================================================');
+

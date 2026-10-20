@@ -718,13 +718,13 @@ export const ClassesView: React.FC<ClassesViewProps> = ({ store, onUpdateStore }
                     >
                       <div className="flex items-center gap-3">
                         <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-sky-500 to-indigo-600 text-white font-bold flex items-center justify-center text-xs shrink-0">
-                          {s.firstName[0]}
+                          {s?.firstName?.[0] || s?.lastName?.[0] || 'S'}
                         </div>
                         <div>
                           <div className="font-bold flex items-center gap-2">
-                            <span>{s.firstName} {s.lastName}</span>
+                            <span>{s.firstName || ''} {s.lastName || ''}</span>
                             <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-sky-500/10 text-sky-400">
-                              Roll: {s.rollNo}
+                              Roll: {s.rollNo || '—'}
                             </span>
                           </div>
                           <div className="text-[11px] text-slate-400 mt-0.5">
