@@ -1,0 +1,77 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Production builds & artifacts
+dist/
+release/
+out/
+build/
+coverage/
+Output/
+win-unpacked/
+*.log
+
+# Cache & temporary files
+.cache/
+.vite/
+*.tmp
+# Temporary files
+*.tmp
+*.temp
+
+# Sensitive local configurations, keys & licenses
+.env
+.env.*
+!.env.example
+
+private/
+secrets/
+secret/
+keys/
+certificates/
+certs/
+licenses/private/
+license-private/
+developer/
+customer-data/
+backups/
+database/
+*.db
+*.sqlite
+*.sqlite3
+*.bak
+*.backup
+*.dump
+
+*.pem
+*.key
+*.p12
+*.pfx
+*.cert
+*.crt
+*.jks
+*.keystore
+*.idsig
+keystore.properties
+android/keystore.properties
+license.json
+license.enc
+teqverse-license.*
+
+# OS files
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# IDE files
+.vscode/
+.idea/
+
+# Test artifacts
+playwright-report/
+test-results/
+screenshots/
+videos/
+

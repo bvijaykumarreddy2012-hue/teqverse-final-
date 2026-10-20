@@ -1,0 +1,279 @@
+import { Pool, PoolClient } from 'pg';
+import fs from 'fs';
+import path from 'path';
+import dotenv from 'dotenv';
+
+dotenv.config();
+
+export interface DbHealthResult {
+  status: 'healthy' | 'degraded' | 'offline';
+  engine: 'PostgreSQL' | 'LocalPersistence';
+  latencyMs: number;
+  connectionCount?: number;
+  error?: string;
+}
+
+// In-memory / file fallback store for standalone offline desktop or dev mode
+interface LocalStoreState {
+  institutions: any[];
+  users: any[];
+  user_sessions: any[];
+  roles: any[];
+  students: any[];
+  staff: any[];
+  student_attendance: any[];
+  biometric_punches: any[];
+  fee_payments: any[];
+  exams: any[];
+  exam_marks: any[];
+  classes: any[];
+  audit_logs: any[];
+  sync_operations_log: any[];
+  sync_conflicts: any[];
+  migration_versions: any[];
+  vpn_devices: any[];
+  whatsapp_messages: any[];
+  whatsapp_config?: any;
+  hall_tickets: any[];
+  certificates: any[];
+  staff_replacements: any[];
+  assets: any[];
+  timetable_slots: any[];
+  identity_policies: any[];
+  user_audit_events: any[];
+}
+
+const BUNDLED_LOCAL_DATA_FILE = path.join(process.cwd(), 'data', 'local-central-db.json');
+const LOCAL_DATA_FILE = process.env.VERCEL
+  ? path.join('/tmp', 'local-central-db.json')
+  : BUNDLED_LOCAL_DATA_FILE;
+
+class DatabaseAdapter {
+  private pgPool: Pool | null = null;
+  private localState: LocalStoreState | null = null;
+  public engine: 'PostgreSQL' | 'LocalPersistence' = 'LocalPersistence';
+
+  constructor() {
+    this.init();
+  }
+
+  private init() {
+    const dbUrl = process.env.DATABASE_URL;
+
+    if (dbUrl && dbUrl.startsWith('postgres')) {
+      try {
+        const useSsl =
+          process.env.DB_SSL === 'true' ||
+          dbUrl.includes('sslmode=require') ||
+          dbUrl.includes('neon.tech');
+
+        this.pgPool = new Pool({
+          connectionString: dbUrl,
+          max: process.env.VERCEL ? 5 : 20,
+          idleTimeoutMillis: 30000,
+          connectionTimeoutMillis: 8000,
+          ssl: useSsl ? { rejectUnauthorized: false } : undefined
+        });
+        this.engine = 'PostgreSQL';
+        console.log('[DB] Configured PostgreSQL database engine (authoritative cloud pool)');
+        return;
+      } catch (err) {
+        console.warn('[DB] PostgreSQL pool creation failed:', err instanceof Error ? err.message : 'Unknown error');
+        if (process.env.NODE_ENV === 'production' && process.env.ALLOW_LOCAL_FALLBACK !== 'true') {
+          throw new Error('Fatal: Authoritative PostgreSQL connection required in production');
+        }
+      }
+    }
+
+    // Default: Local durable file persistence (offline desktop or dev fallback)
+    this.engine = 'LocalPersistence';
+    this.loadLocalState();
+    console.log('[DB] Initialized LocalPersistence engine (Zero-dependency durable offline data layer)');
+  }
+
+  private loadLocalState(): LocalStoreState {
+    if (this.localState) return this.localState;
+
+    try {
+      const dataDir = path.dirname(LOCAL_DATA_FILE);
+      if (!fs.existsSync(dataDir)) {
+        fs.mkdirSync(dataDir, { recursive: true });
+      }
+
+      const sourceFile = fs.existsSync(LOCAL_DATA_FILE)
+        ? LOCAL_DATA_FILE
+        : (fs.existsSync(BUNDLED_LOCAL_DATA_FILE) ? BUNDLED_LOCAL_DATA_FILE : null);
+
+      if (sourceFile) {
+        const raw = fs.readFileSync(sourceFile, 'utf-8');
+        this.localState = JSON.parse(raw);
+        if (!this.localState!.whatsapp_messages) this.localState!.whatsapp_messages = [];
+        if (!this.localState!.hall_tickets) this.localState!.hall_tickets = [];
+        if (!this.localState!.certificates) this.localState!.certificates = [];
+        if (!this.localState!.staff_replacements) this.localState!.staff_replacements = [];
+        if (!this.localState!.assets) this.localState!.assets = [];
+        if (!this.localState!.timetable_slots) this.localState!.timetable_slots = [];
+        if (!this.localState!.identity_policies) this.localState!.identity_policies = [];
+        if (!this.localState!.user_audit_events) this.localState!.user_audit_events = [];
+        return this.localState!;
+      }
+    } catch (e) {
+      console.error('[DB] Failed to load local data file:', e);
+    }
+
+    this.localState = {
+      institutions: [],
+      users: [],
+      user_sessions: [],
+      roles: [],
+      students: [],
+      staff: [],
+      student_attendance: [],
+      biometric_punches: [],
+      fee_payments: [],
+      exams: [],
+      exam_marks: [],
+      classes: [],
+      audit_logs: [],
+      sync_operations_log: [],
+      sync_conflicts: [],
+      migration_versions: [],
+      vpn_devices: [],
+      whatsapp_messages: [],
+      hall_tickets: [],
+      certificates: [],
+      staff_replacements: [],
+      assets: [],
+      timetable_slots: [],
+      identity_policies: [],
+      user_audit_events: []
+    };
+    this.saveLocalState();
+    return this.localState;
+  }
+
+  public saveLocalState(): void {
+    if (!this.localState) return;
+    try {
+      const dataDir = path.dirname(LOCAL_DATA_FILE);
+      if (!fs.existsSync(dataDir)) {
+        fs.mkdirSync(dataDir, { recursive: true });
+      }
+      const tempFile = `${LOCAL_DATA_FILE}.${Date.now()}.tmp`;
+      fs.writeFileSync(tempFile, JSON.stringify(this.localState, null, 2), 'utf-8');
+      fs.renameSync(tempFile, LOCAL_DATA_FILE);
+    } catch (e) {
+      console.error('[DB] Failed to save local state atomically:', e);
+    }
+  }
+
+  public getLocalState(): LocalStoreState {
+    return this.loadLocalState();
+  }
+
+  public async query<T = any>(sql: string, params: any[] = []): Promise<T[]> {
+    const startTime = Date.now();
+
+    if (this.engine === 'PostgreSQL' && this.pgPool) {
+      try {
+        const result = await this.pgPool.query(sql, params);
+        return result.rows as T[];
+      } catch (err: any) {
+        console.error('[DB] PostgreSQL Query Error:', err.message, '\nSQL:', sql);
+        throw err;
+      }
+    }
+
+    // Local in-memory emulation for core sync and ERP operations
+    return this.executeLocalQuery<T>(sql, params);
+  }
+
+  private executeLocalQuery<T = any>(sql: string, params: any[]): T[] {
+    const state = this.loadLocalState();
+    const cleanSql = sql.trim().toLowerCase();
+
+    if (cleanSql.startsWith('select 1') || cleanSql.startsWith('select now()')) {
+      return [{ result: 1, now: new Date().toISOString() }] as any;
+    }
+
+    // Simple table extract
+    for (const key of Object.keys(state) as (keyof LocalStoreState)[]) {
+      if (cleanSql.includes(`from ${key}`) || cleanSql.includes(`from "${key}"`)) {
+        const collection = state[key] as any[];
+        // Basic filtering by institution_id if present
+        if (params.length > 0 && typeof params[0] === 'string') {
+          const filtered = collection.filter(item => !item.institution_id || item.institution_id === params[0]);
+          return filtered as any;
+        }
+        return collection as any;
+      }
+    }
+
+    return [] as T[];
+  }
+
+  public async withTransaction<T>(callback: (client: PoolClient | DatabaseAdapter) => Promise<T>): Promise<T> {
+    if (this.engine === 'PostgreSQL' && this.pgPool) {
+      const client = await this.pgPool.connect();
+      try {
+        await client.query('BEGIN');
+        const res = await callback(client);
+        await client.query('COMMIT');
+        return res;
+      } catch (e) {
+        await client.query('ROLLBACK');
+        throw e;
+      } finally {
+        client.release();
+      }
+    }
+
+    // Local transactions are synchronous in-memory
+    const snapshot = JSON.stringify(this.localState);
+    try {
+      const res = await callback(this);
+      this.saveLocalState();
+      return res;
+    } catch (e) {
+      if (snapshot) {
+        this.localState = JSON.parse(snapshot);
+      }
+      throw e;
+    }
+  }
+
+  public async checkHealth(): Promise<DbHealthResult> {
+    const start = Date.now();
+    try {
+      if (this.engine === 'PostgreSQL' && this.pgPool) {
+        await this.pgPool.query('SELECT 1 AS healthcheck');
+        return {
+          status: 'healthy',
+          engine: 'PostgreSQL',
+          latencyMs: Date.now() - start,
+          connectionCount: this.pgPool.totalCount
+        };
+      }
+
+      // Local engine
+      this.loadLocalState();
+      const requirePostgres = Boolean(process.env.VERCEL) || (process.env.NODE_ENV === 'production' && process.env.ALLOW_LOCAL_FALLBACK !== 'true');
+      return {
+        status: requirePostgres ? 'degraded' : 'healthy',
+        engine: 'LocalPersistence',
+        latencyMs: Date.now() - start,
+        connectionCount: 1,
+        ...(requirePostgres ? { error: 'DATABASE_URL not configured — authoritative PostgreSQL required in production' } : {})
+      };
+    } catch (err: any) {
+      return {
+        status: 'offline',
+        engine: this.engine,
+        latencyMs: Date.now() - start,
+        error: err.message
+      };
+    }
+  }
+}
+
+export const db = new DatabaseAdapter();

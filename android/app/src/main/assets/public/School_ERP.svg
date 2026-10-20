@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="schoolBg" cx="50%" cy="40%" r="65%">
+      <stop offset="0%" stop-color="#0f2b5c" />
+      <stop offset="60%" stop-color="#071738" />
+      <stop offset="100%" stop-color="#030a1c" />
+    </radialGradient>
+    
+    <linearGradient id="borderGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="50%" stop-color="#0284c7" />
+      <stop offset="100%" stop-color="#0369a1" />
+    </linearGradient>
+
+    <linearGradient id="capGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7dd3fc" />
+      <stop offset="50%" stop-color="#0284c7" />
+      <stop offset="100%" stop-color="#034975" />
+    </linearGradient>
+
+    <linearGradient id="goldMark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fef08a" />
+      <stop offset="40%" stop-color="#f59e0b" />
+      <stop offset="100%" stop-color="#d97706" />
+    </linearGradient>
+
+    <linearGradient id="bookPage" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#e0f2fe" />
+      <stop offset="50%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#bae6fd" />
+    </linearGradient>
+
+    <filter id="softGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="6" result="blur" />
+      <feComposite in="SourceGraphic" in2="blur" operator="over" />
+    </filter>
+  </defs>
+
+  <!-- Base Rounded Container -->
+  <rect x="20" y="20" width="472" height="472" rx="96" fill="url(#schoolBg)" />
+  <rect x="20" y="20" width="472" height="472" rx="96" fill="none" stroke="url(#borderGrad)" stroke-width="8" filter="url(#softGlow)" opacity="0.9" />
+
+  <!-- Graduation Cap -->
+  <g transform="translate(0, -10)">
+    <!-- Cap Diamond -->
+    <polygon points="256,90 390,154 256,214 122,154" fill="url(#capGrad)" stroke="#7dd3fc" stroke-width="2.5" />
+    <polygon points="256,90 390,154 390,162 256,222 122,162 122,154" fill="#034975" opacity="0.8" />
+    
+    <!-- Skull Cap Base -->
+    <path d="M 184,180 Q 256,216 328,180 L 328,212 Q 256,248 184,212 Z" fill="#075985" stroke="#38bdf8" stroke-width="2" />
+    
+    <!-- Button & Tassel -->
+    <ellipse cx="256" cy="152" rx="8" ry="5" fill="#fef08a" stroke="#d97706" stroke-width="1.5" />
+    <path d="M 256,152 Q 330,164 366,204 Q 370,224 372,246" fill="none" stroke="#f59e0b" stroke-width="3.5" stroke-linecap="round" />
+    <circle cx="372" cy="246" r="4.5" fill="#fef08a" />
+    <polygon points="368,250 364,276 380,276 376,250" fill="url(#goldMark)" />
+  </g>
+
+  <!-- Open Book -->
+  <g transform="translate(0, -5)">
+    <path d="M 120,270 Q 188,240 256,258 Q 324,240 392,270 L 384,302 Q 320,272 256,290 Q 192,272 128,302 Z" fill="#024e7a" stroke="#0369a1" stroke-width="2" />
+    <!-- Left Page -->
+    <path d="M 130,272 Q 190,244 254,260 L 254,286 Q 190,270 130,298 Z" fill="url(#bookPage)" stroke="#7dd3fc" stroke-width="2" />
+    <!-- Right Page -->
+    <path d="M 258,260 Q 322,244 382,272 L 382,298 Q 322,270 258,286 Z" fill="url(#bookPage)" stroke="#7dd3fc" stroke-width="2" />
+  </g>
+
+  <!-- Brand Typography -->
+  <text x="256" y="364" text-anchor="middle" font-family="'Outfit', sans-serif" font-size="32" font-weight="900" letter-spacing="4" fill="#ffffff">TEQVERSE</text>
+  <text x="256" y="408" text-anchor="middle" font-family="'Outfit', sans-serif" font-size="24" font-weight="800" letter-spacing="3" fill="#38bdf8">SCHOOL ERP</text>
+  <text x="256" y="440" text-anchor="middle" font-family="'Plus Jakarta Sans', sans-serif" font-size="13" font-weight="600" letter-spacing="2" fill="#94a3b8">TECHNOLOGY BEYOND BOUNDARIES</text>
+</svg>

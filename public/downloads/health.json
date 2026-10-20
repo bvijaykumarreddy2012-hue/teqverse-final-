@@ -1,0 +1,34 @@
+{
+  "status": "online",
+  "service": "TEQVERSE Release Artifacts & Downloads API",
+  "version": "1.0.0",
+  "androidApkAvailable": true,
+  "windowsSetupAvailable": true,
+  "windowsZipAvailable": true,
+  "downloadUrl": "/downloads/teqverse-school-erp-release.apk",
+  "androidApk": {
+    "available": true,
+    "filename": "teqverse-school-erp-release.apk",
+    "version": "1.0.0",
+    "sizeBytes": 3620818,
+    "sizeMb": "3.45 MB",
+    "downloadUrl": "/downloads/teqverse-school-erp-release.apk",
+    "sha256": "8770af378432d6826b5c42abc8b14162d891ce5c077433b22908d2d2469b0f8d"
+  },
+  "windowsPackage": {
+    "available": true,
+    "filename": "TEQVERSE_School_ERP_Setup.exe",
+    "sizeBytes": 2787620,
+    "sizeMb": "2.66 MB",
+    "downloadUrl": "/downloads/TEQVERSE_School_ERP_Setup.exe",
+    "sha256": "0ce0a9d29a281d4193db97701e4438d4296e99605e5b97393d470a4431d1d045"
+  },
+  "windowsZipPackage": {
+    "available": true,
+    "filename": "TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip",
+    "sizeBytes": 5365508,
+    "sizeMb": "5.12 MB",
+    "downloadUrl": "/downloads/TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip",
+    "sha256": "3938f6741db11d35b4dee98fae5dd16ceb2251ff7b1e103b287c230d9d99ef6d"
+  }
+}

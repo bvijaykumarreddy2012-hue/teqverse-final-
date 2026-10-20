@@ -1,0 +1,210 @@
+import express, { Request, Response } from 'express';
+import http from 'http';
+import path from 'path';
+import fs from 'fs';
+import dotenv from 'dotenv';
+import { db } from './db/connection';
+import authRoutes from './routes/authRoutes';
+import syncRoutes from './routes/syncRoutes';
+import erpRoutes from './routes/erpRoutes';
+import identityRoutes from './routes/identityRoutes';
+import downloadRoutes from './routes/downloadRoutes';
+import vpnRoutes from './routes/vpnRoutes';
+import whatsappRoutes from './routes/whatsappRoutes';
+import { runMigrations } from './db/migrate';
+
+dotenv.config();
+
+const app = express();
+const httpServer = http.createServer(app);
+
+const getPort = (): number => {
+  const portArgIdx = process.argv.indexOf('--port');
+  if (portArgIdx !== -1 && process.argv[portArgIdx + 1]) {
+    const val = Number(process.argv[portArgIdx + 1]);
+    if (!isNaN(val) && val > 0) return val;
+  }
+  const envPort = Number(process.env.PORT);
+  if (envPort && envPort !== 8080) {
+    return envPort;
+  }
+  return 3000;
+};
+
+const PORT = getPort();
+const isProduction =
+  process.env.NODE_ENV === 'production' && process.env.FORCE_DEV !== 'true';
+
+// Body Parser with generous limit for biometric templates & bulk batches
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+
+// Explicit Trusted-Origin Allowlist for Credentialed CORS
+const DEFAULT_TRUSTED_ORIGINS = [
+  'https://school-management-software-bice.vercel.app',
+  'https://teqverse.in',
+  'https://www.teqverse.in',
+  'http://localhost:3000',
+  'http://localhost:5173',
+  'http://127.0.0.1:3000',
+  'capacitor://localhost',
+  'http://localhost',
+  'https://localhost'
+];
+
+function isTrustedOrigin(origin: string | undefined): boolean {
+  if (!origin) return false;
+  const envOrigins = (process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map(o => o.trim())
+    .filter(Boolean);
+  const allowlist = new Set([...DEFAULT_TRUSTED_ORIGINS, ...envOrigins]);
+  return allowlist.has(origin);
+}
+
+// CORS & Security Headers
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  res.setHeader('Vary', 'Origin');
+
+  if (origin) {
+    if (isTrustedOrigin(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+    } else if (req.method === 'OPTIONS') {
+      res.status(403).json({ error: 'CORS Origin Not Allowed', code: 'CORS_ORIGIN_FORBIDDEN' });
+      return;
+    }
+  }
+
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept, Origin, X-Institution-Id');
+  res.setHeader('Access-Control-Max-Age', '86400');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-XSS-Protection', '1; mode=block');
+
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+
+  next();
+});
+
+// ==========================================
+// 1. HEALTHCHECK ENDPOINT
+// ==========================================
+app.get('/api/health', async (req: Request, res: Response) => {
+  const dbHealth = await db.checkHealth();
+  const uptimeSeconds = Math.floor(process.uptime());
+
+  res.json({
+    status: dbHealth.status === 'healthy' ? 'healthy' : 'degraded',
+    product: 'TEQVERSE School Management ERP — Authoritative Cloud API',
+    version: '1.0.0',
+    environment: process.env.NODE_ENV || 'development',
+    serverUptimeSeconds: uptimeSeconds,
+    timestamp: new Date().toISOString(),
+    database: dbHealth,
+    capabilities: [
+      'MultiTenantIsolation',
+      'IdempotentSyncEngine',
+      'ImmutableFinancialLedger',
+      'BiometricUsbHardware',
+      'RbacSecurityEnforcement',
+      'PrivateApkDistribution'
+    ]
+  });
+});
+
+// ==========================================
+// 2. MOUNT API ROUTERS
+// ==========================================
+app.use('/api/auth', authRoutes);
+app.use('/api/v1/auth', authRoutes);
+app.use('/api/v1/identity', identityRoutes);
+app.use('/api/v1/sync', syncRoutes);
+app.use('/api/v1/vpn', vpnRoutes);
+app.use('/api/v1/whatsapp', whatsappRoutes);
+app.use('/api/whatsapp', whatsappRoutes);
+app.use('/api/v1', erpRoutes);
+app.use('/api/downloads', downloadRoutes);
+
+// ==========================================
+// 3. FULL-STACK FRONTEND MOUNTING
+// ==========================================
+async function startServer() {
+  try {
+    if (db.engine === 'PostgreSQL') {
+      await runMigrations(false);
+    }
+  } catch (err: any) {
+    console.warn('[Startup Migration Warning]:', err.message);
+  }
+
+  if (!isProduction) {
+    // Development mode: Mount Vite middleware attached to HTTP server for HMR
+    const { createServer: createViteServer } = await import('vite');
+    const hmrEnabled = process.env.DISABLE_HMR !== 'true' && !process.env.K_SERVICE;
+    const vite = await createViteServer({
+      server: {
+        middlewareMode: true,
+        hmr: hmrEnabled ? { server: httpServer } : false
+      },
+      appType: 'spa'
+    });
+    app.use(vite.middlewares);
+    app.use('*', async (req: Request, res: Response, next: express.NextFunction) => {
+      const url = req.originalUrl;
+      if (url.startsWith('/api')) {
+        return next();
+      }
+      try {
+        const indexPath = path.resolve(process.cwd(), 'index.html');
+        let template = fs.readFileSync(indexPath, 'utf-8');
+        template = await vite.transformIndexHtml(url, template);
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(template);
+      } catch (e: any) {
+        vite.ssrFixStacktrace(e);
+        next(e);
+      }
+    });
+    console.log(`[Server] Vite middleware mounted (HMR: ${hmrEnabled ? 'Enabled' : 'Disabled for cloud proxy compatibility'})`);
+  } else {
+    // Production mode: Serve pre-built static bundle
+    const distPath = path.join(process.cwd(), 'dist');
+    if (fs.existsSync(distPath)) {
+      app.use(express.static(distPath));
+      app.get('*', (req: Request, res: Response) => {
+        res.sendFile(path.join(distPath, 'index.html'));
+      });
+      console.log('[Server] Serving production static assets from /dist');
+    } else {
+      app.get('*', (req: Request, res: Response) => {
+        res.status(503).send('Production build not found. Run `npm run build` first.');
+      });
+    }
+  }
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
+    console.log('================================================================');
+    console.log('  TEQVERSE School Management ERP — Authoritative Backend Service');
+    console.log(`  Access URL:  http://localhost:${PORT}`);
+    console.log(`  Healthcheck: http://localhost:${PORT}/api/health`);
+    console.log(`  Database:    ${db.engine}`);
+    console.log(`  Environment: ${process.env.NODE_ENV || 'development'}`);
+    console.log('================================================================');
+  });
+}
+
+if (!process.env.VERCEL && !process.env.VERCEL_ENV && !process.env.AWS_LAMBDA_FUNCTION_NAME) {
+  startServer().catch(err => {
+    console.error('[Server Fatal Error]:', err);
+    process.exit(1);
+  });
+}
+
+export { app };
+export default app;

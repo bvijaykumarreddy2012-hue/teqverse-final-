@@ -1,0 +1,6 @@
+{
+  "name": "TEQVERSE School Management ERP",
+  "description": "Standalone enterprise school management ERP with offline desktop support, attendance, fees, exams, ID card generator, hall tickets, and licensing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

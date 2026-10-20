@@ -1,0 +1,162 @@
+================================================================================
+TEQVERSE SCHOOL MANAGEMENT ERP
+COMMERCIAL ENTERPRISE EDITION v1.0
+END USER LICENSE AGREEMENT (EULA) & TERMS OF SERVICE
+================================================================================
+
+IMPORTANT — READ CAREFULLY BEFORE INSTALLING, COPYING, OR USING THIS SOFTWARE:
+
+This End User License Agreement ("Agreement" or "EULA") is a legally binding
+contract between the licensee institution ("Institution", "Customer", or "You")
+and TEQVERSE Technologies ("TEQVERSE", "Licensor", "We", or "Us"), the sole author
+and intellectual property owner of the TEQVERSE School Management ERP software
+application, desktop executable binaries, database engines, documentation, and
+associated digital assets (collectively, the "Software").
+
+BY INSTALLING, ACCESSING, LAUNCHING, OR OTHERWISE USING THE SOFTWARE, YOU AGREE
+TO BE BOUND BY ALL TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE,
+DO NOT INSTALL, COPY, OR USE THE SOFTWARE, AND PROMPTLY DELETE ALL INSTALLATION FILES.
+
+--------------------------------------------------------------------------------
+1. OWNERSHIP & INTELLECTUAL PROPERTY
+--------------------------------------------------------------------------------
+1.1 The Software is licensed, NOT sold. All copyrights, trade secrets, patents,
+    trademarks, service marks, brand assets (including the TEQVERSE name, logo,
+    tagline "Technology Beyond Boundaries", and official portal https://teqverse.in),
+    source code, compiled binaries, icons, documentation, and database schemas remain
+    the exclusive property of TEQVERSE Technologies.
+1.2 Copyright © 2026 TEQVERSE. All rights reserved worldwide.
+1.3 No title or ownership in the Software is transferred to the Institution. Any
+    rights not expressly granted herein are reserved exclusively by TEQVERSE.
+
+--------------------------------------------------------------------------------
+2. LICENSE GRANT & TIERS
+--------------------------------------------------------------------------------
+2.1 Commercial License: Subject to payment of applicable license fees and
+    activation of a valid signed cryptographic license certificate issued by
+    TEQVERSE, Licensor grants You a non-exclusive, non-transferable, revocable
+    license to install and operate the Software solely for internal administrative
+    and academic management of the designated educational institution.
+2.2 Plan Quotas & Limits:
+    - BASIC PLAN: Up to 300 active scholars, 3 administrator user accounts.
+    - PROFESSIONAL PLAN: Up to 750 active scholars, 10 administrator user accounts.
+    - PREMIUM PLAN: Up to 1,500 active scholars, 25 administrator user accounts.
+    - ENTERPRISE PLAN: 1,500+ active scholars, unlimited users, multi-campus support.
+    Scholars marked with inactive statuses (Alumni, TC Issued, Transferred,
+    Discontinued) are strictly excluded from plan quota counts.
+2.3 Seven (7) Day Evaluation License:
+    A non-commercial, fully featured 7-calendar-day trial is granted upon initial
+    installation to evaluate the Software. Upon expiration of the 7-day period,
+    full commercial activation with a signed TEQVERSE license key is required to
+    maintain access to protected operational modules.
+
+--------------------------------------------------------------------------------
+3. MACHINE BINDING & ACTIVATION
+--------------------------------------------------------------------------------
+3.1 Each license is cryptographically bound to the approved primary computer,
+    server, or virtual machine identified by its hardware signature (Machine ID).
+3.2 The customer may not operate the same license key concurrently across
+    unauthorized physical devices without purchasing multi-device / multi-campus
+    licenses.
+3.3 Legitimate hardware maintenance, motherboard replacement, or operating
+    system reinstallation can be re-authorized via official TEQVERSE technical
+    support (support@teqverse.in / https://teqverse.in).
+
+--------------------------------------------------------------------------------
+4. PROHIBITED USES & RESTRICTIONS
+--------------------------------------------------------------------------------
+You shall NOT, and shall not permit any employee, contractor, or third party to:
+a) Decompile, disassemble, reverse engineer, decrypt, or attempt to derive the
+   source code of the Software or any part thereof;
+b) Bypass, disable, modify, or circumvent any licensing mechanism, cryptographic
+   signature verification, evaluation timer, or machine-binding controls;
+c) Rent, lease, lend, sublicense, resell, redistribute, host for commercial
+   bureau usage, or assign the Software to any third party;
+d) Remove, obscure, or alter any copyright notices, serial numbers, proprietary
+   legends, or TEQVERSE trademarks appearing in the Software;
+e) Modify, tamper with, or inject malicious payloads into executable binaries,
+   runtime libraries, or database stores.
+
+--------------------------------------------------------------------------------
+5. DATA OWNERSHIP & BACKUP RESPONSIBILITY
+--------------------------------------------------------------------------------
+5.1 Customer Data Ownership: The Institution retains 100% full, exclusive ownership
+    of all institutional records, student rolls, parent contacts, financial data,
+    fee receipts, staff salaries, exam results, and biometric attendance logs entered
+    into the Software.
+5.2 Data Privacy: TEQVERSE does not collect, transmit, or monetize student or
+    parent personal information. All customer records are stored locally and
+    privately on the Institution's designated computer or local network.
+5.3 Backup Responsibility: THE INSTITUTION IS SOLELY RESPONSIBLE FOR MAINTAINING
+    REGULAR OFFLINE AND CLOUD BACKUPS OF ITS DATABASE. TEQVERSE SHALL NOT BE
+    LIABLE FOR ANY LOSS OF DATA CAUSED BY HARDWARE FAILURE, POWER OUTAGES,
+    OPERATING SYSTEM CORRUPTION, MALWARE, OR OPERATOR ERROR.
+
+--------------------------------------------------------------------------------
+6. TAMPER PROTECTION & DATA SAFETY GUARANTEE
+--------------------------------------------------------------------------------
+6.1 Non-Destructive Integrity Policy: TEQVERSE guarantees that the Software
+    will NEVER automatically delete or purge customer databases, student rosters,
+    or financial logs as a result of license expiry or integrity protection events.
+6.2 If unauthorized tampering, file modification, or binary alteration is detected,
+    the Software will fail safely by entering a protected state, recording a security
+    audit event, preserving all database tables intact, and prompting for authorized
+    TEQVERSE technical recovery.
+
+--------------------------------------------------------------------------------
+7. UPDATES & SUPPORT
+--------------------------------------------------------------------------------
+7.1 Maintenance & Updates: TEQVERSE may issue software updates, patches, and feature
+    improvements. All updates are cryptographically verified for authenticity prior
+    to application.
+7.2 Technical Support: Standard commercial support is provided via official channels:
+    - Official Website: https://teqverse.in
+    - Support Email:    support@teqverse.in / sales@teqverse.in
+    - Helpdesk:         https://teqverse.in/support
+
+--------------------------------------------------------------------------------
+8. DISCLAIMER OF WARRANTIES
+--------------------------------------------------------------------------------
+EXCEPT AS EXPRESSLY PROVIDED HEREIN, THE SOFTWARE IS PROVIDED "AS IS" AND "AS
+AVAILABLE", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE,
+TITLE, AND NON-INFRINGEMENT. TEQVERSE DOES NOT WARRANT THAT THE SOFTWARE WILL
+BE COMPLETELY UNINTERRUPTED OR ERROR-FREE, OR THAT ALL DEFECTS CAN BE CORRECTED.
+THE INSTITUTION ASSUMES FULL RESPONSIBILITY FOR ENSURING COMPLIANCE WITH LOCAL
+BOARD REGULATIONS, TAX LAWS, AND EDUCATIONAL REQUIREMENTS.
+
+--------------------------------------------------------------------------------
+9. LIMITATION OF LIABILITY
+--------------------------------------------------------------------------------
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL TEQVERSE
+TECHNOLOGIES, ITS DIRECTORS, EMPLOYEES, OR AGENTS BE LIABLE FOR ANY INCIDENTAL,
+INDIRECT, SPECIAL, PUNITIVE, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING
+LOSS OF PROFITS, LOSS OF REVENUE, BUSINESS INTERRUPTION, OR LOSS OF INFORMATION)
+ARISING OUT OF THE USE OR INABILITY TO USE THE SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGES. IN ALL CASES, TEQVERSE'S AGGREGATE LIABILITY UNDER
+THIS AGREEMENT SHALL BE STRICTLY LIMITED TO THE ACTUAL LICENSE FEES PAID BY THE
+INSTITUTION FOR THE SOFTWARE DURING THE PRECEDING TWELVE (12) MONTHS.
+
+--------------------------------------------------------------------------------
+10. GOVERNING LAW & DISPUTE RESOLUTION
+--------------------------------------------------------------------------------
+10.1 This Agreement shall be governed by and construed in accordance with the
+     laws of the Republic of India.
+10.2 Any dispute, controversy, or claim arising out of or relating to this
+     contract shall be subject to the exclusive jurisdiction of the courts of
+     competent jurisdiction located in Bengaluru, Karnataka, India.
+
+--------------------------------------------------------------------------------
+11. ENTIRE AGREEMENT & SEVERABILITY
+--------------------------------------------------------------------------------
+This EULA constitutes the entire agreement between the Institution and TEQVERSE
+Technologies with respect to the Software. If any provision is deemed invalid or
+unenforceable by a court of competent jurisdiction, the remaining provisions
+shall remain in full force and effect.
+
+================================================================================
+TEQVERSE Technologies
+Technology Beyond Boundaries
+Official Portal: https://teqverse.in
+Direct Support:  support@teqverse.in
+================================================================================

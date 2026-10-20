@@ -1,0 +1,32 @@
+{
+  "appName": "TEQVERSE School Management ERP",
+  "appId": "in.teqverse.erp",
+  "versionName": "1.0.0",
+  "versionCode": 100,
+  "releaseDate": "2026-10-19",
+  "downloadUrl": "/downloads/teqverse-school-erp-release.apk",
+  "fileSizeBytes": 3444690,
+  "fileSizeMb": "3.29 MB",
+  "minSdkVersion": 23,
+  "minAndroidVersion": "6.0 (Marshmallow)+",
+  "targetSdkVersion": 34,
+  "sha256Checksum": "0c19f81a3ac83f612abf8eeae570c2046f7d98a8d5be867b7d4ea0542b80614c",
+  "signingKeyType": "Android SDK apksigner RSA-2048 (v1 JAR + v2 + v3 Signed)",
+  "windowsSetupUrl": "/downloads/TEQVERSE_School_ERP_Setup.exe",
+  "windowsSetupSizeBytes": 2629979,
+  "windowsSetupSizeMb": "2.51 MB",
+  "windowsSetupSha256": "2eb0b35a0e81f849bd76eac428769a8462bca44faca36a33b6b882e48cd8c6e8",
+  "windowsZipUrl": "/downloads/TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip",
+  "windowsZipSizeBytes": 5145237,
+  "windowsZipSizeMb": "4.91 MB",
+  "windowsZipSha256": "f42b51a95ca2043fba931707a30e5a99b9843e15ab9802dbca43e41dbd67b193",
+  "publisher": "TEQVERSE Technologies (teqverse.in)",
+  "releaseNotes": [
+    "Full synchronization with TEQVERSE ERP Cloud v1.0.0",
+    "Native Android SDK APK compiled with aapt, javac, dx, zipalign, and apksigner",
+    "Native Windows x64 NSIS Setup Installer and MinGW-w64 launcher",
+    "Idempotent offline outbox queue and duplicate transaction protection"
+  ],
+  "entitlementRequirement": "Requires active Premium or Enterprise school subscription on account login.",
+  "rollbackSupported": true
+}

@@ -1,0 +1,177 @@
+import { apiClient, ApiResponse } from './apiClient';
+import {
+  AppUser,
+  IdentityPolicy,
+  UserAuditEvent,
+  BulkProvisionRow,
+  BulkProvisionResult,
+  RoleModulePermission
+} from '../types';
+
+export interface CreateUserPayload {
+  fullName: string;
+  role: string;
+  email?: string;
+  phone?: string;
+  customUsername?: string;
+  designation?: string;
+  linkedEntityType?: 'Student' | 'Teacher' | 'Staff' | 'Parent' | 'None';
+  linkedEntityId?: string;
+  linkedStudentIds?: string[];
+  permissions?: RoleModulePermission[];
+  requireActivation?: boolean;
+}
+
+class IdentityService {
+  /**
+   * Fetch all users in the institution with optional filtering
+   */
+  public async getUsers(params: { role?: string; status?: string; search?: string } = {}): Promise<AppUser[]> {
+    const searchParams = new URLSearchParams();
+    if (params.role) searchParams.set('role', params.role);
+    if (params.status) searchParams.set('status', params.status);
+    if (params.search) searchParams.set('search', params.search);
+
+    const query = searchParams.toString();
+    const endpoint = `/api/v1/identity/users${query ? `?${query}` : ''}`;
+    const res = await apiClient.get<{ total: number; users: AppUser[] }>(endpoint);
+
+    if (res.data?.users) {
+      return res.data.users;
+    }
+    return [];
+  }
+
+  /**
+   * Create an individual user with auto-generated or custom username
+   */
+  public async createUser(payload: CreateUserPayload): Promise<ApiResponse<{ success: boolean; user: AppUser; message: string }>> {
+    return apiClient.post('/api/v1/identity/users', payload);
+  }
+
+  /**
+   * Preview bulk provisioning from CSV or Excel data with duplicate detection
+   */
+  public async previewBulk(rows: Partial<BulkProvisionRow>[]): Promise<ApiResponse<{
+    totalRows: number;
+    validCount: number;
+    duplicateCount: number;
+    invalidCount: number;
+    preview: BulkProvisionRow[];
+  }>> {
+    return apiClient.post('/api/v1/identity/users/bulk-preview', { rows });
+  }
+
+  /**
+   * Commit bulk account provisioning atomically
+   */
+  public async commitBulk(
+    rows: Partial<BulkProvisionRow>[],
+    createParentAccounts = false
+  ): Promise<ApiResponse<BulkProvisionResult>> {
+    return apiClient.post('/api/v1/identity/users/bulk-commit', {
+      rows,
+      createParentAccounts
+    });
+  }
+
+  /**
+   * Update account status (Active, Suspended, Deactivated)
+   */
+  public async updateStatus(
+    userId: string,
+    status: 'Active' | 'Suspended' | 'Deactivated',
+    reason?: string
+  ): Promise<ApiResponse<{ success: boolean; message: string }>> {
+    return apiClient.put(`/api/v1/identity/users/${encodeURIComponent(userId)}/status`, {
+      status,
+      reason
+    });
+  }
+
+  /**
+   * Update user role and permissions
+   */
+  public async updateRole(
+    userId: string,
+    payload: {
+      role: string;
+      roleId?: string;
+      permissions?: RoleModulePermission[];
+      designation?: string;
+    }
+  ): Promise<ApiResponse<{ success: boolean; message: string }>> {
+    return apiClient.put(`/api/v1/identity/users/${encodeURIComponent(userId)}/role`, payload);
+  }
+
+  /**
+   * Admin-triggered password reset (returns secure activation/reset token)
+   */
+  public async resetUserPassword(
+    userId: string
+  ): Promise<ApiResponse<{ success: boolean; message: string; resetToken: string; expiresAt: string }>> {
+    return apiClient.post(`/api/v1/identity/users/${encodeURIComponent(userId)}/reset-password`);
+  }
+
+  /**
+   * Fetch institution identity policy
+   */
+  public async getPolicy(): Promise<IdentityPolicy | null> {
+    const res = await apiClient.get<{ policy: IdentityPolicy }>('/api/v1/identity/policy');
+    return res.data?.policy || null;
+  }
+
+  /**
+   * Update institution identity policy
+   */
+  public async updatePolicy(policy: Partial<IdentityPolicy>): Promise<ApiResponse<{ success: boolean; policy: IdentityPolicy }>> {
+    return apiClient.put('/api/v1/identity/policy', policy);
+  }
+
+  /**
+   * Fetch security and identity audit logs
+   */
+  public async getAuditLogs(params: { userId?: string; eventType?: string } = {}): Promise<UserAuditEvent[]> {
+    const searchParams = new URLSearchParams();
+    if (params.userId) searchParams.set('userId', params.userId);
+    if (params.eventType) searchParams.set('eventType', params.eventType);
+
+    const query = searchParams.toString();
+    const endpoint = `/api/v1/identity/audit-logs${query ? `?${query}` : ''}`;
+    const res = await apiClient.get<{ total: number; logs: UserAuditEvent[] }>(endpoint);
+
+    return res.data?.logs || [];
+  }
+
+  /**
+   * User Account Activation (forced password change with one-time token)
+   */
+  public async activateAccount(payload: {
+    token: string;
+    newPassword: string;
+    securityPhrases?: any;
+    phone?: string;
+  }): Promise<ApiResponse<{ success: boolean; message: string; token: string; user: any }>> {
+    const res = await apiClient.post('/api/auth/activate', payload);
+    if (res.data?.token) {
+      apiClient.setToken(res.data.token);
+    }
+    return res;
+  }
+
+  /**
+   * User Self Password Reset Request
+   */
+  public async requestPasswordReset(usernameOrEmail: string): Promise<ApiResponse<{ success: boolean; message: string; resetToken?: string }>> {
+    return apiClient.post('/api/auth/reset-password/request', { usernameOrEmail });
+  }
+
+  /**
+   * Confirm password reset with token
+   */
+  public async confirmPasswordReset(resetToken: string, newPassword: string): Promise<ApiResponse<{ success: boolean; message: string }>> {
+    return apiClient.post('/api/auth/reset-password/confirm', { resetToken, newPassword });
+  }
+}
+
+export const identityService = new IdentityService();

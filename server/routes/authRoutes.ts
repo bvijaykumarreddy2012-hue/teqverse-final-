@@ -1,0 +1,649 @@
+import { Router, Request, Response } from 'express';
+import crypto from 'crypto';
+import { db } from '../db/connection';
+import {
+  hashPassword,
+  verifyPassword,
+  generateToken,
+  authenticateToken,
+  AuthenticatedRequest
+} from '../middleware/auth';
+import { rateLimiter } from '../middleware/rateLimiter';
+
+const router = Router();
+
+// Rate limit login endpoint: 10 attempts per minute per IP
+const loginLimiter = rateLimiter({
+  windowMs: 60 * 1000,
+  maxHits: 10,
+  message: 'Too many authentication attempts. Please wait 1 minute before trying again.'
+});
+
+// Seed default institution & admin if database is blank
+async function ensureDefaultInstitutionAndAdmin() {
+  const state = db.getLocalState();
+  const instId = 'inst-teqverse-main';
+  const { salt, hash } = hashPassword('Admin@1234');
+
+  if (state.institutions.length === 0) {
+    state.institutions.push({
+      id: instId,
+      code: 'TEQVERSE-01',
+      name: 'TEQVERSE International Academy',
+      affiliation_no: '1130492/2026',
+      board: 'CBSE',
+      academic_year: '2025-2026',
+      email: 'admin@teqverse.in',
+      phone: '+91 98765 43210',
+      address: '100 Innovation Campus, Tech Boulevard',
+      city: 'Hyderabad',
+      state: 'Telangana',
+      country: 'India',
+      logo_url: '/logo.png',
+      primary_color: '#0ea5e9',
+      created_at: new Date().toISOString()
+    });
+
+    state.users.push({
+      id: 'usr-root-admin',
+      institution_id: instId,
+      username: 'admin',
+      email: 'admin@teqverse.in',
+      password_hash: hash,
+      password_salt: salt,
+      full_name: 'Principal Dr. Rajesh Sharma',
+      role: 'Super Admin',
+      phone: '+91 98765 43210',
+      designation: 'Managing Director & Head of Institution',
+      status: 'Active',
+      is_locked: false,
+      failed_attempts: 0,
+      created_at: new Date().toISOString()
+    });
+
+    db.saveLocalState();
+  }
+
+  // Also guarantee seed in PostgreSQL
+  if (db.engine === 'PostgreSQL') {
+    try {
+      await db.query(`
+        INSERT INTO institutions (id, code, name, affiliation_no, board, academic_year, email, phone, address, city, state, country, logo_url, primary_color)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+        ON CONFLICT (id) DO NOTHING
+      `, [instId, 'TEQVERSE-01', 'TEQVERSE International Academy', '1130492/2026', 'CBSE', '2025-2026', 'admin@teqverse.in', '+91 98765 43210', '100 Innovation Campus, Tech Boulevard', 'Hyderabad', 'Telangana', 'India', '/logo.png', '#0ea5e9']);
+
+      await db.query(`
+        INSERT INTO users (id, institution_id, username, email, password_hash, password_salt, full_name, role, phone, designation, status, is_locked, failed_attempts)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+        ON CONFLICT (id) DO NOTHING
+      `, ['usr-root-admin', instId, 'admin', 'admin@teqverse.in', hash, salt, 'Principal Dr. Rajesh Sharma', 'Super Admin', '+91 98765 43210', 'Managing Director & Head of Institution', 'Active', false, 0]);
+
+      await db.query(`
+        INSERT INTO identity_policies (institution_id, student_prefix, teacher_prefix, staff_prefix, parent_prefix, username_format, sequence_padding, auto_provision_students, auto_provision_teachers, auto_provision_staff, auto_provision_parents, require_activation, activation_token_expiry_hours, password_min_length)
+        VALUES ($1, 'STU', 'TCH', 'STF', 'PAR', '{PREFIX}-{YEAR}-{SEQUENCE}', 4, TRUE, TRUE, TRUE, FALSE, TRUE, 48, 8)
+        ON CONFLICT (institution_id) DO NOTHING
+      `, [instId]);
+    } catch (pgSeedErr: any) {
+      console.warn('[DB Seed Warning]:', pgSeedErr.message);
+    }
+  }
+}
+
+ensureDefaultInstitutionAndAdmin().catch(console.error);
+
+// 1. LOGIN ENDPOINT
+router.post('/login', loginLimiter, async (req: Request, res: Response): Promise<void> => {
+  const { username, password, institutionCode } = req.body;
+
+  if (!username || !password) {
+    res.status(400).json({ error: 'Username and password are required', code: 'MISSING_CREDENTIALS' });
+    return;
+  }
+
+  try {
+    const state = db.getLocalState();
+    let targetUser: any = null;
+    let targetInstitution: any = null;
+
+    if (db.engine === 'PostgreSQL') {
+      try {
+        const rows = await db.query(
+          `SELECT u.*, i.name as institution_name, i.code as institution_code, i.academic_year
+           FROM users u
+           JOIN institutions i ON u.institution_id = i.id
+           WHERE (LOWER(u.username) = LOWER($1) OR LOWER(u.email) = LOWER($1))
+           LIMIT 1`,
+          [username.trim()]
+        );
+        if (rows.length > 0) {
+          targetUser = rows[0];
+          targetInstitution = {
+            id: targetUser.institution_id,
+            name: targetUser.institution_name,
+            code: targetUser.institution_code,
+            academic_year: targetUser.academic_year
+          };
+        }
+      } catch (pgErr: any) {
+        if (process.env.NODE_ENV === 'production' && process.env.ALLOW_LOCAL_FALLBACK !== 'true') {
+          res.status(503).json({ error: 'Authoritative database unavailable', code: 'DATABASE_UNAVAILABLE' });
+          return;
+        }
+        console.warn('[Auth PG Warning - falling back to local state]:', pgErr.message);
+      }
+    }
+
+    if (!targetUser && (db.engine !== 'PostgreSQL' || process.env.ALLOW_LOCAL_FALLBACK === 'true')) {
+      // Local fallback for standalone offline desktop
+      const lower = username.toLowerCase().trim();
+      targetUser = (state.users || []).find(
+        (u: any) => (u.username && u.username.toLowerCase() === lower) || (u.email && u.email.toLowerCase() === lower)
+      );
+      if (targetUser) {
+        targetInstitution = (state.institutions || []).find((i: any) => i.id === targetUser.institution_id) || state.institutions?.[0];
+      }
+    }
+
+    if (!targetUser) {
+      res.status(401).json({ error: 'Invalid username, email, or password', code: 'INVALID_CREDENTIALS' });
+      return;
+    }
+
+    // Check account status
+    if (targetUser.status === 'Pending Activation') {
+      res.status(403).json({
+        error: 'Your account is pending initial activation. Please complete account activation using your one-time activation token.',
+        code: 'ACCOUNT_PENDING_ACTIVATION',
+        userId: targetUser.id,
+        username: targetUser.username
+      });
+      return;
+    }
+
+    if (targetUser.status === 'Suspended') {
+      res.status(403).json({
+        error: 'This account has been suspended by School Administration. Access denied.',
+        code: 'ACCOUNT_SUSPENDED'
+      });
+      return;
+    }
+
+    if (targetUser.status === 'Deactivated' || targetUser.status === 'Inactive') {
+      res.status(403).json({
+        error: 'This account has been deactivated. Contact School Administration.',
+        code: 'ACCOUNT_DEACTIVATED'
+      });
+      return;
+    }
+
+    if (targetUser.is_locked) {
+      res.status(403).json({ error: 'Account is temporarily locked due to excessive failed attempts. Contact Super Admin.', code: 'ACCOUNT_LOCKED' });
+      return;
+    }
+
+    // Verify Password
+    const isValid = verifyPassword(password, targetUser.password_salt, targetUser.password_hash);
+    if (!isValid) {
+      targetUser.failed_attempts = (targetUser.failed_attempts || 0) + 1;
+      if (targetUser.failed_attempts >= 5) {
+        targetUser.is_locked = true;
+      }
+
+      const auditId = `aud-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+      const eventType = targetUser.is_locked ? 'LOCKED' : 'LOGIN_FAILED';
+
+      if (db.engine === 'PostgreSQL') {
+        try {
+          await db.query(
+            `UPDATE users SET failed_attempts = $1, is_locked = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3`,
+            [targetUser.failed_attempts, targetUser.is_locked, targetUser.id]
+          );
+          await db.query(
+            `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+            [
+              auditId,
+              targetUser.institution_id,
+              targetUser.id,
+              eventType,
+              targetUser.id,
+              targetUser.full_name,
+              targetUser.role,
+              JSON.stringify({ reason: 'Incorrect password', failedAttempts: targetUser.failed_attempts }),
+              req.ip || '127.0.0.1'
+            ]
+          );
+        } catch (pgLockErr: any) {
+          console.warn('[PostgreSQL Lockout Update Warning]:', pgLockErr.message);
+        }
+      }
+
+      // Sync local state mirror
+      const localUsr = (state.users || []).find((u: any) => u.id === targetUser.id);
+      if (localUsr) {
+        localUsr.failed_attempts = targetUser.failed_attempts;
+        localUsr.is_locked = targetUser.is_locked;
+      }
+      state.user_audit_events = state.user_audit_events || [];
+      state.user_audit_events.push({
+        id: auditId,
+        institution_id: targetUser.institution_id,
+        user_id: targetUser.id,
+        username: targetUser.username,
+        event_type: eventType,
+        actor_id: targetUser.id,
+        actor_name: targetUser.full_name,
+        actor_role: targetUser.role,
+        details: { reason: 'Incorrect password', failedAttempts: targetUser.failed_attempts },
+        ip_address: req.ip || '127.0.0.1',
+        timestamp: new Date().toISOString()
+      });
+      db.saveLocalState();
+
+      res.status(401).json({ error: 'Invalid username, email, or password', code: 'INVALID_CREDENTIALS' });
+      return;
+    }
+
+    // Transparently upgrade legacy PBKDF2 hash to scrypt on authenticated login
+    let upgradedSalt = targetUser.password_salt;
+    let upgradedHash = targetUser.password_hash;
+    if (typeof targetUser.password_hash === 'string' && !targetUser.password_hash.startsWith('scrypt$')) {
+      const upgraded = hashPassword(password);
+      upgradedSalt = upgraded.salt;
+      upgradedHash = upgraded.hash;
+      targetUser.password_salt = upgradedSalt;
+      targetUser.password_hash = upgradedHash;
+    }
+
+    // Reset failed attempts & issue session token
+    targetUser.failed_attempts = 0;
+    targetUser.last_login_at = new Date().toISOString();
+    const localUsr = (state.users || []).find((u: any) => u.id === targetUser.id);
+    if (localUsr) {
+      localUsr.failed_attempts = 0;
+      localUsr.is_locked = false;
+      localUsr.password_salt = upgradedSalt;
+      localUsr.password_hash = upgradedHash;
+      localUsr.last_login_at = targetUser.last_login_at;
+    }
+    db.saveLocalState();
+
+    const { token, sessionId, expiresAt } = generateToken({
+      id: targetUser.id,
+      institutionId: targetUser.institution_id,
+      username: targetUser.username,
+      email: targetUser.email || '',
+      fullName: targetUser.full_name,
+      role: targetUser.role
+    });
+
+    // Record session
+    state.user_sessions = state.user_sessions || [];
+    state.user_sessions.push({
+      id: sessionId,
+      user_id: targetUser.id,
+      institution_id: targetUser.institution_id,
+      token_hash: crypto.createHash('sha256').update(token).digest('hex'),
+      device_info: req.headers['user-agent'] || 'Client Workstation',
+      ip_address: req.ip || '127.0.0.1',
+      is_revoked: false,
+      expires_at: expiresAt.toISOString(),
+      created_at: new Date().toISOString()
+    });
+
+    // Audit log successful login
+    state.user_audit_events = state.user_audit_events || [];
+    state.user_audit_events.push({
+      id: `aud-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      institution_id: targetUser.institution_id,
+      user_id: targetUser.id,
+      username: targetUser.username,
+      event_type: 'LOGIN_SUCCESS',
+      actor_id: targetUser.id,
+      actor_name: targetUser.full_name,
+      actor_role: targetUser.role,
+      details: { platform: req.headers['user-agent'] || 'Web/Desktop/Android' },
+      ip_address: req.ip || '127.0.0.1',
+      timestamp: new Date().toISOString()
+    });
+
+    db.saveLocalState();
+
+    // Persist login state to PostgreSQL if available
+    if (db.engine === 'PostgreSQL') {
+      try {
+        await db.query(
+          `UPDATE users SET failed_attempts = 0, is_locked = FALSE, password_salt = $1, password_hash = $2, last_login_at = CURRENT_TIMESTAMP WHERE id = $3`,
+          [upgradedSalt, upgradedHash, targetUser.id]
+        );
+        await db.query(`
+          INSERT INTO user_sessions (id, user_id, institution_id, token_hash, device_info, ip_address, is_revoked, expires_at)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+          ON CONFLICT (id) DO NOTHING
+        `, [
+          sessionId,
+          targetUser.id,
+          targetUser.institution_id,
+          crypto.createHash('sha256').update(token).digest('hex'),
+          req.headers['user-agent'] || 'Client Workstation',
+          req.ip || '127.0.0.1',
+          false,
+          expiresAt.toISOString()
+        ]);
+      } catch (pgLogErr: any) {
+        console.warn('[PostgreSQL Session Logging Warning]:', pgLogErr.message);
+      }
+    }
+
+    res.json({
+      success: true,
+      token,
+      expiresAt: expiresAt.toISOString(),
+      user: {
+        id: targetUser.id,
+        username: targetUser.username,
+        email: targetUser.email,
+        fullName: targetUser.full_name,
+        role: targetUser.role,
+        designation: targetUser.designation,
+        institutionId: targetUser.institution_id,
+        institutionName: targetInstitution?.name,
+        institutionCode: targetInstitution?.code,
+        academicYear: targetInstitution?.academic_year
+      }
+    });
+  } catch (err: any) {
+    console.error('[Auth Error]:', err);
+    res.status(500).json({ error: 'Internal authentication server failure', message: err.message });
+  }
+});
+
+// 2. ONE-TIME ACTIVATION ENDPOINT (For Pending Activation Users)
+router.post('/activate', async (req: Request, res: Response): Promise<void> => {
+  const { token, newPassword, securityPhrases } = req.body;
+
+  if (!token || !newPassword) {
+    res.status(400).json({ error: 'Activation token and new private password are required', code: 'MISSING_DATA' });
+    return;
+  }
+
+  if (typeof newPassword !== 'string' || newPassword.length < 8) {
+    res.status(400).json({ error: 'New password must be at least 8 characters long', code: 'WEAK_PASSWORD' });
+    return;
+  }
+
+  try {
+    const state = db.getLocalState();
+    let user: any = null;
+
+    if (db.engine === 'PostgreSQL') {
+      const rows = await db.query(
+        `SELECT * FROM users WHERE activation_token = $1 LIMIT 1`,
+        [token.trim()]
+      );
+      if (rows.length > 0) user = rows[0];
+    } else {
+      user = state.users.find((u: any) => u.activation_token === token.trim());
+    }
+
+    if (!user) {
+      res.status(400).json({ error: 'Invalid or already used activation token.', code: 'INVALID_ACTIVATION_TOKEN' });
+      return;
+    }
+
+    // Check expiry
+    if (user.activation_expires_at && new Date(user.activation_expires_at) < new Date()) {
+      res.status(400).json({ error: 'Activation token has expired. Please request a new activation link from Admin.', code: 'EXPIRED_ACTIVATION_TOKEN' });
+      return;
+    }
+
+    // Hash password with unique salt
+    const { salt, hash } = hashPassword(newPassword);
+
+    user.password_salt = salt;
+    user.password_hash = hash;
+    user.status = 'Active';
+    user.is_locked = false;
+    user.failed_attempts = 0;
+    user.activation_token = null; // Single-use guarantee
+    user.activation_expires_at = null;
+    user.last_password_reset = new Date().toISOString();
+    user.updated_at = new Date().toISOString();
+
+    if (securityPhrases) {
+      user.security_phrases = securityPhrases;
+    }
+
+    if (db.engine === 'PostgreSQL') {
+      await db.query(
+        `UPDATE users
+         SET password_salt = $1, password_hash = $2, status = 'Active', activation_token = NULL, activation_expires_at = NULL, last_password_reset = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+         WHERE id = $3`,
+        [salt, hash, user.id]
+      );
+    }
+
+    // Audit log activation
+    state.user_audit_events.push({
+      id: `aud-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      institution_id: user.institution_id,
+      user_id: user.id,
+      username: user.username,
+      event_type: 'ACTIVATED',
+      actor_id: user.id,
+      actor_name: user.full_name,
+      actor_role: user.role,
+      details: { activationMethod: 'One-Time Cryptographic Token' },
+      ip_address: req.ip || '127.0.0.1',
+      timestamp: new Date().toISOString()
+    });
+
+    db.saveLocalState();
+
+    // Automatically issue authenticated session token
+    const { token: sessionToken, sessionId, expiresAt } = generateToken({
+      id: user.id,
+      institutionId: user.institution_id,
+      username: user.username,
+      email: user.email || '',
+      fullName: user.full_name,
+      role: user.role
+    });
+
+    state.user_sessions.push({
+      id: sessionId,
+      user_id: user.id,
+      institution_id: user.institution_id,
+      token_hash: crypto.createHash('sha256').update(sessionToken).digest('hex'),
+      device_info: req.headers['user-agent'] || 'Client Workstation',
+      ip_address: req.ip || '127.0.0.1',
+      is_revoked: false,
+      expires_at: expiresAt.toISOString(),
+      created_at: new Date().toISOString()
+    });
+
+    db.saveLocalState();
+
+    res.json({
+      success: true,
+      message: 'Account activated successfully. Welcome to TEQVERSE School Management!',
+      token: sessionToken,
+      expiresAt: expiresAt.toISOString(),
+      user: {
+        id: user.id,
+        username: user.username,
+        email: user.email,
+        fullName: user.full_name,
+        role: user.role,
+        institutionId: user.institution_id
+      }
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: 'Activation failure', message: err.message });
+  }
+});
+
+// 3. PASSWORD RESET REQUEST
+router.post('/reset-password/request', async (req: Request, res: Response): Promise<void> => {
+  const { usernameOrEmail } = req.body;
+
+  if (!usernameOrEmail) {
+    res.status(400).json({ error: 'Username or registered email is required', code: 'MISSING_FIELD' });
+    return;
+  }
+
+  try {
+    const state = db.getLocalState();
+    const lower = usernameOrEmail.toLowerCase().trim();
+    const user = state.users.find(
+      (u: any) => u.username.toLowerCase() === lower || (u.email && u.email.toLowerCase() === lower)
+    );
+
+    if (!user) {
+      // Safe response to prevent account enumeration
+      res.json({
+        success: true,
+        message: 'If the provided account exists, a secure password reset token has been registered.'
+      });
+      return;
+    }
+
+    const resetToken = `rst-${crypto.randomBytes(24).toString('hex')}`;
+    const resetExpiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(); // 2 hours validity
+
+    user.reset_token = resetToken;
+    user.reset_expires_at = resetExpiresAt;
+    user.updated_at = new Date().toISOString();
+
+    state.user_audit_events.push({
+      id: `aud-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      institution_id: user.institution_id,
+      user_id: user.id,
+      username: user.username,
+      event_type: 'PASSWORD_RESET_REQUESTED',
+      actor_id: user.id,
+      actor_name: user.full_name,
+      actor_role: user.role,
+      details: { expiresAt: resetExpiresAt },
+      ip_address: req.ip || '127.0.0.1',
+      timestamp: new Date().toISOString()
+    });
+
+    db.saveLocalState();
+
+    res.json({
+      success: true,
+      message: 'Password reset token generated successfully.',
+      resetToken,
+      expiresAt: resetExpiresAt
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: 'Password reset request failed', message: err.message });
+  }
+});
+
+// 4. PASSWORD RESET CONFIRMATION
+router.post('/reset-password/confirm', async (req: Request, res: Response): Promise<void> => {
+  const { resetToken, newPassword } = req.body;
+
+  if (!resetToken || !newPassword) {
+    res.status(400).json({ error: 'Reset token and new password are required', code: 'MISSING_DATA' });
+    return;
+  }
+
+  if (typeof newPassword !== 'string' || newPassword.length < 8) {
+    res.status(400).json({ error: 'Password must be at least 8 characters long', code: 'WEAK_PASSWORD' });
+    return;
+  }
+
+  try {
+    const state = db.getLocalState();
+    const user = state.users.find((u: any) => u.reset_token === resetToken.trim());
+
+    if (!user) {
+      res.status(400).json({ error: 'Invalid or already used password reset token', code: 'INVALID_RESET_TOKEN' });
+      return;
+    }
+
+    if (user.reset_expires_at && new Date(user.reset_expires_at) < new Date()) {
+      res.status(400).json({ error: 'Password reset token has expired. Please request a new token.', code: 'EXPIRED_RESET_TOKEN' });
+      return;
+    }
+
+    const { salt, hash } = hashPassword(newPassword);
+    user.password_salt = salt;
+    user.password_hash = hash;
+    user.reset_token = null; // Single-use guarantee
+    user.reset_expires_at = null;
+    user.is_locked = false;
+    user.failed_attempts = 0;
+    user.last_password_reset = new Date().toISOString();
+    user.updated_at = new Date().toISOString();
+
+    // Revoke all existing sessions for this user across all devices
+    state.user_sessions.forEach((s: any) => {
+      if (s.user_id === user.id) {
+        s.is_revoked = true;
+      }
+    });
+
+    state.user_audit_events.push({
+      id: `aud-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      institution_id: user.institution_id,
+      user_id: user.id,
+      username: user.username,
+      event_type: 'PASSWORD_RESET_COMPLETED',
+      actor_id: user.id,
+      actor_name: user.full_name,
+      actor_role: user.role,
+      details: { sessionsRevoked: true },
+      ip_address: req.ip || '127.0.0.1',
+      timestamp: new Date().toISOString()
+    });
+
+    db.saveLocalState();
+
+    res.json({
+      success: true,
+      message: 'Password reset successfully. All active sessions have been revoked. Please sign in with your new password.'
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: 'Password reset confirmation error', message: err.message });
+  }
+});
+
+// 5. LOGOUT ENDPOINT (REVOKES ACTIVE SESSION)
+router.post('/logout', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const authHeader = req.headers.authorization;
+    const token = authHeader?.slice(7);
+    if (token) {
+      const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+      const state = db.getLocalState();
+      const session = state.user_sessions.find((s: any) => s.token_hash === tokenHash);
+      if (session) {
+        session.is_revoked = true;
+        db.saveLocalState();
+      }
+
+      if (db.engine === 'PostgreSQL') {
+        await db.query('UPDATE user_sessions SET is_revoked = TRUE WHERE token_hash = $1', [tokenHash]);
+      }
+    }
+
+    res.json({ success: true, message: 'Logged out successfully, session revoked' });
+  } catch (err: any) {
+    res.status(500).json({ error: 'Logout error', message: err.message });
+  }
+});
+
+// 6. CURRENT USER & VALIDATE SESSION
+router.get('/me', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  res.json({
+    authenticated: true,
+    user: req.user
+  });
+});
+
+export default router;

@@ -1,0 +1,2114 @@
+import React, { useState } from 'react';
+import {
+  Users,
+  Search,
+  Filter,
+  Plus,
+  Printer,
+  FileText,
+  ShieldCheck,
+  CheckCircle2,
+  AlertTriangle,
+  X,
+  Phone,
+  Mail,
+  MapPin,
+  Bus,
+  Droplet,
+  Upload,
+  Download,
+  FileSpreadsheet,
+  Home,
+  Navigation,
+  Edit3,
+  Trash2,
+  Award,
+  IdCard,
+  CreditCard,
+  ChevronDown,
+  ChevronUp,
+  ArrowUpDown,
+  Sparkles,
+  Camera,
+  ZoomIn,
+  Eye,
+  FileCheck2,
+  GraduationCap,
+  HeartPulse,
+  MessageSquare,
+  RotateCcw,
+  Fingerprint
+} from 'lucide-react';
+import { CommuteType, LicenseInfo, SchoolStoreData, Student, StudentStatus, StudentDocument } from '../types';
+import * as XLSX from 'xlsx';
+import { countActiveStudents, getActiveEvaluatedPlan, CanonicalPlan, hasFeature, assertFeatureAccess } from '../services/licenseService';
+import { DataImportExportModal } from '../components/DataImportExportModal';
+import { BulkDataImportExportWizard } from '../components/BulkDataImportExportWizard';
+import { BiometricAttendanceModal } from '../components/BiometricAttendanceModal';
+import { ExportDataDropdown } from '../components/ExportDataDropdown';
+import { generateStudentDirectoryPdf } from '../utils/studentExportPdf';
+import { StudentDocumentScannerModal } from '../components/StudentDocumentScannerModal';
+import { BulkStudentPromotionModal } from '../components/BulkStudentPromotionModal';
+import { StudentMedicalRecordsSection } from '../components/StudentMedicalRecordsSection';
+import { BulkParentCommunicationModal } from '../components/BulkParentCommunicationModal';
+import { StudentQuickBulkActionMenu } from '../components/StudentQuickBulkActionMenu';
+import { recordAuditLog } from '../services/auditService';
+import { DataTableView, DataTableColumn } from '../components/DataTableView';
+import { exportToCsv } from '../services/schoolStore';
+import { downloadStudentCsvTemplate } from '../utils/csvExport';
+import { AdmissionApplicationForm } from '../components/AdmissionApplicationForm';
+import { ModuleIcon } from '../components/common/ModuleIcon';
+import { PrintReportButton } from '../components/PrintReportButton';
+import { PrintableStudentDemographicsReport } from '../components/reports/PrintableStudentDemographicsReport';
+import { UserRole } from '../types';
+
+interface StudentsViewProps {
+  store: SchoolStoreData;
+  license: LicenseInfo;
+  onUpdateStore: (updater: (prev: SchoolStoreData) => SchoolStoreData) => void;
+  onOpenLicense: () => void;
+  currentRole?: UserRole;
+}
+
+export const StudentsView: React.FC<StudentsViewProps> = ({
+  store,
+  license,
+  onUpdateStore,
+  onOpenLicense,
+  currentRole = 'Super Admin'
+}) => {
+  const [searchTerm, setSearchTerm] = useState('');
+  const [classFilter, setClassFilter] = useState('All');
+  const [sectionFilter, setSectionFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('All');
+  const [residencyFilter, setResidencyFilter] = useState('All');
+
+  // Modals & Full-Screen Views
+  const [isFullScreenApplicationOpen, setIsFullScreenApplicationOpen] = useState(false);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [isBulkWizardOpen, setIsBulkWizardOpen] = useState(false);
+  const [isBiometricModalOpen, setIsBiometricModalOpen] = useState(false);
+  const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
+  const [editingStudent, setEditingStudent] = useState<Student | null>(null);
+  const [printableStudent, setPrintableStudent] = useState<Student | null>(null);
+  const [isExportDropdownOpen, setIsExportDropdownOpen] = useState(false);
+  const [exportBanner, setExportBanner] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
+  const [isScannerOpen, setIsScannerOpen] = useState(false);
+  const [scannerTargetStudent, setScannerTargetStudent] = useState<Student | null>(null);
+  const [previewingDocument, setPreviewingDocument] = useState<{ doc: StudentDocument; studentName: string } | null>(null);
+  const [isPromotionModalOpen, setIsPromotionModalOpen] = useState(false);
+  const [isCommunicationModalOpen, setIsCommunicationModalOpen] = useState(false);
+  const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
+  const [smsTargetStudents, setSmsTargetStudents] = useState<Student[] | undefined>(undefined);
+  const [smsInitialTemplate, setSmsInitialTemplate] = useState<'Fee Reminder' | 'Event Update' | 'Exam Schedule' | 'Transport Notice' | 'Custom Announcement'>('Fee Reminder');
+  const [activeTab, setActiveTab] = useState<'directory' | 'medical' | 'trash'>('directory');
+
+  const [evaluatedPlan, setEvaluatedPlan] = useState<CanonicalPlan>(() => getActiveEvaluatedPlan(license));
+
+  React.useEffect(() => {
+    const handlePlanChange = () => setEvaluatedPlan(getActiveEvaluatedPlan(license));
+    window.addEventListener('teqverse-preview-plan-changed', handlePlanChange);
+    return () => window.removeEventListener('teqverse-preview-plan-changed', handlePlanChange);
+  }, [license]);
+
+  const canBulkExport = hasFeature('bulkExport', evaluatedPlan);
+  const canSms = hasFeature('sms', evaluatedPlan);
+  const canOcr = hasFeature('advancedDocumentProcessing', evaluatedPlan);
+
+  const activeCount = countActiveStudents(store.students);
+  const planLimit = license.studentLimit || 50000;
+  const isLimitReached = false; // Unrestricted admissions capacity
+
+  const toggleSelectAll = () => {
+    if (selectedStudentIds.length === filteredStudents.length) {
+      setSelectedStudentIds([]);
+    } else {
+      setSelectedStudentIds(filteredStudents.map(s => s.id));
+    }
+  };
+
+  const toggleSelectStudent = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setSelectedStudentIds(prev =>
+      prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleOpenBulkSms = (template: 'Fee Reminder' | 'Custom Announcement') => {
+    const targets = store.students.filter(s => selectedStudentIds.includes(s.id));
+    if (targets.length === 0) {
+      alert('Please select one or more students using the checkboxes first.');
+      return;
+    }
+    setSmsTargetStudents(targets);
+    setSmsInitialTemplate(template);
+    setIsCommunicationModalOpen(true);
+  };
+
+  const handleOpenSingleSms = (student: Student, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setSmsTargetStudents([student]);
+    setSmsInitialTemplate('Fee Reminder');
+    setIsCommunicationModalOpen(true);
+  };
+
+  // Global event listener to open Add Student via shortcuts & Voice dictation
+  React.useEffect(() => {
+    const handleOpenAdd = () => setIsFullScreenApplicationOpen(true);
+    const handleVoiceDataEntry = (e: CustomEvent) => {
+      setIsFullScreenApplicationOpen(true);
+      if (e.detail) {
+        const d = e.detail;
+        let fName = '';
+        let lName = '';
+        if (d.name) {
+          const parts = d.name.trim().split(/\s+/);
+          fName = parts[0] || '';
+          lName = parts.slice(1).join(' ') || '';
+        }
+        setNewStudent(prev => ({
+          ...prev,
+          firstName: fName || prev.firstName,
+          lastName: lName || prev.lastName,
+          classGrade: d.classGrade || prev.classGrade,
+          section: d.section || prev.section,
+          parentPhone: d.phone || prev.parentPhone
+        }));
+      }
+    };
+
+    window.addEventListener('open-add-student', handleOpenAdd as EventListener);
+    window.addEventListener('voice-data-entry-student', handleVoiceDataEntry as EventListener);
+    return () => {
+      window.removeEventListener('open-add-student', handleOpenAdd as EventListener);
+      window.removeEventListener('voice-data-entry-student', handleVoiceDataEntry as EventListener);
+    };
+  }, []);
+
+  // Available sections based on selected class
+  const currentClassObj = store.classes.find(c => c.name === classFilter);
+  const availableSections = currentClassObj
+    ? currentClassObj.sections
+    : Array.from(new Set(store.students.map(s => s.section))).filter(Boolean).sort();
+
+  // New Student Form State
+  const [newStudent, setNewStudent] = useState<Partial<Student>>({
+    admissionNo: `TV-2026-${String(store.students.length + 101).padStart(4, '0')}`,
+    studentId: `STU${store.students.length + 1001}`,
+    rollNo: '10A-05',
+    firstName: '',
+    lastName: '',
+    dob: '2011-05-15',
+    gender: 'Male',
+    bloodGroup: 'B+',
+    address: '',
+    city: store.profile.city,
+    state: store.profile.state,
+    pincode: store.profile.pincode,
+    fatherName: '',
+    motherName: '',
+    parentPhone: '',
+    parentEmail: '',
+    emergencyContact: '',
+    classGrade: 'Grade 10',
+    section: 'A',
+    commuteType: 'Day Scholar (Own Transport)',
+    transportOpted: false,
+    status: 'Active'
+  });
+
+  const filteredStudents = store.students.filter(s => {
+    const matchesDeleted = activeTab === 'trash' ? Boolean(s.isDeleted) : !s.isDeleted;
+    const qLower = (searchTerm || '').toLowerCase();
+    const matchesSearch =
+      (s.firstName || '').toLowerCase().includes(qLower) ||
+      (s.lastName || '').toLowerCase().includes(qLower) ||
+      (s.admissionNo || '').toLowerCase().includes(qLower) ||
+      (s.studentId || '').toLowerCase().includes(qLower) ||
+      (s.rollNo ? s.rollNo.toLowerCase().includes(qLower) : false);
+
+    const matchesClass = classFilter === 'All' || s.classGrade === classFilter;
+    const matchesSection = sectionFilter === 'All' || s.section === sectionFilter;
+    const matchesStatus = statusFilter === 'All' || s.status === statusFilter;
+
+    const isHostel = s.commuteType === 'Hosteler';
+    const matchesResidency =
+      residencyFilter === 'All' ||
+      (residencyFilter === 'Hosteler' && isHostel) ||
+      (residencyFilter === 'Day Scholar' && !isHostel);
+
+    return matchesDeleted && matchesSearch && matchesClass && matchesSection && matchesStatus && matchesResidency;
+  });
+
+  // Table Column Sorting State
+  type StudentSortField = 'name' | 'admissionNo' | 'classGrade' | 'parentName' | 'commuteType' | 'status';
+  const [sortField, setSortField] = useState<StudentSortField>('name');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+
+  const handleSort = (field: StudentSortField) => {
+    if (sortField === field) {
+      setSortOrder(prev => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortField(field);
+      setSortOrder('asc');
+    }
+  };
+
+  const sortedStudents = React.useMemo(() => {
+    return [...filteredStudents].sort((a, b) => {
+      let valA = '';
+      let valB = '';
+
+      if (sortField === 'name') {
+        valA = `${a.firstName || ''} ${a.lastName || ''}`.toLowerCase();
+        valB = `${b.firstName || ''} ${b.lastName || ''}`.toLowerCase();
+      } else if (sortField === 'admissionNo') {
+        valA = (a.admissionNo || a.studentId || '').toLowerCase();
+        valB = (b.admissionNo || b.studentId || '').toLowerCase();
+      } else if (sortField === 'classGrade') {
+        valA = `${a.classGrade || ''} ${a.section || ''}`.toLowerCase();
+        valB = `${b.classGrade || ''} ${b.section || ''}`.toLowerCase();
+      } else if (sortField === 'parentName') {
+        valA = (a.fatherName || a.parentPhone || '').toLowerCase();
+        valB = (b.fatherName || b.parentPhone || '').toLowerCase();
+      } else if (sortField === 'commuteType') {
+        valA = (a.commuteType || '').toLowerCase();
+        valB = (b.commuteType || '').toLowerCase();
+      } else if (sortField === 'status') {
+        valA = (a.status || '').toLowerCase();
+        valB = (b.status || '').toLowerCase();
+      }
+
+      if (valA < valB) return sortOrder === 'asc' ? -1 : 1;
+      if (valA > valB) return sortOrder === 'asc' ? 1 : -1;
+      return 0;
+    });
+  }, [filteredStudents, sortField, sortOrder]);
+
+  const studentColumns: DataTableColumn<Student>[] = React.useMemo(() => [
+    {
+      key: 'name',
+      header: 'STUDENT NAME',
+      sortable: true,
+      sortValue: s => `${s.firstName} ${s.lastName}`,
+      render: (student) => (
+        <div className="flex items-center gap-3">
+          <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-sky-500 to-blue-600 text-white font-bold flex items-center justify-center text-xs shrink-0 overflow-hidden">
+            {student.photoUrl ? (
+              <img src={student.photoUrl} alt={student.firstName} className="w-full h-full object-cover" />
+            ) : (
+              <span>{student.firstName[0]}</span>
+            )}
+          </div>
+          <div>
+            <div className="font-bold text-slate-900 dark:text-slate-100">
+              {student.firstName} {student.lastName}
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-2">
+              <span>Roll: {student.rollNo}</span>
+              <span className="text-amber-600 dark:text-amber-400 flex items-center gap-0.5">
+                <Droplet className="w-2.5 h-2.5" />
+                {student.bloodGroup}
+              </span>
+            </div>
+          </div>
+        </div>
+      )
+    },
+    {
+      key: 'admissionNo',
+      header: 'ADM / STUDENT ID',
+      sortable: true,
+      sortValue: s => s.admissionNo,
+      render: (student) => (
+        <div>
+          <div className="font-mono text-slate-800 dark:text-slate-200">{student.admissionNo}</div>
+          <div className="text-[10px] text-slate-500 font-mono">{student.studentId}</div>
+        </div>
+      )
+    },
+    {
+      key: 'classGrade',
+      header: 'CLASS & SECTION',
+      sortable: true,
+      sortValue: s => `${s.classGrade} ${s.section}`,
+      render: (student) => (
+        <div>
+          <div className="font-semibold text-slate-800 dark:text-slate-200">{student.classGrade}</div>
+          <div className="text-[11px] text-sky-600 dark:text-sky-400 font-bold">Section {student.section || 'A'}</div>
+        </div>
+      )
+    },
+    {
+      key: 'parentName',
+      header: 'PARENT & CONTACT',
+      sortable: true,
+      sortValue: s => s.fatherName,
+      render: (student) => (
+        <div>
+          <div className="text-slate-800 dark:text-slate-200 font-medium">{student.fatherName}</div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
+            <Phone className="w-3 h-3 text-slate-400 dark:text-slate-500" />
+            {student.parentPhone}
+          </div>
+        </div>
+      )
+    },
+    {
+      key: 'commuteType',
+      header: 'DAY SCHOLAR / HOSTEL',
+      sortable: true,
+      sortValue: s => s.commuteType,
+      render: (student) => {
+        const isHosteler = student.commuteType === 'Hosteler';
+        return isHosteler ? (
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+            <Home className="w-3 h-3" />
+            <span>Hosteler</span>
+            {student.hostelRoomNo && <span className="text-[10px] opacity-80">({student.hostelRoomNo})</span>}
+          </div>
+        ) : (
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+            <Navigation className="w-3 h-3" />
+            <span>Day Scholar</span>
+            {student.transportOpted && student.busRouteNo && (
+              <span className="text-[10px] text-sky-600 font-mono">({student.busRouteNo})</span>
+            )}
+          </div>
+        );
+      }
+    },
+    {
+      key: 'status',
+      header: 'STATUS',
+      sortable: true,
+      sortValue: s => s.status,
+      render: (student) => (
+        <span
+          className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+            student.status === 'Active'
+              ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30'
+              : student.status === 'TC Issued'
+              ? 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-500/30'
+              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+          }`}
+        >
+          {student.status}
+        </span>
+      )
+    },
+    {
+      key: 'actions',
+      header: 'Actions',
+      align: 'right',
+      render: (student) => (
+        <div className="flex items-center justify-end gap-1.5" onClick={e => e.stopPropagation()}>
+          {activeTab === 'trash' || student.isDeleted ? (
+            <>
+              <button
+                type="button"
+                onClick={() => handleRestoreStudent(student.id)}
+                className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1 cursor-pointer transition-all shadow-xs"
+                title="Restore Student Record"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Restore</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handlePermanentPurgeStudent(student.id)}
+                className="p-1.5 rounded-lg border border-rose-300 dark:border-rose-900 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 text-xs font-semibold cursor-pointer"
+                title="Permanently Purge Student"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                onClick={(e) => {
+                  if (!canSms) {
+                    e.stopPropagation();
+                    window.dispatchEvent(
+                      new CustomEvent('open-feature-locked-modal', {
+                        detail: {
+                          featureKey: 'sms',
+                          featureName: 'Direct SMS Gateway',
+                          requiredPlan: 'PRO',
+                          currentPlan: evaluatedPlan
+                        }
+                      })
+                    );
+                    return;
+                  }
+                  handleOpenSingleSms(student, e);
+                }}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 text-xs font-semibold cursor-pointer relative"
+                title={!canSms ? 'Direct SMS Gateway requires Professional (PRO) Plan' : `Send Instant SMS to Parent (${student.parentPhone})`}
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                {!canSms && (
+                  <span className="absolute -top-1 -right-1 text-[8px] font-black px-1 py-0.2 rounded bg-amber-500 text-slate-950">
+                    PRO
+                  </span>
+                )}
+              </button>
+              <button
+                onClick={() => setEditingStudent(student)}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-sky-50 dark:hover:bg-slate-800 text-sky-600 text-xs font-semibold cursor-pointer"
+                title="Modify Student Details"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={() => setPrintableStudent(student)}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold cursor-pointer"
+                title="Print Student Dossier"
+              >
+                <Printer className="w-3.5 h-3.5" />
+              </button>
+              {student.status === 'Active' && (
+                <button
+                  onClick={() => handleIssueTC(student.id)}
+                  className="px-2 py-1 rounded bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/10 dark:hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 text-[10px] font-bold cursor-pointer"
+                  title="Issue Transfer Certificate"
+                >
+                  TC
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => handleDeleteStudent(student.id)}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-rose-50 text-rose-600 text-xs font-semibold cursor-pointer"
+                title="Move to Trash"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </>
+          )}
+        </div>
+      )
+    }
+  ], [activeTab]);
+
+  const handleCreateStudent = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newStudent.firstName || !newStudent.lastName) {
+      alert('Please provide student first and last name.');
+      return;
+    }
+
+    if (isLimitReached) {
+      alert(
+        `Active student capacity limit of ${planLimit} reached on your current license. Please upgrade plan to admit more active scholars or issue TC to outgoing students.`
+      );
+      onOpenLicense();
+      return;
+    }
+
+    const commute = newStudent.commuteType || 'Day Scholar (Own Transport)';
+    const created: Student = {
+      id: `std-${Date.now()}`,
+      admissionNo: newStudent.admissionNo || `TV-${Date.now()}`,
+      studentId: newStudent.studentId || `STU${Date.now()}`,
+      rollNo: newStudent.rollNo || '01',
+      firstName: newStudent.firstName || '',
+      lastName: newStudent.lastName || '',
+      dob: newStudent.dob || '2011-01-01',
+      gender: newStudent.gender as any,
+      bloodGroup: newStudent.bloodGroup || 'O+',
+      address: newStudent.address || '',
+      city: newStudent.city || store.profile.city,
+      state: newStudent.state || store.profile.state,
+      pincode: newStudent.pincode || store.profile.pincode,
+      fatherName: newStudent.fatherName || '',
+      motherName: newStudent.motherName || '',
+      parentPhone: newStudent.parentPhone || '',
+      parentEmail: newStudent.parentEmail || '',
+      emergencyContact: newStudent.emergencyContact || '',
+      classGrade: newStudent.classGrade || 'Grade 10',
+      section: newStudent.section || 'A',
+      admissionDate: new Date().toISOString().split('T')[0],
+      academicYear: store.profile.academicYear,
+      status: (newStudent.status as StudentStatus) || 'Active',
+      commuteType: commute,
+      transportOpted: commute === 'Day Scholar (Bus)',
+      busRoute: commute === 'Day Scholar (Bus)' ? (newStudent.busRoute || 'Route 04') : undefined,
+      busRouteNo: commute === 'Day Scholar (Bus)' ? (newStudent.busRouteNo || 'Route 04') : undefined,
+      busStop: commute === 'Day Scholar (Bus)' ? (newStudent.busStop || 'Main Gate') : undefined,
+      hostelBlock: commute === 'Hosteler' ? (newStudent.hostelBlock || 'Aravali Senior Boys Block') : undefined,
+      hostelRoomNo: commute === 'Hosteler' ? (newStudent.hostelRoomNo || '101') : undefined,
+      hostelBedNo: commute === 'Hosteler' ? (newStudent.hostelBedNo || 'Bed 1') : undefined
+    };
+
+    onUpdateStore(prev => ({
+      ...prev,
+      students: [created, ...prev.students]
+    }));
+
+    recordAuditLog(
+      store,
+      onUpdateStore,
+      'usr-admin',
+      'Super Admin',
+      'Super Admin',
+      'CREATE',
+      'students',
+      created.id,
+      `${created.firstName} ${created.lastName}`,
+      null,
+      created,
+      false
+    );
+
+    setIsFullScreenApplicationOpen(false);
+  };
+
+  const handleUpdateStudent = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingStudent) return;
+
+    const oldStudent = store.students.find(s => s.id === editingStudent.id);
+
+    onUpdateStore(prev => ({
+      ...prev,
+      students: prev.students.map(s => (s.id === editingStudent.id ? editingStudent : s))
+    }));
+
+    recordAuditLog(
+      store,
+      onUpdateStore,
+      'usr-admin',
+      'Super Admin',
+      'Super Admin',
+      'UPDATE',
+      'students',
+      editingStudent.id,
+      `${editingStudent.firstName} ${editingStudent.lastName}`,
+      oldStudent,
+      editingStudent,
+      false
+    );
+
+    setEditingStudent(null);
+  };
+
+  const handleIssueTC = (studentId: string) => {
+    if (
+      window.confirm(
+        'Issue Transfer Certificate (TC) to this student? The student will be marked as "TC Issued" and will immediately free up an active student license slot.'
+      )
+    ) {
+      onUpdateStore(prev => ({
+        ...prev,
+        students: prev.students.map(s => (s.id === studentId ? { ...s, status: 'TC Issued' } : s))
+      }));
+    }
+  };
+
+  const handleDeleteStudent = (studentId: string) => {
+    const student = store.students.find(s => s.id === studentId);
+    if (!student) return;
+
+    if (window.confirm(`Move ${student.firstName} ${student.lastName} to Trash? You can restore this student record anytime.`)) {
+      onUpdateStore(prev => ({
+        ...prev,
+        students: prev.students.map(s =>
+          s.id === studentId
+            ? { ...s, isDeleted: true, deletedAt: new Date().toISOString(), deletedBy: 'Super Admin' }
+            : s
+        )
+      }));
+      recordAuditLog(
+        store,
+        onUpdateStore,
+        'usr-admin',
+        'Super Admin',
+        'Super Admin',
+        'DELETE',
+        'students',
+        student.id,
+        `${student.firstName} ${student.lastName}`,
+        student,
+        null,
+        true
+      );
+      if (selectedStudent?.id === studentId) setSelectedStudent(null);
+    }
+  };
+
+  const handleRestoreStudent = (studentId: string) => {
+    const student = store.students.find(s => s.id === studentId);
+    if (!student) return;
+
+    onUpdateStore(prev => ({
+      ...prev,
+      students: prev.students.map(s =>
+        s.id === studentId
+          ? { ...s, isDeleted: false, deletedAt: undefined, deletedBy: undefined }
+          : s
+      )
+    }));
+    recordAuditLog(
+      store,
+      onUpdateStore,
+      'usr-admin',
+      'Super Admin',
+      'Super Admin',
+      'RESTORE',
+      'students',
+      student.id,
+      `${student.firstName} ${student.lastName}`,
+      null,
+      student,
+      false
+    );
+  };
+
+  const handlePermanentPurgeStudent = (studentId: string) => {
+    const student = store.students.find(s => s.id === studentId);
+    if (!student) return;
+
+    if (window.confirm(`Permanently remove ${student.firstName} ${student.lastName} from the system? This action cannot be reversed.`)) {
+      onUpdateStore(prev => ({
+        ...prev,
+        students: prev.students.filter(s => s.id !== studentId)
+      }));
+      if (selectedStudent?.id === studentId) setSelectedStudent(null);
+    }
+  };
+
+  const handleBulkDelete = () => {
+    if (selectedStudentIds.length === 0) return;
+    if (window.confirm(`Move ${selectedStudentIds.length} selected students to Trash?`)) {
+      onUpdateStore(prev => ({
+        ...prev,
+        students: prev.students.map(s =>
+          selectedStudentIds.includes(s.id)
+            ? { ...s, isDeleted: true, deletedAt: new Date().toISOString(), deletedBy: 'Super Admin' }
+            : s
+        )
+      }));
+      setSelectedStudentIds([]);
+    }
+  };
+
+  const handleBulkRestore = () => {
+    if (selectedStudentIds.length === 0) return;
+    onUpdateStore(prev => ({
+      ...prev,
+      students: prev.students.map(s =>
+        selectedStudentIds.includes(s.id)
+          ? { ...s, isDeleted: false, deletedAt: undefined, deletedBy: undefined }
+          : s
+      )
+    }));
+    setSelectedStudentIds([]);
+  };
+
+  const getExportList = (mode: 'selected' | 'filtered' | 'all' | boolean) => {
+    if (mode === 'selected' || (typeof mode === 'boolean' && mode && selectedStudentIds.length > 0)) {
+      const selectedList = store.students.filter(s => selectedStudentIds.includes(s.id));
+      if (selectedList.length > 0) return selectedList;
+    }
+    if (mode === 'filtered' || mode === true) return filteredStudents;
+    return store.students;
+  };
+
+  const handleExportCsv = (mode: 'selected' | 'filtered' | 'all' | boolean = 'filtered') => {
+    const list = getExportList(mode);
+    if (list.length === 0) {
+      alert('No student records selected or matching query to export.');
+      return;
+    }
+
+    const rows = list.map(s => ({
+      'Admission No': s.admissionNo,
+      'Student ID': s.studentId,
+      'Roll No': s.rollNo || '',
+      'First Name': s.firstName,
+      'Last Name': s.lastName,
+      'Class': s.classGrade,
+      'Section': s.section || 'A',
+      'Gender': s.gender,
+      'Date of Birth': s.dob,
+      'Blood Group': s.bloodGroup || '',
+      'Father Name': s.fatherName || '',
+      'Mother Name': s.motherName || '',
+      'Parent Phone': s.parentPhone || '',
+      'Parent Email': s.parentEmail || '',
+      'Emergency Contact': s.emergencyContact || '',
+      'Address': s.address || '',
+      'City': s.city || '',
+      'State': s.state || '',
+      'Pincode': s.pincode || '',
+      'Commute Type': s.commuteType || '',
+      'Transport Opted': s.transportOpted ? 'Yes' : 'No',
+      'Bus Route': s.busRouteNo || '',
+      'Hostel Room': s.hostelRoomNo || '',
+      'Hostel Bed': s.hostelBedNo || '',
+      'Status': s.status,
+      'Admission Date': s.admissionDate,
+      'Academic Year': s.academicYear || ''
+    }));
+
+    const dateStr = new Date().toISOString().split('T')[0];
+    const modeLabel = typeof mode === 'string' ? mode : mode ? 'Filtered' : 'Full';
+    const filename = `TEQVERSE_Students_${modeLabel}_${dateStr}.csv`;
+
+    exportToCsv(rows, filename);
+
+    setIsExportDropdownOpen(false);
+    setExportBanner({
+      msg: `Exported ${list.length} student records as CSV (${filename})`,
+      type: 'success'
+    });
+    setTimeout(() => setExportBanner(null), 4000);
+  };
+
+  const handleExportExcel = (mode: 'selected' | 'filtered' | 'all' = 'filtered') => {
+    const list = getExportList(mode);
+    if (list.length === 0) {
+      alert('No student records selected or matching query to export.');
+      return;
+    }
+
+    const rows = list.map(s => ({
+      'Admission No': s.admissionNo,
+      'Student ID': s.studentId,
+      'Roll No': s.rollNo || '',
+      'First Name': s.firstName,
+      'Last Name': s.lastName,
+      'Class': s.classGrade,
+      'Section': s.section,
+      'Gender': s.gender,
+      'Date of Birth': s.dob,
+      'Blood Group': s.bloodGroup || '',
+      'Father Name': s.fatherName || '',
+      'Mother Name': s.motherName || '',
+      'Parent Phone': s.parentPhone,
+      'Parent Email': s.parentEmail || '',
+      'Address': s.address || '',
+      'Residency': s.commuteType,
+      'Status': s.status
+    }));
+
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Scholars');
+    const dateStr = new Date().toISOString().split('T')[0];
+    const filename = `TEQVERSE_Students_${mode}_${dateStr}.xlsx`;
+    XLSX.writeFile(wb, filename);
+
+    setIsExportDropdownOpen(false);
+    setExportBanner({
+      msg: `Exported ${list.length} student records as Excel (${filename})`,
+      type: 'success'
+    });
+    setTimeout(() => setExportBanner(null), 4000);
+  };
+
+  const handleExportPdf = (mode: 'selected' | 'filtered' | 'all' | boolean = 'filtered') => {
+    const list = getExportList(mode);
+    if (list.length === 0) {
+      alert('No student records selected or matching query to export.');
+      return;
+    }
+
+    const modeLabel = typeof mode === 'string' ? mode : mode ? 'Filtered' : 'Full';
+    const filterDesc = mode === 'selected'
+      ? `Selected ${list.length} Scholars`
+      : `Class: ${classFilter}, Sec: ${sectionFilter}, Status: ${statusFilter}, Residency: ${residencyFilter}${searchTerm ? `, Search: "${searchTerm}"` : ''}`;
+
+    const dateStr = new Date().toISOString().split('T')[0];
+    const filename = `TEQVERSE_Students_${modeLabel}_${dateStr}.pdf`;
+
+    const success = generateStudentDirectoryPdf({
+      title: `Student Directory - ${modeLabel} (${list.length} Scholars)`,
+      filterSummary: filterDesc,
+      schoolProfile: store.profile,
+      students: list,
+      filename: filename
+    });
+
+    setIsExportDropdownOpen(false);
+    if (success) {
+      setExportBanner({
+        msg: `Generated official PDF roster for ${list.length} scholars (${filename})`,
+        type: 'success'
+      });
+      setTimeout(() => setExportBanner(null), 4000);
+    }
+  };
+
+  const handlePrintSelected = () => {
+    if (selectedStudentIds.length === 0) {
+      alert('Please select at least one student checkbox to print.');
+      return;
+    }
+    window.print();
+  };
+
+  const handleSaveDocument = (studentId: string, doc: StudentDocument) => {
+    onUpdateStore(prev => ({
+      ...prev,
+      students: prev.students.map(s => {
+        if (s.id !== studentId) return s;
+        const existingDocs = s.documents || [];
+        const updatedDocs = [doc, ...existingDocs];
+        return { ...s, documents: updatedDocs };
+      })
+    }));
+
+    if (selectedStudent && selectedStudent.id === studentId) {
+      setSelectedStudent(prev =>
+        prev
+          ? {
+              ...prev,
+              documents: [doc, ...(prev.documents || [])]
+            }
+          : null
+      );
+    }
+
+    setExportBanner({
+      msg: `Document "${doc.title}" (${doc.category}) successfully digitized and attached to scholar dossier.`,
+      type: 'success'
+    });
+    setTimeout(() => setExportBanner(null), 4500);
+  };
+
+  const handleDeleteDocument = (studentId: string, docId: string) => {
+    if (!window.confirm('Are you sure you want to delete this digitized document?')) return;
+
+    onUpdateStore(prev => ({
+      ...prev,
+      students: prev.students.map(s => {
+        if (s.id !== studentId) return s;
+        return {
+          ...s,
+          documents: (s.documents || []).filter(d => d.id !== docId)
+        };
+      })
+    }));
+
+    if (selectedStudent && selectedStudent.id === studentId) {
+      setSelectedStudent(prev =>
+        prev
+          ? {
+              ...prev,
+              documents: (prev.documents || []).filter(d => d.id !== docId)
+            }
+          : null
+      );
+    }
+  };
+
+  if (isFullScreenApplicationOpen) {
+    return (
+      <AdmissionApplicationForm
+        store={store}
+        onBack={() => setIsFullScreenApplicationOpen(false)}
+        onSaveStudent={(newStudent) => {
+          onUpdateStore((prev: SchoolStoreData) => ({
+            ...prev,
+            students: [newStudent, ...prev.students]
+          }));
+          setIsFullScreenApplicationOpen(false);
+        }}
+        onViewStudent={(student) => {
+          setIsFullScreenApplicationOpen(false);
+          setSelectedStudent(student);
+        }}
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* Header & Plan Meter */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 rounded-2xl shadow-xs">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2.5 font-['Outfit']">
+            <ModuleIcon name="students" size="sm" />
+            <span>Students Directory & Biographical Records</span>
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Manage comprehensive scholar lifecycle records, section allotments, and Day Scholar / Hosteler status.
+          </p>
+        </div>
+
+        {/* Active Student Quota Box & Export Action Bar */}
+        <div className="flex items-center gap-3 bg-slate-50 dark:bg-slate-950 p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex-wrap">
+          <div>
+            <div className="text-xs font-bold text-slate-800 dark:text-slate-200">
+              Active Scholars:{' '}
+              <span className="text-sky-600 dark:text-sky-400 font-extrabold">
+                {activeCount} / {planLimit.toLocaleString()}
+              </span>
+            </div>
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">
+              {filteredStudents.length !== store.students.length ? (
+                <span className="text-sky-600 dark:text-sky-400 font-semibold">
+                  Showing {filteredStudents.length} of {store.students.length} filtered
+                </span>
+              ) : (
+                'Alumni & TC issued records do not count against limits.'
+              )}
+            </div>
+          </div>
+          <div className="flex items-center gap-2 relative flex-wrap">
+            {/* Standardized Print Report Button */}
+            <PrintReportButton
+              onClick={() => window.print()}
+              label="Print Report"
+              tooltip="Print official student demographics & roster report (browser print dialog)"
+              variant="outline"
+            />
+
+            {/* Direct CSV / PDF Export Dropdown */}
+            <div className="relative">
+              <button
+                onClick={() => {
+                  if (!canBulkExport) {
+                    window.dispatchEvent(
+                      new CustomEvent('open-feature-locked-modal', {
+                        detail: {
+                          featureKey: 'bulkExport',
+                          featureName: 'Bulk Excel & CSV Exports',
+                          requiredPlan: 'PRO',
+                          currentPlan: evaluatedPlan
+                        }
+                      })
+                    );
+                    return;
+                  }
+                  setIsExportDropdownOpen(!isExportDropdownOpen);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow-sm cursor-pointer transition-all"
+                title="Download CSV or PDF student roster"
+              >
+                <Download className="w-4 h-4" />
+                <span>Export Directory</span>
+                {!canBulkExport ? (
+                  <span className="text-[9px] font-mono px-1.5 py-0.2 rounded font-black bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                    🔒 PRO
+                  </span>
+                ) : (
+                  <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isExportDropdownOpen ? 'rotate-180' : ''}`} />
+                )}
+              </button>
+
+              {isExportDropdownOpen && (
+                <div className="absolute right-0 mt-2 w-72 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-2 z-50 text-xs space-y-2 animate-in fade-in zoom-in-95 duration-100">
+                  <div className="px-3 py-1.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                    <span className="font-bold text-[11px] text-slate-700 dark:text-slate-300 uppercase tracking-wider">
+                      Export Options
+                    </span>
+                    <span className="text-[10px] text-sky-600 font-mono">
+                      {filteredStudents.length} records
+                    </span>
+                  </div>
+
+                  {/* CSV Export Section */}
+                  <div className="space-y-1">
+                    <div className="px-2.5 py-0.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">
+                      <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-500" />
+                      <span>CSV Spreadsheet</span>
+                    </div>
+                    <button
+                      onClick={() => handleExportCsv(true)}
+                      className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer flex items-center justify-between text-slate-700 dark:text-slate-200 transition-colors"
+                    >
+                      <span className="font-medium">Filtered List ({filteredStudents.length})</span>
+                      <span className="text-[10px] text-emerald-600 font-mono">.csv</span>
+                    </button>
+                    <button
+                      onClick={() => handleExportCsv(false)}
+                      className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer flex items-center justify-between text-slate-700 dark:text-slate-200 transition-colors"
+                    >
+                      <span className="font-medium">All Students ({store.students.length})</span>
+                      <span className="text-[10px] text-emerald-600 font-mono">.csv</span>
+                    </button>
+                  </div>
+
+                  {/* PDF Export Section */}
+                  <div className="space-y-1 pt-1 border-t border-slate-100 dark:border-slate-800">
+                    <div className="px-2.5 py-0.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">
+                      <FileText className="w-3.5 h-3.5 text-rose-500" />
+                      <span>Official PDF Report</span>
+                    </div>
+                    <button
+                      onClick={() => handleExportPdf(true)}
+                      className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer flex items-center justify-between text-slate-700 dark:text-slate-200 transition-colors"
+                    >
+                      <span className="font-medium">Filtered Roster PDF ({filteredStudents.length})</span>
+                      <span className="text-[10px] text-rose-600 font-mono">.pdf</span>
+                    </button>
+                    <button
+                      onClick={() => handleExportPdf(false)}
+                      className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer flex items-center justify-between text-slate-700 dark:text-slate-200 transition-colors"
+                    >
+                      <span className="font-medium">Complete Directory PDF ({store.students.length})</span>
+                      <span className="text-[10px] text-rose-600 font-mono">.pdf</span>
+                    </button>
+                  </div>
+
+                  {/* Bulk Import Templates Section */}
+                  <div className="space-y-1 pt-1 border-t border-slate-100 dark:border-slate-800">
+                    <div className="px-2.5 py-0.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">
+                      <Download className="w-3.5 h-3.5 text-teal-500" />
+                      <span>Import Sample Templates</span>
+                    </div>
+                    <button
+                      onClick={() => {
+                        downloadStudentCsvTemplate();
+                        setIsExportDropdownOpen(false);
+                      }}
+                      className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer flex items-center justify-between text-teal-700 dark:text-teal-300 transition-colors font-medium"
+                    >
+                      <span>Download Student CSV Template</span>
+                      <span className="text-[10px] text-teal-600 font-mono">.csv</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <button
+              onClick={() => {
+                if (!canSms) {
+                  window.dispatchEvent(
+                    new CustomEvent('open-feature-locked-modal', {
+                      detail: {
+                        featureKey: 'sms',
+                        featureName: 'Bulk Notify Parents (SMS)',
+                        requiredPlan: 'PRO',
+                        currentPlan: evaluatedPlan
+                      }
+                    })
+                  );
+                  return;
+                }
+                setIsCommunicationModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white font-bold text-xs shadow-md shadow-teal-600/20 cursor-pointer transition-all"
+              title="Send bulk SMS or Email notifications & fee reminders to parents"
+            >
+              <MessageSquare className="w-4 h-4" />
+              <span>Bulk Notify Parents</span>
+              {!canSms && (
+                <span className="text-[9px] font-mono px-1.5 py-0.2 rounded font-black bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                  🔒 PRO
+                </span>
+              )}
+            </button>
+
+            <button
+              onClick={() => setIsPromotionModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-sky-600 hover:from-indigo-500 hover:to-sky-500 text-white font-bold text-xs shadow-md shadow-indigo-600/20 cursor-pointer transition-all"
+              title="Promote scholars to next academic grade level in batch"
+            >
+              <GraduationCap className="w-4 h-4" />
+              <span>Bulk Promotion</span>
+            </button>
+
+            <button
+              onClick={() => {
+                if (!canOcr) {
+                  window.dispatchEvent(
+                    new CustomEvent('open-feature-locked-modal', {
+                      detail: {
+                        featureKey: 'advancedDocumentProcessing',
+                        featureName: 'Universal OCR & Doc Intelligence',
+                        requiredPlan: 'PREMIUM',
+                        currentPlan: evaluatedPlan
+                      }
+                    })
+                  );
+                  return;
+                }
+                window.dispatchEvent(new CustomEvent('open-ocr-modal'));
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white font-bold text-xs shadow-md shadow-sky-600/20 cursor-pointer transition-all"
+              title="Universal OCR: Extract Aadhaar, Marksheets, TC & auto-fill fields"
+            >
+              <Sparkles className="w-4 h-4 text-amber-300" />
+              <span>Universal OCR</span>
+              {!canOcr && (
+                <span className="text-[9px] font-mono px-1.5 py-0.2 rounded font-black bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                  🔒 PREMIUM
+                </span>
+              )}
+            </button>
+
+            <button
+              onClick={() => {
+                setScannerTargetStudent(null);
+                setIsScannerOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs shadow-md shadow-purple-600/20 cursor-pointer transition-all"
+              title="Scan student birth certificates, TC, or national IDs with device camera"
+            >
+              <Camera className="w-4 h-4" />
+              <span>Document Scanner</span>
+            </button>
+
+            <button
+              onClick={() => setIsBiometricModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs shadow-md shadow-emerald-600/20 cursor-pointer transition-all"
+              title="Biometric Fingerprint Scanner: Interface with external USB scanners for student gate attendance & enrollment"
+            >
+              <Fingerprint className="w-4 h-4 text-emerald-200 animate-pulse" />
+              <span>Biometric Scanner</span>
+            </button>
+
+            <button
+              onClick={() => setIsBulkWizardOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow-md shadow-sky-600/20 cursor-pointer transition-all"
+              title="Guided CSV/Excel Import & Export Wizard with cell data validation"
+            >
+              <FileSpreadsheet className="w-4 h-4 text-sky-200" />
+              <span>Bulk CSV/Excel Wizard</span>
+            </button>
+
+            <button
+              onClick={() => setIsFullScreenApplicationOpen(true)}
+              disabled={isLimitReached}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-bold text-xs shadow-md shadow-sky-500/20 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              New Application
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Sub-Navigation Tabs: Directory vs Medical Records */}
+      <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-2 flex-wrap">
+        <button
+          onClick={() => setActiveTab('directory')}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs transition-all cursor-pointer ${
+            activeTab === 'directory'
+              ? 'bg-sky-600 text-white shadow-md shadow-sky-600/20'
+              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60'
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          <span>Scholar Directory & Lifecycle</span>
+          <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${
+            activeTab === 'directory' ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+          }`}>
+            {store.students.length}
+          </span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('medical')}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs transition-all cursor-pointer ${
+            activeTab === 'medical'
+              ? 'bg-rose-600 text-white shadow-md shadow-rose-600/20'
+              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60'
+          }`}
+        >
+          <HeartPulse className="w-4 h-4" />
+          <span>Health & Emergency Medical Records</span>
+          {store.students.filter(s => s.hasMedicalAlert || (s.allergies && s.allergies.length > 0)).length > 0 && (
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-rose-500 text-white animate-pulse">
+              {store.students.filter(s => s.hasMedicalAlert || (s.allergies && s.allergies.length > 0)).length} Alerts
+            </span>
+          )}
+        </button>
+
+        <button
+          onClick={() => setActiveTab('trash')}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs transition-all cursor-pointer ${
+            activeTab === 'trash'
+              ? 'bg-amber-600 text-white shadow-md shadow-amber-600/20'
+              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60'
+          }`}
+        >
+          <RotateCcw className="w-4 h-4" />
+          <span>Trash & Deleted Archive</span>
+          {store.students.filter(s => s.isDeleted).length > 0 && (
+            <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${
+              activeTab === 'trash' ? 'bg-white/20 text-white' : 'bg-amber-500/20 text-amber-600 dark:text-amber-400 font-bold'
+            }`}>
+              {store.students.filter(s => s.isDeleted).length}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {/* Export Success Notification Banner */}
+      {exportBanner && (
+        <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/80 text-emerald-800 dark:text-emerald-300 text-xs font-semibold flex items-center justify-between gap-2 animate-in fade-in duration-150">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span>{exportBanner.msg}</span>
+          </div>
+          <button
+            onClick={() => setExportBanner(null)}
+            className="p-1 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 rounded text-emerald-700 dark:text-emerald-300 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Main View Area: Either Medical Records Section OR Directory Table */}
+      {activeTab === 'medical' ? (
+        <StudentMedicalRecordsSection
+          store={store}
+          onUpdateStore={onUpdateStore}
+          onSelectStudent={setSelectedStudent}
+        />
+      ) : (
+        <>
+          {/* Filter and Search Bar with Section and Day Scholar / Hosteler Filter */}
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 p-3.5 rounded-xl shadow-xs">
+        <div className="flex items-center gap-2.5 flex-1 min-w-[220px]">
+          <div className="relative w-full max-w-md">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              type="text"
+              placeholder="Search student name, roll no, admission no..."
+              value={searchTerm}
+              onChange={e => setSearchTerm(e.target.value)}
+              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg pl-9 pr-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:border-sky-500 outline-none"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Class Filter */}
+          <select
+            value={classFilter}
+            onChange={e => {
+              setClassFilter(e.target.value);
+              setSectionFilter('All');
+            }}
+            className="bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-300 font-medium outline-none cursor-pointer"
+          >
+            <option value="All">All Classes</option>
+            {store.classes.map(c => (
+              <option key={c.id} value={c.name}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+
+          {/* Section Filter */}
+          <select
+            value={sectionFilter}
+            onChange={e => setSectionFilter(e.target.value)}
+            className="bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-300 font-medium outline-none cursor-pointer"
+          >
+            <option value="All">All Sections</option>
+            {availableSections.map(sec => (
+              <option key={sec} value={sec}>
+                Section {sec}
+              </option>
+            ))}
+          </select>
+
+          {/* Day Scholar / Hostel Column Filter */}
+          <select
+            value={residencyFilter}
+            onChange={e => setResidencyFilter(e.target.value)}
+            className="bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-300 font-bold outline-none cursor-pointer text-sky-700 dark:text-sky-400"
+          >
+            <option value="All">All (Day Scholar / Hostel)</option>
+            <option value="Day Scholar">Day Scholar</option>
+            <option value="Hosteler">Hosteler</option>
+          </select>
+
+          {/* Status Filter */}
+          <select
+            value={statusFilter}
+            onChange={e => setStatusFilter(e.target.value)}
+            className="bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-300 font-medium outline-none cursor-pointer"
+          >
+            <option value="All">All Statuses</option>
+            <option value="Active">Active</option>
+            <option value="Inactive">Inactive</option>
+            <option value="Transferred">Transferred</option>
+            <option value="TC Issued">TC Issued</option>
+            <option value="Graduated">Graduated</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Bulk Action Toolbar for SMS & Notifications */}
+      {selectedStudentIds.length > 0 && (
+        <div className="bg-gradient-to-r from-sky-900 to-indigo-900 text-white p-3.5 rounded-xl flex items-center justify-between gap-3 text-xs flex-wrap shadow-lg animate-in fade-in duration-200 border border-sky-500/30">
+          <div className="flex items-center gap-2.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+            <span className="font-bold text-sky-200">
+              {selectedStudentIds.length} scholars selected
+            </span>
+            <span className="text-slate-300 text-[11px] hidden sm:inline">
+              (out of {filteredStudents.length} matching filter)
+            </span>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            {activeTab === 'trash' ? (
+              <>
+                <button
+                  type="button"
+                  onClick={handleBulkRestore}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black flex items-center gap-1.5 cursor-pointer shadow-sm text-xs transition-all"
+                  title="Restore selected students from Trash"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Restore Selected ({selectedStudentIds.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (window.confirm(`Permanently purge ${selectedStudentIds.length} students from the database? This cannot be undone.`)) {
+                      onUpdateStore(prev => ({
+                        ...prev,
+                        students: prev.students.filter(s => !selectedStudentIds.includes(s.id))
+                      }));
+                      setSelectedStudentIds([]);
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold flex items-center gap-1.5 cursor-pointer shadow-sm text-xs transition-all"
+                  title="Purge selected students permanently"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Purge Selected</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleExportCsv('selected')}
+                  className="px-3 py-1.5 rounded-lg bg-teal-500 hover:bg-teal-400 text-slate-950 font-black flex items-center gap-1.5 cursor-pointer shadow-sm text-xs transition-all"
+                  title="Export selected student records to CSV"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Export Selected CSV ({selectedStudentIds.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExportExcel('selected')}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black flex items-center gap-1.5 cursor-pointer shadow-sm text-xs transition-all"
+                  title="Export selected student records to Excel"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <span>Export Selected Excel ({selectedStudentIds.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExportPdf('selected')}
+                  className="px-3 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white font-black flex items-center gap-1.5 cursor-pointer shadow-sm text-xs transition-all"
+                  title="Export selected student records to vector PDF"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>Export Selected PDF ({selectedStudentIds.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePrintSelected}
+                  className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold flex items-center gap-1.5 cursor-pointer shadow-sm text-xs transition-all"
+                  title="Print selected student records"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print Selected ({selectedStudentIds.length})</span>
+                </button>
+                <button
+                  onClick={() => handleOpenBulkSms('Custom Announcement')}
+                  className="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-black flex items-center gap-1.5 cursor-pointer shadow-sm text-xs transition-all"
+                  title="Send custom SMS message to parents of selected students"
+                >
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  <span>SMS Alert ({selectedStudentIds.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleBulkDelete}
+                  className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold flex items-center gap-1.5 cursor-pointer shadow-sm text-xs transition-all"
+                  title="Move selected students to Trash"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Trash ({selectedStudentIds.length})</span>
+                </button>
+              </>
+            )}
+            <button
+              onClick={() => setSelectedStudentIds([])}
+              className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white font-semibold cursor-pointer text-xs transition-all"
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Students DataTableView Component */}
+      <DataTableView<Student>
+        data={filteredStudents}
+        columns={studentColumns}
+        searchPlaceholder="Search scholars by name, adm no, roll no, parent..."
+        searchableFields={[
+          s => `${s.firstName} ${s.lastName}`,
+          s => s.admissionNo,
+          s => s.studentId,
+          s => s.rollNo,
+          s => s.fatherName,
+          s => s.parentPhone,
+          s => s.classGrade
+        ]}
+        filters={[
+          {
+            id: 'classGrade',
+            label: 'Class',
+            options: store.classes.map(c => ({ label: c.name, value: c.name })),
+            filterFn: (s, val) => s.classGrade === val
+          },
+          {
+            id: 'status',
+            label: 'Status',
+            options: [
+              { label: 'Active', value: 'Active' },
+              { label: 'TC Issued', value: 'TC Issued' },
+              { label: 'Inactive', value: 'Inactive' }
+            ],
+            filterFn: (s, val) => s.status === val
+          },
+          {
+            id: 'commuteType',
+            label: 'Residency',
+            options: [
+              { label: 'Day Scholar', value: 'Day Scholar' },
+              { label: 'Hosteler', value: 'Hosteler' }
+            ],
+            filterFn: (s, val) => s.commuteType === val
+          }
+        ]}
+        enableDragAndDrop={true}
+        onReorder={reorderedStudents => {
+          if (onUpdateStore) {
+            onUpdateStore(prev => ({
+              ...prev,
+              students: reorderedStudents
+            }));
+          }
+        }}
+        selectable={true}
+        selectedIds={selectedStudentIds}
+        onSelectionChange={setSelectedStudentIds}
+        onRowClick={student => setSelectedStudent(student)}
+        title="Scholar Roster Directory"
+        subtitle="Use the search bar, category filters, and drag handle to reorder student priority lists."
+      />
+      </>
+      )}
+
+      {/* Modal: View Student Profile */}
+      {selectedStudent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md animate-in fade-in duration-150">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl p-6 custom-scrollbar">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800 mb-5">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-full bg-sky-500 text-white font-bold flex items-center justify-center text-lg overflow-hidden shrink-0">
+                  {selectedStudent.photoUrl ? (
+                    <img
+                      src={selectedStudent.photoUrl}
+                      alt={selectedStudent.firstName}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <span>{selectedStudent.firstName[0]}</span>
+                  )}
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                    {selectedStudent.firstName} {selectedStudent.lastName}
+                  </h3>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    Admission No: {selectedStudent.admissionNo} • Class: {selectedStudent.classGrade} (Section: {selectedStudent.section})
+                  </div>
+                </div>
+              </div>
+
+              <button
+                onClick={() => setSelectedStudent(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4 text-xs">
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800">
+                <span className="text-slate-500 dark:text-slate-400 block mb-0.5">Class & Section</span>
+                <span className="font-bold text-slate-900 dark:text-slate-100">
+                  {selectedStudent.classGrade} - Section {selectedStudent.section}
+                </span>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800">
+                <span className="text-slate-500 dark:text-slate-400 block mb-0.5">Day Scholar / Hostel</span>
+                <span className="font-bold text-sky-700 dark:text-sky-400">
+                  {selectedStudent.commuteType === 'Hosteler' ? 'Hosteler (Residential)' : 'Day Scholar'}
+                </span>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800">
+                <span className="text-slate-500 dark:text-slate-400 block mb-0.5">Date of Birth</span>
+                <span className="font-semibold text-slate-900 dark:text-slate-100">{selectedStudent.dob}</span>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800">
+                <span className="text-slate-500 dark:text-slate-400 block mb-0.5">Blood Group & Gender</span>
+                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                  {selectedStudent.bloodGroup} • {selectedStudent.gender}
+                </span>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800">
+                <span className="text-slate-500 dark:text-slate-400 block mb-0.5">Father's Name</span>
+                <span className="font-semibold text-slate-900 dark:text-slate-100">{selectedStudent.fatherName}</span>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800">
+                <span className="text-slate-500 dark:text-slate-400 block mb-0.5">Parent Phone</span>
+                <span className="font-semibold text-slate-900 dark:text-slate-100">{selectedStudent.parentPhone}</span>
+              </div>
+
+              <div className="col-span-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800">
+                <span className="text-slate-500 dark:text-slate-400 block mb-0.5">Residential Address</span>
+                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                  {selectedStudent.address}, {selectedStudent.city}, {selectedStudent.state} -{' '}
+                  {selectedStudent.pincode}
+                </span>
+              </div>
+
+              {/* Digitized Documents & Certificates Gallery Section */}
+              <div className="col-span-2 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <FileCheck2 className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+                    <h4 className="font-bold text-slate-900 dark:text-white text-xs">
+                      Digitized Documents & Certificates ({selectedStudent.documents?.length || 0})
+                    </h4>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setScannerTargetStudent(selectedStudent);
+                      setIsScannerOpen(true);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-[10.5px] cursor-pointer shadow-xs flex items-center gap-1.5 transition-colors"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>Scan & Attach Document</span>
+                  </button>
+                </div>
+
+                {(!selectedStudent.documents || selectedStudent.documents.length === 0) ? (
+                  <div className="text-center py-4 bg-white dark:bg-slate-900/60 rounded-xl border border-dashed border-slate-200 dark:border-slate-800 space-y-2">
+                    <div className="w-8 h-8 rounded-full bg-purple-500/10 text-purple-500 flex items-center justify-center mx-auto">
+                      <Camera className="w-4 h-4" />
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      No digitized documents scanned for this student yet.
+                    </div>
+                    <button
+                      onClick={() => {
+                        setScannerTargetStudent(selectedStudent);
+                        setIsScannerOpen(true);
+                      }}
+                      className="text-xs text-purple-600 dark:text-purple-400 font-bold hover:underline cursor-pointer"
+                    >
+                      + Digitize Birth Certificate / TC with Camera
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {selectedStudent.documents.map(doc => (
+                      <div
+                        key={doc.id}
+                        className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2 flex flex-col justify-between hover:border-purple-400/50 transition-all shadow-2xs"
+                      >
+                        <div>
+                          <div className="flex items-start justify-between gap-1.5">
+                            <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300">
+                              {doc.category}
+                            </span>
+                            {doc.isVerified && (
+                              <span className="text-[9px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-0.5">
+                                <CheckCircle2 className="w-3 h-3" /> Verified
+                              </span>
+                            )}
+                          </div>
+                          <div className="font-bold text-slate-900 dark:text-white text-xs mt-1.5 leading-snug">
+                            {doc.title}
+                          </div>
+                          <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                            Reg: {doc.documentNo || 'N/A'} • {doc.uploadDate}
+                          </div>
+                        </div>
+
+                        {/* Thumbnail / Scan Preview snippet */}
+                        {doc.dataUrl && (
+                          <div
+                            onClick={() => setPreviewingDocument({ doc, studentName: `${selectedStudent.firstName} ${selectedStudent.lastName}` })}
+                            className="h-20 rounded-lg overflow-hidden bg-slate-950/40 relative group cursor-pointer border border-slate-200 dark:border-slate-800 flex items-center justify-center"
+                          >
+                            <img src={doc.dataUrl} alt={doc.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                            <div className="absolute inset-0 bg-slate-950/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-[11px] font-bold gap-1 transition-opacity">
+                              <ZoomIn className="w-4 h-4" /> Inspect Scan
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800 text-[10.5px]">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewingDocument({ doc, studentName: `${selectedStudent.firstName} ${selectedStudent.lastName}` })}
+                            className="text-sky-600 dark:text-sky-400 font-bold hover:underline cursor-pointer flex items-center gap-1"
+                          >
+                            <Eye className="w-3 h-3" /> View
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteDocument(selectedStudent.id, doc.id)}
+                            className="text-rose-500 hover:text-rose-700 font-semibold cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between pt-5 mt-5 border-t border-slate-200 dark:border-slate-800">
+              <button
+                onClick={() => handleDeleteStudent(selectedStudent.id)}
+                className="text-xs text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300 cursor-pointer"
+              >
+                Delete Student Record
+              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => {
+                    setPrintableStudent(selectedStudent);
+                    setSelectedStudent(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold border border-slate-200 dark:border-slate-700 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  Print Record
+                </button>
+                <button
+                  onClick={() => {
+                    setEditingStudent(selectedStudent);
+                    setSelectedStudent(null);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer"
+                >
+                  Modify / Edit
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Edit / Modify Student */}
+      {editingStudent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md animate-in fade-in duration-150">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl p-6 custom-scrollbar">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800 mb-4">
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <Edit3 className="w-5 h-5 text-sky-600" />
+                Modify Scholar Details ({editingStudent.firstName} {editingStudent.lastName})
+              </h3>
+              <button onClick={() => setEditingStudent(null)} className="p-1 text-slate-400">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleUpdateStudent} className="space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">First Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editingStudent.firstName}
+                    onChange={e => setEditingStudent({ ...editingStudent, firstName: e.target.value })}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Last Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editingStudent.lastName}
+                    onChange={e => setEditingStudent({ ...editingStudent, lastName: e.target.value })}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Class Grade *</label>
+                  <select
+                    value={editingStudent.classGrade}
+                    onChange={e => setEditingStudent({ ...editingStudent, classGrade: e.target.value })}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 outline-none font-bold"
+                  >
+                    {store.classes.map(c => (
+                      <option key={c.id} value={c.name}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Section *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. A, B, C"
+                    value={editingStudent.section}
+                    onChange={e => setEditingStudent({ ...editingStudent, section: e.target.value.toUpperCase() })}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 outline-none font-bold font-mono"
+                  />
+                </div>
+
+                {/* Day Scholar / Hostel Toggle */}
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Day Scholar / Hostel *
+                  </label>
+                  <select
+                    value={editingStudent.commuteType === 'Hosteler' ? 'Hosteler' : 'Day Scholar'}
+                    onChange={e => {
+                      const isHos = e.target.value === 'Hosteler';
+                      setEditingStudent({
+                        ...editingStudent,
+                        commuteType: isHos ? 'Hosteler' : 'Day Scholar (Own Transport)',
+                        transportOpted: !isHos && editingStudent.transportOpted
+                      });
+                    }}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 outline-none font-bold text-sky-700 dark:text-sky-300"
+                  >
+                    <option value="Day Scholar">Day Scholar</option>
+                    <option value="Hosteler">Hosteler</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Parent Phone</label>
+                  <input
+                    type="text"
+                    value={editingStudent.parentPhone}
+                    onChange={e => setEditingStudent({ ...editingStudent, parentPhone: e.target.value })}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Status</label>
+                  <select
+                    value={editingStudent.status}
+                    onChange={e => setEditingStudent({ ...editingStudent, status: e.target.value as any })}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 outline-none"
+                  >
+                    <option value="Active">Active</option>
+                    <option value="Inactive">Inactive</option>
+                    <option value="TC Issued">TC Issued</option>
+                    <option value="Graduated">Graduated</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Address</label>
+                <input
+                  type="text"
+                  value={editingStudent.address}
+                  onChange={e => setEditingStudent({ ...editingStudent, address: e.target.value })}
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 outline-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t">
+                <button
+                  type="button"
+                  onClick={() => setEditingStudent(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold"
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="px-5 py-2 rounded-xl bg-sky-600 text-white font-bold">
+                  Save Changes
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* PRINT PREVIEW: Student Official Dossier */}
+      {printableStudent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-150">
+          <div className="bg-white text-slate-900 rounded-2xl w-full max-w-xl p-6 shadow-2xl relative">
+            <div className="flex items-center justify-between pb-3 border-b mb-4">
+              <span className="text-xs font-bold uppercase tracking-wider text-sky-700">
+                Scholar Official Dossier Sheet
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => window.print()}
+                  className="px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  Print
+                </button>
+                <button onClick={() => setPrintableStudent(null)} className="p-1 text-slate-400 hover:text-slate-700">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="border-2 border-slate-900 rounded-xl p-5 space-y-4 text-xs">
+              <div className="text-center border-b pb-3">
+                <h2 className="text-lg font-black uppercase text-slate-900 font-['Outfit']">
+                  {store.profile.name}
+                </h2>
+                <p className="text-[11px] text-slate-600">{store.profile.address}, {store.profile.city}</p>
+                <span className="inline-block mt-1 px-3 py-0.5 rounded-full bg-slate-900 text-white font-bold text-[10px] uppercase tracking-widest">
+                  Academic Scholar Dossier
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <span className="text-slate-500 text-[10px] block">Student Name:</span>
+                  <strong className="text-sm">{printableStudent.firstName} {printableStudent.lastName}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500 text-[10px] block">Admission Number:</span>
+                  <strong className="font-mono">{printableStudent.admissionNo}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500 text-[10px] block">Class & Section:</span>
+                  <strong className="text-sky-800">{printableStudent.classGrade} - Section {printableStudent.section} (Roll: {printableStudent.rollNo})</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500 text-[10px] block">Day Scholar / Hostel:</span>
+                  <strong className="text-indigo-800">
+                    {printableStudent.commuteType === 'Hosteler' ? 'Hostel (Residential Scholar)' : 'Day Scholar'}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-slate-500 text-[10px] block">Father's Name:</span>
+                  <strong>{printableStudent.fatherName}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500 text-[10px] block">Mother's Name:</span>
+                  <strong>{printableStudent.motherName}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500 text-[10px] block">Parent Phone:</span>
+                  <span className="font-mono">{printableStudent.parentPhone}</span>
+                </div>
+                <div>
+                  <span className="text-slate-500 text-[10px] block">Blood Group & Gender:</span>
+                  <span>{printableStudent.bloodGroup} • {printableStudent.gender}</span>
+                </div>
+              </div>
+
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
+                <span className="text-slate-500 text-[10px] block">Residential Address:</span>
+                <div>{printableStudent.address}, {printableStudent.city}, {printableStudent.state} - {printableStudent.pincode}</div>
+              </div>
+
+              <div className="pt-6 flex justify-between items-center text-[10px] text-slate-500 border-t">
+                <div>Class Teacher Sign</div>
+                <div>Registrar / Principal Signature & Seal</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Render Guided Bulk CSV/Excel Wizard */}
+      <BulkDataImportExportWizard
+        isOpen={isBulkWizardOpen}
+        onClose={() => setIsBulkWizardOpen(false)}
+        store={store}
+        onUpdateStore={onUpdateStore}
+        initialEntity="students"
+        initialFlow="import"
+      />
+
+      {/* Render Biometric USB Fingerprint Attendance Modal */}
+      <BiometricAttendanceModal
+        isOpen={isBiometricModalOpen}
+        onClose={() => setIsBiometricModalOpen(false)}
+        store={store}
+        onUpdateStore={onUpdateStore}
+        initialMode="STUDENTS"
+      />
+
+      {/* Render Legacy Data Import/Export Modal */}
+      <DataImportExportModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        store={store}
+        onUpdateStore={onUpdateStore}
+        initialModule="students"
+      />
+
+      {/* Render Document Scanner Modal */}
+      {isScannerOpen && (
+        <StudentDocumentScannerModal
+          store={store}
+          initialStudent={scannerTargetStudent || selectedStudent}
+          onClose={() => {
+            setIsScannerOpen(false);
+            setScannerTargetStudent(null);
+          }}
+          onSaveDocument={handleSaveDocument}
+        />
+      )}
+
+      {/* Render High-Res Document Preview / Lightbox Modal */}
+      {previewingDocument && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md animate-in fade-in duration-150">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-4xl max-h-[92vh] overflow-hidden shadow-2xl flex flex-col">
+            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-950/60">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center text-purple-500">
+                  <FileText className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-900 dark:text-white text-sm">
+                    {previewingDocument.doc.title}
+                  </h3>
+                  <div className="text-[11px] text-slate-500 flex items-center gap-2">
+                    <span>Scholar: <strong>{previewingDocument.studentName}</strong></span>
+                    <span>•</span>
+                    <span>Category: <strong>{previewingDocument.doc.category}</strong></span>
+                    <span>•</span>
+                    <span>Reg No: <strong>{previewingDocument.doc.documentNo || 'N/A'}</strong></span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {previewingDocument.doc.dataUrl && (
+                  <a
+                    href={previewingDocument.doc.dataUrl}
+                    download={`DOC_${previewingDocument.doc.category.replace(/[^a-zA-Z0-9]/g, '_')}_${previewingDocument.studentName.replace(/[^a-zA-Z0-9]/g, '_')}.jpg`}
+                    className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer flex items-center gap-1.5 text-xs font-bold"
+                    title="Download Scanned Document Image"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download</span>
+                  </a>
+                )}
+                <button
+                  onClick={() => setPreviewingDocument(null)}
+                  className="p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-auto p-4 bg-slate-950/90 flex items-center justify-center min-h-[360px]">
+              {previewingDocument.doc.dataUrl ? (
+                <img
+                  src={previewingDocument.doc.dataUrl}
+                  alt={previewingDocument.doc.title}
+                  className="max-h-[70vh] max-w-full object-contain rounded-xl shadow-2xl border border-slate-800"
+                />
+              ) : (
+                <div className="text-slate-400 text-xs">No scan image data attached to this record.</div>
+              )}
+            </div>
+
+            <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 flex items-center justify-between text-xs text-slate-500">
+              <div className="flex items-center gap-3">
+                <span>Verified: {previewingDocument.doc.isVerified ? '✅ Official Original Verified' : '⏳ Pending'}</span>
+                <span>•</span>
+                <span>Issuing Authority: {previewingDocument.doc.issuingAuthority || 'Municipal Registry'}</span>
+              </div>
+              <button
+                onClick={() => setPreviewingDocument(null)}
+                className="px-4 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 font-bold text-slate-800 dark:text-slate-200 cursor-pointer"
+              >
+                Close Preview
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Quick Bulk Action Floating Menu */}
+      <StudentQuickBulkActionMenu
+        selectedStudentIds={selectedStudentIds}
+        allStudents={store.students}
+        filteredStudents={filteredStudents}
+        currentRole={currentRole}
+        store={store}
+        onClearSelection={() => setSelectedStudentIds([])}
+        onSelectAllFiltered={() => setSelectedStudentIds(filteredStudents.map(s => s.id))}
+        onUpdateStore={onUpdateStore}
+        onTriggerSmsBroadcast={(template, targets) => {
+          setSmsTargetStudents(targets);
+          setSmsInitialTemplate(template);
+          setIsCommunicationModalOpen(true);
+        }}
+      />
+
+      {/* Bulk Student Academic Promotion Modal */}
+      <BulkStudentPromotionModal
+        isOpen={isPromotionModalOpen}
+        onClose={() => setIsPromotionModalOpen(false)}
+        store={store}
+        onUpdateStore={onUpdateStore}
+        initialSourceClass={classFilter !== 'All' ? classFilter : undefined}
+        initialSourceSection={sectionFilter !== 'All' ? sectionFilter : undefined}
+      />
+
+      {/* Bulk Parent Communication & Notification Dispatch Modal */}
+      <BulkParentCommunicationModal
+        isOpen={isCommunicationModalOpen}
+        onClose={() => {
+          setIsCommunicationModalOpen(false);
+          setSmsTargetStudents(undefined);
+        }}
+        store={store}
+        onUpdateStore={onUpdateStore}
+        initialTemplate={smsInitialTemplate}
+        targetStudents={smsTargetStudents}
+      />
+
+      {/* Standardized Printable Student Demographics & Enrollment Report */}
+      <PrintableStudentDemographicsReport
+        schoolProfile={store.profile}
+        students={filteredStudents}
+        totalSchoolStudentsCount={store.students.length}
+        filters={{
+          classFilter,
+          sectionFilter,
+          residencyFilter,
+          statusFilter,
+          searchTerm
+        }}
+      />
+    </div>
+  );
+};

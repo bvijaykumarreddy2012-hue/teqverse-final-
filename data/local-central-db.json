@@ -1,0 +1,46 @@
+{
+  "institutions": [
+    {
+      "id": "inst_test_1",
+      "name": "Test Academy",
+      "code": "TEST"
+    }
+  ],
+  "students": [
+    {
+      "id": "stu_offline_101",
+      "institution_id": "inst_test_1",
+      "firstName": "Offline",
+      "lastName": "Student",
+      "admissionNo": "ADM-OFF-01",
+      "classGrade": "Grade 10",
+      "section": "A",
+      "status": "Active",
+      "isDeleted": false,
+      "created_at": "2026-10-19T10:56:44.169Z"
+    }
+  ],
+  "staff": [],
+  "student_attendance": [
+    {
+      "id": "att_off_1",
+      "institution_id": "inst_test_1",
+      "student_id": "stu_offline_101",
+      "date": "2026-10-19",
+      "status": "Present"
+    }
+  ],
+  "fee_payments": [
+    {
+      "id": "pay_off_1",
+      "institution_id": "inst_test_1",
+      "student_id": "stu_offline_101",
+      "receiptNo": "REC-OFF-001",
+      "amountPaid": 5000,
+      "idempotencyKey": "idem_pay_12345",
+      "status": "Completed"
+    }
+  ],
+  "sync_operations_log": [],
+  "sync_conflicts": []
+}

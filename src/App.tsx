@@ -1,0 +1,1428 @@
+import React, { useState, useEffect } from 'react';
+import { LoginPage } from './components/LoginPage';
+import { Header } from './components/Header';
+import { Sidebar, NavItemKey } from './components/Sidebar';
+import { PlanGate } from './components/PlanGate';
+import { FirstRunModal } from './components/FirstRunModal';
+import { IdleTimeoutWarningModal } from './components/IdleTimeoutWarningModal';
+import { useIdleTimeout } from './hooks/useIdleTimeout';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { InAppUpdateChecker } from './components/InAppUpdateChecker';
+
+import { DashboardView } from './views/DashboardView';
+import { TodayDashboardView } from './views/TodayDashboardView';
+import { AiDocumentIntelligenceView } from './views/AiDocumentIntelligenceView';
+import { StudentsView } from './views/StudentsView';
+import { ClassesView } from './views/ClassesView';
+import { AttendanceView } from './views/AttendanceView';
+import { FeesView } from './views/FeesView';
+import { ExamsView } from './views/ExamsView';
+import { HallTicketView } from './views/HallTicketView';
+import { IdCardGeneratorView } from './views/IdCardGeneratorView';
+import { CertificatesView } from './views/CertificatesView';
+import { MeetingsView } from './views/MeetingsView';
+import { EventsInvitationsView } from './views/EventsInvitationsView';
+import { TimetableView } from './views/TimetableView';
+import { LibraryView } from './views/LibraryView';
+import { TransportView } from './views/TransportView';
+import { InventoryView } from './views/InventoryView';
+import { StaffHrView } from './views/StaffHrView';
+import { PayrollManagementView } from './views/PayrollManagementView';
+import { AdmissionApplicationForm } from './components/AdmissionApplicationForm';
+import { LanOfflineView } from './views/LanOfflineView';
+import { BackupDataView } from './views/BackupDataView';
+import { SubscriptionLicenseView } from './views/SubscriptionLicenseView';
+import { HostelView } from './views/HostelView';
+import { AccountsView } from './views/AccountsView';
+import { UserRolesView } from './views/UserRolesView';
+import { SchoolBrandingView } from './views/SchoolBrandingView';
+
+import {
+  LicenseInfo,
+  PlanType,
+  SchoolProfile,
+  SchoolStoreData,
+  UserRole
+} from './types';
+import {
+  countActiveStudents,
+  loadLicense,
+  saveLicense,
+  getActiveEvaluatedPlan,
+  PLAN_RANKS,
+  normalizePlan,
+  CanonicalPlan,
+  FeatureKey
+} from './services/licenseService';
+import { FeatureLockedUpgradeModal } from './components/FeatureLockedUpgradeModal';
+import {
+  loadSchoolStore,
+  saveSchoolStore,
+  resetToCleanSchool
+} from './services/schoolStore';
+import { syncEngine } from './services/syncEngine';
+import { vpnService } from './services/vpnService';
+import { ThemeProvider, useTheme } from './context/ThemeContext';
+import { UniversalSearchModal } from './components/UniversalSearchModal';
+import { FloatingVoiceControlWidget } from './components/FloatingVoiceControlWidget';
+import { VoiceAssistantModal } from './components/VoiceAssistantModal';
+import { TeqverseAiAssistantModal } from './components/TeqverseAiAssistantModal';
+import { UniversalOcrIntelligenceModal } from './components/UniversalOcrIntelligenceModal';
+import { AdminAiControlModal } from './components/AdminAiControlModal';
+import { BiometricAttendanceModal } from './components/BiometricAttendanceModal';
+import { BulkDataImportExportWizard } from './components/BulkDataImportExportWizard';
+import { AboutModal } from './components/AboutModal';
+import { DisclaimerModal } from './components/DisclaimerModal';
+import { TamperLockScreen } from './components/TamperLockScreen';
+import { performStartupIntegrityCheck } from './services/cryptoLicenseEngine';
+import { useVoiceControl } from './hooks/useVoiceControl';
+import { ShieldAlert } from 'lucide-react';
+import { hasPermission } from './services/permissionService';
+import { loadGoogleFont } from './utils/fontLoader';
+
+function AppContent() {
+  const { theme, toggleTheme } = useTheme();
+  const [store, setStore] = useState<SchoolStoreData>(() => loadSchoolStore());
+  const [license, setLicense] = useState<LicenseInfo>(() => loadLicense());
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [currentTab, setCurrentTab] = useState<NavItemKey>('dashboard');
+  const [currentRole, setCurrentRole] = useState<UserRole>('Super Admin');
+  const [loggedInRole, setLoggedInRole] = useState<UserRole>('Super Admin');
+
+  // Modals state
+  const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
+  const [searchInitialQuery, setSearchInitialQuery] = useState<string>('');
+  const [isFirstRunOpen, setIsFirstRunOpen] = useState<boolean>(false);
+  const [isVoiceModalOpen, setIsVoiceModalOpen] = useState<boolean>(false);
+  const [isAiAssistantOpen, setIsAiAssistantOpen] = useState<boolean>(false);
+  const [isOcrModalOpen, setIsOcrModalOpen] = useState<boolean>(false);
+  const [isAiControlOpen, setIsAiControlOpen] = useState<boolean>(false);
+  const [isBiometricModalOpen, setIsBiometricModalOpen] = useState<boolean>(false);
+  const [biometricInitialMode, setBiometricInitialMode] = useState<'UNIFIED' | 'STUDENTS' | 'STAFF'>('UNIFIED');
+  const [isBulkWizardOpen, setIsBulkWizardOpen] = useState<boolean>(false);
+  const [bulkWizardEntity, setBulkWizardEntity] = useState<'students' | 'staff'>('students');
+  const [bulkWizardFlow, setBulkWizardFlow] = useState<'import' | 'export'>('import');
+  const [isAboutModalOpen, setIsAboutModalOpen] = useState<boolean>(false);
+  const [isDisclaimerModalOpen, setIsDisclaimerModalOpen] = useState<boolean>(false);
+  const [sessionExpiredMessage, setSessionExpiredMessage] = useState<string | null>(null);
+
+  // Desktop sidebar collapse & Mobile drawer state for full window fitting
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
+
+  // Application Startup Integrity & Tamper Protection Verification
+  const [tamperState, setTamperState] = useState<{ isLocked: boolean; reason?: string; recoveryCode?: string }>(() => {
+    const check = performStartupIntegrityCheck(license);
+    return {
+      isLocked: check.tamperDetected,
+      reason: check.reason,
+      recoveryCode: check.recoveryCode
+    };
+  });
+
+  // 15-minute Inactivity Auto-Logout Security System
+  const handleAutoLogout = React.useCallback(() => {
+    setIsAuthenticated(false);
+    setSessionExpiredMessage(
+      'Security Lockout: Your session was automatically secured and logged out after 15 minutes of inactivity to protect school administrative records.'
+    );
+  }, []);
+
+  // Natural Language Voice Control & Speech-to-Text Layer
+  const voice = useVoiceControl({
+    store,
+    currentRole,
+    onNavigate: (tab) => setCurrentTab(tab),
+    onOpenAddStudent: () => {
+      setCurrentTab('students');
+      setTimeout(() => window.dispatchEvent(new CustomEvent('open-add-student')), 60);
+    },
+    onOpenImport: () => setIsFirstRunOpen(true),
+    onOpenSearch: (initialQuery?: string) => {
+      setSearchInitialQuery(initialQuery || '');
+      setIsSearchOpen(true);
+    },
+    onOpenVoiceModal: () => setIsVoiceModalOpen(true),
+    onOpenAiAssistant: () => setIsAiAssistantOpen(true),
+    onOpenOcrModal: () => setIsOcrModalOpen(true),
+    onOpenAiControl: () => setIsAiControlOpen(true),
+    onOpenLicense: () => setCurrentTab('subscription-license'),
+    onToggleTheme: (targetTheme) => {
+      if (targetTheme) {
+        if (targetTheme !== theme) toggleTheme();
+      } else {
+        toggleTheme();
+      }
+    },
+    onLockSession: handleAutoLogout
+  });
+
+  const { isWarningVisible, secondsRemaining, resetTimer } = useIdleTimeout({
+    onTimeout: handleAutoLogout,
+    timeoutMs: 15 * 60 * 1000, // 15 minutes of inactivity
+    warningMs: 60 * 1000, // Show warning 60 seconds before lockout
+    isEnabled: isAuthenticated
+  });
+
+  // Load active school brand Google Font dynamically
+  useEffect(() => {
+    if (store?.profile?.fontFamily) {
+      loadGoogleFont(store.profile.fontFamily);
+    }
+  }, [store?.profile?.fontFamily]);
+
+  // Enforce that if currentRole is not in available roles, fallback to Super Admin
+  useEffect(() => {
+    const roles = store.roles && store.roles.length > 0 ? store.roles.map(r => r.name) : ['Super Admin'];
+    if (!roles.includes(currentRole)) {
+      setCurrentRole('Super Admin');
+    }
+  }, [store.roles, currentRole]);
+
+  // Global comprehensive keyboard listener for school staff workflow efficiency
+  useEffect(() => {
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      const isCmdOrCtrl = e.metaKey || e.ctrlKey;
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      // Ctrl/Cmd + K: Universal Search
+      if (isCmdOrCtrl && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsSearchOpen(prev => !prev);
+        return;
+      }
+
+      // Ctrl/Cmd + P: Print
+      if (isCmdOrCtrl && e.key.toLowerCase() === 'p' && !e.shiftKey) {
+        e.preventDefault();
+        window.print();
+        return;
+      }
+
+      // Ctrl/Cmd + N: Admit New Student (Register Scholar)
+      if (isCmdOrCtrl && e.key.toLowerCase() === 'n' && !e.shiftKey) {
+        e.preventDefault();
+        setCurrentTab('students');
+        // Dispatch event with slight delay to ensure tab mount
+        setTimeout(() => {
+          window.dispatchEvent(new CustomEvent('open-add-student'));
+        }, 60);
+        return;
+      }
+
+      // Ctrl/Cmd + Shift + F: Jump to Fees Treasury
+      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setCurrentTab('fees');
+        return;
+      }
+
+      // Ctrl/Cmd + Shift + A: Jump to Attendance
+      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        setCurrentTab('attendance');
+        return;
+      }
+
+      // Ctrl/Cmd + Shift + D: Toggle Dark/Light Mode
+      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        toggleTheme();
+        return;
+      }
+
+      // Ctrl/Cmd + Shift + T: Jump to Today's Live Briefing
+      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 't') {
+        e.preventDefault();
+        setCurrentTab('today');
+        return;
+      }
+
+      // Ctrl/Cmd + Shift + I or Alt + I: Open TEQVERSE AI Assistant
+      if ((isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'i') || (e.altKey && e.key.toLowerCase() === 'i')) {
+        e.preventDefault();
+        setIsAiAssistantOpen(prev => !prev);
+        return;
+      }
+
+      // Ctrl/Cmd + Shift + O: Open Universal OCR Scanner
+      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'o') {
+        e.preventDefault();
+        setIsOcrModalOpen(prev => !prev);
+        return;
+      }
+
+      // Ctrl/Cmd + Shift + V or Alt + V: Toggle Natural Language Voice Control
+      if ((isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'v') || (e.altKey && e.key.toLowerCase() === 'v')) {
+        e.preventDefault();
+        voice.toggleListening();
+        return;
+      }
+
+      // Escape key: Close modals
+      if (e.key === 'Escape') {
+        if (isSearchOpen) setIsSearchOpen(false);
+        if (isFirstRunOpen) setIsFirstRunOpen(false);
+        if (isAiAssistantOpen) setIsAiAssistantOpen(false);
+        if (isOcrModalOpen) setIsOcrModalOpen(false);
+        if (isAiControlOpen) setIsAiControlOpen(false);
+      }
+    };
+
+    const handleOpenSearch = (e: any) => {
+      if (e?.detail?.query) {
+        setSearchInitialQuery(e.detail.query);
+      } else {
+        setSearchInitialQuery('');
+      }
+      setIsSearchOpen(true);
+    };
+
+    const handleOpenOcr = () => setIsOcrModalOpen(true);
+    const handleOpenAi = () => setIsAiAssistantOpen(true);
+    const handleOpenAiControl = () => setIsAiControlOpen(true);
+    const handleOpenAbout = () => setIsAboutModalOpen(true);
+    const handleOpenDisclaimer = () => setIsDisclaimerModalOpen(true);
+    const handleOpenBiometric = (e: any) => {
+      if (e?.detail?.mode) setBiometricInitialMode(e.detail.mode);
+      setIsBiometricModalOpen(true);
+    };
+    const handleOpenBulkWizard = (e: any) => {
+      if (e?.detail?.entity) setBulkWizardEntity(e.detail.entity);
+      if (e?.detail?.flow) setBulkWizardFlow(e.detail.flow);
+      setIsBulkWizardOpen(true);
+    };
+
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    window.addEventListener('open-universal-search', handleOpenSearch);
+    window.addEventListener('open-ocr-modal', handleOpenOcr);
+    window.addEventListener('open-ai-assistant', handleOpenAi);
+    window.addEventListener('open-ai-control', handleOpenAiControl);
+    window.addEventListener('open-about-modal', handleOpenAbout);
+    window.addEventListener('open-disclaimer-modal', handleOpenDisclaimer);
+    window.addEventListener('open-biometric-attendance', handleOpenBiometric);
+    window.addEventListener('open-bulk-wizard', handleOpenBulkWizard);
+
+    return () => {
+      window.removeEventListener('keydown', handleGlobalKeyDown);
+      window.removeEventListener('open-universal-search', handleOpenSearch);
+      window.removeEventListener('open-ocr-modal', handleOpenOcr);
+      window.removeEventListener('open-ai-assistant', handleOpenAi);
+      window.removeEventListener('open-ai-control', handleOpenAiControl);
+      window.removeEventListener('open-about-modal', handleOpenAbout);
+      window.removeEventListener('open-disclaimer-modal', handleOpenDisclaimer);
+      window.removeEventListener('open-biometric-attendance', handleOpenBiometric);
+      window.removeEventListener('open-bulk-wizard', handleOpenBulkWizard);
+    };
+  }, [toggleTheme, isSearchOpen, isFirstRunOpen, isAiAssistantOpen, isOcrModalOpen, isAiControlOpen]);
+
+  // Sync state to local storage when changed
+  useEffect(() => {
+    saveSchoolStore(store);
+  }, [store]);
+
+  useEffect(() => {
+    saveLicense(license);
+  }, [license]);
+
+  const activeStudentsCount = countActiveStudents(store.students);
+
+  // Active evaluated plan - reflects Super Admin Test Mode / live production license
+  const [evaluatedPlan, setEvaluatedPlan] = useState<CanonicalPlan>(() => getActiveEvaluatedPlan(license));
+
+  // Feature Locked Upgrade Modal State
+  const [lockedModalData, setLockedModalData] = useState<{
+    isOpen: boolean;
+    featureKey?: FeatureKey;
+    featureName?: string;
+    requiredPlan?: CanonicalPlan;
+    currentPlan?: CanonicalPlan;
+  }>({ isOpen: false });
+
+  // Listen to preview plan changes and locked feature modal events
+  useEffect(() => {
+    const handlePlanChange = () => {
+      setEvaluatedPlan(getActiveEvaluatedPlan(license));
+    };
+    const handleOpenLocked = (e: Event) => {
+      const detail = (e as CustomEvent).detail || {};
+      setLockedModalData({
+        isOpen: true,
+        featureKey: detail.featureKey,
+        featureName: detail.featureName,
+        requiredPlan: detail.requiredPlan,
+        currentPlan: detail.currentPlan || getActiveEvaluatedPlan(license)
+      });
+    };
+    const handleNavigateSub = () => {
+      setCurrentTab('subscription-license');
+    };
+
+    window.addEventListener('teqverse-preview-plan-changed', handlePlanChange);
+    window.addEventListener('open-feature-locked-modal', handleOpenLocked);
+    window.addEventListener('navigate-to-subscription', handleNavigateSub);
+
+    return () => {
+      window.removeEventListener('teqverse-preview-plan-changed', handlePlanChange);
+      window.removeEventListener('open-feature-locked-modal', handleOpenLocked);
+      window.removeEventListener('navigate-to-subscription', handleNavigateSub);
+    };
+  }, [license]);
+
+  // Plan level check helper - checks against evaluated plan (respects Super Admin test sandbox & real license)
+  const canAccess = (minPlan: PlanType): boolean => {
+    const currentRank = PLAN_RANKS[evaluatedPlan] || 4;
+    const reqRank = PLAN_RANKS[normalizePlan(minPlan)] || 1;
+    return currentRank >= reqRank;
+  };
+
+  // Prevent echo loops when applying incoming cloud delta updates
+  const isApplyingCloudDelta = React.useRef(false);
+
+  // Automatic Cloud Delta Listener (triggered via Real-Time SSE or polling)
+  useEffect(() => {
+    const handleCloudDelta = (e: Event) => {
+      const delta = (e as CustomEvent).detail;
+      if (!delta) return;
+
+      isApplyingCloudDelta.current = true;
+      setStore(prev => {
+        let changed = false;
+        let nextStudents = [...prev.students];
+        let nextStaff = [...prev.staff];
+        let nextAttendance = [...(prev.attendanceRecords || [])];
+        let nextPayments = [...(prev.payments || [])];
+
+        // 1. Merge Students from Cloud
+        if (Array.isArray(delta.students) && delta.students.length > 0) {
+          for (const s of delta.students) {
+            const idx = nextStudents.findIndex(item => item.id === s.id);
+            if (idx !== -1) {
+              nextStudents[idx] = { ...nextStudents[idx], ...s };
+            } else {
+              nextStudents.unshift(s);
+            }
+            changed = true;
+          }
+        }
+
+        // 2. Merge Staff from Cloud
+        if (Array.isArray(delta.staff) && delta.staff.length > 0) {
+          for (const st of delta.staff) {
+            const idx = nextStaff.findIndex(item => item.id === st.id);
+            if (idx !== -1) {
+              nextStaff[idx] = { ...nextStaff[idx], ...st };
+            } else {
+              nextStaff.unshift(st);
+            }
+            changed = true;
+          }
+        }
+
+        // 3. Merge Attendance from Cloud
+        if (Array.isArray(delta.attendance) && delta.attendance.length > 0) {
+          for (const a of delta.attendance) {
+            const record = {
+              id: a.id,
+              date: a.date,
+              studentId: a.student_id,
+              studentName: a.student_name,
+              rollNo: a.student_id,
+              classGrade: a.class_grade,
+              section: a.section,
+              status: a.status,
+              punchTime: a.punch_time,
+              verificationMode: a.verification_mode
+            };
+            const idx = nextAttendance.findIndex(item => item.id === a.id);
+            if (idx !== -1) {
+              nextAttendance[idx] = { ...nextAttendance[idx], ...record };
+            } else {
+              nextAttendance.unshift(record);
+            }
+            changed = true;
+          }
+        }
+
+        // 4. Merge Fee Payments from Cloud
+        if (Array.isArray(delta.feePayments) && delta.feePayments.length > 0) {
+          for (const p of delta.feePayments) {
+            const paymentRecord = {
+              id: p.id,
+              receiptNo: p.receipt_no || p.receiptNo || `REC-${Date.now()}`,
+              studentId: p.student_id || p.studentId,
+              studentName: p.student_name || p.studentName,
+              admissionNo: p.admission_no || p.admissionNo || '',
+              classGrade: p.class_grade || p.classGrade || '',
+              section: p.section || '',
+              date: p.created_at ? p.created_at.split('T')[0] : new Date().toISOString().split('T')[0],
+              feeHead: p.fee_head || p.feeHead || 'Tuition Fee',
+              totalAmount: Number(p.amount_paid || p.totalAmount || 0),
+              discount: 0,
+              fine: 0,
+              paidAmount: Number(p.amount_paid || p.paidAmount || 0),
+              dueAmount: 0,
+              paymentMode: (p.payment_mode || p.paymentMode || 'Cash') as any,
+              status: 'Paid' as const,
+              collectedBy: p.collected_by || p.collectedBy || 'Cashier'
+            };
+            const idx = nextPayments.findIndex(item => item.id === p.id);
+            if (idx !== -1) {
+              nextPayments[idx] = { ...nextPayments[idx], ...paymentRecord };
+            } else {
+              nextPayments.unshift(paymentRecord);
+            }
+            changed = true;
+          }
+        }
+
+        if (!changed) return prev;
+        const updatedStore = {
+          ...prev,
+          students: nextStudents,
+          staff: nextStaff,
+          attendanceRecords: nextAttendance,
+          payments: nextPayments
+        };
+        saveSchoolStore(updatedStore);
+        return updatedStore;
+      });
+
+      setTimeout(() => {
+        isApplyingCloudDelta.current = false;
+      }, 100);
+    };
+
+    window.addEventListener('teqverse_cloud_delta_received', handleCloudDelta);
+    return () => {
+      window.removeEventListener('teqverse_cloud_delta_received', handleCloudDelta);
+    };
+  }, []);
+
+  const handleUpdateStore = (updater: (prev: SchoolStoreData) => SchoolStoreData) => {
+    setStore(prev => {
+      const next = updater(prev);
+      saveSchoolStore(next);
+
+      // Automatic Sync Engine Outbox Enqueuing (skipped if applying remote cloud delta)
+      if (!isApplyingCloudDelta.current) {
+        try {
+          // Detect Student mutations
+          if (next.students !== prev.students) {
+            if (next.students.length > prev.students.length) {
+              const newItems = next.students.filter(s => !prev.students.some(ps => ps.id === s.id));
+              newItems.forEach(s => syncEngine.enqueueOperation('student', 'CREATE', s.id, s, 1));
+            } else if (next.students.length < prev.students.length) {
+              const removedItems = prev.students.filter(s => !next.students.some(ns => ns.id === s.id));
+              removedItems.forEach(s => syncEngine.enqueueOperation('student', 'DELETE', s.id, { id: s.id }, 1));
+            } else {
+              const updatedItems = next.students.filter(s => {
+                const old = prev.students.find(ps => ps.id === s.id);
+                return old && JSON.stringify(old) !== JSON.stringify(s);
+              });
+              updatedItems.forEach(s => syncEngine.enqueueOperation('student', 'UPDATE', s.id, s, ((s as any).version || 1)));
+            }
+          }
+
+          // Detect Fee Payment mutations
+          if (next.payments !== prev.payments) {
+            if (next.payments.length > prev.payments.length) {
+              const newPayments = next.payments.filter(p => !prev.payments.some(pp => pp.id === p.id));
+              newPayments.forEach(p => syncEngine.enqueueOperation('fee_payment', 'CREATE', p.id, {
+                ...p,
+                amountPaid: p.paidAmount
+              }, 1));
+            }
+          }
+
+          // Detect Staff mutations
+          if (next.staff !== prev.staff) {
+            if (next.staff.length > prev.staff.length) {
+              const newStaff = next.staff.filter(st => !prev.staff.some(pst => pst.id === st.id));
+              newStaff.forEach(st => syncEngine.enqueueOperation('staff', 'CREATE', st.id, st, 1));
+            } else if (next.staff.length < prev.staff.length) {
+              const removedStaff = prev.staff.filter(st => !next.staff.some(nst => nst.id === st.id));
+              removedStaff.forEach(st => syncEngine.enqueueOperation('staff', 'DELETE', st.id, { id: st.id }, 1));
+            } else {
+              const updatedStaff = next.staff.filter(st => {
+                const old = prev.staff.find(pst => pst.id === st.id);
+                return old && JSON.stringify(old) !== JSON.stringify(st);
+              });
+              updatedStaff.forEach(st => syncEngine.enqueueOperation('staff', 'UPDATE', st.id, st, ((st as any).version || 1)));
+            }
+          }
+
+          // Detect Student Attendance mutations
+          if (next.attendanceRecords !== prev.attendanceRecords && next.attendanceRecords) {
+            const prevAtt = prev.attendanceRecords || [];
+            if (next.attendanceRecords.length > prevAtt.length) {
+              const newAtt = next.attendanceRecords.filter(a => !prevAtt.some(pa => pa.id === a.id));
+              newAtt.forEach(a => syncEngine.enqueueOperation('attendance', 'CREATE', a.id, {
+                studentId: a.studentId,
+                studentName: a.studentName,
+                classGrade: a.classGrade,
+                section: a.section,
+                date: a.date,
+                status: a.status,
+                punchTime: a.punchTime,
+                verificationMode: a.verificationMode
+              }, 1));
+            }
+          }
+        } catch (e) {
+          console.error('[App] Failed to auto-enqueue mutation to sync engine:', e);
+        }
+      }
+
+      return next;
+    });
+  };
+
+  const handleUpdateLicense = (newLic: LicenseInfo) => {
+    setLicense(newLic);
+    saveLicense(newLic);
+  };
+
+  const handleSaveProfile = (profile: SchoolProfile) => {
+    localStorage.setItem('teqverse_school_setup_done', 'true');
+    handleUpdateStore(prev => ({ ...prev, profile }));
+  };
+
+  const handleResetToClean = (schoolName: string) => {
+    localStorage.removeItem('teqverse_school_setup_done');
+    const clean = resetToCleanSchool(schoolName);
+    setStore(clean);
+    setIsAuthenticated(false);
+  };
+
+  const handleLoadSampleData = () => {
+    localStorage.setItem('teqverse_school_setup_done', 'true');
+    localStorage.removeItem('teqverse_school_store_v1');
+    const fresh = loadSchoolStore();
+    setStore(fresh);
+  };
+
+  const handleLogin = (role: UserRole, _userHandle: string) => {
+    setLoggedInRole(role);
+    setCurrentRole(role);
+    setIsAuthenticated(true);
+    setSessionExpiredMessage(null);
+    resetTimer();
+
+    // Automatically trigger secure VPN tunnel establishment upon successful login
+    vpnService.connect().catch((vpnErr) => {
+      console.warn('[VPN] Auto-tunnel establishment on login notice:', vpnErr);
+    });
+
+    // Auto navigate to first permitted view for this role
+    const candidateTabs: NavItemKey[] = ['fees', 'accounts', 'students', 'attendance', 'dashboard'];
+    const firstPermitted = candidateTabs.find(tab => hasPermission(store, role, tab, 'view')) || 'dashboard';
+    setCurrentTab(firstPermitted);
+  };
+
+  const handleLogout = async () => {
+    // Secure VPN Shutdown workflow: Disconnect VPN tunnel to release private lease
+    try {
+      await vpnService.disconnect();
+    } catch (e) {
+      console.warn('[VPN] Logout disconnect:', e);
+    }
+    setIsAuthenticated(false);
+    setLoggedInRole('Super Admin');
+    setSessionExpiredMessage(null);
+  };
+
+  // Automatically enforce view permissions if active role or tab changes
+  useEffect(() => {
+    if (isAuthenticated && !hasPermission(store, currentRole, currentTab, 'view')) {
+      const candidateTabs: NavItemKey[] = ['fees', 'accounts', 'students', 'attendance', 'dashboard'];
+      const firstPermitted = candidateTabs.find(tab => hasPermission(store, currentRole, tab, 'view')) || 'dashboard';
+      setCurrentTab(firstPermitted);
+    }
+  }, [currentRole, currentTab, isAuthenticated, store]);
+
+  // If application integrity or tamper protection is triggered, show safe non-destructive TamperLockScreen
+  if (tamperState.isLocked) {
+    return (
+      <TamperLockScreen
+        machineId={license.machineId}
+        reason={tamperState.reason}
+        recoveryCode={tamperState.recoveryCode}
+        onRecoverSuccess={() => {
+          setTamperState({ isLocked: false });
+          const updatedLicense = { ...license, tamperState: { isTampered: false } };
+          setLicense(updatedLicense);
+          saveLicense(updatedLicense);
+        }}
+      />
+    );
+  }
+
+  // If not logged in, render the standalone login page!
+  if (!isAuthenticated) {
+    return (
+      <LoginPage
+        onLogin={handleLogin}
+        sessionExpiredMessage={sessionExpiredMessage}
+        onClearExpiredMessage={() => setSessionExpiredMessage(null)}
+      />
+    );
+  }
+
+  // Render view router when logged in
+  const renderActiveView = () => {
+    if (!hasPermission(store, currentRole, currentTab, 'view')) {
+      return (
+        <div className="p-8 text-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xl max-w-2xl mx-auto my-12 space-y-4">
+          <div className="w-16 h-16 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-500 flex items-center justify-center mx-auto">
+            <ShieldAlert className="w-8 h-8" />
+          </div>
+          <h2 className="text-xl font-bold text-slate-900 dark:text-white">
+            Access Restricted to {currentRole} Role
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Your active role (<strong>{currentRole}</strong>) does not have permission to access the <strong>{currentTab}</strong> module.
+          </p>
+          <button
+            onClick={() => {
+              const candidateTabs: NavItemKey[] = ['fees', 'accounts', 'students', 'attendance', 'dashboard'];
+              const firstPermitted = candidateTabs.find(tab => hasPermission(store, currentRole, tab, 'view')) || 'dashboard';
+              setCurrentTab(firstPermitted);
+            }}
+            className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow-md transition-all cursor-pointer"
+          >
+            Return to Authorized View
+          </button>
+        </div>
+      );
+    }
+    switch (currentTab) {
+      case 'today':
+        return (
+          <TodayDashboardView
+            store={store}
+            onNavigate={tab => setCurrentTab(tab)}
+            currentRole={currentRole}
+            onOpenOcrModal={() => setIsOcrModalOpen(true)}
+            onOpenAiAssistant={() => setIsAiAssistantOpen(true)}
+          />
+        );
+
+      case 'dashboard':
+        return (
+          <DashboardView
+            store={store}
+            license={license}
+            onNavigate={tab => setCurrentTab(tab)}
+            currentRole={currentRole}
+            onRoleChange={setCurrentRole}
+            onUpdateStore={handleUpdateStore}
+          />
+        );
+
+      case 'ai-intelligence':
+      case 'ai-document-intelligence':
+      case 'teqverse-ai':
+        if (!canAccess('PREMIUM')) {
+          return (
+            <PlanGate
+              featureName="TEQVERSE AI Assistant & Document Intelligence Engine"
+              requiredPlan="PREMIUM"
+              currentPlan={evaluatedPlan}
+              onUpgradeClick={() => setCurrentTab('subscription-license')}
+            />
+          );
+        }
+        return (
+          <AiDocumentIntelligenceView
+            store={store}
+            onUpdateStore={handleUpdateStore}
+            currentRole={currentRole}
+            onNavigate={tab => setCurrentTab(tab)}
+          />
+        );
+
+      case 'students':
+        return (
+          <StudentsView
+            store={store}
+            license={license}
+            onUpdateStore={handleUpdateStore}
+            onOpenLicense={() => setCurrentTab('subscription-license')}
+            currentRole={currentRole}
+          />
+        );
+
+      case 'admissions':
+        return (
+          <AdmissionApplicationForm
+            store={store}
+            onBack={() => setCurrentTab('students')}
+            onSaveStudent={(newStudent) => {
+              handleUpdateStore(prev => ({
+                ...prev,
+                students: [newStudent, ...prev.students]
+              }));
+              setCurrentTab('students');
+            }}
+            onViewStudent={() => {
+              setCurrentTab('students');
+            }}
+          />
+        );
+
+      case 'classes':
+        return <ClassesView store={store} onUpdateStore={handleUpdateStore} />;
+
+      case 'attendance':
+        return <AttendanceView store={store} onUpdateStore={handleUpdateStore} />;
+
+      case 'fees':
+        return <FeesView store={store} onUpdateStore={handleUpdateStore} initialTab="matrix" />;
+
+      case 'fee-history':
+        if (!canAccess('PROFESSIONAL')) {
+          return (
+            <PlanGate
+              featureName="Payment History & Ledger Auditing"
+              requiredPlan="PROFESSIONAL"
+              currentPlan={evaluatedPlan}
+              onUpgradeClick={() => setCurrentTab('subscription-license')}
+            />
+          );
+        }
+        return <FeesView store={store} onUpdateStore={handleUpdateStore} initialTab="transactions" />;
+
+      case 'fee-statement':
+        if (!canAccess('PROFESSIONAL')) {
+          return (
+            <PlanGate
+              featureName="Student Fee Statements & Dues Aging Breakdown"
+              requiredPlan="PROFESSIONAL"
+              currentPlan={evaluatedPlan}
+              onUpgradeClick={() => setCurrentTab('subscription-license')}
+            />
+          );
+        }
+        return <FeesView store={store} onUpdateStore={handleUpdateStore} initialTab="statement" />;
+
+      case 'fee-reports':
+      case 'basic-reports':
+      case 'advanced-reports':
+        if (currentTab === 'advanced-reports' && !canAccess('PROFESSIONAL')) {
+          return (
+            <PlanGate
+              featureName="Advanced Institutional Demographic Reports"
+              requiredPlan="PROFESSIONAL"
+              currentPlan={evaluatedPlan}
+              onUpgradeClick={() => setCurrentTab('subscription-license')}
+            />
+          );
+        }
+        if (currentTab === 'fee-reports' && !canAccess('PROFESSIONAL')) {
+          return (
+            <PlanGate
+              featureName="Advanced Fee Realization & Defaulter Reports"
+              requiredPlan="PROFESSIONAL"
+              currentPlan={evaluatedPlan}
+              onUpgradeClick={() => setCurrentTab('subscription-license')}
+            />
+          );
+        }
+        return <FeesView store={store} onUpdateStore={handleUpdateStore} initialTab="reports" />;
+
+      case 'analytics':
+        if (!canAccess('PREMIUM')) {
+          return (
+            <PlanGate
+              featureName="Advanced Financial & Academic Analytics (D3.js)"
+              requiredPlan="PREMIUM"
+              currentPlan={evaluatedPlan}
+              onUpgradeClick={() => setCurrentTab('subscription-license')}
+            />
+          );
+        }
+        return <FeesView store={store} onUpdateStore={handleUpdateStore} initialTab="trends" />;
+
+      case 'ai-reports':
+        if (!canAccess('PREMIUM')) {
+          return (
+            <PlanGate
+              featureName="AI Executive Operational Briefing & Anomaly Reports"
+              requiredPlan="PREMIUM"
+              currentPlan={evaluatedPlan}
+              onUpgradeClick={() => setCurrentTab('subscription-license')}
+            />
+          );
+        }
+        return (
+          <AiDocumentIntelligenceView
+            store={store}
+            onUpdateStore={handleUpdateStore}
+            currentRole={currentRole}
+            onNavigate={tab => setCurrentTab(tab)}
+          />
+        );
+
+      case 'sms':
+        if (!canAccess('PROFESSIONAL')) {
+          return (
+            <PlanGate
+              featureName="Automated SMS Gateway & Parent Notices"
+              requiredPlan="PROFESSIONAL"
+              currentPlan={evaluatedPlan}
+              onUpgradeClick={() => setCurrentTab('subscription-license')}
+            />
+          );
+        }
+        return <MeetingsView store={store} onUpdateStore={handleUpdateStore} />;
+
+      case 'whatsapp':
+        if (!canAccess('PROFESSIONAL')) {
+          return (
+            <PlanGate
+              featureName="WhatsApp Broadcast Messaging & Digital Receipts"
+              requiredPlan="PROFESSIONAL"
+              currentPlan={evaluatedPlan}
+              onUpgradeClick={() => setCurrentTab('subscription-license')}
+            />
+          );
+        }
+        return <MeetingsView store={store} onUpdateStore={handleUpdateStore} />;
+
+      case 'automation':
+        if (!canAccess('PREMIUM')) {
+          return (
+            <PlanGate
+              featureName="Smart ERP Scheduled Automation & Trigger Pipelines"
+              requiredPlan="PREMIUM"
+              currentPlan={evaluatedPlan}
+              onUpgradeClick={() => setCurrentTab('subscription-license')}
+            />
+          );
+        }
+        return <LanOfflineView />;
+
+      case 'accounts':
+        if (!canAccess('PROFESSIONAL')) {
+          return (
+            <PlanGate
+              featureName="Accounts & Daybook Treasury Ledgers"
+              requiredPlan="PROFESSIONAL"
+              currentPlan={evaluatedPlan}
+              onUpgradeClick={() => setCurrentTab('subscription-license')}
+            />
+          );
+        }
+        return <AccountsView store={store} onUpdateStore={handleUpdateStore} />;
+
+      case 'hostel':
+        if (!canAccess('PROFESSIONAL')) {
+          return (
+            <PlanGate
+              featureName="Hostel & Boarding Administration"
+              requiredPlan="PROFESSIONAL"
+              currentPlan={evaluatedPlan}
+              onUpgradeClick={() => setCurrentTab('subscription-license')}
+            />
+          );
+        }
+        return <HostelView store={store} onUpdateStore={handleUpdateStore} />;
+
+      case 'user-roles':
+        if (!canAccess('ENTERPRISE')) {
+          return (
+            <PlanGate
+              featureName="Enterprise RBAC & Granular Permissions"
+              requiredPlan="ENTERPRISE"
+              currentPlan={evaluatedPlan}
+              onUpgradeClick={() => setCurrentTab('subscription-license')}
+            />
+          );
+        }
+        return <UserRolesView store={store} onUpdateStore={handleUpdateStore} />;
+
+      case 'exams':
+        return <ExamsView store={store} onUpdateStore={handleUpdateStore} />;
+
+      case 'hall-tickets':
+        if (!canAccess('PROFESSIONAL')) {
+          return (
+            <PlanGate
+              featureName="Hall Ticket & Admit Card Generator"
+              requiredPlan="PROFESSIONAL"
+              currentPlan={evaluatedPlan}
+              onUpgradeClick={() => setCurrentTab('subscription-license')}
+            />
+          );
+        }
+        return <HallTicketView store={store} />;
+
+      case 'id-cards':
+        if (!canAccess('PROFESSIONAL')) {
+          return (
+            <PlanGate
+              featureName="Advanced Multi-Template ID Card Generator"
+              requiredPlan="PROFESSIONAL"
+              currentPlan={evaluatedPlan}
+              onUpgradeClick={() => setCurrentTab('subscription-license')}
+            />
+          );
+        }
+        return <IdCardGeneratorView store={store} onUpdateStore={handleUpdateStore} />;
+
+      case 'certificates':
+        if (!canAccess('PROFESSIONAL')) {
+          return (
+            <PlanGate
+              featureName="Official Certificate Generator (TC & Bonafide)"
+              requiredPlan="PROFESSIONAL"
+              currentPlan={evaluatedPlan}
+              onUpgradeClick={() => setCurrentTab('subscription-license')}
+            />
+          );
+        }
+        return <CertificatesView store={store} onUpdateStore={handleUpdateStore} />;
+
+      case 'meetings':
+        return <MeetingsView store={store} onUpdateStore={handleUpdateStore} />;
+
+      case 'events':
+        return <EventsInvitationsView store={store} />;
+
+      case 'invitations':
+        if (!canAccess('PROFESSIONAL')) {
+          return (
+            <PlanGate
+              featureName="18-Design Official Event Invitation Generator"
+              requiredPlan="PROFESSIONAL"
+              currentPlan={evaluatedPlan}
+              onUpgradeClick={() => setCurrentTab('subscription-license')}
+            />
+          );
+        }
+        return <EventsInvitationsView store={store} />;
+
+      case 'timetable':
+        return <TimetableView store={store} />;
+
+      case 'library':
+        if (!canAccess('PROFESSIONAL')) {
+          return (
+            <PlanGate
+              featureName="Central Library & Book Circulation"
+              requiredPlan="PROFESSIONAL"
+              currentPlan={evaluatedPlan}
+              onUpgradeClick={() => setCurrentTab('subscription-license')}
+            />
+          );
+        }
+        return <LibraryView store={store} onUpdateStore={handleUpdateStore} />;
+
+      case 'transport':
+        if (!canAccess('PROFESSIONAL')) {
+          return (
+            <PlanGate
+              featureName="Transport Fleet Logistics & GPS Telemetry"
+              requiredPlan="PROFESSIONAL"
+              currentPlan={evaluatedPlan}
+              onUpgradeClick={() => setCurrentTab('subscription-license')}
+            />
+          );
+        }
+        return <TransportView store={store} onUpdateStore={handleUpdateStore} />;
+
+      case 'inventory':
+        if (!canAccess('PROFESSIONAL')) {
+          return (
+            <PlanGate
+              featureName="Inventory & Asset Tracking"
+              requiredPlan="PROFESSIONAL"
+              currentPlan={evaluatedPlan}
+              onUpgradeClick={() => setCurrentTab('subscription-license')}
+            />
+          );
+        }
+        return <InventoryView store={store} onUpdateStore={handleUpdateStore} />;
+
+      case 'staff':
+        return <StaffHrView store={store} onUpdateStore={handleUpdateStore} onNavigate={(tab) => setCurrentTab(tab as any)} />;
+
+      case 'payroll':
+        if (!canAccess('PREMIUM')) {
+          return (
+            <PlanGate
+              featureName="Staff Payroll & Monthly Salary Payslips"
+              requiredPlan="PREMIUM"
+              currentPlan={evaluatedPlan}
+              onUpgradeClick={() => setCurrentTab('subscription-license')}
+            />
+          );
+        }
+        return (
+          <PayrollManagementView
+            store={store}
+            onUpdateStore={handleUpdateStore}
+            onBack={() => setCurrentTab('staff')}
+            currentRole={currentRole}
+          />
+        );
+
+      case 'lan-offline':
+        if (!canAccess('PREMIUM')) {
+          return (
+            <PlanGate
+              featureName="LAN Standalone Server Deployment"
+              requiredPlan="PREMIUM"
+              currentPlan={evaluatedPlan}
+              onUpgradeClick={() => setCurrentTab('subscription-license')}
+            />
+          );
+        }
+        return <LanOfflineView />;
+
+      case 'school-branding':
+        if (!canAccess('ENTERPRISE')) {
+          return (
+            <PlanGate
+              featureName="School Branding & White-Label Customization"
+              requiredPlan="ENTERPRISE"
+              currentPlan={evaluatedPlan}
+              onUpgradeClick={() => setCurrentTab('subscription-license')}
+            />
+          );
+        }
+        return <SchoolBrandingView store={store} onUpdateStore={handleUpdateStore} />;
+
+      case 'advanced-backup':
+        if (!canAccess('PREMIUM')) {
+          return (
+            <PlanGate
+              featureName="Scheduled Automated Backups & Encrypted Cloud Vault"
+              requiredPlan="PREMIUM"
+              currentPlan={evaluatedPlan}
+              onUpgradeClick={() => setCurrentTab('subscription-license')}
+            />
+          );
+        }
+        return (
+          <BackupDataView
+            store={store}
+            onRestoreStore={restored => {
+              setStore(restored);
+              saveSchoolStore(restored);
+            }}
+            onUpdateStore={handleUpdateStore}
+          />
+        );
+
+      case 'multi-campus':
+        if (!canAccess('ENTERPRISE')) {
+          return (
+            <PlanGate
+              featureName="Multi-Campus Architecture & Group Administration"
+              requiredPlan="ENTERPRISE"
+              currentPlan={evaluatedPlan}
+              onUpgradeClick={() => setCurrentTab('subscription-license')}
+            />
+          );
+        }
+        return <SchoolBrandingView store={store} onUpdateStore={handleUpdateStore} />;
+
+      case 'api-access':
+        if (!canAccess('ENTERPRISE')) {
+          return (
+            <PlanGate
+              featureName="Enterprise REST API, OAuth2 & Webhooks"
+              requiredPlan="ENTERPRISE"
+              currentPlan={evaluatedPlan}
+              onUpgradeClick={() => setCurrentTab('subscription-license')}
+            />
+          );
+        }
+        return <LanOfflineView />;
+
+      case 'backup-data':
+        return (
+          <BackupDataView
+            store={store}
+            onRestoreStore={restored => {
+              setStore(restored);
+              saveSchoolStore(restored);
+            }}
+            onUpdateStore={handleUpdateStore}
+          />
+        );
+
+      case 'subscription-license':
+        return (
+          <SubscriptionLicenseView
+            license={license}
+            students={store.students}
+            onUpdateLicense={handleUpdateLicense}
+            currentRole={currentRole}
+          />
+        );
+
+      default:
+        return (
+          <DashboardView
+            store={store}
+            license={license}
+            onNavigate={tab => setCurrentTab(tab)}
+            currentRole={currentRole}
+            onRoleChange={setCurrentRole}
+          />
+        );
+    }
+  };
+
+  return (
+    <div className="h-screen w-full overflow-hidden flex flex-col font-sans selection:bg-sky-500 selection:text-white transition-colors duration-150 bg-slate-50 dark:bg-[#020b18] text-slate-900 dark:text-slate-100">
+      {/* Top Header */}
+      <Header
+        store={store}
+        currentRole={currentRole}
+        onRoleChange={setCurrentRole}
+        isSuperAdminUser={loggedInRole === 'Super Admin'}
+        activeStudentsCount={activeStudentsCount}
+        license={license}
+        onOpenLicense={() => setCurrentTab('subscription-license')}
+        onOpenFirstRun={() => setIsFirstRunOpen(true)}
+        onLogout={handleLogout}
+        institutionName={store.profile.name}
+        institutionLogoUrl={store.profile.logoUrl}
+        onOpenSearch={() => setIsSearchOpen(true)}
+        onNavigate={tab => {
+          setCurrentTab(tab);
+          setIsMobileMenuOpen(false);
+        }}
+        currentTab={currentTab}
+        academicYear={store.profile.academicYear || '2025-2026'}
+        availableRoles={store.roles && store.roles.length > 0 ? store.roles.map(r => r.name) : ['Super Admin']}
+        onToggleVoice={voice.toggleListening}
+        isVoiceListening={voice.isListening}
+        onOpenVoiceModal={() => setIsVoiceModalOpen(true)}
+        onOpenAiAssistant={() => setIsAiAssistantOpen(true)}
+        onOpenOcrModal={() => setIsOcrModalOpen(true)}
+        onOpenAiControl={() => setIsAiControlOpen(true)}
+        onOpenAddStudent={() => {
+          setCurrentTab('students');
+          setTimeout(() => window.dispatchEvent(new CustomEvent('open-add-student')), 60);
+        }}
+        isSidebarCollapsed={isSidebarCollapsed}
+        onToggleSidebar={() => setIsSidebarCollapsed(prev => !prev)}
+        isMobileMenuOpen={isMobileMenuOpen}
+        onToggleMobileMenu={() => setIsMobileMenuOpen(prev => !prev)}
+      />
+
+      {/* Main Body */}
+      <div className="flex-1 flex overflow-hidden relative">
+        {/* Left Navigation Sidebar */}
+        <Sidebar
+          currentTab={currentTab}
+          onTabChange={tab => {
+            setCurrentTab(tab);
+            setIsMobileMenuOpen(false);
+          }}
+          currentPlan={license.plan}
+          currentRole={currentRole}
+          store={store}
+          onOpenImport={() => setIsFirstRunOpen(true)}
+          onOpenAiAssistant={() => setIsAiAssistantOpen(true)}
+          onOpenOcrModal={() => setIsOcrModalOpen(true)}
+          onOpenAiControl={() => setIsAiControlOpen(true)}
+          onOpenBiometricModal={() => {
+            setBiometricInitialMode('UNIFIED');
+            setIsBiometricModalOpen(true);
+          }}
+          onOpenBulkWizard={(targetEntity) => {
+            setBulkWizardEntity(targetEntity || 'students');
+            setBulkWizardFlow('import');
+            setIsBulkWizardOpen(true);
+          }}
+          isCollapsed={isSidebarCollapsed}
+          onToggleCollapse={() => setIsSidebarCollapsed(prev => !prev)}
+          isMobileOpen={isMobileMenuOpen}
+          onCloseMobile={() => setIsMobileMenuOpen(false)}
+          onLogout={handleLogout}
+        />
+
+        {/* Center Main Work Area - Fluid Full Width to Fit Window Screen */}
+        <main className="flex-1 overflow-y-auto p-3 sm:p-5 lg:p-6 custom-scrollbar transition-colors duration-150 bg-slate-50 dark:bg-[#020a16] text-slate-900 dark:text-slate-100 w-full">
+          <div className="w-full max-w-[1920px] mx-auto space-y-6">
+            <ErrorBoundary fallbackTitle="Module Error" onReset={() => setCurrentTab('dashboard')}>
+              {renderActiveView()}
+            </ErrorBoundary>
+          </div>
+        </main>
+      </div>
+
+      {/* Universal Search Modal (Command Palette / Spotlight) */}
+      <UniversalSearchModal
+        isOpen={isSearchOpen}
+        onClose={() => {
+          setIsSearchOpen(false);
+          setSearchInitialQuery('');
+        }}
+        initialQuery={searchInitialQuery}
+        store={store}
+        onNavigate={tab => setCurrentTab(tab)}
+        onOpenImport={() => setIsFirstRunOpen(true)}
+        onOpenLicense={() => setCurrentTab('subscription-license')}
+        onOpenAddStudent={() => {
+          setCurrentTab('students');
+          setTimeout(() => window.dispatchEvent(new CustomEvent('open-add-student')), 60);
+        }}
+      />
+
+      {/* First Run & Setup Wizard Modal */}
+      <FirstRunModal
+        isOpen={isFirstRunOpen}
+        onClose={() => setIsFirstRunOpen(false)}
+        currentProfile={store.profile}
+        onSaveProfile={handleSaveProfile}
+        onResetToClean={handleResetToClean}
+        onLoadSampleData={handleLoadSampleData}
+      />
+
+      {/* 15-Minute Inactivity Warning & Session Lock Modal */}
+      <IdleTimeoutWarningModal
+        isOpen={isWarningVisible}
+        secondsRemaining={secondsRemaining}
+        onStaySignedIn={resetTimer}
+        onLogoutNow={handleAutoLogout}
+      />
+
+      {/* Floating Voice Navigation & Dictation Widget */}
+      <FloatingVoiceControlWidget
+        isListening={voice.isListening}
+        transcript={voice.transcript}
+        interimTranscript={voice.interimTranscript}
+        lastIntent={voice.lastIntent}
+        voiceFeedbackEnabled={voice.voiceFeedbackEnabled}
+        onToggleListening={voice.toggleListening}
+        onToggleVoiceFeedback={voice.setVoiceFeedbackEnabled}
+        onOpenVoiceModal={() => setIsVoiceModalOpen(true)}
+        onExecuteSimulatedCommand={(cmd) => {
+          const parsed = voice.parseCommand(cmd);
+          voice.executeIntent(parsed);
+        }}
+      />
+
+      {/* Full Voice Assistant & Natural Speech Reference Modal */}
+      <VoiceAssistantModal
+        isOpen={isVoiceModalOpen}
+        onClose={() => setIsVoiceModalOpen(false)}
+        isListening={voice.isListening}
+        transcript={voice.transcript}
+        interimTranscript={voice.interimTranscript}
+        lastIntent={voice.lastIntent}
+        commandHistory={voice.commandHistory}
+        voiceFeedbackEnabled={voice.voiceFeedbackEnabled}
+        voiceSensitivity={voice.voiceSensitivity}
+        wakeWord={voice.wakeWord}
+        audioLevel={voice.audioLevel}
+        onToggleListening={voice.toggleListening}
+        onToggleVoiceFeedback={voice.setVoiceFeedbackEnabled}
+        onSensitivityChange={voice.setVoiceSensitivity}
+        onWakeWordChange={voice.setWakeWord}
+        onExecuteCommand={(cmd) => {
+          const parsed = voice.parseCommand(cmd);
+          voice.executeIntent(parsed);
+        }}
+        onNavigate={(tab) => setCurrentTab(tab)}
+      />
+
+      {/* Permanent TEQVERSE AI Personal Assistant Modal */}
+      <TeqverseAiAssistantModal
+        isOpen={isAiAssistantOpen}
+        onClose={() => setIsAiAssistantOpen(false)}
+        store={store}
+        currentRole={currentRole}
+        onNavigate={(tab) => setCurrentTab(tab)}
+      />
+
+      {/* Universal Document OCR & Document Intelligence Modal */}
+      <UniversalOcrIntelligenceModal
+        isOpen={isOcrModalOpen}
+        onClose={() => setIsOcrModalOpen(false)}
+        store={store}
+        onUpdateStore={handleUpdateStore}
+      />
+
+      {/* Administrator AI & Document Governance Control Modal */}
+      <AdminAiControlModal
+        isOpen={isAiControlOpen}
+        onClose={() => setIsAiControlOpen(false)}
+        store={store}
+        onUpdateStore={handleUpdateStore}
+      />
+
+      {/* Global External USB Biometric Attendance Modal */}
+      <BiometricAttendanceModal
+        isOpen={isBiometricModalOpen}
+        onClose={() => setIsBiometricModalOpen(false)}
+        store={store}
+        onUpdateStore={handleUpdateStore}
+        initialMode={biometricInitialMode}
+      />
+
+      {/* Global Guided CSV/Excel Bulk Import & Export Wizard */}
+      <BulkDataImportExportWizard
+        isOpen={isBulkWizardOpen}
+        onClose={() => setIsBulkWizardOpen(false)}
+        store={store}
+        onUpdateStore={handleUpdateStore}
+        initialEntity={bulkWizardEntity}
+        initialFlow={bulkWizardFlow}
+      />
+
+      {/* Central Feature Locked Upgrade Dialog Modal */}
+      <FeatureLockedUpgradeModal
+        isOpen={lockedModalData.isOpen}
+        onClose={() => setLockedModalData({ isOpen: false })}
+        featureKey={lockedModalData.featureKey}
+        featureName={lockedModalData.featureName}
+        requiredPlan={lockedModalData.requiredPlan}
+        currentPlan={lockedModalData.currentPlan || evaluatedPlan}
+        activeStudentCount={activeStudentsCount}
+        onUpgradeClick={() => {
+          setLockedModalData({ isOpen: false });
+          setCurrentTab('subscription-license');
+        }}
+      />
+
+      {/* About TEQVERSE Modal */}
+      {isAboutModalOpen && (
+        <AboutModal
+          license={license}
+          onClose={() => setIsAboutModalOpen(false)}
+          onOpenDisclaimer={() => setIsDisclaimerModalOpen(true)}
+        />
+      )}
+
+      {/* Institutional Legal Disclaimer Modal */}
+      {isDisclaimerModalOpen && (
+        <DisclaimerModal onClose={() => setIsDisclaimerModalOpen(false)} />
+      )}
+
+      {/* Live In-App Update Notification Checker */}
+      <InAppUpdateChecker currentVersionCode={100} isDark={theme === 'dark'} />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ThemeProvider>
+      <AppContent />
+    </ThemeProvider>
+  );
+}

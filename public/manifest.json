@@ -1,0 +1,74 @@
+{
+  "id": "/",
+  "name": "TEQVERSE School Management ERP",
+  "short_name": "TeqverseERP",
+  "description": "Enterprise school management solution with offline desktop capability, fee treasury, attendance, examinations, ID cards, hall tickets, and student lifecycle management.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#020b18",
+  "background_color": "#020b18",
+  "categories": ["education", "productivity", "utilities"],
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/logo-white.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/School_ERP.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Admit New Student",
+      "short_name": "Admissions",
+      "description": "Register and admit a new scholar",
+      "url": "/",
+      "icons": [{ "src": "/School_ERP.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Fee Treasury",
+      "short_name": "Fees",
+      "description": "Collect fees and issue invoices",
+      "url": "/",
+      "icons": [{ "src": "/School_ERP.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Attendance Registry",
+      "short_name": "Attendance",
+      "description": "Mark daily roll call",
+      "url": "/",
+      "icons": [{ "src": "/School_ERP.png", "sizes": "192x192" }]
+    }
+  ]
+}

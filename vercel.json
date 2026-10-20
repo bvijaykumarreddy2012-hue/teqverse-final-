@@ -1,0 +1,51 @@
+{
+  "version": 2,
+  "headers": [
+    {
+      "source": "/downloads/teqverse-school-erp-release.apk",
+      "headers": [
+        { "key": "Content-Type", "value": "application/vnd.android.package-archive" },
+        { "key": "Content-Disposition", "value": "attachment; filename=\"TEQVERSE_School_ERP_v1.0.apk\"" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" }
+      ]
+    },
+    {
+      "source": "/downloads/TEQVERSE_School_ERP_Setup.exe",
+      "headers": [
+        { "key": "Content-Type", "value": "application/octet-stream" },
+        { "key": "Content-Disposition", "value": "attachment; filename=\"TEQVERSE_School_ERP_Setup.exe\"" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" }
+      ]
+    },
+    {
+      "source": "/downloads/TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip",
+      "headers": [
+        { "key": "Content-Type", "value": "application/zip" },
+        { "key": "Content-Disposition", "value": "attachment; filename=\"TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip\"" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" }
+      ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/api/downloads/android",
+      "destination": "/downloads/teqverse-school-erp-release.apk"
+    },
+    {
+      "source": "/api/downloads/windows",
+      "destination": "/downloads/TEQVERSE_School_ERP_Setup.exe"
+    },
+    {
+      "source": "/api/downloads/windows-zip",
+      "destination": "/downloads/TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip"
+    },
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/index.ts"
+    },
+    {
+      "source": "/((?!api/|downloads/).*)",
+      "destination": "/index.html"
+    }
+  ]
+}
