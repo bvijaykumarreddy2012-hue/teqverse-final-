@@ -146,7 +146,8 @@ async function startServer() {
 
   if (!isProduction) {
     // Development mode: Mount Vite middleware attached to HTTP server for HMR
-    const { createServer: createViteServer } = await import('vite');
+    const vitePkg = 'vite';
+    const { createServer: createViteServer } = await import(vitePkg);
     const hmrEnabled = process.env.DISABLE_HMR !== 'true' && !process.env.K_SERVICE;
     const vite = await createViteServer({
       server: {
@@ -197,9 +198,32 @@ async function startServer() {
     console.log(`  Environment: ${process.env.NODE_ENV || 'development'}`);
     console.log('================================================================');
   });
+
+  const gracefulShutdown = async (signal: string) => {
+    console.log(`[Server] Received ${signal}. Starting graceful shutdown...`);
+    httpServer.close(async () => {
+      console.log('[Server] HTTP server stopped accepting new connections.');
+      try {
+        if (db && typeof db.close === 'function') {
+          await db.close();
+        }
+      } catch (err: any) {
+        console.error('[Server] Error while closing database pool:', err.message);
+      }
+      process.exit(0);
+    });
+
+    setTimeout(() => {
+      console.error('[Server] Forced shutdown timeout reached. Terminating process.');
+      process.exit(1);
+    }, 8000).unref();
+  };
+
+  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+  process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 }
 
-if (!process.env.VERCEL && !process.env.VERCEL_ENV && !process.env.AWS_LAMBDA_FUNCTION_NAME) {
+if (!process.env.VERCEL && !process.env.VERCEL_ENV && !process.env.AWS_LAMBDA_FUNCTION_NAME && !process.env.IS_SERVERLESS) {
   startServer().catch(err => {
     console.error('[Server Fatal Error]:', err);
     process.exit(1);

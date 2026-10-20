@@ -278,6 +278,14 @@ class DatabaseAdapter {
       };
     }
   }
+
+  public async close(): Promise<void> {
+    if (this.pgPool) {
+      await this.pgPool.end();
+      this.pgPool = null;
+      console.log('[DB] PostgreSQL pool closed successfully.');
+    }
+  }
 }
 
 export const db = new DatabaseAdapter();

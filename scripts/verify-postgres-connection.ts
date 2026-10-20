@@ -5,9 +5,13 @@ import { db } from '../server/db/connection';
 // Load environment variables (.env / system env)
 dotenv.config();
 
-function maskConnectionString(url: string): string {
+function maskConnectionString(str: string): string {
+  if (!str) return '';
   try {
-    return url.replace(/(postgres(?:ql)?:\/\/[^:]+:)([^@]+)(@.+)/i, '$1********$3');
+    return str
+      .replace(/(postgres(?:ql)?:\/\/[^:]+:)([^@]+)(@.+?)([\s'"?)]|$)/gi, '$1********$3$4')
+      .replace(/([?&;]password=)([^&;\s'"]+)/gi, '$1********')
+      .replace(/(password\s*[:=]\s*['"]?)([^'"\s,;]+)/gi, '$1********');
   } catch {
     return '***[MASKED]***';
   }
@@ -109,7 +113,8 @@ async function verifyDatabaseConnection() {
 
   } catch (err: any) {
     hasErrors = true;
-    console.error(`  ✗ [FAIL] Direct PostgreSQL connection error: ${err.message}`);
+    const sanitizedError = maskConnectionString(err?.message || 'Unknown PostgreSQL error');
+    console.error(`  ✗ [FAIL] Direct PostgreSQL connection error: ${sanitizedError}`);
     if (err.code) {
       console.error(`         PostgreSQL Error Code: ${err.code}`);
     }
