@@ -63,6 +63,7 @@ import {
 import { syncEngine } from './services/syncEngine';
 import { apiClient } from './services/apiClient';
 import { vpnService } from './services/vpnService';
+import { fcmService } from './services/fcmService';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { UniversalSearchModal } from './components/UniversalSearchModal';
 import { FloatingVoiceControlWidget } from './components/FloatingVoiceControlWidget';
@@ -683,6 +684,11 @@ function AppContent() {
     // Automatically trigger secure VPN tunnel establishment upon successful login
     vpnService.connect().catch((vpnErr) => {
       console.warn('[VPN] Auto-tunnel establishment on login notice:', vpnErr);
+    });
+
+    // Initialize Firebase Cloud Messaging push notifications for mobile/PWA
+    fcmService.initialize().catch((fcmErr) => {
+      console.warn('[FCM] Push initialization notice:', fcmErr);
     });
 
     // Auto navigate to first permitted view for this role
