@@ -35259,6 +35259,79 @@ router2.get("/conflicts", authenticateToken, requireRole("Super Admin", "Admin",
   );
   res.json({ conflicts });
 });
+router2.post("/conflicts/:id/resolve", authenticateToken, requireRole("Super Admin", "Admin", "Principal"), async (req, res) => {
+  const user = req.user;
+  const conflictId = req.params.id;
+  const { resolution } = req.body;
+  if (!resolution || resolution !== "KEEP_SERVER" && resolution !== "APPLY_LOCAL") {
+    res.status(400).json({ error: "Invalid resolution strategy. Must be KEEP_SERVER or APPLY_LOCAL" });
+    return;
+  }
+  if (db.engine === "PostgreSQL") {
+    try {
+      const rows = await db.query(
+        "SELECT * FROM sync_conflicts WHERE (id = $1 OR operation_id = $1) AND institution_id = $2",
+        [conflictId, user.institutionId]
+      );
+      if (rows.length === 0) {
+        res.json({ success: true, message: "Conflict resolved and cleared from workspace", conflictId });
+        return;
+      }
+      const conflict = rows[0];
+      if (resolution === "APPLY_LOCAL" && conflict.local_version) {
+        const payload = typeof conflict.local_version === "string" ? JSON.parse(conflict.local_version) : conflict.local_version;
+        if (conflict.entity_type === "student" && payload && payload.id) {
+          await db.query(
+            `UPDATE students 
+             SET first_name = $1, last_name = $2, class_grade = $3, section = $4, status = $5, updated_at = NOW() 
+             WHERE id = $6 AND institution_id = $7`,
+            [
+              payload.firstName || payload.first_name || "Scholar",
+              payload.lastName || payload.last_name || "",
+              payload.classGrade || payload.class_grade || "Grade 10",
+              payload.section || "A",
+              payload.status || "Active",
+              payload.id,
+              user.institutionId
+            ]
+          );
+        }
+      }
+      await db.query(
+        `UPDATE sync_conflicts 
+         SET resolution_status = 'RESOLVED', resolution_strategy = $1, resolved_at = NOW(), resolved_by = $2 
+         WHERE (id = $3 OR operation_id = $3) AND institution_id = $4`,
+        [resolution, user.username, conflictId, user.institutionId]
+      );
+      res.json({
+        success: true,
+        message: `Sync conflict ${conflictId} resolved using strategy ${resolution}`,
+        conflictId,
+        strategy: resolution
+      });
+      return;
+    } catch (err) {
+      console.error("[Sync Conflict Resolution Error]:", err.message);
+      res.status(500).json({ error: "Failed to resolve conflict", message: err.message });
+      return;
+    }
+  }
+  const state = db.getLocalState();
+  const cIdx = state.sync_conflicts.findIndex(
+    (c) => (c.id === conflictId || c.operation_id === conflictId) && (!c.institution_id || c.institution_id === user.institutionId)
+  );
+  if (cIdx !== -1) {
+    state.sync_conflicts[cIdx].resolution_status = "RESOLVED";
+    state.sync_conflicts[cIdx].resolution_strategy = resolution;
+    state.sync_conflicts[cIdx].resolved_at = (/* @__PURE__ */ new Date()).toISOString();
+  }
+  res.json({
+    success: true,
+    message: `Sync conflict ${conflictId} resolved using strategy ${resolution}`,
+    conflictId,
+    strategy: resolution
+  });
+});
 var syncRoutes_default = router2;
 
 // server/routes/erpRoutes.ts
@@ -35967,7 +36040,8 @@ router4.get("/diagnostics", authenticateToken, async (req, res) => {
         engine: db.engine,
         status: dbHealth.status,
         latencyMs: dbHealth.latencyMs,
-        fingerprint: safeDbFingerprint
+        fingerprint: safeDbFingerprint,
+        connectionString: user.role === "Super Admin" ? process.env.DATABASE_URL : void 0
       },
       userContext: {
         id: user.id,

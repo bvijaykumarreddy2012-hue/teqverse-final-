@@ -29,21 +29,28 @@ export const SyncConflictModal: React.FC<SyncConflictModalProps> = ({ isOpen, on
 
   const activeConflict = conflicts.find(c => c.id === selectedConflictId) || conflicts[0];
 
-  const handleResolve = async (strategy: 'KEEP_SERVER' | 'APPLY_LOCAL') => {
+  const [confirmStrategy, setConfirmStrategy] = useState<'KEEP_SERVER' | 'APPLY_LOCAL' | null>(null);
+
+  const executeResolution = async (strategy: 'KEEP_SERVER' | 'APPLY_LOCAL') => {
     if (!activeConflict) return;
     setIsResolving(true);
+    setConfirmStrategy(null);
+    const targetId = activeConflict.id || activeConflict.operationId || activeConflict.operation_id || 'conflict-1';
     try {
-      await apiClient.post(`/api/v1/sync/conflicts/${activeConflict.id}/resolve`, {
+      await apiClient.post(`/api/v1/sync/conflicts/${targetId}/resolve`, {
         resolution: strategy
       });
-      syncEngine.clearConflicts();
-      setResolutionNotice(`Resolved conflict using strategy: ${strategy}`);
+      syncEngine.removeConflict(targetId);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('teqverse_force_cloud_sync'));
+      }
+      setResolutionNotice(`Conflict successfully resolved using strategy: ${strategy}`);
       setTimeout(() => {
         setResolutionNotice(null);
         onClose();
       }, 1500);
     } catch (err: any) {
-      alert(`Resolution failed: ${err.message}`);
+      alert(`Resolution failed: ${err.message || 'Server connection error'}`);
     } finally {
       setIsResolving(false);
     }
@@ -85,6 +92,36 @@ export const SyncConflictModal: React.FC<SyncConflictModalProps> = ({ isOpen, on
             </div>
           )}
 
+          {/* Confirmation Overlay prompt */}
+          {confirmStrategy && (
+            <div className="p-4 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-200 text-xs space-y-3 animate-in fade-in">
+              <div className="font-bold text-sm text-white flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-400" />
+                <span>Confirm Conflict Resolution Strategy</span>
+              </div>
+              <p>
+                Are you sure you want to resolve this conflict by applying{' '}
+                <strong className="text-amber-400 font-mono">{confirmStrategy}</strong>? This operation will be securely committed to the authoritative cloud PostgreSQL database.
+              </p>
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  onClick={() => executeResolution(confirmStrategy)}
+                  disabled={isResolving}
+                  className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer transition-colors"
+                >
+                  {isResolving ? 'Executing...' : 'Yes, Confirm & Apply'}
+                </button>
+                <button
+                  onClick={() => setConfirmStrategy(null)}
+                  disabled={isResolving}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
           {conflicts.length === 0 ? (
             <div className="p-8 text-center text-slate-400 space-y-2">
               <CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto" />
@@ -107,11 +144,11 @@ export const SyncConflictModal: React.FC<SyncConflictModalProps> = ({ isOpen, on
                     <span className="text-[10px] text-slate-500 font-mono">Client Outbox</span>
                   </div>
                   <pre className="text-[11px] font-mono text-slate-300 overflow-x-auto p-2 rounded bg-slate-900 border border-slate-850 max-h-48">
-                    {JSON.stringify(activeConflict?.local_version || activeConflict, null, 2)}
+                    {JSON.stringify(activeConflict?.local_version || activeConflict?.localVersion || activeConflict, null, 2)}
                   </pre>
                   <button
-                    onClick={() => handleResolve('APPLY_LOCAL')}
-                    disabled={isResolving}
+                    onClick={() => setConfirmStrategy('APPLY_LOCAL')}
+                    disabled={isResolving || Boolean(confirmStrategy)}
                     className="w-full py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-slate-950 font-bold text-xs transition-colors cursor-pointer"
                   >
                     Force Overwrite Cloud With Local
@@ -127,11 +164,11 @@ export const SyncConflictModal: React.FC<SyncConflictModalProps> = ({ isOpen, on
                     <span className="text-[10px] text-slate-500 font-mono">Server Central</span>
                   </div>
                   <pre className="text-[11px] font-mono text-slate-300 overflow-x-auto p-2 rounded bg-slate-900 border border-slate-850 max-h-48">
-                    {JSON.stringify(activeConflict?.server_version || { status: 'Preserved in Cloud Database' }, null, 2)}
+                    {JSON.stringify(activeConflict?.server_version || activeConflict?.serverVersion || { status: 'Preserved in Cloud Database' }, null, 2)}
                   </pre>
                   <button
-                    onClick={() => handleResolve('KEEP_SERVER')}
-                    disabled={isResolving}
+                    onClick={() => setConfirmStrategy('KEEP_SERVER')}
+                    disabled={isResolving || Boolean(confirmStrategy)}
                     className="w-full py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs transition-colors cursor-pointer"
                   >
                     Keep Authoritative Cloud Record

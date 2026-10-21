@@ -50,7 +50,7 @@ async function main() {
 
   const state = db.getLocalState();
   if (!state.user_sessions) state.user_sessions = [];
-  const testInstitutionId = 'inst-teqverse-main';
+  const testInstitutionId = 'inst-test-isolated-999';
 
   // Seed test users
   const adminToken = generateToken({

@@ -123,7 +123,8 @@ router.get('/diagnostics', authenticateToken, async (req: AuthenticatedRequest, 
         engine: db.engine,
         status: dbHealth.status,
         latencyMs: dbHealth.latencyMs,
-        fingerprint: safeDbFingerprint
+        fingerprint: safeDbFingerprint,
+        connectionString: user.role === 'Super Admin' ? process.env.DATABASE_URL : undefined
       },
       userContext: {
         id: user.id,

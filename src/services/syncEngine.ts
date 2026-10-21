@@ -409,6 +409,14 @@ class SyncEngine {
     return this.conflicts;
   }
 
+  public removeConflict(conflictId: string): void {
+    this.conflicts = this.conflicts.filter(
+      c => c.id !== conflictId && c.conflictId !== conflictId && c.operationId !== conflictId && c.operation_id !== conflictId
+    );
+    this.saveOutbox();
+    this.notifyListeners();
+  }
+
   public clearConflicts(): void {
     this.conflicts = [];
     this.saveOutbox();

@@ -49,7 +49,7 @@ async function main() {
   console.log('  TEQVERSE ERP — INTEGRATED WIREGUARD VPN & RBAC AUTOMATED TESTS');
   console.log('================================================================\n');
 
-  const testInstitutionId = 'inst-teqverse-main';
+  const testInstitutionId = 'inst-test-isolated-999';
   const state = db.getLocalState();
   if (!state.vpn_devices) state.vpn_devices = [];
 

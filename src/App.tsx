@@ -73,6 +73,7 @@ import { AdminAiControlModal } from './components/AdminAiControlModal';
 import { BiometricAttendanceModal } from './components/BiometricAttendanceModal';
 import { BulkDataImportExportWizard } from './components/BulkDataImportExportWizard';
 import { AboutModal } from './components/AboutModal';
+import { SyncConflictModal } from './components/SyncConflictModal';
 import { DataConsistencyDiagnosticsModal } from './components/DataConsistencyDiagnosticsModal';
 import { DisclaimerModal } from './components/DisclaimerModal';
 import { TamperLockScreen } from './components/TamperLockScreen';
@@ -105,6 +106,7 @@ function AppContent() {
   const [bulkWizardEntity, setBulkWizardEntity] = useState<'students' | 'staff'>('students');
   const [bulkWizardFlow, setBulkWizardFlow] = useState<'import' | 'export'>('import');
   const [isAboutModalOpen, setIsAboutModalOpen] = useState<boolean>(false);
+  const [isSyncConflictModalOpen, setIsSyncConflictModalOpen] = useState<boolean>(false);
   const [isDiagnosticsModalOpen, setIsDiagnosticsModalOpen] = useState<boolean>(false);
   const [isDisclaimerModalOpen, setIsDisclaimerModalOpen] = useState<boolean>(false);
   const [sessionExpiredMessage, setSessionExpiredMessage] = useState<string | null>(null);
@@ -182,8 +184,18 @@ function AppContent() {
         'Cloud Authentication Required: Please sign in to synchronize your queued outbox records with the authoritative cloud database.'
       );
     };
+    const handleOpenConflictModal = () => setIsSyncConflictModalOpen(true);
+    const handleOpenDiagnosticsModal = () => setIsDiagnosticsModalOpen(true);
+
     window.addEventListener('teqverse_reauth_requested', handleReauthRequested);
-    return () => window.removeEventListener('teqverse_reauth_requested', handleReauthRequested);
+    window.addEventListener('open-sync-conflict-modal', handleOpenConflictModal);
+    window.addEventListener('open-data-diagnostics-modal', handleOpenDiagnosticsModal);
+
+    return () => {
+      window.removeEventListener('teqverse_reauth_requested', handleReauthRequested);
+      window.removeEventListener('open-sync-conflict-modal', handleOpenConflictModal);
+      window.removeEventListener('open-data-diagnostics-modal', handleOpenDiagnosticsModal);
+    };
   }, []);
 
   // Enforce that if currentRole is not in available roles, fallback to Super Admin
@@ -1458,6 +1470,14 @@ function AppContent() {
           license={license}
           onClose={() => setIsAboutModalOpen(false)}
           onOpenDisclaimer={() => setIsDisclaimerModalOpen(true)}
+        />
+      )}
+
+      {/* Sync Conflict Adjudication Workbench Modal */}
+      {isSyncConflictModalOpen && (
+        <SyncConflictModal
+          isOpen={isSyncConflictModalOpen}
+          onClose={() => setIsSyncConflictModalOpen(false)}
         />
       )}
 
