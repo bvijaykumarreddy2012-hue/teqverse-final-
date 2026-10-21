@@ -105,7 +105,11 @@ export async function ensureDefaultInstitutionAndAdmin(force = false): Promise<v
   return defaultSeedPromise;
 }
 
-ensureDefaultInstitutionAndAdmin().catch(console.error);
+if (!process.env.IS_SERVERLESS && !process.env.VERCEL) {
+  setTimeout(() => {
+    ensureDefaultInstitutionAndAdmin().catch(console.error);
+  }, 200);
+}
 
 // 1. LOGIN ENDPOINT
 router.post('/login', loginLimiter, async (req: Request, res: Response): Promise<void> => {
@@ -122,26 +126,24 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
     let targetInstitution: any = null;
 
     if (db.engine === 'PostgreSQL') {
+      const lookupSql = `
+        SELECT u.*, i.name as institution_name, i.code as institution_code, i.academic_year
+        FROM users u
+        JOIN institutions i ON u.institution_id = i.id
+        WHERE (LOWER(u.username) = LOWER($1) OR LOWER(u.email) = LOWER($1))
+        LIMIT 1
+      `;
       try {
-        await ensureDefaultInstitutionAndAdmin(false);
-        let rows = await db.query(
-          `SELECT u.*, i.name as institution_name, i.code as institution_code, i.academic_year
-           FROM users u
-           JOIN institutions i ON u.institution_id = i.id
-           WHERE (LOWER(u.username) = LOWER($1) OR LOWER(u.email) = LOWER($1))
-           LIMIT 1`,
-          [username.trim()]
-        );
+        let rows: any[] = [];
+        try {
+          rows = await db.query(lookupSql, [username.trim()]);
+        } catch {
+          await ensureDefaultInstitutionAndAdmin(true);
+          rows = await db.query(lookupSql, [username.trim()]);
+        }
         if (rows.length === 0 && (username.trim().toLowerCase() === 'admin' || username.trim().toLowerCase() === 'admin@teqverse.in')) {
           await ensureDefaultInstitutionAndAdmin(true);
-          rows = await db.query(
-            `SELECT u.*, i.name as institution_name, i.code as institution_code, i.academic_year
-             FROM users u
-             JOIN institutions i ON u.institution_id = i.id
-             WHERE (LOWER(u.username) = LOWER($1) OR LOWER(u.email) = LOWER($1))
-             LIMIT 1`,
-            [username.trim()]
-          );
+          rows = await db.query(lookupSql, [username.trim()]);
         }
         if (rows.length > 0) {
           targetUser = rows[0];

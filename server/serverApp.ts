@@ -41,6 +41,7 @@ app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
 // Explicit Trusted-Origin Allowlist for Credentialed CORS
 const DEFAULT_TRUSTED_ORIGINS = [
+  'https://teqverse-school-management-software.vercel.app',
   'https://school-management-software-bice.vercel.app',
   'https://teqverse.in',
   'https://www.teqverse.in',

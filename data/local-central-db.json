@@ -1132,6 +1132,52 @@
       },
       "ip_address": "127.0.0.1",
       "timestamp": "2026-10-21T01:28:20.360Z"
+    },
+    {
+      "id": "aud-1792560841644-43bf5e",
+      "institution_id": "inst-teqverse-main",
+      "user_id": "usr-root-admin",
+      "username": "admin",
+      "event_type": "LOGIN_FAILED",
+      "actor_id": "usr-root-admin",
+      "actor_name": "Principal Dr. Rajesh Sharma",
+      "actor_role": "Super Admin",
+      "details": {
+        "reason": "Incorrect password",
+        "failedAttempts": 1
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-10-21T05:34:02.109Z"
+    },
+    {
+      "id": "aud-1792561058549-a67ec9",
+      "institution_id": "inst-teqverse-main",
+      "user_id": "usr-root-admin",
+      "username": "admin",
+      "event_type": "LOGIN_SUCCESS",
+      "actor_id": "usr-root-admin",
+      "actor_name": "Principal Dr. Rajesh Sharma",
+      "actor_role": "Super Admin",
+      "details": {
+        "platform": "node"
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-10-21T05:37:38.549Z"
+    },
+    {
+      "id": "aud-1792561380605-7d5c1b",
+      "institution_id": "inst-teqverse-main",
+      "user_id": "usr-root-admin",
+      "username": "admin",
+      "event_type": "LOGIN_SUCCESS",
+      "actor_id": "usr-root-admin",
+      "actor_name": "Principal Dr. Rajesh Sharma",
+      "actor_role": "Super Admin",
+      "details": {
+        "platform": "node"
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-10-21T05:43:00.605Z"
     }
   ],
   "user_sessions": [
@@ -1262,6 +1308,28 @@
       "is_revoked": false,
       "expires_at": "2026-10-22T01:28:20.359Z",
       "created_at": "2026-10-21T01:28:20.360Z"
+    },
+    {
+      "id": "17370677-4460-4d16-af15-5df6d39aea58",
+      "user_id": "usr-root-admin",
+      "institution_id": "inst-teqverse-main",
+      "token_hash": "dbbc2e3d55978d78a94ccd9da16c70fcf208bfa604c3f58e5acc693ae4ece6cf",
+      "device_info": "node",
+      "ip_address": "127.0.0.1",
+      "is_revoked": false,
+      "expires_at": "2026-10-22T05:37:38.548Z",
+      "created_at": "2026-10-21T05:37:38.549Z"
+    },
+    {
+      "id": "34bf853d-aff9-4219-89e7-cebe63860e73",
+      "user_id": "usr-root-admin",
+      "institution_id": "inst-teqverse-main",
+      "token_hash": "d24dac8708747e38229df906680e79cc315141c28fdbc8ae93000a84569e9d0f",
+      "device_info": "node",
+      "ip_address": "127.0.0.1",
+      "is_revoked": false,
+      "expires_at": "2026-10-22T05:43:00.604Z",
+      "created_at": "2026-10-21T05:43:00.605Z"
     }
   ]
 }

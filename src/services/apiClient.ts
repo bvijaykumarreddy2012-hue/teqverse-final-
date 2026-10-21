@@ -4,20 +4,23 @@
  * Windows Electron, Browser PWA, and Android APK clients.
  */
 
-function resolveApiBaseUrl(): string {
-  // 1. Explicit build-time or runtime environment override (ignoring internal ais-dev/ais-pre preview proxies)
-  const envUrl = import.meta.env.VITE_API_BASE_URL;
+function isValidBackendOrigin(url: string | undefined | null): boolean {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim().toLowerCase();
+  if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) return false;
+  // Reject database connection URLs, Neon Auth endpoints, or internal preview proxies
   if (
-    envUrl &&
-    typeof envUrl === 'string' &&
-    envUrl.trim() !== '' &&
-    !envUrl.includes('ais-dev-') &&
-    !envUrl.includes('ais-pre-')
+    trimmed.includes('neon.tech') ||
+    trimmed.includes('neonauth') ||
+    trimmed.includes('ais-dev-') ||
+    trimmed.includes('ais-pre-')
   ) {
-    return envUrl.trim().replace(/\/$/, '');
+    return false;
   }
+  return true;
+}
 
-  // 2. Runtime platform detection for native standalone builds (Electron / Capacitor)
+function resolveApiBaseUrl(): string {
   if (typeof window !== 'undefined') {
     const isFileProtocol = window.location.protocol === 'file:';
     const isCapacitorLocal = Boolean(
@@ -25,18 +28,27 @@ function resolveApiBaseUrl(): string {
       (window.location.hostname === 'localhost' && window.location.protocol === 'https:' && !window.location.port)
     );
 
+    // 1. Native standalone builds (Windows Electron / Android Capacitor APK)
     if (isFileProtocol || isCapacitorLocal) {
       const customUrl = localStorage.getItem('teqverse_server_url');
-      if (customUrl && customUrl.trim() && !customUrl.includes('ais-dev-') && !customUrl.includes('ais-pre-')) {
-        return customUrl.trim().replace(/\/$/, '');
+      if (isValidBackendOrigin(customUrl)) {
+        return customUrl!.trim().replace(/\/$/, '');
       }
-      return 'https://school-management-software-bice.vercel.app';
+      const envUrl = import.meta.env.VITE_API_BASE_URL;
+      if (isValidBackendOrigin(envUrl)) {
+        return envUrl.trim().replace(/\/$/, '');
+      }
+      return 'https://teqverse-school-management-software.vercel.app';
     }
 
-    // Standard web browser uses relative path on the same origin
+    // 2. Standard web browser (Vercel, AI Studio preview, localhost) uses same-origin /api
     return '';
   }
 
+  const envUrl = import.meta.env.VITE_API_BASE_URL;
+  if (isValidBackendOrigin(envUrl)) {
+    return envUrl.trim().replace(/\/$/, '');
+  }
   return '';
 }
 

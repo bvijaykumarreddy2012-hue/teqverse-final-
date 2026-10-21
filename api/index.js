@@ -33657,6 +33657,14 @@ async function runMigrations(force = false) {
   }
   schemaBootstrapPromise = (async () => {
     try {
+      if (!force) {
+        const existing = await db.query(
+          "SELECT to_regclass('public.users') AS users_tbl, to_regclass('public.user_sessions') AS sessions_tbl, to_regclass('public.sync_operations_log') AS sync_tbl"
+        );
+        if (existing[0]?.users_tbl && existing[0]?.sessions_tbl && existing[0]?.sync_tbl) {
+          return;
+        }
+      }
       await db.query(COMPLETE_SCHEMA_DDL);
       if (force) {
         console.log("[Migrations] Verified all 22 PostgreSQL tables and constraints");
@@ -34077,7 +34085,11 @@ async function ensureDefaultInstitutionAndAdmin(force = false) {
   })();
   return defaultSeedPromise;
 }
-ensureDefaultInstitutionAndAdmin().catch(console.error);
+if (!process.env.IS_SERVERLESS && !process.env.VERCEL) {
+  setTimeout(() => {
+    ensureDefaultInstitutionAndAdmin().catch(console.error);
+  }, 200);
+}
 router.post("/login", loginLimiter, async (req, res) => {
   const { username, password, institutionCode } = req.body;
   if (!username || !password) {
@@ -34089,26 +34101,24 @@ router.post("/login", loginLimiter, async (req, res) => {
     let targetUser = null;
     let targetInstitution = null;
     if (db.engine === "PostgreSQL") {
+      const lookupSql = `
+        SELECT u.*, i.name as institution_name, i.code as institution_code, i.academic_year
+        FROM users u
+        JOIN institutions i ON u.institution_id = i.id
+        WHERE (LOWER(u.username) = LOWER($1) OR LOWER(u.email) = LOWER($1))
+        LIMIT 1
+      `;
       try {
-        await ensureDefaultInstitutionAndAdmin(false);
-        let rows = await db.query(
-          `SELECT u.*, i.name as institution_name, i.code as institution_code, i.academic_year
-           FROM users u
-           JOIN institutions i ON u.institution_id = i.id
-           WHERE (LOWER(u.username) = LOWER($1) OR LOWER(u.email) = LOWER($1))
-           LIMIT 1`,
-          [username.trim()]
-        );
+        let rows = [];
+        try {
+          rows = await db.query(lookupSql, [username.trim()]);
+        } catch {
+          await ensureDefaultInstitutionAndAdmin(true);
+          rows = await db.query(lookupSql, [username.trim()]);
+        }
         if (rows.length === 0 && (username.trim().toLowerCase() === "admin" || username.trim().toLowerCase() === "admin@teqverse.in")) {
           await ensureDefaultInstitutionAndAdmin(true);
-          rows = await db.query(
-            `SELECT u.*, i.name as institution_name, i.code as institution_code, i.academic_year
-             FROM users u
-             JOIN institutions i ON u.institution_id = i.id
-             WHERE (LOWER(u.username) = LOWER($1) OR LOWER(u.email) = LOWER($1))
-             LIMIT 1`,
-            [username.trim()]
-          );
+          rows = await db.query(lookupSql, [username.trim()]);
         }
         if (rows.length > 0) {
           targetUser = rows[0];
@@ -37962,6 +37972,7 @@ var isProduction = process.env.NODE_ENV === "production" && process.env.FORCE_DE
 app.use(import_express8.default.json({ limit: "50mb" }));
 app.use(import_express8.default.urlencoded({ extended: true, limit: "50mb" }));
 var DEFAULT_TRUSTED_ORIGINS = [
+  "https://teqverse-school-management-software.vercel.app",
   "https://school-management-software-bice.vercel.app",
   "https://teqverse.in",
   "https://www.teqverse.in",

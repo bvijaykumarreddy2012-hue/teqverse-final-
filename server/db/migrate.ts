@@ -458,6 +458,14 @@ export async function runMigrations(force = false): Promise<void> {
 
   schemaBootstrapPromise = (async () => {
     try {
+      if (!force) {
+        const existing = await db.query(
+          "SELECT to_regclass('public.users') AS users_tbl, to_regclass('public.user_sessions') AS sessions_tbl, to_regclass('public.sync_operations_log') AS sync_tbl"
+        );
+        if (existing[0]?.users_tbl && existing[0]?.sessions_tbl && existing[0]?.sync_tbl) {
+          return;
+        }
+      }
       await db.query(COMPLETE_SCHEMA_DDL);
       if (force) {
         console.log('[Migrations] Verified all 22 PostgreSQL tables and constraints');
