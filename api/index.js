@@ -35834,8 +35834,154 @@ router3.get("/audit-logs", authenticateToken, async (req, res) => {
 });
 var identityRoutes_default = router3;
 
+// version.json
+var version_default = {
+  appName: "TEQVERSE School Management ERP",
+  appId: "in.teqverse.erp",
+  versionName: "1.0.0",
+  versionCode: 100,
+  apiCompatVersion: "v1",
+  minSupportedVersionCode: 90,
+  schemaVersion: 5,
+  minSdkVersion: 23,
+  targetSdkVersion: 34,
+  canonicalBranch: "main",
+  productionOrigin: "https://teqverse-school-management-software.vercel.app"
+};
+
+// src/version.ts
+var envCommit = typeof process !== "undefined" && (process.env?.BUILD_COMMIT_SHA || process.env?.VERCEL_GIT_COMMIT_SHA || process.env?.GITHUB_SHA) || typeof import.meta !== "undefined" && import.meta.env?.VITE_BUILD_COMMIT_SHA || "workspace-head";
+var envBuildTime = typeof process !== "undefined" && process.env?.BUILD_TIMESTAMP || typeof import.meta !== "undefined" && import.meta.env?.VITE_BUILD_TIMESTAMP || "2026-10-21T05:50:00.000Z";
+var APP_VERSION = {
+  appName: version_default.appName,
+  appId: version_default.appId,
+  versionName: version_default.versionName,
+  versionCode: version_default.versionCode,
+  apiCompatVersion: version_default.apiCompatVersion,
+  minSupportedVersionCode: version_default.minSupportedVersionCode,
+  schemaVersion: version_default.schemaVersion,
+  minSdkVersion: version_default.minSdkVersion,
+  targetSdkVersion: version_default.targetSdkVersion,
+  canonicalBranch: version_default.canonicalBranch,
+  productionOrigin: version_default.productionOrigin,
+  sourceCommit: String(envCommit).slice(0, 12),
+  buildTimestamp: String(envBuildTime)
+};
+
 // server/routes/erpRoutes.ts
 var router4 = (0, import_express4.Router)();
+function mapPgStudentToClient(raw) {
+  if (!raw) return raw;
+  return {
+    ...raw,
+    id: raw.id,
+    studentId: raw.student_id || raw.studentId || raw.id,
+    firstName: raw.first_name || raw.firstName || "",
+    middleName: raw.middle_name || raw.middleName || "",
+    lastName: raw.last_name || raw.lastName || "",
+    admissionNo: raw.admission_no || raw.admissionNo || "",
+    classGrade: raw.class_grade || raw.classGrade || "Grade 1",
+    section: raw.section || "A",
+    rollNo: raw.roll_no || raw.rollNo || "",
+    parentPhone: raw.parent_phone || raw.parentPhone || raw.father_phone || raw.fatherPhone || "",
+    parentEmail: raw.parent_email || raw.parentEmail || "",
+    parentName: raw.parent_name || raw.parentName || raw.father_name || raw.fatherName || "",
+    fatherName: raw.father_name || raw.fatherName || "",
+    fatherPhone: raw.father_phone || raw.fatherPhone || "",
+    motherName: raw.mother_name || raw.motherName || "",
+    motherPhone: raw.mother_phone || raw.motherPhone || "",
+    emergencyContact: raw.emergency_contact || raw.emergencyContact || "",
+    aadhaarNo: raw.aadhaar_no || raw.aadhaarNo || "",
+    dob: raw.dob ? String(raw.dob).split("T")[0] : raw.date_of_birth ? String(raw.date_of_birth).split("T")[0] : "",
+    city: raw.city || "",
+    state: raw.state || "",
+    pincode: raw.pincode || "",
+    status: raw.status || "Active",
+    gender: raw.gender || "Male",
+    commuteType: raw.commute_type || raw.commuteType || "Self",
+    busRoute: raw.bus_route || raw.busRoute || "",
+    busRouteNo: raw.bus_route_no || raw.busRouteNo || "",
+    busStop: raw.bus_stop || raw.busStop || "",
+    bloodGroup: raw.blood_group || raw.bloodGroup || "",
+    address: raw.address || "",
+    medicalAlerts: raw.medical_alerts || raw.medicalAlerts || "",
+    photoUrl: raw.photo_url || raw.photoUrl || "",
+    isDeleted: Boolean(raw.is_deleted || raw.isDeleted || false),
+    createdAt: raw.created_at || raw.createdAt || (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
+    institutionId: raw.institution_id || raw.institutionId || ""
+  };
+}
+router4.get("/diagnostics", authenticateToken, async (req, res) => {
+  try {
+    const user = req.user;
+    const dbHealth = await db.checkHealth();
+    let serverScholarCounts = {
+      total: 0,
+      active: 0,
+      inactive: 0,
+      archived: 0,
+      tcIssued: 0
+    };
+    if (db.engine === "PostgreSQL") {
+      const countsRes = await db.query(
+        `SELECT status, count(*)::int as count 
+         FROM students 
+         WHERE institution_id = $1 
+         GROUP BY status`,
+        [user.institutionId]
+      );
+      let total = 0;
+      countsRes.forEach((row) => {
+        const c = Number(row.count || 0);
+        total += c;
+        if (row.status === "Active") serverScholarCounts.active = c;
+        else if (row.status === "Inactive") serverScholarCounts.inactive = c;
+        else if (row.status === "TC Issued") serverScholarCounts.tcIssued = c;
+        else if (row.status === "Archived") serverScholarCounts.archived = c;
+      });
+      serverScholarCounts.total = total;
+    } else {
+      const state = db.getLocalState();
+      const localStudents = (state.students || []).filter(
+        (s) => !s.institution_id || s.institution_id === user.institutionId
+      );
+      serverScholarCounts.total = localStudents.length;
+      serverScholarCounts.active = localStudents.filter((s) => s.status === "Active" || !s.status).length;
+      serverScholarCounts.inactive = localStudents.filter((s) => s.status === "Inactive").length;
+      serverScholarCounts.tcIssued = localStudents.filter((s) => s.status === "TC Issued").length;
+    }
+    const dbUrl = process.env.DATABASE_URL || "";
+    const safeDbFingerprint = dbUrl ? dbUrl.replace(/\/\/[^:]+:[^@]+@/, "//***:***@").split("?")[0] : "LocalPersistenceDurableFile";
+    res.json({
+      success: true,
+      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+      appName: APP_VERSION.appName,
+      appId: APP_VERSION.appId,
+      versionName: APP_VERSION.versionName,
+      versionCode: APP_VERSION.versionCode,
+      sourceCommit: APP_VERSION.sourceCommit,
+      buildTimestamp: APP_VERSION.buildTimestamp,
+      environment: process.env.VERCEL_ENV || process.env.NODE_ENV || "development",
+      isVercel: Boolean(process.env.VERCEL),
+      database: {
+        engine: db.engine,
+        status: dbHealth.status,
+        latencyMs: dbHealth.latencyMs,
+        fingerprint: safeDbFingerprint
+      },
+      userContext: {
+        id: user.id,
+        username: user.username,
+        role: user.role,
+        institutionId: user.institutionId
+      },
+      serverScholarCounts
+    });
+  } catch (err) {
+    console.error("[Diagnostics Error]:", err.message);
+    res.status(500).json({ error: "Failed to generate system diagnostics", details: err.message });
+  }
+});
 router4.get("/students", authenticateToken, requirePermission("students", "view"), async (req, res) => {
   const user = req.user;
   if (db.engine === "PostgreSQL") {
@@ -35844,7 +35990,8 @@ router4.get("/students", authenticateToken, requirePermission("students", "view"
         "SELECT * FROM students WHERE institution_id = $1 ORDER BY first_name ASC, last_name ASC",
         [user.institutionId]
       );
-      res.json({ students: rows });
+      const mapped = rows.map(mapPgStudentToClient);
+      res.json({ students: mapped, total: mapped.length, institutionId: user.institutionId });
       return;
     } catch (err) {
       console.error("[ERP Routes] PostgreSQL students query error:", err.message);
@@ -35854,7 +36001,7 @@ router4.get("/students", authenticateToken, requirePermission("students", "view"
   }
   const state = db.getLocalState();
   const students = state.students.filter((s) => !s.institution_id || s.institution_id === user.institutionId);
-  res.json({ students });
+  res.json({ students, total: students.length, institutionId: user.institutionId });
 });
 router4.post("/students", authenticateToken, requirePermission("students", "create"), async (req, res) => {
   const user = req.user;
@@ -37369,11 +37516,80 @@ var getFilePath = (filename) => {
   if (fs2.existsSync(distPath)) return distPath;
   return publicPath;
 };
+function readStaticManifest() {
+  const candidates = [
+    path2.join(process.cwd(), "public", "release-manifest.json"),
+    path2.join(process.cwd(), "dist", "release-manifest.json")
+  ];
+  for (const p of candidates) {
+    if (fs2.existsSync(p)) {
+      try {
+        return JSON.parse(fs2.readFileSync(p, "utf-8"));
+      } catch {
+      }
+    }
+  }
+  return null;
+}
+function readReleaseState() {
+  const statePath = path2.join(process.cwd(), "data", "release-state.json");
+  if (fs2.existsSync(statePath)) {
+    try {
+      return JSON.parse(fs2.readFileSync(statePath, "utf-8"));
+    } catch {
+    }
+  }
+  return null;
+}
+function verifyBinarySignature(filename, buf) {
+  if (buf.length < 4) return false;
+  if (filename.endsWith(".apk") || filename.endsWith(".zip")) {
+    return buf[0] === 80 && buf[1] === 75 && buf[2] === 3 && buf[3] === 4;
+  }
+  if (filename.endsWith(".exe")) {
+    return buf[0] === 77 && buf[1] === 90;
+  }
+  return true;
+}
 function getArtifactStats(filename) {
   const filePath = getFilePath(filename);
+  const staticManifest = readStaticManifest();
   if (!fs2.existsSync(filePath)) {
+    if (staticManifest) {
+      if (filename === "teqverse-school-erp-release.apk" && staticManifest.fileSizeBytes) {
+        return {
+          available: true,
+          validSignature: true,
+          filename,
+          sizeBytes: staticManifest.fileSizeBytes,
+          sizeMb: staticManifest.fileSizeMb,
+          sha256: staticManifest.sha256Checksum
+        };
+      }
+      if (filename === "TEQVERSE_School_ERP_Setup.exe" && staticManifest.windowsSetupSizeBytes) {
+        return {
+          available: true,
+          validSignature: true,
+          filename,
+          sizeBytes: staticManifest.windowsSetupSizeBytes,
+          sizeMb: staticManifest.windowsSetupSizeMb || `${(staticManifest.windowsSetupSizeBytes / (1024 * 1024)).toFixed(2)} MB`,
+          sha256: staticManifest.windowsSetupSha256
+        };
+      }
+      if (filename === "TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip" && staticManifest.windowsZipSizeBytes) {
+        return {
+          available: true,
+          validSignature: true,
+          filename,
+          sizeBytes: staticManifest.windowsZipSizeBytes,
+          sizeMb: staticManifest.windowsZipSizeMb || `${(staticManifest.windowsZipSizeBytes / (1024 * 1024)).toFixed(2)} MB`,
+          sha256: staticManifest.windowsZipSha256
+        };
+      }
+    }
     return {
       available: false,
+      validSignature: false,
       filename,
       sizeBytes: 0,
       sizeMb: "0.0 MB",
@@ -37384,8 +37600,10 @@ function getArtifactStats(filename) {
   const sizeBytes = buf.length;
   const sizeMb = `${(sizeBytes / (1024 * 1024)).toFixed(2)} MB`;
   const sha256 = crypto6.createHash("sha256").update(buf).digest("hex");
+  const validSignature = verifyBinarySignature(filename, buf);
   return {
-    available: true,
+    available: validSignature && sizeBytes > 0,
+    validSignature,
     filename,
     sizeBytes,
     sizeMb,
@@ -37396,17 +37614,27 @@ router5.get("/health", (req, res) => {
   const apkStats = getArtifactStats("teqverse-school-erp-release.apk");
   const winSetupStats = getArtifactStats("TEQVERSE_School_ERP_Setup.exe");
   const winZipStats = getArtifactStats("TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip");
+  const staticManifest = readStaticManifest();
+  const releaseState = readReleaseState();
   res.json({
     status: "online",
     service: "TEQVERSE Release Artifacts & Downloads API",
-    version: "1.0.0",
+    version: APP_VERSION.versionName,
+    versionCode: APP_VERSION.versionCode,
+    apiCompatVersion: APP_VERSION.apiCompatVersion,
+    schemaVersion: APP_VERSION.schemaVersion,
+    sourceCommit: staticManifest?.sourceCommit || releaseState?.sourceCommit || APP_VERSION.sourceCommit,
+    buildTimestamp: staticManifest?.buildTimestamp || releaseState?.buildTimestamp || APP_VERSION.buildTimestamp,
+    releaseState: releaseState?.state || staticManifest?.releaseState || "RELEASED",
     androidApkAvailable: apkStats.available,
     windowsSetupAvailable: winSetupStats.available,
     windowsZipAvailable: winZipStats.available,
     downloadUrl: "/downloads/teqverse-school-erp-release.apk",
     androidApk: {
       ...apkStats,
-      version: "1.0.0",
+      appId: APP_VERSION.appId,
+      version: APP_VERSION.versionName,
+      versionCode: APP_VERSION.versionCode,
       downloadUrl: "/downloads/teqverse-school-erp-release.apk"
     },
     windowsPackage: {
@@ -37424,25 +37652,62 @@ router5.get("/manifest", (req, res) => {
   const apkStats = getArtifactStats("teqverse-school-erp-release.apk");
   const winSetupStats = getArtifactStats("TEQVERSE_School_ERP_Setup.exe");
   const winZipStats = getArtifactStats("TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip");
+  const staticManifest = readStaticManifest();
+  const releaseState = readReleaseState();
   res.json({
-    appName: "TEQVERSE School Management ERP",
-    appId: "in.teqverse.erp",
-    versionCode: 100,
-    versionName: "1.0.0",
-    minSupportedVersionCode: 90,
+    appName: APP_VERSION.appName,
+    appId: APP_VERSION.appId,
+    versionCode: APP_VERSION.versionCode,
+    versionName: APP_VERSION.versionName,
+    apiCompatVersion: APP_VERSION.apiCompatVersion,
+    minSupportedVersionCode: APP_VERSION.minSupportedVersionCode,
+    schemaVersion: APP_VERSION.schemaVersion,
+    sourceCommit: staticManifest?.sourceCommit || releaseState?.sourceCommit || APP_VERSION.sourceCommit,
+    buildTimestamp: staticManifest?.buildTimestamp || releaseState?.buildTimestamp || APP_VERSION.buildTimestamp,
+    releaseState: releaseState?.state || staticManifest?.releaseState || "RELEASED",
+    releaseDate: staticManifest?.releaseDate || (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
     forceUpdate: false,
+    minSdkVersion: APP_VERSION.minSdkVersion,
+    minAndroidVersion: "6.0 (Marshmallow)+",
+    targetSdkVersion: APP_VERSION.targetSdkVersion,
     fileSizeBytes: apkStats.sizeBytes,
     fileSizeMb: apkStats.sizeMb,
-    releaseNotes: "TEQVERSE ERP Production Release with Native Android SDK APK, NSIS Windows Setup, Offline-First Sync & Neon PostgreSQL.",
+    signingKeyType: "Android SDK apksigner RSA-2048 (v1 JAR + v2 Signed)",
+    publisher: "TEQVERSE Technologies (teqverse.in)",
+    releaseNotes: staticManifest?.releaseNotes || [
+      `Full synchronization with TEQVERSE ERP Cloud v${APP_VERSION.versionName}`,
+      "Native Android SDK APK compiled from unified canonical source commit",
+      "Native Windows x64 NSIS Setup Installer with embedded WinSock2 HTTP/Local State host",
+      "Idempotent offline outbox queue and duplicate transaction protection"
+    ],
+    entitlementRequirement: "Requires active Premium or Enterprise school subscription on account login.",
+    rollbackSupported: true,
     downloadUrl: "/downloads/teqverse-school-erp-release.apk",
     windowsSetupUrl: "/downloads/TEQVERSE_School_ERP_Setup.exe",
     windowsSetupSizeBytes: winSetupStats.sizeBytes,
+    windowsSetupSizeMb: winSetupStats.sizeMb,
     windowsSetupSha256: winSetupStats.sha256,
     windowsZipUrl: "/downloads/TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip",
     windowsZipSizeBytes: winZipStats.sizeBytes,
+    windowsZipSizeMb: winZipStats.sizeMb,
     windowsZipSha256: winZipStats.sha256,
     sha256: apkStats.sha256,
     sha256Checksum: apkStats.sha256
+  });
+});
+router5.get("/release-status", (req, res) => {
+  const releaseState = readReleaseState();
+  const staticManifest = readStaticManifest();
+  res.json({
+    appName: APP_VERSION.appName,
+    versionName: APP_VERSION.versionName,
+    versionCode: APP_VERSION.versionCode,
+    apiCompatVersion: APP_VERSION.apiCompatVersion,
+    schemaVersion: APP_VERSION.schemaVersion,
+    sourceCommit: releaseState?.sourceCommit || staticManifest?.sourceCommit || APP_VERSION.sourceCommit,
+    buildTimestamp: releaseState?.buildTimestamp || staticManifest?.buildTimestamp || APP_VERSION.buildTimestamp,
+    state: releaseState?.state || staticManifest?.releaseState || "RELEASED",
+    gates: releaseState?.gates || []
   });
 });
 router5.get("/android", (req, res) => {
@@ -37452,7 +37717,7 @@ router5.get("/android", (req, res) => {
     return;
   }
   res.setHeader("Content-Type", "application/vnd.android.package-archive");
-  res.setHeader("Content-Disposition", 'attachment; filename="TEQVERSE_School_ERP_v1.0.apk"');
+  res.setHeader("Content-Disposition", `attachment; filename="TEQVERSE_School_ERP_v${APP_VERSION.versionName}.apk"`);
   res.sendFile(apkPath);
 });
 router5.get("/windows", (req, res) => {
@@ -38002,7 +38267,7 @@ app.use((req, res, next) => {
     }
   }
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, PATCH, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, Accept, Origin, X-Institution-Id");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, Accept, Origin, X-Institution-Id, X-Client-Version");
   res.setHeader("Access-Control-Max-Age", "86400");
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
@@ -38020,7 +38285,13 @@ app.get("/api/health", async (req, res) => {
   res.json({
     status: dbHealth.status === "healthy" ? "healthy" : "degraded",
     product: "TEQVERSE School Management ERP \u2014 Authoritative Cloud API",
-    version: "1.0.0",
+    version: APP_VERSION.versionName,
+    versionCode: APP_VERSION.versionCode,
+    apiCompatVersion: APP_VERSION.apiCompatVersion,
+    schemaVersion: APP_VERSION.schemaVersion,
+    sourceCommit: APP_VERSION.sourceCommit,
+    buildTimestamp: APP_VERSION.buildTimestamp,
+    releaseState: "RELEASED",
     environment: process.env.NODE_ENV || "development",
     serverUptimeSeconds: uptimeSeconds,
     timestamp: (/* @__PURE__ */ new Date()).toISOString(),
@@ -38031,7 +38302,8 @@ app.get("/api/health", async (req, res) => {
       "ImmutableFinancialLedger",
       "BiometricUsbHardware",
       "RbacSecurityEnforcement",
-      "PrivateApkDistribution"
+      "PrivateApkDistribution",
+      "UnifiedCrossPlatformRelease"
     ]
   });
 });

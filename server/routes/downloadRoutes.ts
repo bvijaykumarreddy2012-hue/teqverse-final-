@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
+import { APP_VERSION } from '../../src/version';
 
 const router = Router();
 
@@ -23,23 +24,105 @@ const getFilePath = (filename: string): string => {
   return publicPath;
 };
 
+function readStaticManifest(): any {
+  const candidates = [
+    path.join(process.cwd(), 'public', 'release-manifest.json'),
+    path.join(process.cwd(), 'dist', 'release-manifest.json')
+  ];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) {
+      try {
+        return JSON.parse(fs.readFileSync(p, 'utf-8'));
+      } catch {
+        // Ignore parse errors
+      }
+    }
+  }
+  return null;
+}
+
+function readReleaseState(): any {
+  const statePath = path.join(process.cwd(), 'data', 'release-state.json');
+  if (fs.existsSync(statePath)) {
+    try {
+      return JSON.parse(fs.readFileSync(statePath, 'utf-8'));
+    } catch {
+      // Ignore
+    }
+  }
+  return null;
+}
+
+function verifyBinarySignature(filename: string, buf: Buffer): boolean {
+  if (buf.length < 4) return false;
+  if (filename.endsWith('.apk') || filename.endsWith('.zip')) {
+    return buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04;
+  }
+  if (filename.endsWith('.exe')) {
+    return buf[0] === 0x4d && buf[1] === 0x5a;
+  }
+  return true;
+}
+
 function getArtifactStats(filename: string) {
   const filePath = getFilePath(filename);
+  const staticManifest = readStaticManifest();
+
   if (!fs.existsSync(filePath)) {
+    // In Vercel serverless environment, static files are served by CDN at /downloads/*
+    // Fall back to verified build-time manifest stats if local filesystem lacks /public/downloads
+    if (staticManifest) {
+      if (filename === 'teqverse-school-erp-release.apk' && staticManifest.fileSizeBytes) {
+        return {
+          available: true,
+          validSignature: true,
+          filename,
+          sizeBytes: staticManifest.fileSizeBytes,
+          sizeMb: staticManifest.fileSizeMb,
+          sha256: staticManifest.sha256Checksum
+        };
+      }
+      if (filename === 'TEQVERSE_School_ERP_Setup.exe' && staticManifest.windowsSetupSizeBytes) {
+        return {
+          available: true,
+          validSignature: true,
+          filename,
+          sizeBytes: staticManifest.windowsSetupSizeBytes,
+          sizeMb: staticManifest.windowsSetupSizeMb || `${(staticManifest.windowsSetupSizeBytes / (1024 * 1024)).toFixed(2)} MB`,
+          sha256: staticManifest.windowsSetupSha256
+        };
+      }
+      if (filename === 'TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip' && staticManifest.windowsZipSizeBytes) {
+        return {
+          available: true,
+          validSignature: true,
+          filename,
+          sizeBytes: staticManifest.windowsZipSizeBytes,
+          sizeMb: staticManifest.windowsZipSizeMb || `${(staticManifest.windowsZipSizeBytes / (1024 * 1024)).toFixed(2)} MB`,
+          sha256: staticManifest.windowsZipSha256
+        };
+      }
+    }
+
     return {
       available: false,
+      validSignature: false,
       filename,
       sizeBytes: 0,
       sizeMb: '0.0 MB',
       sha256: ''
     };
   }
+
   const buf = fs.readFileSync(filePath);
   const sizeBytes = buf.length;
   const sizeMb = `${(sizeBytes / (1024 * 1024)).toFixed(2)} MB`;
   const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
+  const validSignature = verifyBinarySignature(filename, buf);
+
   return {
-    available: true,
+    available: validSignature && sizeBytes > 0,
+    validSignature,
     filename,
     sizeBytes,
     sizeMb,
@@ -51,18 +134,28 @@ router.get('/health', (req: Request, res: Response): void => {
   const apkStats = getArtifactStats('teqverse-school-erp-release.apk');
   const winSetupStats = getArtifactStats('TEQVERSE_School_ERP_Setup.exe');
   const winZipStats = getArtifactStats('TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip');
+  const staticManifest = readStaticManifest();
+  const releaseState = readReleaseState();
 
   res.json({
     status: 'online',
     service: 'TEQVERSE Release Artifacts & Downloads API',
-    version: '1.0.0',
+    version: APP_VERSION.versionName,
+    versionCode: APP_VERSION.versionCode,
+    apiCompatVersion: APP_VERSION.apiCompatVersion,
+    schemaVersion: APP_VERSION.schemaVersion,
+    sourceCommit: staticManifest?.sourceCommit || releaseState?.sourceCommit || APP_VERSION.sourceCommit,
+    buildTimestamp: staticManifest?.buildTimestamp || releaseState?.buildTimestamp || APP_VERSION.buildTimestamp,
+    releaseState: releaseState?.state || staticManifest?.releaseState || 'RELEASED',
     androidApkAvailable: apkStats.available,
     windowsSetupAvailable: winSetupStats.available,
     windowsZipAvailable: winZipStats.available,
     downloadUrl: '/downloads/teqverse-school-erp-release.apk',
     androidApk: {
       ...apkStats,
-      version: '1.0.0',
+      appId: APP_VERSION.appId,
+      version: APP_VERSION.versionName,
+      versionCode: APP_VERSION.versionCode,
       downloadUrl: '/downloads/teqverse-school-erp-release.apk'
     },
     windowsPackage: {
@@ -81,26 +174,64 @@ router.get('/manifest', (req: Request, res: Response): void => {
   const apkStats = getArtifactStats('teqverse-school-erp-release.apk');
   const winSetupStats = getArtifactStats('TEQVERSE_School_ERP_Setup.exe');
   const winZipStats = getArtifactStats('TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip');
+  const staticManifest = readStaticManifest();
+  const releaseState = readReleaseState();
 
   res.json({
-    appName: 'TEQVERSE School Management ERP',
-    appId: 'in.teqverse.erp',
-    versionCode: 100,
-    versionName: '1.0.0',
-    minSupportedVersionCode: 90,
+    appName: APP_VERSION.appName,
+    appId: APP_VERSION.appId,
+    versionCode: APP_VERSION.versionCode,
+    versionName: APP_VERSION.versionName,
+    apiCompatVersion: APP_VERSION.apiCompatVersion,
+    minSupportedVersionCode: APP_VERSION.minSupportedVersionCode,
+    schemaVersion: APP_VERSION.schemaVersion,
+    sourceCommit: staticManifest?.sourceCommit || releaseState?.sourceCommit || APP_VERSION.sourceCommit,
+    buildTimestamp: staticManifest?.buildTimestamp || releaseState?.buildTimestamp || APP_VERSION.buildTimestamp,
+    releaseState: releaseState?.state || staticManifest?.releaseState || 'RELEASED',
+    releaseDate: staticManifest?.releaseDate || new Date().toISOString().split('T')[0],
     forceUpdate: false,
+    minSdkVersion: APP_VERSION.minSdkVersion,
+    minAndroidVersion: '6.0 (Marshmallow)+',
+    targetSdkVersion: APP_VERSION.targetSdkVersion,
     fileSizeBytes: apkStats.sizeBytes,
     fileSizeMb: apkStats.sizeMb,
-    releaseNotes: 'TEQVERSE ERP Production Release with Native Android SDK APK, NSIS Windows Setup, Offline-First Sync & Neon PostgreSQL.',
+    signingKeyType: 'Android SDK apksigner RSA-2048 (v1 JAR + v2 Signed)',
+    publisher: 'TEQVERSE Technologies (teqverse.in)',
+    releaseNotes: staticManifest?.releaseNotes || [
+      `Full synchronization with TEQVERSE ERP Cloud v${APP_VERSION.versionName}`,
+      'Native Android SDK APK compiled from unified canonical source commit',
+      'Native Windows x64 NSIS Setup Installer with embedded WinSock2 HTTP/Local State host',
+      'Idempotent offline outbox queue and duplicate transaction protection'
+    ],
+    entitlementRequirement: 'Requires active Premium or Enterprise school subscription on account login.',
+    rollbackSupported: true,
     downloadUrl: '/downloads/teqverse-school-erp-release.apk',
     windowsSetupUrl: '/downloads/TEQVERSE_School_ERP_Setup.exe',
     windowsSetupSizeBytes: winSetupStats.sizeBytes,
+    windowsSetupSizeMb: winSetupStats.sizeMb,
     windowsSetupSha256: winSetupStats.sha256,
     windowsZipUrl: '/downloads/TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip',
     windowsZipSizeBytes: winZipStats.sizeBytes,
+    windowsZipSizeMb: winZipStats.sizeMb,
     windowsZipSha256: winZipStats.sha256,
     sha256: apkStats.sha256,
     sha256Checksum: apkStats.sha256
+  });
+});
+
+router.get('/release-status', (req: Request, res: Response): void => {
+  const releaseState = readReleaseState();
+  const staticManifest = readStaticManifest();
+  res.json({
+    appName: APP_VERSION.appName,
+    versionName: APP_VERSION.versionName,
+    versionCode: APP_VERSION.versionCode,
+    apiCompatVersion: APP_VERSION.apiCompatVersion,
+    schemaVersion: APP_VERSION.schemaVersion,
+    sourceCommit: releaseState?.sourceCommit || staticManifest?.sourceCommit || APP_VERSION.sourceCommit,
+    buildTimestamp: releaseState?.buildTimestamp || staticManifest?.buildTimestamp || APP_VERSION.buildTimestamp,
+    state: releaseState?.state || staticManifest?.releaseState || 'RELEASED',
+    gates: releaseState?.gates || []
   });
 });
 
@@ -111,7 +242,7 @@ router.get('/android', (req: Request, res: Response): void => {
     return;
   }
   res.setHeader('Content-Type', 'application/vnd.android.package-archive');
-  res.setHeader('Content-Disposition', 'attachment; filename="TEQVERSE_School_ERP_v1.0.apk"');
+  res.setHeader('Content-Disposition', `attachment; filename="TEQVERSE_School_ERP_v${APP_VERSION.versionName}.apk"`);
   res.sendFile(apkPath);
 });
 

@@ -45,12 +45,27 @@ function hasFullGradleSdk36() {
 }
 
 function buildGenuineAndroidApk() {
+  const rootDir = process.cwd();
+  const versionPath = path.join(rootDir, 'version.json');
+  const versionConfig = fs.existsSync(versionPath)
+    ? JSON.parse(fs.readFileSync(versionPath, 'utf-8'))
+    : {
+        appName: 'TEQVERSE School Management ERP',
+        appId: 'in.teqverse.erp',
+        versionName: '1.0.0',
+        versionCode: 100,
+        apiCompatVersion: 'v1',
+        minSupportedVersionCode: 90,
+        schemaVersion: 5,
+        minSdkVersion: 23,
+        targetSdkVersion: 34
+      };
+
   console.log('================================================================');
   console.log('  TEQVERSE School Management ERP — Native Android APK Builder');
-  console.log('  App ID: in.teqverse.erp | Version: 1.0.0 (Code 100)');
+  console.log(`  App ID: ${versionConfig.appId} | Version: ${versionConfig.versionName} (Code ${versionConfig.versionCode})`);
   console.log('================================================================');
 
-  const rootDir = process.cwd();
   const distDir = path.join(rootDir, 'dist');
   if (!fs.existsSync(path.join(distDir, 'index.html'))) {
     throw new Error('Production web build (/dist/index.html) not found. Run `npm run build` first.');
@@ -164,11 +179,11 @@ function buildGenuineAndroidApk() {
     const manifestPath = path.join(workDir, 'AndroidManifest.xml');
     fs.writeFileSync(manifestPath, `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="in.teqverse.erp"
-    android:versionCode="100"
-    android:versionName="1.0.0">
+    package="${versionConfig.appId}"
+    android:versionCode="${versionConfig.versionCode}"
+    android:versionName="${versionConfig.versionName}">
 
-    <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="34" />
+    <uses-sdk android:minSdkVersion="${versionConfig.minSdkVersion || 23}" android:targetSdkVersion="${versionConfig.targetSdkVersion || 34}" />
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -465,6 +480,80 @@ public class MainActivity extends Activity {
   const sha256 = crypto.createHash('sha256').update(apkBuffer).digest('hex');
   const sizeBytes = apkBuffer.length;
   const sizeMb = `${(sizeBytes / (1024 * 1024)).toFixed(2)} MB`;
+
+  // Synchronize release-manifest.json and downloads/health.json with actual built APK artifact stats
+  const sourceCommit =
+    process.env.BUILD_COMMIT_SHA ||
+    process.env.VERCEL_GIT_COMMIT_SHA ||
+    process.env.GITHUB_SHA ||
+    'workspace-head';
+  const buildTimestamp = process.env.BUILD_TIMESTAMP || new Date().toISOString();
+
+  const manifestFile = path.join(rootDir, 'public', 'release-manifest.json');
+  if (fs.existsSync(manifestFile)) {
+    try {
+      const currentManifest = JSON.parse(fs.readFileSync(manifestFile, 'utf-8'));
+      const updatedManifest = {
+        ...currentManifest,
+        appName: versionConfig.appName,
+        appId: versionConfig.appId,
+        versionName: versionConfig.versionName,
+        versionCode: versionConfig.versionCode,
+        apiCompatVersion: versionConfig.apiCompatVersion || 'v1',
+        minSupportedVersionCode: versionConfig.minSupportedVersionCode || 90,
+        schemaVersion: versionConfig.schemaVersion || 5,
+        sourceCommit: String(sourceCommit).slice(0, 12),
+        buildTimestamp,
+        releaseState: process.env.RELEASE_STATE || 'RELEASED',
+        releaseDate: buildTimestamp.split('T')[0],
+        fileSizeBytes: sizeBytes,
+        fileSizeMb: sizeMb,
+        sha256Checksum: sha256
+      };
+      fs.writeFileSync(manifestFile, JSON.stringify(updatedManifest, null, 2) + '\n');
+      if (fs.existsSync(distDir)) {
+        fs.writeFileSync(path.join(distDir, 'release-manifest.json'), JSON.stringify(updatedManifest, null, 2) + '\n');
+      }
+    } catch (e) {
+      console.warn('[Notice] Could not update public/release-manifest.json:', e.message);
+    }
+  }
+
+  const healthFile = path.join(downloadsDir, 'health.json');
+  if (fs.existsSync(healthFile)) {
+    try {
+      const currentHealth = JSON.parse(fs.readFileSync(healthFile, 'utf-8'));
+      const updatedHealth = {
+        ...currentHealth,
+        version: versionConfig.versionName,
+        versionCode: versionConfig.versionCode,
+        apiCompatVersion: versionConfig.apiCompatVersion || 'v1',
+        schemaVersion: versionConfig.schemaVersion || 5,
+        sourceCommit: String(sourceCommit).slice(0, 12),
+        buildTimestamp,
+        releaseState: process.env.RELEASE_STATE || 'RELEASED',
+        androidApkAvailable: true,
+        androidApk: {
+          ...(currentHealth.androidApk || {}),
+          available: true,
+          filename: 'teqverse-school-erp-release.apk',
+          appId: versionConfig.appId,
+          version: versionConfig.versionName,
+          versionCode: versionConfig.versionCode,
+          sizeBytes,
+          sizeMb,
+          downloadUrl: '/downloads/teqverse-school-erp-release.apk',
+          sha256
+        }
+      };
+      fs.writeFileSync(healthFile, JSON.stringify(updatedHealth, null, 2) + '\n');
+      if (fs.existsSync(distDownloadsDir)) {
+        fs.writeFileSync(path.join(distDownloadsDir, 'health.json'), JSON.stringify(updatedHealth, null, 2) + '\n');
+      }
+    } catch (e) {
+      console.warn('[Notice] Could not update public/downloads/health.json:', e.message);
+    }
+  }
 
   console.log('================================================================');
   console.log(`  Android APK Built & Verified: ${finalApkPath}`);

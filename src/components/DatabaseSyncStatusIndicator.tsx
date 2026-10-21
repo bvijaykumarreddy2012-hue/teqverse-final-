@@ -12,7 +12,8 @@ import {
   Layers,
   ArrowUpRight,
   HardDrive,
-  Clock
+  Clock,
+  Activity
 } from 'lucide-react';
 import { syncEngine, SyncEngineStatus } from '../services/syncEngine';
 import { useTheme } from '../context/ThemeContext';
@@ -20,11 +21,13 @@ import { useTheme } from '../context/ThemeContext';
 interface DatabaseSyncStatusIndicatorProps {
   className?: string;
   onOpenConflictModal?: () => void;
+  onOpenDiagnostics?: () => void;
 }
 
 export const DatabaseSyncStatusIndicator: React.FC<DatabaseSyncStatusIndicatorProps> = ({
   className = '',
-  onOpenConflictModal
+  onOpenConflictModal,
+  onOpenDiagnostics
 }) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
@@ -72,6 +75,9 @@ export const DatabaseSyncStatusIndicator: React.FC<DatabaseSyncStatusIndicatorPr
   const handleManualSync = async (e: React.MouseEvent) => {
     e.stopPropagation();
     if (status.isSyncing) return;
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('teqverse_force_cloud_sync'));
+    }
     const res = await syncEngine.triggerSync();
     if (res.success) {
       setJustSynced(true);
@@ -404,6 +410,21 @@ export const DatabaseSyncStatusIndicator: React.FC<DatabaseSyncStatusIndicatorPr
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               <span className="text-[11px] font-bold">Database delta synchronized successfully!</span>
             </div>
+          )}
+
+          {/* Diagnostics Button */}
+          {onOpenDiagnostics && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsOpen(false);
+                onOpenDiagnostics();
+              }}
+              className="w-full mb-2.5 py-1.5 px-3 rounded-xl bg-sky-600/10 hover:bg-sky-600/20 text-sky-600 dark:text-sky-400 font-bold text-[11px] border border-sky-500/20 flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Activity className="w-3.5 h-3.5" />
+              <span>Run Cross-Platform Data Audit &amp; Diagnostics</span>
+            </button>
           )}
 
           {/* Footer Explanatory Note */}

@@ -61,6 +61,7 @@ import {
   resetToCleanSchool
 } from './services/schoolStore';
 import { syncEngine } from './services/syncEngine';
+import { apiClient } from './services/apiClient';
 import { vpnService } from './services/vpnService';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { UniversalSearchModal } from './components/UniversalSearchModal';
@@ -72,6 +73,7 @@ import { AdminAiControlModal } from './components/AdminAiControlModal';
 import { BiometricAttendanceModal } from './components/BiometricAttendanceModal';
 import { BulkDataImportExportWizard } from './components/BulkDataImportExportWizard';
 import { AboutModal } from './components/AboutModal';
+import { DataConsistencyDiagnosticsModal } from './components/DataConsistencyDiagnosticsModal';
 import { DisclaimerModal } from './components/DisclaimerModal';
 import { TamperLockScreen } from './components/TamperLockScreen';
 import { performStartupIntegrityCheck } from './services/cryptoLicenseEngine';
@@ -103,6 +105,7 @@ function AppContent() {
   const [bulkWizardEntity, setBulkWizardEntity] = useState<'students' | 'staff'>('students');
   const [bulkWizardFlow, setBulkWizardFlow] = useState<'import' | 'export'>('import');
   const [isAboutModalOpen, setIsAboutModalOpen] = useState<boolean>(false);
+  const [isDiagnosticsModalOpen, setIsDiagnosticsModalOpen] = useState<boolean>(false);
   const [isDisclaimerModalOpen, setIsDisclaimerModalOpen] = useState<boolean>(false);
   const [sessionExpiredMessage, setSessionExpiredMessage] = useState<string | null>(null);
 
@@ -300,6 +303,7 @@ function AppContent() {
     const handleOpenAi = () => setIsAiAssistantOpen(true);
     const handleOpenAiControl = () => setIsAiControlOpen(true);
     const handleOpenAbout = () => setIsAboutModalOpen(true);
+    const handleOpenDiagnostics = () => setIsDiagnosticsModalOpen(true);
     const handleOpenDisclaimer = () => setIsDisclaimerModalOpen(true);
     const handleOpenBiometric = (e: any) => {
       if (e?.detail?.mode) setBiometricInitialMode(e.detail.mode);
@@ -317,6 +321,7 @@ function AppContent() {
     window.addEventListener('open-ai-assistant', handleOpenAi);
     window.addEventListener('open-ai-control', handleOpenAiControl);
     window.addEventListener('open-about-modal', handleOpenAbout);
+    window.addEventListener('open-data-diagnostics-modal', handleOpenDiagnostics);
     window.addEventListener('open-disclaimer-modal', handleOpenDisclaimer);
     window.addEventListener('open-biometric-attendance', handleOpenBiometric);
     window.addEventListener('open-bulk-wizard', handleOpenBulkWizard);
@@ -328,6 +333,7 @@ function AppContent() {
       window.removeEventListener('open-ai-assistant', handleOpenAi);
       window.removeEventListener('open-ai-control', handleOpenAiControl);
       window.removeEventListener('open-about-modal', handleOpenAbout);
+      window.removeEventListener('open-data-diagnostics-modal', handleOpenDiagnostics);
       window.removeEventListener('open-disclaimer-modal', handleOpenDisclaimer);
       window.removeEventListener('open-biometric-attendance', handleOpenBiometric);
       window.removeEventListener('open-bulk-wizard', handleOpenBulkWizard);
@@ -516,6 +522,41 @@ function AppContent() {
       window.removeEventListener('teqverse_cloud_delta_received', handleCloudDelta);
     };
   }, []);
+
+  // Fetch authoritative cloud student records to enforce cross-platform data consistency
+  const syncAuthoritativeStudents = React.useCallback(async () => {
+    try {
+      const res = await apiClient.fetchStudents();
+      if (res.status === 200 && res.data && Array.isArray(res.data.students)) {
+        const fetchedStudents = res.data.students;
+        isApplyingCloudDelta.current = true;
+        setStore(prev => {
+          const updated = {
+            ...prev,
+            students: fetchedStudents
+          };
+          saveSchoolStore(updated);
+          return updated;
+        });
+        setTimeout(() => {
+          isApplyingCloudDelta.current = false;
+        }, 100);
+      }
+    } catch (e) {
+      console.warn('[App] Authoritative student sync notice:', e);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      syncAuthoritativeStudents();
+    }
+    const handleForceSync = () => syncAuthoritativeStudents();
+    window.addEventListener('teqverse_force_cloud_sync', handleForceSync);
+    return () => {
+      window.removeEventListener('teqverse_force_cloud_sync', handleForceSync);
+    };
+  }, [isAuthenticated, syncAuthoritativeStudents]);
 
   const handleUpdateStore = (updater: (prev: SchoolStoreData) => SchoolStoreData) => {
     setStore(prev => {
@@ -1417,6 +1458,14 @@ function AppContent() {
           license={license}
           onClose={() => setIsAboutModalOpen(false)}
           onOpenDisclaimer={() => setIsDisclaimerModalOpen(true)}
+        />
+      )}
+
+      {/* Cross-Platform Data Consistency Diagnostics Modal */}
+      {isDiagnosticsModalOpen && (
+        <DataConsistencyDiagnosticsModal
+          onClose={() => setIsDiagnosticsModalOpen(false)}
+          clientScholarCount={store.students ? store.students.length : 0}
         />
       )}
 

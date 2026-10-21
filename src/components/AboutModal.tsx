@@ -99,18 +99,30 @@ export const AboutModal: React.FC<AboutModalProps> = ({ license, onClose, onOpen
           </div>
 
           <div className="pt-2 flex items-center justify-between flex-wrap gap-2 text-slate-600 dark:text-slate-300">
-            {onOpenDisclaimer && (
+            <div className="flex items-center gap-3">
+              {onOpenDisclaimer && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenDisclaimer();
+                  }}
+                  className="text-xs font-bold text-sky-600 hover:underline cursor-pointer"
+                >
+                  View Institutional Legal Disclaimer →
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
                   onClose();
-                  onOpenDisclaimer();
+                  window.dispatchEvent(new CustomEvent('open-data-diagnostics-modal'));
                 }}
-                className="text-xs font-bold text-sky-600 hover:underline cursor-pointer"
+                className="text-xs font-bold text-emerald-600 hover:underline cursor-pointer"
               >
-                View Institutional Legal Disclaimer →
+                Run Data Consistency Audit →
               </button>
-            )}
+            </div>
 
             <div className="flex items-center gap-3 ml-auto text-[11px]">
               <a href="https://teqverse.in" target="_blank" rel="noreferrer" className="hover:text-sky-500 transition-colors">

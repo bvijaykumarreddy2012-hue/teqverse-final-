@@ -421,6 +421,9 @@ export const Header: React.FC<HeaderProps> = ({
             onOpenConflictModal={() => {
               window.dispatchEvent(new CustomEvent('open-sync-conflict-modal'));
             }}
+            onOpenDiagnostics={() => {
+              window.dispatchEvent(new CustomEvent('open-data-diagnostics-modal'));
+            }}
           />
 
           {/* Persistent Keyboard Shortcuts Hover Tooltip & Hotkey Matrix */}

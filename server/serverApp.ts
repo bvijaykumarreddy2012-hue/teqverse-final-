@@ -12,6 +12,7 @@ import downloadRoutes from './routes/downloadRoutes';
 import vpnRoutes from './routes/vpnRoutes';
 import whatsappRoutes from './routes/whatsappRoutes';
 import { runMigrations } from './db/migrate';
+import { APP_VERSION } from '../src/version';
 
 dotenv.config();
 
@@ -79,7 +80,7 @@ app.use((req, res, next) => {
   }
 
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept, Origin, X-Institution-Id');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept, Origin, X-Institution-Id, X-Client-Version');
   res.setHeader('Access-Control-Max-Age', '86400');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
@@ -104,7 +105,13 @@ app.get('/api/health', async (req: Request, res: Response) => {
   res.json({
     status: dbHealth.status === 'healthy' ? 'healthy' : 'degraded',
     product: 'TEQVERSE School Management ERP — Authoritative Cloud API',
-    version: '1.0.0',
+    version: APP_VERSION.versionName,
+    versionCode: APP_VERSION.versionCode,
+    apiCompatVersion: APP_VERSION.apiCompatVersion,
+    schemaVersion: APP_VERSION.schemaVersion,
+    sourceCommit: APP_VERSION.sourceCommit,
+    buildTimestamp: APP_VERSION.buildTimestamp,
+    releaseState: 'RELEASED',
     environment: process.env.NODE_ENV || 'development',
     serverUptimeSeconds: uptimeSeconds,
     timestamp: new Date().toISOString(),
@@ -115,7 +122,8 @@ app.get('/api/health', async (req: Request, res: Response) => {
       'ImmutableFinancialLedger',
       'BiometricUsbHardware',
       'RbacSecurityEnforcement',
-      'PrivateApkDistribution'
+      'PrivateApkDistribution',
+      'UnifiedCrossPlatformRelease'
     ]
   });
 });

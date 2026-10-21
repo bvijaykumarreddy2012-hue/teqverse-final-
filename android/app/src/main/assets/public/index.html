@@ -2,6 +2,20 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!-- Suppress Vite development HMR WebSocket rejection when running behind cloud preview proxy -->
+    <script>
+      (function() {
+        if (typeof window !== 'undefined') {
+          window.addEventListener('unhandledrejection', function(event) {
+            const reason = event.reason;
+            const message = (reason && (reason.message || String(reason))) || '';
+            if (message.includes('WebSocket closed without opened') || message.includes('failed to connect to websocket')) {
+              event.preventDefault();
+            }
+          });
+        }
+      })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes" />
     <title>TEQVERSE School Management ERP - Technology Beyond Boundaries</title>
     <meta name="description" content="TEQVERSE School Management ERP - Technology Beyond Boundaries. Real commercial school ERP with Smart AI, Universal OCR, Voice Control, and Document Intelligence for Indian schools (CBSE, ICSE, State Boards)." />
@@ -64,8 +78,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Outfit:wght@500;600;700;800;900&display=swap" rel="stylesheet">
-    <script type="module" crossorigin src="/assets/index-bCGBm38R.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-CLFo5pRF.css">
+    <script type="module" crossorigin src="/assets/index-Bw9xRWck.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-Cct-poZa.css">
   <link rel="manifest" href="/manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="/registerSW.js"></script></head>
   <body class="font-sans antialiased selection:bg-sky-500 selection:text-white">
     <div id="root"></div>

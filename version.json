@@ -1,0 +1,13 @@
+{
+  "appName": "TEQVERSE School Management ERP",
+  "appId": "in.teqverse.erp",
+  "versionName": "1.0.0",
+  "versionCode": 100,
+  "apiCompatVersion": "v1",
+  "minSupportedVersionCode": 90,
+  "schemaVersion": 5,
+  "minSdkVersion": 23,
+  "targetSdkVersion": 34,
+  "canonicalBranch": "main",
+  "productionOrigin": "https://teqverse-school-management-software.vercel.app"
+}

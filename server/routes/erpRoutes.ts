@@ -12,8 +12,132 @@ import {
 import { broadcastSyncEvent } from './syncRoutes';
 import { generateUniqueUsername, getInstitutionPolicy } from './identityRoutes';
 import { getClientIp } from '../utils/clientIp';
+import { APP_VERSION } from '../../src/version';
 
 const router = Router();
+
+export function mapPgStudentToClient(raw: any): any {
+  if (!raw) return raw;
+  return {
+    ...raw,
+    id: raw.id,
+    studentId: raw.student_id || raw.studentId || raw.id,
+    firstName: raw.first_name || raw.firstName || '',
+    middleName: raw.middle_name || raw.middleName || '',
+    lastName: raw.last_name || raw.lastName || '',
+    admissionNo: raw.admission_no || raw.admissionNo || '',
+    classGrade: raw.class_grade || raw.classGrade || 'Grade 1',
+    section: raw.section || 'A',
+    rollNo: raw.roll_no || raw.rollNo || '',
+    parentPhone: raw.parent_phone || raw.parentPhone || raw.father_phone || raw.fatherPhone || '',
+    parentEmail: raw.parent_email || raw.parentEmail || '',
+    parentName: raw.parent_name || raw.parentName || raw.father_name || raw.fatherName || '',
+    fatherName: raw.father_name || raw.fatherName || '',
+    fatherPhone: raw.father_phone || raw.fatherPhone || '',
+    motherName: raw.mother_name || raw.motherName || '',
+    motherPhone: raw.mother_phone || raw.motherPhone || '',
+    emergencyContact: raw.emergency_contact || raw.emergencyContact || '',
+    aadhaarNo: raw.aadhaar_no || raw.aadhaarNo || '',
+    dob: raw.dob ? String(raw.dob).split('T')[0] : (raw.date_of_birth ? String(raw.date_of_birth).split('T')[0] : ''),
+    city: raw.city || '',
+    state: raw.state || '',
+    pincode: raw.pincode || '',
+    status: raw.status || 'Active',
+    gender: raw.gender || 'Male',
+    commuteType: raw.commute_type || raw.commuteType || 'Self',
+    busRoute: raw.bus_route || raw.busRoute || '',
+    busRouteNo: raw.bus_route_no || raw.busRouteNo || '',
+    busStop: raw.bus_stop || raw.busStop || '',
+    bloodGroup: raw.blood_group || raw.bloodGroup || '',
+    address: raw.address || '',
+    medicalAlerts: raw.medical_alerts || raw.medicalAlerts || '',
+    photoUrl: raw.photo_url || raw.photoUrl || '',
+    isDeleted: Boolean(raw.is_deleted || raw.isDeleted || false),
+    createdAt: raw.created_at || raw.createdAt || new Date().toISOString().split('T')[0],
+    institutionId: raw.institution_id || raw.institutionId || ''
+  };
+}
+
+// ==========================================
+// 0. DIAGNOSTICS & SYSTEM AUDIT ENDPOINT
+// ==========================================
+router.get('/diagnostics', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const user = req.user!;
+    const dbHealth = await db.checkHealth();
+    let serverScholarCounts = {
+      total: 0,
+      active: 0,
+      inactive: 0,
+      archived: 0,
+      tcIssued: 0
+    };
+
+    if (db.engine === 'PostgreSQL') {
+      const countsRes = await db.query(
+        `SELECT status, count(*)::int as count 
+         FROM students 
+         WHERE institution_id = $1 
+         GROUP BY status`,
+        [user.institutionId]
+      );
+      
+      let total = 0;
+      countsRes.forEach((row: any) => {
+        const c = Number(row.count || 0);
+        total += c;
+        if (row.status === 'Active') serverScholarCounts.active = c;
+        else if (row.status === 'Inactive') serverScholarCounts.inactive = c;
+        else if (row.status === 'TC Issued') serverScholarCounts.tcIssued = c;
+        else if (row.status === 'Archived') serverScholarCounts.archived = c;
+      });
+      serverScholarCounts.total = total;
+    } else {
+      const state = db.getLocalState();
+      const localStudents = (state.students || []).filter(
+        (s: any) => !s.institution_id || s.institution_id === user.institutionId
+      );
+      serverScholarCounts.total = localStudents.length;
+      serverScholarCounts.active = localStudents.filter((s: any) => s.status === 'Active' || !s.status).length;
+      serverScholarCounts.inactive = localStudents.filter((s: any) => s.status === 'Inactive').length;
+      serverScholarCounts.tcIssued = localStudents.filter((s: any) => s.status === 'TC Issued').length;
+    }
+
+    const dbUrl = process.env.DATABASE_URL || '';
+    const safeDbFingerprint = dbUrl
+      ? dbUrl.replace(/\/\/[^:]+:[^@]+@/, '//***:***@').split('?')[0]
+      : 'LocalPersistenceDurableFile';
+
+    res.json({
+      success: true,
+      timestamp: new Date().toISOString(),
+      appName: APP_VERSION.appName,
+      appId: APP_VERSION.appId,
+      versionName: APP_VERSION.versionName,
+      versionCode: APP_VERSION.versionCode,
+      sourceCommit: APP_VERSION.sourceCommit,
+      buildTimestamp: APP_VERSION.buildTimestamp,
+      environment: process.env.VERCEL_ENV || process.env.NODE_ENV || 'development',
+      isVercel: Boolean(process.env.VERCEL),
+      database: {
+        engine: db.engine,
+        status: dbHealth.status,
+        latencyMs: dbHealth.latencyMs,
+        fingerprint: safeDbFingerprint
+      },
+      userContext: {
+        id: user.id,
+        username: user.username,
+        role: user.role,
+        institutionId: user.institutionId
+      },
+      serverScholarCounts
+    });
+  } catch (err: any) {
+    console.error('[Diagnostics Error]:', err.message);
+    res.status(500).json({ error: 'Failed to generate system diagnostics', details: err.message });
+  }
+});
 
 // ==========================================
 // 1. STUDENTS
@@ -27,7 +151,8 @@ router.get('/students', authenticateToken, requirePermission('students', 'view')
         'SELECT * FROM students WHERE institution_id = $1 ORDER BY first_name ASC, last_name ASC',
         [user.institutionId]
       );
-      res.json({ students: rows });
+      const mapped = rows.map(mapPgStudentToClient);
+      res.json({ students: mapped, total: mapped.length, institutionId: user.institutionId });
       return;
     } catch (err: any) {
       console.error('[ERP Routes] PostgreSQL students query error:', err.message);
@@ -38,7 +163,7 @@ router.get('/students', authenticateToken, requirePermission('students', 'view')
 
   const state = db.getLocalState();
   const students = state.students.filter((s: any) => !s.institution_id || s.institution_id === user.institutionId);
-  res.json({ students });
+  res.json({ students, total: students.length, institutionId: user.institutionId });
 });
 
 router.post('/students', authenticateToken, requirePermission('students', 'create'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {

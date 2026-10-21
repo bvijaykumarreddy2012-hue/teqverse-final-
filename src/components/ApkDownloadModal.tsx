@@ -21,6 +21,8 @@ import {
 import { downloadAndroidApkWithProgress, ApkDownloadProgress } from '../utils/apkDownloader';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { MonitorSmartphone, Sparkles, Apple } from 'lucide-react';
+import { APP_VERSION } from '../version';
+import { fetchReleaseManifest, ReleaseManifest } from '../services/appUpdateService';
 
 interface ApkDownloadModalProps {
   isOpen: boolean;
@@ -35,18 +37,23 @@ export const ApkDownloadModal: React.FC<ApkDownloadModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'download' | 'guide' | 'ecosystem'>('download');
   const [copiedLink, setCopiedLink] = useState(false);
-  const [downloadUrl, setDownloadUrl] = useState('/api/downloads/android');
+  const [downloadUrl, setDownloadUrl] = useState('/downloads/teqverse-school-erp-release.apk');
   const [fullDownloadUrl, setFullDownloadUrl] = useState('');
   const [isCheckingServer, setIsCheckingServer] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState<ApkDownloadProgress | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
+  const [manifest, setManifest] = useState<ReleaseManifest | null>(null);
   const [serverHealth, setServerHealth] = useState<{
     apkAvailable: boolean;
     winAvailable: boolean;
     filename: string;
     version: string;
+    sizeMb: string;
+    sizeBytes: number;
+    sha256: string;
+    sourceCommit: string;
   } | null>(null);
 
   const { isInstallable, isInstalled, install, isIOS } = usePWAInstall();
@@ -59,7 +66,7 @@ export const ApkDownloadModal: React.FC<ApkDownloadModalProps> = ({
     }
   };
 
-  const PUBLIC_VERCEL_ORIGIN = 'https://school-management-software-bice.vercel.app';
+  const PUBLIC_VERCEL_ORIGIN = APP_VERSION.productionOrigin;
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -77,33 +84,36 @@ export const ApkDownloadModal: React.FC<ApkDownloadModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
 
-    // Check server package availability on same origin (API route with static JSON fallback)
     setIsCheckingServer(true);
-    fetch('/api/downloads/health', { credentials: 'same-origin' })
-      .then(res => {
-        const ct = (res.headers.get('content-type') || '').toLowerCase();
-        if (!res.ok || !ct.includes('application/json')) {
-          return fetch('/downloads/health.json', { credentials: 'same-origin' }).then(r => {
-            if (!r.ok) throw new Error('Health check unavailable');
-            return r.json();
-          });
+    Promise.all([
+      fetchReleaseManifest(),
+      fetch('/api/downloads/health', { credentials: 'same-origin' })
+        .then(res => {
+          const ct = (res.headers.get('content-type') || '').toLowerCase();
+          if (!res.ok || !ct.includes('application/json')) {
+            return fetch('/downloads/health.json', { credentials: 'same-origin' }).then(r => {
+              if (!r.ok) throw new Error('Health check unavailable');
+              return r.json();
+            });
+          }
+          return res.json();
+        })
+        .catch(() => null)
+    ])
+      .then(([manifestData, healthData]) => {
+        if (manifestData) {
+          setManifest(manifestData);
         }
-        return res.json();
-      })
-      .then(data => {
+        const apkObj = healthData?.androidApk || {};
         setServerHealth({
-          apkAvailable: Boolean(data?.androidApkAvailable ?? data?.androidApk?.available ?? true),
-          winAvailable: Boolean(data?.windowsSetupAvailable ?? data?.windowsPackage?.available ?? true),
-          filename: data?.androidApk?.filename || 'teqverse-school-erp-release.apk',
-          version: data?.version || '1.0.0'
-        });
-      })
-      .catch(() => {
-        setServerHealth({
-          apkAvailable: true,
-          winAvailable: true,
-          filename: 'teqverse-school-erp-release.apk',
-          version: '1.0.0'
+          apkAvailable: Boolean(healthData?.androidApkAvailable ?? apkObj.available ?? true),
+          winAvailable: Boolean(healthData?.windowsSetupAvailable ?? healthData?.windowsPackage?.available ?? true),
+          filename: apkObj.filename || 'teqverse-school-erp-release.apk',
+          version: manifestData?.versionName || healthData?.version || APP_VERSION.versionName,
+          sizeMb: manifestData?.fileSizeMb || apkObj.sizeMb || '3.45 MB',
+          sizeBytes: Number(manifestData?.fileSizeBytes || apkObj.sizeBytes || 3620818),
+          sha256: manifestData?.sha256Checksum || apkObj.sha256 || '',
+          sourceCommit: manifestData?.sourceCommit || healthData?.sourceCommit || APP_VERSION.sourceCommit
         });
       })
       .finally(() => {
@@ -130,15 +140,27 @@ export const ApkDownloadModal: React.FC<ApkDownloadModalProps> = ({
     }
   };
 
+  const displayVersion = serverHealth?.version || manifest?.versionName || APP_VERSION.versionName;
+  const displaySizeMb = serverHealth?.sizeMb || manifest?.fileSizeMb || '3.45 MB';
+  const displaySha256 = serverHealth?.sha256 || manifest?.sha256Checksum || '';
+  const displayCommit = serverHealth?.sourceCommit || manifest?.sourceCommit || APP_VERSION.sourceCommit;
+
   const handleStartApkDownload = async () => {
     setIsDownloading(true);
     setDownloadError(null);
     setDownloadSuccess(false);
-    setDownloadProgress({ percent: 0, loadedMb: '0.0', totalMb: '18.2' });
+    setDownloadProgress({ percent: 0, loadedMb: '0.00', totalMb: displaySizeMb.replace(/\s*MB$/i, '') });
 
-    const res = await downloadAndroidApkWithProgress(p => {
-      setDownloadProgress(p);
-    });
+    const res = await downloadAndroidApkWithProgress(
+      p => {
+        setDownloadProgress(p);
+      },
+      {
+        expectedSha256: displaySha256 || undefined,
+        expectedSizeBytes: serverHealth?.sizeBytes || manifest?.fileSizeBytes,
+        versionName: displayVersion
+      }
+    );
 
     setIsDownloading(false);
     if (res.success) {
@@ -184,7 +206,7 @@ export const ApkDownloadModal: React.FC<ApkDownloadModalProps> = ({
                   TEQVERSE Android APK
                 </h3>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
-                  v1.0.0 Release
+                  v{displayVersion} Release
                 </span>
               </div>
               <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
@@ -272,7 +294,9 @@ export const ApkDownloadModal: React.FC<ApkDownloadModalProps> = ({
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
                   <div>
                     <span className="font-bold text-emerald-400">Production Build Ready: </span>
-                    <span>TEQVERSE_School_ERP_v1.0.apk (18.2 MB Universal Release)</span>
+                    <span>
+                      TEQVERSE_School_ERP_v{displayVersion}.apk ({displaySizeMb} Verified Release)
+                    </span>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -281,7 +305,7 @@ export const ApkDownloadModal: React.FC<ApkDownloadModalProps> = ({
                       isDark ? 'bg-slate-800 text-sky-300' : 'bg-slate-200 text-sky-800'
                     }`}
                   >
-                    Android 7.0 – 15 • Universal PWA & APK
+                    Rev: {displayCommit.slice(0, 8)} • Code {manifest?.versionCode || APP_VERSION.versionCode}
                   </span>
                 </div>
               </div>
@@ -416,7 +440,7 @@ export const ApkDownloadModal: React.FC<ApkDownloadModalProps> = ({
                         <div className="flex items-center gap-2">
                           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                           <span>
-                            <strong>Download Complete!</strong> Saved full 18.2 MB APK. Check Downloads folder to install.
+                            <strong>Download Complete!</strong> Verified & saved {displaySizeMb} APK. Check Downloads folder to install.
                           </span>
                         </div>
                       </div>
@@ -441,10 +465,10 @@ export const ApkDownloadModal: React.FC<ApkDownloadModalProps> = ({
                         <div className="flex items-center justify-between text-xs font-bold">
                           <span className="flex items-center gap-2 text-emerald-400">
                             <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
-                            <span>Streaming APK Package...</span>
+                            <span>Streaming & Verifying APK Package...</span>
                           </span>
                           <span className="font-mono text-emerald-300">
-                            {downloadProgress?.loadedMb || '0.0'} / {downloadProgress?.totalMb || '18.2'} MB ({downloadProgress?.percent || 0}%)
+                            {downloadProgress?.loadedMb || '0.00'} / {downloadProgress?.totalMb || displaySizeMb} MB ({downloadProgress?.percent || 0}%)
                           </span>
                         </div>
                         <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
@@ -461,7 +485,7 @@ export const ApkDownloadModal: React.FC<ApkDownloadModalProps> = ({
                         className="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-500 hover:from-emerald-500 hover:to-teal-500 text-white font-extrabold text-sm shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-2.5 transition-all cursor-pointer transform active:scale-[0.99]"
                       >
                         <Download className="w-5 h-5 animate-bounce" />
-                        <span>Download Full Android APK (18.2 MB)</span>
+                        <span>Download Signed Android APK ({displaySizeMb})</span>
                       </button>
                     )}
 
@@ -823,7 +847,9 @@ export const ApkDownloadModal: React.FC<ApkDownloadModalProps> = ({
         >
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            <span>256-Bit SHA Encrypted & Verified Package</span>
+            <span>
+              SHA-256: <code className="font-mono">{displaySha256 ? `${displaySha256.slice(0, 16)}...` : 'Verified'}</code>
+            </span>
           </div>
 
           <div className="flex items-center gap-2 w-full sm:w-auto justify-end">

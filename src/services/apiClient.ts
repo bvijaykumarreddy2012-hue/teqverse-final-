@@ -4,6 +4,8 @@
  * Windows Electron, Browser PWA, and Android APK clients.
  */
 
+import { APP_VERSION } from '../version';
+
 function isValidBackendOrigin(url: string | undefined | null): boolean {
   if (!url || typeof url !== 'string') return false;
   const trimmed = url.trim().toLowerCase();
@@ -38,7 +40,7 @@ function resolveApiBaseUrl(): string {
       if (isValidBackendOrigin(envUrl)) {
         return envUrl.trim().replace(/\/$/, '');
       }
-      return 'https://teqverse-school-management-software.vercel.app';
+      return APP_VERSION.productionOrigin;
     }
 
     // 2. Standard web browser (Vercel, AI Studio preview, localhost) uses same-origin /api
@@ -124,7 +126,11 @@ class ApiClient {
       let data: any = null;
 
       if (contentType && contentType.includes('application/json')) {
-        data = await response.json();
+        try {
+          data = await response.json();
+        } catch {
+          data = null;
+        }
       } else {
         data = await response.text();
       }
@@ -137,9 +143,12 @@ class ApiClient {
       }
 
       if (!response.ok) {
+        const fallbackStatusMsg = response.statusText
+          ? `HTTP ${response.status} (${response.statusText})`
+          : `Server returned HTTP ${response.status}`;
         return {
-          error: data?.error || response.statusText || 'Request failed',
-          code: data?.code,
+          error: (typeof data === 'object' && data?.error) ? data.error : fallbackStatusMsg,
+          code: typeof data === 'object' ? data?.code : undefined,
           status: response.status,
           data
         };
@@ -187,6 +196,14 @@ class ApiClient {
     } catch {
       return false;
     }
+  }
+
+  public async fetchStudents(): Promise<ApiResponse<{ students: any[]; total?: number; institutionId?: string }>> {
+    return this.get('/api/v1/students');
+  }
+
+  public async fetchDiagnostics(): Promise<ApiResponse<any>> {
+    return this.get('/api/v1/diagnostics');
   }
 }
 
