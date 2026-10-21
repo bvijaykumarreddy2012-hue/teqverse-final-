@@ -984,8 +984,17 @@ export function getDefaultLicense(): LicenseInfo {
   };
 }
 
+export function clearPreviewPlanOnStartup(): void {
+  try {
+    removeStorageItem(STORAGE_KEY_PREVIEW_PLAN);
+  } catch {
+    // ignore
+  }
+}
+
 export function loadLicense(): LicenseInfo {
   try {
+    clearPreviewPlanOnStartup();
     const saved = getStorageItem(STORAGE_KEY_LICENSE);
     if (saved) {
       const parsed: LicenseInfo = JSON.parse(saved);

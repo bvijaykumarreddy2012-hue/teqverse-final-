@@ -215,11 +215,13 @@ class SyncEngine {
 
   private notifyListeners(): void {
     if (typeof window === 'undefined') return;
-    window.dispatchEvent(
-      new CustomEvent('teqverse_sync_updated', {
-        detail: this.getStatus()
-      })
-    );
+    setTimeout(() => {
+      window.dispatchEvent(
+        new CustomEvent('teqverse_sync_updated', {
+          detail: this.getStatus()
+        })
+      );
+    }, 0);
   }
 
   public getStatus(): SyncEngineStatus {

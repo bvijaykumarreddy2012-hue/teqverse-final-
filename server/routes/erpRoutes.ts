@@ -141,6 +141,59 @@ router.get('/diagnostics', authenticateToken, async (req: AuthenticatedRequest, 
 });
 
 // ==========================================
+// LICENSE & SUBSCRIPTION ENTITLEMENT API
+// ==========================================
+router.get('/license', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      const rows = await db.query('SELECT * FROM institutions WHERE id = $1', [user.institutionId]);
+      if (rows.length > 0) {
+        const inst = rows[0];
+        const plan = (inst.subscription_plan || inst.plan || 'ENTERPRISE').toUpperCase();
+        res.json({
+          success: true,
+          license: {
+            licenseId: `TV-LIC-${user.institutionId.toUpperCase()}-2026`,
+            institutionId: user.institutionId,
+            institutionName: inst.name || 'TEQVERSE International Academy',
+            plan: plan,
+            status: 'Active',
+            studentLimit: 50000,
+            adminLimit: 500,
+            staffLimit: 5000,
+            daysRemaining: 3650,
+            issuedDate: inst.created_at || '2026-01-01',
+            expiryDate: '2036-01-01'
+          }
+        });
+        return;
+      }
+    } catch (e: any) {
+      console.warn('[License API] PostgreSQL query notice:', e.message);
+    }
+  }
+
+  res.json({
+    success: true,
+    license: {
+      licenseId: `TV-LIC-COMMERCIAL-ENTERPRISE-2026`,
+      institutionId: user.institutionId,
+      institutionName: 'TEQVERSE International Academy',
+      plan: 'ENTERPRISE',
+      status: 'Active',
+      studentLimit: 50000,
+      adminLimit: 500,
+      staffLimit: 5000,
+      daysRemaining: 3650,
+      issuedDate: '2026-01-01',
+      expiryDate: '2036-01-01'
+    }
+  });
+});
+
+// ==========================================
 // 1. STUDENTS
 // ==========================================
 router.get('/students', authenticateToken, requirePermission('students', 'view'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
