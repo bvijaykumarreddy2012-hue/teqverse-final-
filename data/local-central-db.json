@@ -817,6 +817,26 @@
         "last_name": "Student",
         "status": "Active"
       }
+    },
+    {
+      "operation_id": "op-e2e-1792520002898",
+      "institution_id": "inst-teqverse-main",
+      "idempotency_key": "idem-e2e-1792520002898",
+      "entity_type": "student",
+      "record_id": "stu-e2e-1792520002898",
+      "action": "CREATE",
+      "actor_id": "usr-root-admin",
+      "client_timestamp": "2026-10-20T18:13:22.898Z",
+      "processed_at": "2026-10-20T18:13:24.255Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "stu-e2e-1792520002898",
+        "first_name": "E2E",
+        "last_name": "Student",
+        "status": "Active"
+      }
     }
   ],
   "sync_conflicts": [
@@ -1051,6 +1071,67 @@
       },
       "ip_address": "127.0.0.1",
       "timestamp": "2026-10-20T17:34:12.000Z"
+    },
+    {
+      "id": "aud-1792519910892-678639",
+      "institution_id": "inst-teqverse-main",
+      "user_id": "usr-root-admin",
+      "username": "admin",
+      "event_type": "LOGIN_SUCCESS",
+      "actor_id": "usr-root-admin",
+      "actor_name": "Principal Dr. Rajesh Sharma",
+      "actor_role": "Super Admin",
+      "details": {
+        "platform": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Mobile Safari/537.36"
+      },
+      "ip_address": "2401:4900:97d4:3f43:2cda:f1ff:fe87:8e4e",
+      "timestamp": "2026-10-20T18:11:50.892Z"
+    },
+    {
+      "id": "aud-1792519999045-8e685f",
+      "institution_id": "inst-teqverse-main",
+      "user_id": "usr-root-admin",
+      "username": "admin",
+      "event_type": "LOGIN_FAILED",
+      "actor_id": "usr-root-admin",
+      "actor_name": "Principal Dr. Rajesh Sharma",
+      "actor_role": "Super Admin",
+      "details": {
+        "reason": "Incorrect password",
+        "failedAttempts": 1
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-10-20T18:13:19.486Z"
+    },
+    {
+      "id": "aud-1792519999756-fa148d",
+      "institution_id": "inst-teqverse-main",
+      "user_id": "usr-root-admin",
+      "username": "admin",
+      "event_type": "LOGIN_SUCCESS",
+      "actor_id": "usr-root-admin",
+      "actor_name": "Principal Dr. Rajesh Sharma",
+      "actor_role": "Super Admin",
+      "details": {
+        "platform": "Web/Desktop/Android"
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-10-20T18:13:19.756Z"
+    },
+    {
+      "id": "aud-1792546100360-056d10",
+      "institution_id": "inst-teqverse-main",
+      "user_id": "usr-root-admin",
+      "username": "admin",
+      "event_type": "LOGIN_SUCCESS",
+      "actor_id": "usr-root-admin",
+      "actor_name": "Principal Dr. Rajesh Sharma",
+      "actor_role": "Super Admin",
+      "details": {
+        "platform": "Web/Desktop/Android"
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-10-21T01:28:20.360Z"
     }
   ],
   "user_sessions": [
@@ -1148,6 +1229,39 @@
       "is_revoked": false,
       "expires_at": "2026-10-21T17:34:11.999Z",
       "created_at": "2026-10-20T17:34:12.000Z"
+    },
+    {
+      "id": "060f3f7b-c294-4611-9c8a-0e30a061c013",
+      "user_id": "usr-root-admin",
+      "institution_id": "inst-teqverse-main",
+      "token_hash": "e67a9aa89641045e9f80c685bdd4bcb00277f21785b4f9aff876b03f27dea1ae",
+      "device_info": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Mobile Safari/537.36",
+      "ip_address": "2401:4900:97d4:3f43:2cda:f1ff:fe87:8e4e",
+      "is_revoked": false,
+      "expires_at": "2026-10-21T18:11:50.892Z",
+      "created_at": "2026-10-20T18:11:50.892Z"
+    },
+    {
+      "id": "6f71bfcf-e5d9-4419-b6f8-6f0e66df9ff4",
+      "user_id": "usr-root-admin",
+      "institution_id": "inst-teqverse-main",
+      "token_hash": "eac9a16b1e46f951528ebad7600942687c56926957683fb8cac97b98b3b11d46",
+      "device_info": "Client Workstation",
+      "ip_address": "127.0.0.1",
+      "is_revoked": false,
+      "expires_at": "2026-10-21T18:13:19.756Z",
+      "created_at": "2026-10-20T18:13:19.756Z"
+    },
+    {
+      "id": "b57f6253-8658-4705-86b6-d249fb1db7bb",
+      "user_id": "usr-root-admin",
+      "institution_id": "inst-teqverse-main",
+      "token_hash": "64e6a1ef55af8b78552cd55fd0795e2d3ba7c970a9cd372201a33571c49de37a",
+      "device_info": "Client Workstation",
+      "ip_address": "127.0.0.1",
+      "is_revoked": false,
+      "expires_at": "2026-10-22T01:28:20.359Z",
+      "created_at": "2026-10-21T01:28:20.360Z"
     }
   ]
 }

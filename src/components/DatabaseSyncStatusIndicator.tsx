@@ -358,6 +358,19 @@ export const DatabaseSyncStatusIndicator: React.FC<DatabaseSyncStatusIndicatorPr
                 <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
                 <span className="text-[11px] leading-tight font-semibold">{status.lastError}</span>
               </div>
+              {(status.lastError.toLowerCase().includes('authentication') ||
+                status.lastError.toLowerCase().includes('session expired')) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsOpen(false);
+                    window.dispatchEvent(new CustomEvent('teqverse_reauth_requested'));
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[10px] shrink-0 cursor-pointer transition-colors"
+                >
+                  Sign In
+                </button>
+              )}
             </div>
           )}
 

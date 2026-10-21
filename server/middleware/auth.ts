@@ -90,20 +90,38 @@ export function parseToken(token: string): any | null {
 
 // 3. Authentication Middleware
 export async function authenticateToken(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
-  const authHeader = req.headers.authorization;
-  let token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
-  if (!token && typeof req.query.token === 'string') {
-    token = req.query.token;
+  const authHeader = (req.headers.authorization || req.headers.Authorization) as string | undefined;
+  const authorizationHeaderPresent = Boolean(authHeader && authHeader.trim().length > 0);
+  let token: string | null = null;
+
+  if (authHeader && /^Bearer\s+/i.test(authHeader.trim())) {
+    token = authHeader.trim().replace(/^Bearer\s+/i, '').trim();
+  } else if (typeof req.headers['x-access-token'] === 'string') {
+    token = req.headers['x-access-token'].trim();
+  } else if (typeof req.query.token === 'string') {
+    token = req.query.token.trim();
+  } else if ((req as any).cookies?.teqverse_auth_token) {
+    token = (req as any).cookies.teqverse_auth_token;
   }
 
+  const tokenPresent = Boolean(token && token.length > 0);
+
   if (!token) {
-    res.status(401).json({ error: 'Authentication Required', code: 'AUTH_REQUIRED' });
+    res.status(401).json({
+      error: 'Authentication Required',
+      code: 'AUTH_REQUIRED',
+      diagnostics: { authorizationHeaderPresent, tokenPresent }
+    });
     return;
   }
 
   const payload = parseToken(token);
   if (!payload) {
-    res.status(401).json({ error: 'Session Expired or Invalid Token', code: 'INVALID_TOKEN' });
+    res.status(401).json({
+      error: 'Session Expired or Invalid Token',
+      code: 'INVALID_TOKEN',
+      diagnostics: { authorizationHeaderPresent, tokenPresent }
+    });
     return;
   }
 
@@ -112,7 +130,11 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
   const state = db.getLocalState();
   const localSession = state.user_sessions.find((s: any) => s.token_hash === tokenHash);
   if (localSession && localSession.is_revoked) {
-    res.status(401).json({ error: 'Session Revoked', code: 'SESSION_REVOKED' });
+    res.status(401).json({
+      error: 'Session Revoked',
+      code: 'SESSION_REVOKED',
+      diagnostics: { authorizationHeaderPresent, tokenPresent }
+    });
     return;
   }
 
@@ -120,7 +142,11 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
     try {
       const rows = await db.query('SELECT is_revoked FROM user_sessions WHERE token_hash = $1', [tokenHash]);
       if (rows.length > 0 && rows[0].is_revoked) {
-        res.status(401).json({ error: 'Session Revoked', code: 'SESSION_REVOKED' });
+        res.status(401).json({
+          error: 'Session Revoked',
+          code: 'SESSION_REVOKED',
+          diagnostics: { authorizationHeaderPresent, tokenPresent }
+        });
         return;
       }
     } catch {

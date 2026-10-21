@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import crypto from 'crypto';
 import { db } from '../db/connection';
 import { authenticateToken, AuthenticatedRequest, hashPassword, requireRole } from '../middleware/auth';
+import { getClientIp } from '../utils/clientIp';
 
 const router = Router();
 
@@ -219,7 +220,7 @@ router.post(
             actor.fullName,
             actor.role,
             JSON.stringify({ message: `Provisioned ${role} account '${username}' for ${fullName}` }),
-            req.ip || '127.0.0.1'
+            getClientIp(req)
           ]
         );
       } catch (err: any) {

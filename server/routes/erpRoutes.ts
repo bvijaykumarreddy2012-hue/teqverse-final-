@@ -11,6 +11,7 @@ import {
 } from '../middleware/auth';
 import { broadcastSyncEvent } from './syncRoutes';
 import { generateUniqueUsername, getInstitutionPolicy } from './identityRoutes';
+import { getClientIp } from '../utils/clientIp';
 
 const router = Router();
 
@@ -194,7 +195,7 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
           `aud-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
           user.institutionId, studentUserId, 'CREATED', user.id, user.fullName, user.role,
           JSON.stringify({ autoProvisionedFromAdmission: true, studentId: id, admissionNo }),
-          req.ip || '127.0.0.1'
+          getClientIp(req)
         ]);
       } catch (userErr: any) {
         console.error('[ERP Routes] PostgreSQL user auto-provision error:', userErr.message);
@@ -221,7 +222,7 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
       actor_name: user.fullName,
       actor_role: user.role,
       details: { autoProvisionedFromAdmission: true, studentId: id, admissionNo },
-      ip_address: req.ip || '127.0.0.1',
+      ip_address: getClientIp(req),
       timestamp: new Date().toISOString()
     });
   }

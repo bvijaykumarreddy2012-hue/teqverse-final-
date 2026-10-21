@@ -171,6 +171,18 @@ function AppContent() {
     }
   }, [store?.profile?.fontFamily]);
 
+  // Allow Sync Engine UI to request cloud re-authentication while preserving queued outbox records
+  useEffect(() => {
+    const handleReauthRequested = () => {
+      setIsAuthenticated(false);
+      setSessionExpiredMessage(
+        'Cloud Authentication Required: Please sign in to synchronize your queued outbox records with the authoritative cloud database.'
+      );
+    };
+    window.addEventListener('teqverse_reauth_requested', handleReauthRequested);
+    return () => window.removeEventListener('teqverse_reauth_requested', handleReauthRequested);
+  }, []);
+
   // Enforce that if currentRole is not in available roles, fallback to Super Admin
   useEffect(() => {
     const roles = store.roles && store.roles.length > 0 ? store.roles.map(r => r.name) : ['Super Admin'];

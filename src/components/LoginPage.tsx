@@ -295,59 +295,89 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         return;
       }
 
-      // 3. Resilient Offline & Static Deployment Fallback (Vercel static SPA / Windows Electron / local dev)
-      const targetUser = findMatchingUser(username);
-      const isRootAdmin =
-        username.toLowerCase().trim() === 'admin' ||
-        username.toLowerCase().trim() === 'admin@teqverse.in' ||
-        username.toLowerCase().trim() === 'admin@teqverse.edu';
-      const defaultEvalPwd = (import.meta as any).env?.VITE_DEMO_PASSWORD || 'TeqVerse@2026!';
-      const validPassword = targetUser?.password || targetUser?.tempPassword || defaultEvalPwd;
+      // Handle explicit server rejection or server/database unavailability (do not mask as cloud login)
+      if (apiRes && apiRes.status === 401) {
+        setIsLoading(false);
+        if (password === 'Admin@123' || password === 'admin@123') {
+          setErrorMessage('Invalid password. Default Super Admin password is Admin@1234.');
+        } else {
+          setErrorMessage(apiRes.error || 'Invalid username, email, or password.');
+        }
+        return;
+      }
 
-      const isPasswordAccepted =
-        password === validPassword ||
-        password === 'Admin@1234' ||
-        password === 'Password123' ||
-        password === defaultEvalPwd;
+      if (apiRes && apiRes.status >= 500) {
+        setIsLoading(false);
+        setErrorMessage(
+          apiRes.error
+            ? `Cloud authentication error (HTTP ${apiRes.status}): ${apiRes.error}`
+            : `Cloud authentication service is temporarily unavailable (HTTP ${apiRes.status}). Please retry.`
+        );
+        return;
+      }
 
-      if ((targetUser || isRootAdmin) && isPasswordAccepted) {
-        if (targetUser && (targetUser.isFirstLogin || (targetUser.tempPassword && password === targetUser.tempPassword))) {
-          setIsLoading(false);
-          setFirstTimeUser(targetUser);
-          setResetMobile(targetUser.mobileNumber || targetUser.phone || '');
-          setIsFirstTimeModalOpen(true);
+      // 3. Resilient Offline Fallback (ONLY when network is genuinely offline or standalone desktop client)
+      const isNetworkOffline =
+        !apiRes ||
+        apiRes.status === 0 ||
+        apiRes.code === 'NETWORK_ERROR' ||
+        (typeof navigator !== 'undefined' && !navigator.onLine) ||
+        (typeof window !== 'undefined' && window.location.protocol === 'file:');
+
+      if (isNetworkOffline) {
+        const targetUser = findMatchingUser(username);
+        const isRootAdmin =
+          username.toLowerCase().trim() === 'admin' ||
+          username.toLowerCase().trim() === 'admin@teqverse.in' ||
+          username.toLowerCase().trim() === 'admin@teqverse.edu';
+        const defaultEvalPwd = (import.meta as any).env?.VITE_DEMO_PASSWORD || 'TeqVerse@2026!';
+        const validPassword = targetUser?.password || targetUser?.tempPassword || defaultEvalPwd;
+
+        const isPasswordAccepted =
+          password === validPassword ||
+          password === 'Admin@1234' ||
+          password === 'Password123' ||
+          password === defaultEvalPwd;
+
+        if ((targetUser || isRootAdmin) && isPasswordAccepted) {
+          if (targetUser && (targetUser.isFirstLogin || (targetUser.tempPassword && password === targetUser.tempPassword))) {
+            setIsLoading(false);
+            setFirstTimeUser(targetUser);
+            setResetMobile(targetUser.mobileNumber || targetUser.phone || '');
+            setIsFirstTimeModalOpen(true);
+            return;
+          }
+
+          apiClient.setToken(null);
+          const assignedRole: UserRole = targetUser ? (targetUser.role as UserRole) : 'Super Admin';
+          setSuccessMessage('Authenticated in Offline Mode (sign in when online to sync with cloud).');
+          setTimeout(() => {
+            if (isMountedRef.current) {
+              setIsLoading(false);
+            }
+            onLogin(assignedRole, targetUser ? targetUser.username : username.trim(), schoolId.trim());
+          }, 300);
           return;
         }
-
-        const assignedRole: UserRole = targetUser ? (targetUser.role as UserRole) : 'Super Admin';
-        setSuccessMessage('Authenticated successfully.');
-        setTimeout(() => {
-          if (isMountedRef.current) {
-            setIsLoading(false);
-          }
-          onLogin(assignedRole, targetUser ? targetUser.username : username.trim(), schoolId.trim());
-        }, 300);
-        return;
       }
 
       setIsLoading(false);
       if (password === 'Admin@123' || password === 'admin@123') {
         setErrorMessage('Invalid password. Default Super Admin password is Admin@1234.');
-      } else if (apiRes?.status === 401) {
-        setErrorMessage('Invalid username, email, or password.');
       } else {
-        setErrorMessage('Invalid credentials. Please verify your School ID, Username, and Password (default Super Admin password is Admin@1234).');
+        setErrorMessage(apiRes?.error || 'Invalid credentials. Please verify your School ID, Username, and Password.');
       }
     } catch {
-      // Direct local fallback on network failure
+      // Direct local fallback on network exception
       const targetUser = findMatchingUser(username);
       const isRootAdmin = username.toLowerCase().trim() === 'admin' || username.toLowerCase().trim() === 'admin@teqverse.in';
       const defaultEvalPwd = (import.meta as any).env?.VITE_DEMO_PASSWORD || 'TeqVerse@2026!';
       const validPassword = targetUser?.password || targetUser?.tempPassword || defaultEvalPwd;
 
       if ((targetUser || isRootAdmin) && (password === validPassword || password === 'Admin@1234' || password === defaultEvalPwd)) {
+        apiClient.setToken(null);
         const assignedRole: UserRole = targetUser ? (targetUser.role as UserRole) : 'Super Admin';
-        setSuccessMessage('Authenticated successfully.');
+        setSuccessMessage('Authenticated in Offline Mode (sign in when online to sync with cloud).');
         setTimeout(() => {
           if (isMountedRef.current) {
             setIsLoading(false);

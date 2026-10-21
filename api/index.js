@@ -1,4 +1,4 @@
-import { createRequire } from 'module'; const require = createRequire(import.meta.url);
+import { createRequire } from 'module'; const require = createRequire(import.meta.url); process.env.IS_SERVERLESS = 'true';
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -1295,8 +1295,8 @@ var require_node = __commonJS({
           }
           break;
         case "FILE":
-          var fs5 = __require("fs");
-          stream2 = new fs5.SyncWriteStream(fd2, { autoClose: false });
+          var fs4 = __require("fs");
+          stream2 = new fs4.SyncWriteStream(fd2, { autoClose: false });
           stream2._type = "fs";
           break;
         case "PIPE":
@@ -17443,11 +17443,11 @@ var require_mime_types = __commonJS({
       }
       return exts[0];
     }
-    function lookup(path5) {
-      if (!path5 || typeof path5 !== "string") {
+    function lookup(path4) {
+      if (!path4 || typeof path4 !== "string") {
         return false;
       }
-      var extension2 = extname("x." + path5).toLowerCase().substr(1);
+      var extension2 = extname("x." + path4).toLowerCase().substr(1);
       if (!extension2) {
         return false;
       }
@@ -21100,8 +21100,8 @@ var require_node2 = __commonJS({
           }
           break;
         case "FILE":
-          var fs5 = __require("fs");
-          stream2 = new fs5.SyncWriteStream(fd2, { autoClose: false });
+          var fs4 = __require("fs");
+          stream2 = new fs4.SyncWriteStream(fd2, { autoClose: false });
           stream2._type = "fs";
           break;
         case "PIPE":
@@ -21819,8 +21819,8 @@ var require_node3 = __commonJS({
           }
           break;
         case "FILE":
-          var fs5 = __require("fs");
-          stream2 = new fs5.SyncWriteStream(fd2, { autoClose: false });
+          var fs4 = __require("fs");
+          stream2 = new fs4.SyncWriteStream(fd2, { autoClose: false });
           stream2._type = "fs";
           break;
         case "PIPE":
@@ -21908,7 +21908,7 @@ var require_path_to_regexp = __commonJS({
   "node_modules/path-to-regexp/index.js"(exports, module) {
     module.exports = pathToRegexp;
     var MATCHING_GROUP_REGEXP = /\\.|\((?:\?<(.*?)>)?(?!\?)/g;
-    function pathToRegexp(path5, keys, options) {
+    function pathToRegexp(path4, keys, options) {
       options = options || {};
       keys = keys || [];
       var strict = options.strict;
@@ -21922,8 +21922,8 @@ var require_path_to_regexp = __commonJS({
       var pos = 0;
       var backtrack = "";
       var m;
-      if (path5 instanceof RegExp) {
-        while (m = MATCHING_GROUP_REGEXP.exec(path5.source)) {
+      if (path4 instanceof RegExp) {
+        while (m = MATCHING_GROUP_REGEXP.exec(path4.source)) {
           if (m[0][0] === "\\") continue;
           keys.push({
             name: m[1] || name++,
@@ -21931,18 +21931,18 @@ var require_path_to_regexp = __commonJS({
             offset: m.index
           });
         }
-        return path5;
+        return path4;
       }
-      if (Array.isArray(path5)) {
-        path5 = path5.map(function(value) {
+      if (Array.isArray(path4)) {
+        path4 = path4.map(function(value) {
           return pathToRegexp(value, keys, options).source;
         });
-        return new RegExp(path5.join("|"), flags);
+        return new RegExp(path4.join("|"), flags);
       }
-      if (typeof path5 !== "string") {
+      if (typeof path4 !== "string") {
         throw new TypeError("path must be a string, array of strings, or regular expression");
       }
-      path5 = path5.replace(
+      path4 = path4.replace(
         /\\.|(\/)?(\.)?:(\w+)(\(.*?\))?(\*)?(\?)?|[.*]|\/\(/g,
         function(match, slash, format, key, capture, star, optional, offset) {
           if (match[0] === "\\") {
@@ -21959,7 +21959,7 @@ var require_path_to_regexp = __commonJS({
           if (slash || format) {
             backtrack = "";
           } else {
-            backtrack += path5.slice(pos, offset);
+            backtrack += path4.slice(pos, offset);
           }
           pos = offset + match.length;
           if (match === "*") {
@@ -21989,7 +21989,7 @@ var require_path_to_regexp = __commonJS({
           return result;
         }
       );
-      while (m = MATCHING_GROUP_REGEXP.exec(path5)) {
+      while (m = MATCHING_GROUP_REGEXP.exec(path4)) {
         if (m[0][0] === "\\") continue;
         if (keysOffset + i === keys.length || keys[keysOffset + i].offset > m.index) {
           keys.splice(keysOffset + i, 0, {
@@ -22001,13 +22001,13 @@ var require_path_to_regexp = __commonJS({
         }
         i++;
       }
-      path5 += strict ? "" : path5[path5.length - 1] === "/" ? "?" : "/?";
+      path4 += strict ? "" : path4[path4.length - 1] === "/" ? "?" : "/?";
       if (end) {
-        path5 += "$";
-      } else if (path5[path5.length - 1] !== "/") {
-        path5 += lookahead ? "(?=/|$)" : "(?:/|$)";
+        path4 += "$";
+      } else if (path4[path4.length - 1] !== "/") {
+        path4 += lookahead ? "(?=/|$)" : "(?:/|$)";
       }
-      return new RegExp("^" + path5, flags);
+      return new RegExp("^" + path4, flags);
     }
   }
 });
@@ -22020,19 +22020,19 @@ var require_layer = __commonJS({
     var debug = require_src3()("express:router:layer");
     var hasOwnProperty = Object.prototype.hasOwnProperty;
     module.exports = Layer;
-    function Layer(path5, options, fn) {
+    function Layer(path4, options, fn) {
       if (!(this instanceof Layer)) {
-        return new Layer(path5, options, fn);
+        return new Layer(path4, options, fn);
       }
-      debug("new %o", path5);
+      debug("new %o", path4);
       var opts = options || {};
       this.handle = fn;
       this.name = fn.name || "<anonymous>";
       this.params = void 0;
       this.path = void 0;
-      this.regexp = pathRegexp(path5, this.keys = [], opts);
-      this.regexp.fast_star = path5 === "*";
-      this.regexp.fast_slash = path5 === "/" && opts.end === false;
+      this.regexp = pathRegexp(path4, this.keys = [], opts);
+      this.regexp.fast_star = path4 === "*";
+      this.regexp.fast_slash = path4 === "/" && opts.end === false;
     }
     Layer.prototype.handle_error = function handle_error(error, req, res, next) {
       var fn = this.handle;
@@ -22056,20 +22056,20 @@ var require_layer = __commonJS({
         next(err);
       }
     };
-    Layer.prototype.match = function match(path5) {
+    Layer.prototype.match = function match(path4) {
       var match2;
-      if (path5 != null) {
+      if (path4 != null) {
         if (this.regexp.fast_slash) {
           this.params = {};
           this.path = "";
           return true;
         }
         if (this.regexp.fast_star) {
-          this.params = { "0": decode_param(path5) };
-          this.path = path5;
+          this.params = { "0": decode_param(path4) };
+          this.path = path4;
           return true;
         }
-        match2 = this.regexp.exec(path5);
+        match2 = this.regexp.exec(path4);
       }
       if (!match2) {
         this.params = void 0;
@@ -22162,10 +22162,10 @@ var require_route = __commonJS({
     var slice = Array.prototype.slice;
     var toString = Object.prototype.toString;
     module.exports = Route;
-    function Route(path5) {
-      this.path = path5;
+    function Route(path4) {
+      this.path = path4;
       this.stack = [];
-      debug("new %o", path5);
+      debug("new %o", path4);
       this.methods = {};
     }
     Route.prototype._handles_method = function _handles_method(method) {
@@ -22377,8 +22377,8 @@ var require_router = __commonJS({
         if (++sync > 100) {
           return setImmediate(next, err);
         }
-        var path5 = getPathname(req);
-        if (path5 == null) {
+        var path4 = getPathname(req);
+        if (path4 == null) {
           return done(layerError);
         }
         var layer;
@@ -22386,7 +22386,7 @@ var require_router = __commonJS({
         var route;
         while (match !== true && idx < stack.length) {
           layer = stack[idx++];
-          match = matchLayer(layer, path5);
+          match = matchLayer(layer, path4);
           route = layer.route;
           if (typeof match !== "boolean") {
             layerError = layerError || match;
@@ -22424,18 +22424,18 @@ var require_router = __commonJS({
           } else if (route) {
             layer.handle_request(req, res, next);
           } else {
-            trim_prefix(layer, layerError, layerPath, path5);
+            trim_prefix(layer, layerError, layerPath, path4);
           }
           sync = 0;
         });
       }
-      function trim_prefix(layer, layerError, layerPath, path5) {
+      function trim_prefix(layer, layerError, layerPath, path4) {
         if (layerPath.length !== 0) {
-          if (layerPath !== path5.slice(0, layerPath.length)) {
+          if (layerPath !== path4.slice(0, layerPath.length)) {
             next(layerError);
             return;
           }
-          var c = path5[layerPath.length];
+          var c = path4[layerPath.length];
           if (c && c !== "/" && c !== ".") return next(layerError);
           debug("trim prefix (%s) from url %s", layerPath, req.url);
           removed = layerPath;
@@ -22513,7 +22513,7 @@ var require_router = __commonJS({
     };
     proto.use = function use(fn) {
       var offset = 0;
-      var path5 = "/";
+      var path4 = "/";
       if (typeof fn !== "function") {
         var arg = fn;
         while (Array.isArray(arg) && arg.length !== 0) {
@@ -22521,7 +22521,7 @@ var require_router = __commonJS({
         }
         if (typeof arg !== "function") {
           offset = 1;
-          path5 = fn;
+          path4 = fn;
         }
       }
       var callbacks = flatten(slice.call(arguments, offset));
@@ -22533,8 +22533,8 @@ var require_router = __commonJS({
         if (typeof fn !== "function") {
           throw new TypeError("Router.use() requires a middleware function but got a " + gettype(fn));
         }
-        debug("use %o %s", path5, fn.name || "<anonymous>");
-        var layer = new Layer(path5, {
+        debug("use %o %s", path4, fn.name || "<anonymous>");
+        var layer = new Layer(path4, {
           sensitive: this.caseSensitive,
           strict: false,
           end: false
@@ -22544,9 +22544,9 @@ var require_router = __commonJS({
       }
       return this;
     };
-    proto.route = function route(path5) {
-      var route2 = new Route(path5);
-      var layer = new Layer(path5, {
+    proto.route = function route(path4) {
+      var route2 = new Route(path4);
+      var layer = new Layer(path4, {
         sensitive: this.caseSensitive,
         strict: this.strict,
         end: true
@@ -22556,8 +22556,8 @@ var require_router = __commonJS({
       return route2;
     };
     methods.concat("all").forEach(function(method) {
-      proto[method] = function(path5) {
-        var route = this.route(path5);
+      proto[method] = function(path4) {
+        var route = this.route(path4);
         route[method].apply(route, slice.call(arguments, 1));
         return this;
       };
@@ -22593,9 +22593,9 @@ var require_router = __commonJS({
       }
       return toString.call(obj).replace(objectRegExp, "$1");
     }
-    function matchLayer(layer, path5) {
+    function matchLayer(layer, path4) {
       try {
-        return layer.match(path5);
+        return layer.match(path4);
       } catch (err) {
         return err;
       }
@@ -22713,13 +22713,13 @@ var require_view = __commonJS({
   "node_modules/express/lib/view.js"(exports, module) {
     "use strict";
     var debug = require_src3()("express:view");
-    var path5 = __require("path");
-    var fs5 = __require("fs");
-    var dirname = path5.dirname;
-    var basename = path5.basename;
-    var extname = path5.extname;
-    var join = path5.join;
-    var resolve = path5.resolve;
+    var path4 = __require("path");
+    var fs4 = __require("fs");
+    var dirname = path4.dirname;
+    var basename = path4.basename;
+    var extname = path4.extname;
+    var join = path4.join;
+    var resolve = path4.resolve;
     module.exports = View;
     function View(name, options) {
       var opts = options || {};
@@ -22748,17 +22748,17 @@ var require_view = __commonJS({
       this.path = this.lookup(fileName);
     }
     View.prototype.lookup = function lookup(name) {
-      var path6;
+      var path5;
       var roots = [].concat(this.root);
       debug('lookup "%s"', name);
-      for (var i = 0; i < roots.length && !path6; i++) {
+      for (var i = 0; i < roots.length && !path5; i++) {
         var root = roots[i];
         var loc = resolve(root, name);
         var dir = dirname(loc);
         var file = basename(loc);
-        path6 = this.resolve(dir, file);
+        path5 = this.resolve(dir, file);
       }
-      return path6;
+      return path5;
     };
     View.prototype.render = function render(options, callback) {
       debug('render "%s"', this.path);
@@ -22766,21 +22766,21 @@ var require_view = __commonJS({
     };
     View.prototype.resolve = function resolve2(dir, file) {
       var ext = this.ext;
-      var path6 = join(dir, file);
-      var stat = tryStat(path6);
+      var path5 = join(dir, file);
+      var stat = tryStat(path5);
       if (stat && stat.isFile()) {
-        return path6;
+        return path5;
       }
-      path6 = join(dir, basename(file, ext), "index" + ext);
-      stat = tryStat(path6);
+      path5 = join(dir, basename(file, ext), "index" + ext);
+      stat = tryStat(path5);
       if (stat && stat.isFile()) {
-        return path6;
+        return path5;
       }
     };
-    function tryStat(path6) {
-      debug('stat "%s"', path6);
+    function tryStat(path5) {
+      debug('stat "%s"', path5);
       try {
-        return fs5.statSync(path6);
+        return fs4.statSync(path5);
       } catch (e) {
         return void 0;
       }
@@ -23385,8 +23385,8 @@ var require_node4 = __commonJS({
           }
           break;
         case "FILE":
-          var fs5 = __require("fs");
-          stream2 = new fs5.SyncWriteStream(fd2, { autoClose: false });
+          var fs4 = __require("fs");
+          stream2 = new fs4.SyncWriteStream(fd2, { autoClose: false });
           stream2._type = "fs";
           break;
         case "PIPE":
@@ -23558,8 +23558,8 @@ var require_types = __commonJS({
 // node_modules/mime/mime.js
 var require_mime = __commonJS({
   "node_modules/mime/mime.js"(exports, module) {
-    var path5 = __require("path");
-    var fs5 = __require("fs");
+    var path4 = __require("path");
+    var fs4 = __require("fs");
     function Mime() {
       this.types = /* @__PURE__ */ Object.create(null);
       this.extensions = /* @__PURE__ */ Object.create(null);
@@ -23580,7 +23580,7 @@ var require_mime = __commonJS({
     };
     Mime.prototype.load = function(file) {
       this._loading = file;
-      var map = {}, content = fs5.readFileSync(file, "ascii"), lines = content.split(/[\r\n]+/);
+      var map = {}, content = fs4.readFileSync(file, "ascii"), lines = content.split(/[\r\n]+/);
       lines.forEach(function(line) {
         var fields = line.replace(/\s*#.*|^\s*|\s*$/g, "").split(/\s+/);
         map[fields.shift()] = fields;
@@ -23588,8 +23588,8 @@ var require_mime = __commonJS({
       this.define(map);
       this._loading = null;
     };
-    Mime.prototype.lookup = function(path6, fallback) {
-      var ext = path6.replace(/^.*[\.\/\\]/, "").toLowerCase();
+    Mime.prototype.lookup = function(path5, fallback) {
+      var ext = path5.replace(/^.*[\.\/\\]/, "").toLowerCase();
       return this.types[ext] || fallback || this.default_type;
     };
     Mime.prototype.extension = function(mimeType) {
@@ -23818,33 +23818,33 @@ var require_send = __commonJS({
     var escapeHtml = require_escape_html();
     var etag = require_etag();
     var fresh = require_fresh();
-    var fs5 = __require("fs");
+    var fs4 = __require("fs");
     var mime = require_mime();
     var ms = require_ms5();
     var onFinished = require_on_finished();
     var parseRange = require_range_parser();
-    var path5 = __require("path");
+    var path4 = __require("path");
     var statuses = require_statuses();
     var Stream = __require("stream");
     var util = __require("util");
-    var extname = path5.extname;
-    var join = path5.join;
-    var normalize = path5.normalize;
-    var resolve = path5.resolve;
-    var sep = path5.sep;
+    var extname = path4.extname;
+    var join = path4.join;
+    var normalize = path4.normalize;
+    var resolve = path4.resolve;
+    var sep = path4.sep;
     var BYTES_RANGE_REGEXP = /^ *bytes=/;
     var MAX_MAXAGE = 60 * 60 * 24 * 365 * 1e3;
     var UP_PATH_REGEXP = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
     module.exports = send;
     module.exports.mime = mime;
-    function send(req, path6, options) {
-      return new SendStream(req, path6, options);
+    function send(req, path5, options) {
+      return new SendStream(req, path5, options);
     }
-    function SendStream(req, path6, options) {
+    function SendStream(req, path5, options) {
       Stream.call(this);
       var opts = options || {};
       this.options = opts;
-      this.path = path6;
+      this.path = path5;
       this.req = req;
       this._acceptRanges = opts.acceptRanges !== void 0 ? Boolean(opts.acceptRanges) : true;
       this._cacheControl = opts.cacheControl !== void 0 ? Boolean(opts.cacheControl) : true;
@@ -23890,8 +23890,8 @@ var require_send = __commonJS({
       this._index = index2;
       return this;
     }, "send.index: pass index as option");
-    SendStream.prototype.root = function root(path6) {
-      this._root = resolve(String(path6));
+    SendStream.prototype.root = function root(path5) {
+      this._root = resolve(String(path5));
       debug("root %s", this._root);
       return this;
     };
@@ -24004,10 +24004,10 @@ var require_send = __commonJS({
       var lastModified = this.res.getHeader("Last-Modified");
       return parseHttpDate(lastModified) <= parseHttpDate(ifRange);
     };
-    SendStream.prototype.redirect = function redirect(path6) {
+    SendStream.prototype.redirect = function redirect(path5) {
       var res = this.res;
       if (hasListeners(this, "directory")) {
-        this.emit("directory", res, path6);
+        this.emit("directory", res, path5);
         return;
       }
       if (this.hasTrailingSlash()) {
@@ -24027,42 +24027,42 @@ var require_send = __commonJS({
     SendStream.prototype.pipe = function pipe(res) {
       var root = this._root;
       this.res = res;
-      var path6 = decode(this.path);
-      if (path6 === -1) {
+      var path5 = decode(this.path);
+      if (path5 === -1) {
         this.error(400);
         return res;
       }
-      if (~path6.indexOf("\0")) {
+      if (~path5.indexOf("\0")) {
         this.error(400);
         return res;
       }
       var parts;
       if (root !== null) {
-        if (path6) {
-          path6 = normalize("." + sep + path6);
+        if (path5) {
+          path5 = normalize("." + sep + path5);
         }
-        if (UP_PATH_REGEXP.test(path6)) {
-          debug('malicious path "%s"', path6);
+        if (UP_PATH_REGEXP.test(path5)) {
+          debug('malicious path "%s"', path5);
           this.error(403);
           return res;
         }
-        parts = path6.split(sep);
-        path6 = normalize(join(root, path6));
+        parts = path5.split(sep);
+        path5 = normalize(join(root, path5));
       } else {
-        if (UP_PATH_REGEXP.test(path6)) {
-          debug('malicious path "%s"', path6);
+        if (UP_PATH_REGEXP.test(path5)) {
+          debug('malicious path "%s"', path5);
           this.error(403);
           return res;
         }
-        parts = normalize(path6).split(sep);
-        path6 = resolve(path6);
+        parts = normalize(path5).split(sep);
+        path5 = resolve(path5);
       }
       if (containsDotFile(parts)) {
         var access = this._dotfiles;
         if (access === void 0) {
           access = parts[parts.length - 1][0] === "." ? this._hidden ? "allow" : "ignore" : "allow";
         }
-        debug('%s dotfile "%s"', access, path6);
+        debug('%s dotfile "%s"', access, path5);
         switch (access) {
           case "allow":
             break;
@@ -24076,13 +24076,13 @@ var require_send = __commonJS({
         }
       }
       if (this._index.length && this.hasTrailingSlash()) {
-        this.sendIndex(path6);
+        this.sendIndex(path5);
         return res;
       }
-      this.sendFile(path6);
+      this.sendFile(path5);
       return res;
     };
-    SendStream.prototype.send = function send2(path6, stat) {
+    SendStream.prototype.send = function send2(path5, stat) {
       var len = stat.size;
       var options = this.options;
       var opts = {};
@@ -24094,9 +24094,9 @@ var require_send = __commonJS({
         this.headersAlreadySent();
         return;
       }
-      debug('pipe "%s"', path6);
-      this.setHeader(path6, stat);
-      this.type(path6);
+      debug('pipe "%s"', path5);
+      this.setHeader(path5, stat);
+      this.type(path5);
       if (this.isConditionalGET()) {
         if (this.isPreconditionFailure()) {
           this.error(412);
@@ -24145,28 +24145,28 @@ var require_send = __commonJS({
         res.end();
         return;
       }
-      this.stream(path6, opts);
+      this.stream(path5, opts);
     };
-    SendStream.prototype.sendFile = function sendFile(path6) {
+    SendStream.prototype.sendFile = function sendFile(path5) {
       var i = 0;
       var self = this;
-      debug('stat "%s"', path6);
-      fs5.stat(path6, function onstat(err, stat) {
-        if (err && err.code === "ENOENT" && !extname(path6) && path6[path6.length - 1] !== sep) {
+      debug('stat "%s"', path5);
+      fs4.stat(path5, function onstat(err, stat) {
+        if (err && err.code === "ENOENT" && !extname(path5) && path5[path5.length - 1] !== sep) {
           return next(err);
         }
         if (err) return self.onStatError(err);
-        if (stat.isDirectory()) return self.redirect(path6);
-        self.emit("file", path6, stat);
-        self.send(path6, stat);
+        if (stat.isDirectory()) return self.redirect(path5);
+        self.emit("file", path5, stat);
+        self.send(path5, stat);
       });
       function next(err) {
         if (self._extensions.length <= i) {
           return err ? self.onStatError(err) : self.error(404);
         }
-        var p = path6 + "." + self._extensions[i++];
+        var p = path5 + "." + self._extensions[i++];
         debug('stat "%s"', p);
-        fs5.stat(p, function(err2, stat) {
+        fs4.stat(p, function(err2, stat) {
           if (err2) return next(err2);
           if (stat.isDirectory()) return next();
           self.emit("file", p, stat);
@@ -24174,7 +24174,7 @@ var require_send = __commonJS({
         });
       }
     };
-    SendStream.prototype.sendIndex = function sendIndex(path6) {
+    SendStream.prototype.sendIndex = function sendIndex(path5) {
       var i = -1;
       var self = this;
       function next(err) {
@@ -24182,9 +24182,9 @@ var require_send = __commonJS({
           if (err) return self.onStatError(err);
           return self.error(404);
         }
-        var p = join(path6, self._index[i]);
+        var p = join(path5, self._index[i]);
         debug('stat "%s"', p);
-        fs5.stat(p, function(err2, stat) {
+        fs4.stat(p, function(err2, stat) {
           if (err2) return next(err2);
           if (stat.isDirectory()) return next();
           self.emit("file", p, stat);
@@ -24193,10 +24193,10 @@ var require_send = __commonJS({
       }
       next();
     };
-    SendStream.prototype.stream = function stream(path6, options) {
+    SendStream.prototype.stream = function stream(path5, options) {
       var self = this;
       var res = this.res;
-      var stream2 = fs5.createReadStream(path6, options);
+      var stream2 = fs4.createReadStream(path5, options);
       this.emit("stream", stream2);
       stream2.pipe(res);
       function cleanup() {
@@ -24211,10 +24211,10 @@ var require_send = __commonJS({
         self.emit("end");
       });
     };
-    SendStream.prototype.type = function type(path6) {
+    SendStream.prototype.type = function type(path5) {
       var res = this.res;
       if (res.getHeader("Content-Type")) return;
-      var type2 = mime.lookup(path6);
+      var type2 = mime.lookup(path5);
       if (!type2) {
         debug("no content-type");
         return;
@@ -24223,9 +24223,9 @@ var require_send = __commonJS({
       debug("content-type %s", type2);
       res.setHeader("Content-Type", type2 + (charset ? "; charset=" + charset : ""));
     };
-    SendStream.prototype.setHeader = function setHeader(path6, stat) {
+    SendStream.prototype.setHeader = function setHeader(path5, stat) {
       var res = this.res;
-      this.emit("headers", res, path6, stat);
+      this.emit("headers", res, path5, stat);
       if (this._acceptRanges && !res.getHeader("Accept-Ranges")) {
         debug("accept ranges");
         res.setHeader("Accept-Ranges", "bytes");
@@ -24284,9 +24284,9 @@ var require_send = __commonJS({
       }
       return err instanceof Error ? createError(status, err, { expose: false }) : createError(status, err);
     }
-    function decode(path6) {
+    function decode(path5) {
       try {
-        return decodeURIComponent(path6);
+        return decodeURIComponent(path5);
       } catch (err) {
         return -1;
       }
@@ -25211,10 +25211,10 @@ var require_utils2 = __commonJS({
     var querystring = __require("querystring");
     exports.etag = createETagGenerator({ weak: false });
     exports.wetag = createETagGenerator({ weak: true });
-    exports.isAbsolute = function(path5) {
-      if ("/" === path5[0]) return true;
-      if (":" === path5[1] && ("\\" === path5[2] || "/" === path5[2])) return true;
-      if ("\\\\" === path5.substring(0, 2)) return true;
+    exports.isAbsolute = function(path4) {
+      if ("/" === path4[0]) return true;
+      if (":" === path4[1] && ("\\" === path4[2] || "/" === path4[2])) return true;
+      if ("\\\\" === path4.substring(0, 2)) return true;
     };
     exports.flatten = deprecate.function(
       flatten,
@@ -25426,7 +25426,7 @@ var require_application = __commonJS({
     };
     app2.use = function use(fn) {
       var offset = 0;
-      var path5 = "/";
+      var path4 = "/";
       if (typeof fn !== "function") {
         var arg = fn;
         while (Array.isArray(arg) && arg.length !== 0) {
@@ -25434,7 +25434,7 @@ var require_application = __commonJS({
         }
         if (typeof arg !== "function") {
           offset = 1;
-          path5 = fn;
+          path4 = fn;
         }
       }
       var fns = flatten(slice.call(arguments, offset));
@@ -25445,12 +25445,12 @@ var require_application = __commonJS({
       var router8 = this._router;
       fns.forEach(function(fn2) {
         if (!fn2 || !fn2.handle || !fn2.set) {
-          return router8.use(path5, fn2);
+          return router8.use(path4, fn2);
         }
-        debug(".use app under %s", path5);
-        fn2.mountpath = path5;
+        debug(".use app under %s", path4);
+        fn2.mountpath = path4;
         fn2.parent = this;
-        router8.use(path5, function mounted_app(req, res, next) {
+        router8.use(path4, function mounted_app(req, res, next) {
           var orig = req.app;
           fn2.handle(req, res, function(err) {
             setPrototypeOf(req, orig.request);
@@ -25462,9 +25462,9 @@ var require_application = __commonJS({
       }, this);
       return this;
     };
-    app2.route = function route(path5) {
+    app2.route = function route(path4) {
       this.lazyrouter();
-      return this._router.route(path5);
+      return this._router.route(path4);
     };
     app2.engine = function engine(ext, fn) {
       if (typeof fn !== "function") {
@@ -25515,7 +25515,7 @@ var require_application = __commonJS({
       }
       return this;
     };
-    app2.path = function path5() {
+    app2.path = function path4() {
       return this.parent ? this.parent.path() + this.mountpath : "";
     };
     app2.enabled = function enabled(setting) {
@@ -25531,19 +25531,19 @@ var require_application = __commonJS({
       return this.set(setting, false);
     };
     methods.forEach(function(method) {
-      app2[method] = function(path5) {
+      app2[method] = function(path4) {
         if (method === "get" && arguments.length === 1) {
-          return this.set(path5);
+          return this.set(path4);
         }
         this.lazyrouter();
-        var route = this._router.route(path5);
+        var route = this._router.route(path4);
         route[method].apply(route, slice.call(arguments, 1));
         return this;
       };
     });
-    app2.all = function all(path5) {
+    app2.all = function all(path4) {
       this.lazyrouter();
-      var route = this._router.route(path5);
+      var route = this._router.route(path4);
       var args = slice.call(arguments, 1);
       for (var i = 0; i < methods.length; i++) {
         route[methods[i]].apply(route, args);
@@ -26302,7 +26302,7 @@ var require_request = __commonJS({
       var subdomains2 = !isIP(hostname) ? hostname.split(".").reverse() : [hostname];
       return subdomains2.slice(offset);
     });
-    defineGetter(req, "path", function path5() {
+    defineGetter(req, "path", function path4() {
       return parse(this).pathname;
     });
     defineGetter(req, "hostname", function hostname() {
@@ -26624,7 +26624,7 @@ var require_response = __commonJS({
     var http2 = __require("http");
     var isAbsolute = require_utils2().isAbsolute;
     var onFinished = require_on_finished();
-    var path5 = __require("path");
+    var path4 = __require("path");
     var statuses = require_statuses();
     var merge = require_utils_merge();
     var sign = require_cookie_signature().sign;
@@ -26633,9 +26633,9 @@ var require_response = __commonJS({
     var setCharset = require_utils2().setCharset;
     var cookie = require_cookie();
     var send = require_send();
-    var extname = path5.extname;
+    var extname = path4.extname;
     var mime = send.mime;
-    var resolve = path5.resolve;
+    var resolve = path4.resolve;
     var vary = require_vary();
     var res = Object.create(http2.ServerResponse.prototype);
     module.exports = res;
@@ -26812,26 +26812,26 @@ var require_response = __commonJS({
       this.type("txt");
       return this.send(body);
     };
-    res.sendFile = function sendFile(path6, options, callback) {
+    res.sendFile = function sendFile(path5, options, callback) {
       var done = callback;
       var req = this.req;
       var res2 = this;
       var next = req.next;
       var opts = options || {};
-      if (!path6) {
+      if (!path5) {
         throw new TypeError("path argument is required to res.sendFile");
       }
-      if (typeof path6 !== "string") {
+      if (typeof path5 !== "string") {
         throw new TypeError("path must be a string to res.sendFile");
       }
       if (typeof options === "function") {
         done = options;
         opts = {};
       }
-      if (!opts.root && !isAbsolute(path6)) {
+      if (!opts.root && !isAbsolute(path5)) {
         throw new TypeError("path must be absolute or specify root to res.sendFile");
       }
-      var pathname = encodeURI(path6);
+      var pathname = encodeURI(path5);
       var file = send(req, pathname, opts);
       sendfile(res2, file, opts, function(err) {
         if (done) return done(err);
@@ -26841,7 +26841,7 @@ var require_response = __commonJS({
         }
       });
     };
-    res.sendfile = function(path6, options, callback) {
+    res.sendfile = function(path5, options, callback) {
       var done = callback;
       var req = this.req;
       var res2 = this;
@@ -26851,7 +26851,7 @@ var require_response = __commonJS({
         done = options;
         opts = {};
       }
-      var file = send(req, path6, opts);
+      var file = send(req, path5, opts);
       sendfile(res2, file, opts, function(err) {
         if (done) return done(err);
         if (err && err.code === "EISDIR") return next();
@@ -26864,7 +26864,7 @@ var require_response = __commonJS({
       res.sendfile,
       "res.sendfile: Use res.sendFile instead"
     );
-    res.download = function download(path6, filename, options, callback) {
+    res.download = function download(path5, filename, options, callback) {
       var done = callback;
       var name = filename;
       var opts = options || null;
@@ -26881,7 +26881,7 @@ var require_response = __commonJS({
         opts = filename;
       }
       var headers = {
-        "Content-Disposition": contentDisposition(name || path6)
+        "Content-Disposition": contentDisposition(name || path5)
       };
       if (opts && opts.headers) {
         var keys = Object.keys(opts.headers);
@@ -26894,7 +26894,7 @@ var require_response = __commonJS({
       }
       opts = Object.create(opts);
       opts.headers = headers;
-      var fullPath = !opts.root ? resolve(path6) : path6;
+      var fullPath = !opts.root ? resolve(path5) : path5;
       return this.sendFile(fullPath, opts, done);
     };
     res.contentType = res.type = function contentType(type) {
@@ -27195,11 +27195,11 @@ var require_serve_static = __commonJS({
         }
         var forwardError = !fallthrough;
         var originalUrl = parseUrl.original(req);
-        var path5 = parseUrl(req).pathname;
-        if (path5 === "/" && originalUrl.pathname.substr(-1) !== "/") {
-          path5 = "";
+        var path4 = parseUrl(req).pathname;
+        if (path4 === "/" && originalUrl.pathname.substr(-1) !== "/") {
+          path4 = "";
         }
-        var stream = send(req, path5, opts);
+        var stream = send(req, path4, opts);
         stream.on("directory", onDirectory);
         if (setHeaders) {
           stream.on("headers", setHeaders);
@@ -27338,8 +27338,8 @@ var require_express2 = __commonJS({
 // node_modules/dotenv/lib/main.js
 var require_main = __commonJS({
   "node_modules/dotenv/lib/main.js"(exports, module) {
-    var fs5 = __require("fs");
-    var path5 = __require("path");
+    var fs4 = __require("fs");
+    var path4 = __require("path");
     var os = __require("os");
     var crypto9 = __require("crypto");
     var TIPS = [
@@ -27470,7 +27470,7 @@ var require_main = __commonJS({
       if (options && options.path && options.path.length > 0) {
         if (Array.isArray(options.path)) {
           for (const filepath of options.path) {
-            if (fs5.existsSync(filepath)) {
+            if (fs4.existsSync(filepath)) {
               possibleVaultPath = filepath.endsWith(".vault") ? filepath : `${filepath}.vault`;
             }
           }
@@ -27478,15 +27478,15 @@ var require_main = __commonJS({
           possibleVaultPath = options.path.endsWith(".vault") ? options.path : `${options.path}.vault`;
         }
       } else {
-        possibleVaultPath = path5.resolve(process.cwd(), ".env.vault");
+        possibleVaultPath = path4.resolve(process.cwd(), ".env.vault");
       }
-      if (fs5.existsSync(possibleVaultPath)) {
+      if (fs4.existsSync(possibleVaultPath)) {
         return possibleVaultPath;
       }
       return null;
     }
     function _resolveHome(envPath) {
-      return envPath[0] === "~" ? path5.join(os.homedir(), envPath.slice(1)) : envPath;
+      return envPath[0] === "~" ? path4.join(os.homedir(), envPath.slice(1)) : envPath;
     }
     function _configVault(options) {
       const debug = parseBoolean(process.env.DOTENV_CONFIG_DEBUG || options && options.debug);
@@ -27503,7 +27503,7 @@ var require_main = __commonJS({
       return { parsed };
     }
     function configDotenv(options) {
-      const dotenvPath = path5.resolve(process.cwd(), ".env");
+      const dotenvPath = path4.resolve(process.cwd(), ".env");
       let encoding = "utf8";
       let processEnv = process.env;
       if (options && options.processEnv != null) {
@@ -27531,13 +27531,13 @@ var require_main = __commonJS({
       }
       let lastError;
       const parsedAll = {};
-      for (const path6 of optionPaths) {
+      for (const path5 of optionPaths) {
         try {
-          const parsed = DotenvModule.parse(fs5.readFileSync(path6, { encoding }));
+          const parsed = DotenvModule.parse(fs4.readFileSync(path5, { encoding }));
           DotenvModule.populate(parsedAll, parsed, options);
         } catch (e) {
           if (debug) {
-            _debug(`failed to load ${path6} ${e.message}`);
+            _debug(`failed to load ${path5} ${e.message}`);
           }
           lastError = e;
         }
@@ -27550,7 +27550,7 @@ var require_main = __commonJS({
         const shortPaths = [];
         for (const filePath of optionPaths) {
           try {
-            const relative = path5.relative(process.cwd(), filePath);
+            const relative = path4.relative(process.cwd(), filePath);
             shortPaths.push(relative);
           } catch (e) {
             if (debug) {
@@ -29263,15 +29263,15 @@ var require_pg_connection_string = __commonJS({
       if (config.sslnegotiation === "direct" && config.ssl === void 0) {
         config.ssl = true;
       }
-      const fs5 = config.sslcert || config.sslkey || config.sslrootcert ? __require("fs") : null;
+      const fs4 = config.sslcert || config.sslkey || config.sslrootcert ? __require("fs") : null;
       if (config.sslcert) {
-        config.ssl.cert = fs5.readFileSync(config.sslcert).toString();
+        config.ssl.cert = fs4.readFileSync(config.sslcert).toString();
       }
       if (config.sslkey) {
-        config.ssl.key = fs5.readFileSync(config.sslkey).toString();
+        config.ssl.key = fs4.readFileSync(config.sslkey).toString();
       }
       if (config.sslrootcert) {
-        config.ssl.ca = fs5.readFileSync(config.sslrootcert).toString();
+        config.ssl.ca = fs4.readFileSync(config.sslrootcert).toString();
       }
       if (options.useLibpqCompat && config.uselibpqcompat) {
         throw new Error("Both useLibpqCompat and uselibpqcompat are set. Please use only one of them.");
@@ -31099,7 +31099,7 @@ var require_split2 = __commonJS({
 var require_helper = __commonJS({
   "node_modules/pgpass/lib/helper.js"(exports, module) {
     "use strict";
-    var path5 = __require("path");
+    var path4 = __require("path");
     var Stream = __require("stream").Stream;
     var split = require_split2();
     var util = __require("util");
@@ -31138,7 +31138,7 @@ var require_helper = __commonJS({
     };
     module.exports.getFileName = function(rawEnv) {
       var env = rawEnv || process.env;
-      var file = env.PGPASSFILE || (isWin ? path5.join(env.APPDATA || "./", "postgresql", "pgpass.conf") : path5.join(env.HOME || "./", ".pgpass"));
+      var file = env.PGPASSFILE || (isWin ? path4.join(env.APPDATA || "./", "postgresql", "pgpass.conf") : path4.join(env.HOME || "./", ".pgpass"));
       return file;
     };
     module.exports.usePgPass = function(stats, fname) {
@@ -31270,16 +31270,16 @@ var require_helper = __commonJS({
 var require_lib4 = __commonJS({
   "node_modules/pgpass/lib/index.js"(exports, module) {
     "use strict";
-    var path5 = __require("path");
-    var fs5 = __require("fs");
+    var path4 = __require("path");
+    var fs4 = __require("fs");
     var helper = require_helper();
     module.exports = function(connInfo, cb) {
       var file = helper.getFileName();
-      fs5.stat(file, function(err, stat) {
+      fs4.stat(file, function(err, stat) {
         if (err || !helper.usePgPass(stat, file)) {
           return cb(void 0);
         }
-        var st = fs5.createReadStream(file);
+        var st = fs4.createReadStream(file);
         helper.getPassword(connInfo, st, cb);
       });
     };
@@ -32969,8 +32969,8 @@ var require_lib5 = __commonJS({
 var import_express8 = __toESM(require_express2(), 1);
 var import_dotenv2 = __toESM(require_main(), 1);
 import http from "http";
-import path4 from "path";
-import fs4 from "fs";
+import path3 from "path";
+import fs3 from "fs";
 
 // node_modules/pg/esm/index.mjs
 var import_lib = __toESM(require_lib5(), 1);
@@ -33202,6 +33202,480 @@ var db = new DatabaseAdapter();
 var import_express = __toESM(require_express2(), 1);
 import crypto2 from "crypto";
 
+// server/db/migrate.ts
+var COMPLETE_SCHEMA_DDL = `
+-- 1. Institutions
+CREATE TABLE IF NOT EXISTS institutions (
+  id VARCHAR(64) PRIMARY KEY,
+  code VARCHAR(64) NOT NULL UNIQUE,
+  name VARCHAR(256) NOT NULL,
+  affiliation_no VARCHAR(128),
+  board VARCHAR(64) DEFAULT 'CBSE',
+  academic_year VARCHAR(32) NOT NULL DEFAULT '2025-2026',
+  email VARCHAR(256),
+  phone VARCHAR(64),
+  address TEXT,
+  city VARCHAR(128),
+  state VARCHAR(128),
+  country VARCHAR(128) DEFAULT 'India',
+  logo_url TEXT DEFAULT '/logo.png',
+  primary_color VARCHAR(32) DEFAULT '#0ea5e9',
+  settings JSONB DEFAULT '{}'::jsonb,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 2. Users
+CREATE TABLE IF NOT EXISTS users (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  username VARCHAR(128) NOT NULL,
+  email VARCHAR(256),
+  password_hash TEXT,
+  password_salt TEXT,
+  full_name VARCHAR(256) NOT NULL,
+  role VARCHAR(64) NOT NULL DEFAULT 'Teacher',
+  role_id VARCHAR(64),
+  permissions JSONB DEFAULT '[]'::jsonb,
+  phone VARCHAR(64),
+  designation VARCHAR(128),
+  status VARCHAR(32) NOT NULL DEFAULT 'Active',
+  linked_entity_type VARCHAR(32) DEFAULT 'None',
+  linked_entity_id VARCHAR(64),
+  linked_student_ids JSONB DEFAULT '[]'::jsonb,
+  activation_token VARCHAR(128),
+  activation_expires_at TIMESTAMP WITH TIME ZONE,
+  reset_token VARCHAR(128),
+  reset_expires_at TIMESTAMP WITH TIME ZONE,
+  is_locked BOOLEAN DEFAULT FALSE,
+  failed_attempts INTEGER DEFAULT 0,
+  last_login_at TIMESTAMP WITH TIME ZONE,
+  last_password_reset TIMESTAMP WITH TIME ZONE,
+  created_by VARCHAR(64) DEFAULT 'SYSTEM',
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT uk_user_institution UNIQUE (institution_id, username)
+);
+
+-- Ensure columns exist on pre-existing users table
+ALTER TABLE users ADD COLUMN IF NOT EXISTS institution_id VARCHAR(64);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS username VARCHAR(128);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_salt TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS full_name VARCHAR(256);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(64) DEFAULT 'Teacher';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS role_id VARCHAR(64);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS permissions JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(64);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS designation VARCHAR(128);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS status VARCHAR(32) DEFAULT 'Active';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS linked_entity_type VARCHAR(32) DEFAULT 'None';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS linked_entity_id VARCHAR(64);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS linked_student_ids JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS activation_token VARCHAR(128);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS activation_expires_at TIMESTAMP WITH TIME ZONE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token VARCHAR(128);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_expires_at TIMESTAMP WITH TIME ZONE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_locked BOOLEAN DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_attempts INTEGER DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMP WITH TIME ZONE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_password_reset TIMESTAMP WITH TIME ZONE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS created_by VARCHAR(64) DEFAULT 'SYSTEM';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;
+
+-- 3. Identity Policies
+CREATE TABLE IF NOT EXISTS identity_policies (
+  institution_id VARCHAR(64) PRIMARY KEY REFERENCES institutions(id) ON DELETE CASCADE,
+  student_prefix VARCHAR(16) NOT NULL DEFAULT 'STU',
+  teacher_prefix VARCHAR(16) NOT NULL DEFAULT 'TCH',
+  staff_prefix VARCHAR(16) NOT NULL DEFAULT 'STF',
+  parent_prefix VARCHAR(16) NOT NULL DEFAULT 'PAR',
+  username_format VARCHAR(32) NOT NULL DEFAULT '{PREFIX}-{YEAR}-{SEQUENCE}',
+  sequence_padding INTEGER NOT NULL DEFAULT 4,
+  auto_provision_students BOOLEAN NOT NULL DEFAULT TRUE,
+  auto_provision_teachers BOOLEAN NOT NULL DEFAULT TRUE,
+  auto_provision_staff BOOLEAN NOT NULL DEFAULT TRUE,
+  auto_provision_parents BOOLEAN NOT NULL DEFAULT FALSE,
+  require_activation BOOLEAN NOT NULL DEFAULT TRUE,
+  activation_token_expiry_hours INTEGER NOT NULL DEFAULT 48,
+  password_min_length INTEGER NOT NULL DEFAULT 8,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 4. User Audit Events
+CREATE TABLE IF NOT EXISTS user_audit_events (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  user_id VARCHAR(64) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  event_type VARCHAR(32) NOT NULL,
+  actor_id VARCHAR(64) NOT NULL,
+  actor_name VARCHAR(128) NOT NULL,
+  actor_role VARCHAR(64) NOT NULL,
+  details JSONB NOT NULL DEFAULT '{}'::jsonb,
+  ip_address VARCHAR(64),
+  timestamp TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 5. User Sessions
+CREATE TABLE IF NOT EXISTS user_sessions (
+  id VARCHAR(64) PRIMARY KEY,
+  user_id VARCHAR(64) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  token_hash VARCHAR(128) NOT NULL UNIQUE,
+  device_info VARCHAR(256),
+  ip_address VARCHAR(64),
+  is_revoked BOOLEAN DEFAULT FALSE,
+  expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 6. Roles
+CREATE TABLE IF NOT EXISTS roles (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  name VARCHAR(128) NOT NULL,
+  description TEXT,
+  is_system BOOLEAN DEFAULT FALSE,
+  is_active BOOLEAN DEFAULT TRUE,
+  permissions JSONB NOT NULL DEFAULT '[]'::jsonb,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT uk_role_name_institution UNIQUE (institution_id, name)
+);
+
+-- 7. Classes
+CREATE TABLE IF NOT EXISTS classes (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  name VARCHAR(128) NOT NULL,
+  grade_level INTEGER DEFAULT 1,
+  room_number VARCHAR(64),
+  sections JSONB NOT NULL DEFAULT '["A"]'::jsonb,
+  class_teacher_id VARCHAR(64),
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT uk_class_name_institution UNIQUE (institution_id, name)
+);
+
+-- 8. Students
+CREATE TABLE IF NOT EXISTS students (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  admission_no VARCHAR(128) NOT NULL,
+  roll_no VARCHAR(64),
+  first_name VARCHAR(128) NOT NULL,
+  last_name VARCHAR(128) NOT NULL,
+  class_grade VARCHAR(64) NOT NULL,
+  section VARCHAR(32) NOT NULL DEFAULT 'A',
+  gender VARCHAR(32) NOT NULL,
+  dob DATE NOT NULL,
+  blood_group VARCHAR(16),
+  parent_name VARCHAR(256),
+  parent_phone VARCHAR(64) NOT NULL,
+  parent_email VARCHAR(256),
+  address TEXT,
+  commute_type VARCHAR(64) DEFAULT 'Day Scholar',
+  status VARCHAR(32) NOT NULL DEFAULT 'Active',
+  photo_url TEXT,
+  biometric_enrolled BOOLEAN DEFAULT FALSE,
+  biometric_template_id VARCHAR(128),
+  fee_balance NUMERIC DEFAULT 0.00,
+  version INTEGER DEFAULT 1,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT uk_student_admission UNIQUE (institution_id, admission_no)
+);
+
+-- 9. Staff
+CREATE TABLE IF NOT EXISTS staff (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  emp_id VARCHAR(128) NOT NULL,
+  name VARCHAR(256) NOT NULL,
+  role VARCHAR(64) NOT NULL,
+  designation VARCHAR(128) NOT NULL,
+  department VARCHAR(128) NOT NULL,
+  phone VARCHAR(64) NOT NULL,
+  email VARCHAR(256) NOT NULL,
+  qualification VARCHAR(256),
+  joining_date DATE NOT NULL,
+  salary_basic NUMERIC DEFAULT 0.00,
+  status VARCHAR(32) DEFAULT 'Active',
+  photo_url TEXT,
+  biometric_enrolled BOOLEAN DEFAULT FALSE,
+  biometric_template_id VARCHAR(128),
+  version INTEGER DEFAULT 1,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT uk_staff_emp_id UNIQUE (institution_id, emp_id)
+);
+
+-- 10. Student Attendance
+CREATE TABLE IF NOT EXISTS student_attendance (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  date DATE NOT NULL,
+  student_id VARCHAR(64) NOT NULL,
+  student_name VARCHAR(256) NOT NULL,
+  class_grade VARCHAR(64) NOT NULL,
+  section VARCHAR(32) NOT NULL,
+  status VARCHAR(32) NOT NULL,
+  punch_time VARCHAR(128),
+  verification_mode VARCHAR(64) DEFAULT 'MANUAL',
+  remarks TEXT,
+  version INTEGER DEFAULT 1,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT uk_attendance_record UNIQUE (institution_id, student_id, date)
+);
+
+-- 11. Biometric Punches
+CREATE TABLE IF NOT EXISTS biometric_punches (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  device_id VARCHAR(128) NOT NULL,
+  biometric_user_id VARCHAR(128) NOT NULL,
+  user_type VARCHAR(32) NOT NULL,
+  record_id VARCHAR(64),
+  punch_time TIMESTAMP WITH TIME ZONE NOT NULL,
+  punch_type VARCHAR(32) DEFAULT 'IN',
+  quality_score INTEGER DEFAULT 95,
+  raw_payload TEXT,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 12. Fee Payments
+CREATE TABLE IF NOT EXISTS fee_payments (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  receipt_no VARCHAR(128) NOT NULL,
+  student_id VARCHAR(64) NOT NULL,
+  student_name VARCHAR(256) NOT NULL,
+  admission_no VARCHAR(128) NOT NULL,
+  class_grade VARCHAR(64) NOT NULL,
+  amount_paid NUMERIC NOT NULL,
+  payment_mode VARCHAR(64) NOT NULL,
+  payment_date DATE NOT NULL,
+  transaction_ref VARCHAR(128),
+  fee_heads_breakdown JSONB NOT NULL DEFAULT '[]'::jsonb,
+  collected_by VARCHAR(128) NOT NULL,
+  is_cancelled BOOLEAN DEFAULT FALSE,
+  cancellation_reason TEXT,
+  version INTEGER DEFAULT 1,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT uk_receipt_no UNIQUE (institution_id, receipt_no)
+);
+
+-- 13. Exams
+CREATE TABLE IF NOT EXISTS exams (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  name VARCHAR(256) NOT NULL,
+  academic_year VARCHAR(32) NOT NULL,
+  start_date DATE NOT NULL,
+  end_date DATE NOT NULL,
+  status VARCHAR(32) DEFAULT 'Upcoming',
+  applicable_classes JSONB DEFAULT '[]'::jsonb,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 14. Exam Marks
+CREATE TABLE IF NOT EXISTS exam_marks (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  exam_id VARCHAR(64) NOT NULL,
+  student_id VARCHAR(64) NOT NULL,
+  subject_id VARCHAR(128) NOT NULL,
+  marks_obtained NUMERIC NOT NULL,
+  max_marks NUMERIC NOT NULL DEFAULT 100.00,
+  grade VARCHAR(16),
+  teacher_remarks TEXT,
+  approved_by VARCHAR(128),
+  version INTEGER DEFAULT 1,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT uk_exam_student_subject UNIQUE (institution_id, exam_id, student_id, subject_id)
+);
+
+-- 15. Hall Tickets
+CREATE TABLE IF NOT EXISTS hall_tickets (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  exam_id VARCHAR(64) NOT NULL,
+  student_id VARCHAR(64) NOT NULL,
+  hall_ticket_no VARCHAR(128) NOT NULL,
+  seat_number VARCHAR(64),
+  exam_center VARCHAR(256) DEFAULT 'Campus Main Examination Hall',
+  status VARCHAR(32) DEFAULT 'Generated',
+  generated_by VARCHAR(128) NOT NULL,
+  cancelled_reason TEXT,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT uk_hall_ticket_exam_student UNIQUE (institution_id, exam_id, student_id)
+);
+
+-- 16. Certificates
+CREATE TABLE IF NOT EXISTS certificates (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  certificate_no VARCHAR(128) NOT NULL,
+  student_id VARCHAR(64) NOT NULL,
+  student_name VARCHAR(256) NOT NULL,
+  class_grade VARCHAR(64) NOT NULL,
+  section VARCHAR(32) NOT NULL,
+  certificate_type VARCHAR(128) NOT NULL,
+  academic_session VARCHAR(64) NOT NULL,
+  issue_date DATE NOT NULL,
+  issued_by VARCHAR(128) NOT NULL,
+  status VARCHAR(32) DEFAULT 'Issued',
+  details JSONB DEFAULT '{}'::jsonb,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT uk_cert_no UNIQUE (institution_id, certificate_no)
+);
+
+-- 17. Staff Replacements
+CREATE TABLE IF NOT EXISTS staff_replacements (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  original_staff_id VARCHAR(64) NOT NULL,
+  replacement_staff_id VARCHAR(64) NOT NULL,
+  date DATE NOT NULL,
+  period_number INTEGER NOT NULL,
+  time_range VARCHAR(64),
+  class_grade VARCHAR(64) NOT NULL,
+  section VARCHAR(32) NOT NULL,
+  subject VARCHAR(128) NOT NULL,
+  reason TEXT NOT NULL,
+  status VARCHAR(32) DEFAULT 'Pending',
+  requested_by VARCHAR(128) NOT NULL,
+  approved_by VARCHAR(128),
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 18. Inventory Assets
+CREATE TABLE IF NOT EXISTS inventory_assets (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  asset_code VARCHAR(128) NOT NULL,
+  name VARCHAR(256) NOT NULL,
+  category VARCHAR(128) NOT NULL,
+  quantity INTEGER DEFAULT 1,
+  unit VARCHAR(64) DEFAULT 'Units',
+  purchase_cost NUMERIC DEFAULT 0.00,
+  purchase_date DATE,
+  supplier VARCHAR(256),
+  location VARCHAR(256),
+  department VARCHAR(128),
+  custodian_staff_id VARCHAR(64),
+  condition_status VARCHAR(64) DEFAULT 'Good',
+  warranty_expiry DATE,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT uk_asset_code UNIQUE (institution_id, asset_code)
+);
+
+-- 19. WhatsApp Messages
+CREATE TABLE IF NOT EXISTS whatsapp_messages (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  recipient_phone VARCHAR(64) NOT NULL,
+  recipient_name VARCHAR(256) NOT NULL,
+  recipient_role VARCHAR(64) DEFAULT 'Parent',
+  student_id VARCHAR(64),
+  template_type VARCHAR(128) NOT NULL,
+  message_content TEXT NOT NULL,
+  status VARCHAR(32) NOT NULL DEFAULT 'Queued',
+  provider_id VARCHAR(128),
+  error_message TEXT,
+  retry_count INTEGER DEFAULT 0,
+  sent_by VARCHAR(128) NOT NULL,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  delivered_at TIMESTAMP WITH TIME ZONE
+);
+
+-- 20. Audit Logs
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  action VARCHAR(128) NOT NULL,
+  category VARCHAR(64) NOT NULL,
+  actor_id VARCHAR(64) NOT NULL,
+  actor_name VARCHAR(256) NOT NULL,
+  actor_role VARCHAR(64) NOT NULL,
+  details TEXT NOT NULL,
+  ip_address VARCHAR(64),
+  timestamp TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 21. Sync Operations Log
+CREATE TABLE IF NOT EXISTS sync_operations_log (
+  operation_id VARCHAR(128) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  idempotency_key VARCHAR(128) NOT NULL UNIQUE,
+  entity_type VARCHAR(64) NOT NULL,
+  record_id VARCHAR(128) NOT NULL,
+  action VARCHAR(32) NOT NULL,
+  actor_id VARCHAR(64) NOT NULL,
+  client_timestamp TIMESTAMP WITH TIME ZONE NOT NULL,
+  processed_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  client_version INTEGER DEFAULT 1,
+  server_version INTEGER DEFAULT 1,
+  status VARCHAR(32) NOT NULL DEFAULT 'COMMITTED',
+  payload JSONB NOT NULL DEFAULT '{}'::jsonb
+);
+
+-- 22. Sync Conflicts
+CREATE TABLE IF NOT EXISTS sync_conflicts (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  operation_id VARCHAR(128) NOT NULL,
+  entity_type VARCHAR(64) NOT NULL,
+  record_id VARCHAR(128) NOT NULL,
+  local_version JSONB NOT NULL,
+  server_version JSONB,
+  conflict_reason TEXT NOT NULL,
+  resolution_status VARCHAR(32) DEFAULT 'PENDING',
+  resolved_by VARCHAR(64),
+  resolved_at TIMESTAMP WITH TIME ZONE,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Indexes
+CREATE INDEX IF NOT EXISTS idx_user_sessions_token ON user_sessions(token_hash);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_user_audit_inst ON user_audit_events(institution_id, timestamp DESC);
+`;
+var schemaBootstrapPromise = null;
+async function runMigrations(force = false) {
+  if (db.engine !== "PostgreSQL") {
+    return;
+  }
+  if (schemaBootstrapPromise && !force) {
+    return schemaBootstrapPromise;
+  }
+  schemaBootstrapPromise = (async () => {
+    try {
+      await db.query(COMPLETE_SCHEMA_DDL);
+      if (force) {
+        console.log("[Migrations] Verified all 22 PostgreSQL tables and constraints");
+      }
+    } catch (batchErr) {
+      console.warn("[Migrations] Batch DDL warning, applying statements individually:", batchErr.message);
+      const statements = COMPLETE_SCHEMA_DDL.split("\n").filter((line) => !line.trim().startsWith("--")).join("\n").split(";").map((s) => s.trim()).filter(Boolean);
+      for (const stmt of statements) {
+        try {
+          await db.query(stmt);
+        } catch (stmtErr) {
+          console.warn("[Migrations] Statement warning:", stmtErr.message);
+        }
+      }
+    }
+  })();
+  return schemaBootstrapPromise;
+}
+
 // server/middleware/auth.ts
 import crypto from "crypto";
 var JWT_SECRET = process.env.JWT_SECRET || "TEQVERSE_ENTERPRISE_ERP_OFFLINE_SECRET_KEY_2026";
@@ -33261,32 +33735,56 @@ function parseToken(token) {
   }
 }
 async function authenticateToken(req, res, next) {
-  const authHeader = req.headers.authorization;
-  let token = authHeader && authHeader.startsWith("Bearer ") ? authHeader.slice(7) : null;
-  if (!token && typeof req.query.token === "string") {
-    token = req.query.token;
+  const authHeader = req.headers.authorization || req.headers.Authorization;
+  const authorizationHeaderPresent = Boolean(authHeader && authHeader.trim().length > 0);
+  let token = null;
+  if (authHeader && /^Bearer\s+/i.test(authHeader.trim())) {
+    token = authHeader.trim().replace(/^Bearer\s+/i, "").trim();
+  } else if (typeof req.headers["x-access-token"] === "string") {
+    token = req.headers["x-access-token"].trim();
+  } else if (typeof req.query.token === "string") {
+    token = req.query.token.trim();
+  } else if (req.cookies?.teqverse_auth_token) {
+    token = req.cookies.teqverse_auth_token;
   }
+  const tokenPresent = Boolean(token && token.length > 0);
   if (!token) {
-    res.status(401).json({ error: "Authentication Required", code: "AUTH_REQUIRED" });
+    res.status(401).json({
+      error: "Authentication Required",
+      code: "AUTH_REQUIRED",
+      diagnostics: { authorizationHeaderPresent, tokenPresent }
+    });
     return;
   }
   const payload = parseToken(token);
   if (!payload) {
-    res.status(401).json({ error: "Session Expired or Invalid Token", code: "INVALID_TOKEN" });
+    res.status(401).json({
+      error: "Session Expired or Invalid Token",
+      code: "INVALID_TOKEN",
+      diagnostics: { authorizationHeaderPresent, tokenPresent }
+    });
     return;
   }
   const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
   const state = db.getLocalState();
   const localSession = state.user_sessions.find((s) => s.token_hash === tokenHash);
   if (localSession && localSession.is_revoked) {
-    res.status(401).json({ error: "Session Revoked", code: "SESSION_REVOKED" });
+    res.status(401).json({
+      error: "Session Revoked",
+      code: "SESSION_REVOKED",
+      diagnostics: { authorizationHeaderPresent, tokenPresent }
+    });
     return;
   }
   if (db.engine === "PostgreSQL") {
     try {
       const rows = await db.query("SELECT is_revoked FROM user_sessions WHERE token_hash = $1", [tokenHash]);
       if (rows.length > 0 && rows[0].is_revoked) {
-        res.status(401).json({ error: "Session Revoked", code: "SESSION_REVOKED" });
+        res.status(401).json({
+          error: "Session Revoked",
+          code: "SESSION_REVOKED",
+          diagnostics: { authorizationHeaderPresent, tokenPresent }
+        });
         return;
       }
     } catch {
@@ -33451,13 +33949,33 @@ function requirePermission(moduleKey, action = "view") {
   };
 }
 
+// server/utils/clientIp.ts
+function getClientIp(req) {
+  try {
+    const forwarded = req.headers?.["x-forwarded-for"];
+    if (typeof forwarded === "string" && forwarded.length > 0) {
+      return forwarded.split(",")[0].trim();
+    }
+    if (Array.isArray(forwarded) && forwarded.length > 0) {
+      return forwarded[0].trim();
+    }
+    if (req.socket && req.socket.remoteAddress) {
+      return req.socket.remoteAddress;
+    }
+    if (req.connection && req.connection.remoteAddress) {
+      return req.connection.remoteAddress;
+    }
+  } catch {
+  }
+  return "127.0.0.1";
+}
+
 // server/middleware/rateLimiter.ts
 var clientHits = /* @__PURE__ */ new Map();
 function rateLimiter(options) {
   const { windowMs, maxHits, message = "Too many requests, please try again later." } = options;
   return (req, res, next) => {
-    const forwarded = req.headers["x-forwarded-for"];
-    const clientIp = (Array.isArray(forwarded) ? forwarded[0] : forwarded?.split(",")[0]?.trim()) || req.socket?.remoteAddress || req.ip || "unknown-client";
+    const clientIp = getClientIp(req);
     const key = `${req.path}:${clientIp}`;
     const now = Date.now();
     const record = clientHits.get(key);
@@ -33488,67 +34006,76 @@ var loginLimiter = rateLimiter({
   maxHits: 10,
   message: "Too many authentication attempts. Please wait 1 minute before trying again."
 });
-async function ensureDefaultInstitutionAndAdmin() {
-  const state = db.getLocalState();
-  const instId = "inst-teqverse-main";
-  const { salt, hash } = hashPassword("Admin@1234");
-  if (state.institutions.length === 0) {
-    state.institutions.push({
-      id: instId,
-      code: "TEQVERSE-01",
-      name: "TEQVERSE International Academy",
-      affiliation_no: "1130492/2026",
-      board: "CBSE",
-      academic_year: "2025-2026",
-      email: "admin@teqverse.in",
-      phone: "+91 98765 43210",
-      address: "100 Innovation Campus, Tech Boulevard",
-      city: "Hyderabad",
-      state: "Telangana",
-      country: "India",
-      logo_url: "/logo.png",
-      primary_color: "#0ea5e9",
-      created_at: (/* @__PURE__ */ new Date()).toISOString()
-    });
-    state.users.push({
-      id: "usr-root-admin",
-      institution_id: instId,
-      username: "admin",
-      email: "admin@teqverse.in",
-      password_hash: hash,
-      password_salt: salt,
-      full_name: "Principal Dr. Rajesh Sharma",
-      role: "Super Admin",
-      phone: "+91 98765 43210",
-      designation: "Managing Director & Head of Institution",
-      status: "Active",
-      is_locked: false,
-      failed_attempts: 0,
-      created_at: (/* @__PURE__ */ new Date()).toISOString()
-    });
-    db.saveLocalState();
+var defaultSeedPromise = null;
+async function ensureDefaultInstitutionAndAdmin(force = false) {
+  if (defaultSeedPromise && !force) {
+    return defaultSeedPromise;
   }
-  if (db.engine === "PostgreSQL") {
-    try {
-      await db.query(`
-        INSERT INTO institutions (id, code, name, affiliation_no, board, academic_year, email, phone, address, city, state, country, logo_url, primary_color)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-        ON CONFLICT (id) DO NOTHING
-      `, [instId, "TEQVERSE-01", "TEQVERSE International Academy", "1130492/2026", "CBSE", "2025-2026", "admin@teqverse.in", "+91 98765 43210", "100 Innovation Campus, Tech Boulevard", "Hyderabad", "Telangana", "India", "/logo.png", "#0ea5e9"]);
-      await db.query(`
-        INSERT INTO users (id, institution_id, username, email, password_hash, password_salt, full_name, role, phone, designation, status, is_locked, failed_attempts)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-        ON CONFLICT (id) DO NOTHING
-      `, ["usr-root-admin", instId, "admin", "admin@teqverse.in", hash, salt, "Principal Dr. Rajesh Sharma", "Super Admin", "+91 98765 43210", "Managing Director & Head of Institution", "Active", false, 0]);
-      await db.query(`
-        INSERT INTO identity_policies (institution_id, student_prefix, teacher_prefix, staff_prefix, parent_prefix, username_format, sequence_padding, auto_provision_students, auto_provision_teachers, auto_provision_staff, auto_provision_parents, require_activation, activation_token_expiry_hours, password_min_length)
-        VALUES ($1, 'STU', 'TCH', 'STF', 'PAR', '{PREFIX}-{YEAR}-{SEQUENCE}', 4, TRUE, TRUE, TRUE, FALSE, TRUE, 48, 8)
-        ON CONFLICT (institution_id) DO NOTHING
-      `, [instId]);
-    } catch (pgSeedErr) {
-      console.warn("[DB Seed Warning]:", pgSeedErr.message);
+  defaultSeedPromise = (async () => {
+    const state = db.getLocalState();
+    const instId = "inst-teqverse-main";
+    const { salt, hash } = hashPassword("Admin@1234");
+    if (state.institutions.length === 0) {
+      state.institutions.push({
+        id: instId,
+        code: "TEQVERSE-01",
+        name: "TEQVERSE International Academy",
+        affiliation_no: "1130492/2026",
+        board: "CBSE",
+        academic_year: "2025-2026",
+        email: "admin@teqverse.in",
+        phone: "+91 98765 43210",
+        address: "100 Innovation Campus, Tech Boulevard",
+        city: "Hyderabad",
+        state: "Telangana",
+        country: "India",
+        logo_url: "/logo.png",
+        primary_color: "#0ea5e9",
+        created_at: (/* @__PURE__ */ new Date()).toISOString()
+      });
+      state.users.push({
+        id: "usr-root-admin",
+        institution_id: instId,
+        username: "admin",
+        email: "admin@teqverse.in",
+        password_hash: hash,
+        password_salt: salt,
+        full_name: "Principal Dr. Rajesh Sharma",
+        role: "Super Admin",
+        phone: "+91 98765 43210",
+        designation: "Managing Director & Head of Institution",
+        status: "Active",
+        is_locked: false,
+        failed_attempts: 0,
+        created_at: (/* @__PURE__ */ new Date()).toISOString()
+      });
+      db.saveLocalState();
     }
-  }
+    if (db.engine === "PostgreSQL") {
+      try {
+        await runMigrations(force);
+        await db.query(`
+          INSERT INTO institutions (id, code, name, affiliation_no, board, academic_year, email, phone, address, city, state, country, logo_url, primary_color)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+          ON CONFLICT (id) DO NOTHING
+        `, [instId, "TEQVERSE-01", "TEQVERSE International Academy", "1130492/2026", "CBSE", "2025-2026", "admin@teqverse.in", "+91 98765 43210", "100 Innovation Campus, Tech Boulevard", "Hyderabad", "Telangana", "India", "/logo.png", "#0ea5e9"]);
+        await db.query(`
+          INSERT INTO users (id, institution_id, username, email, password_hash, password_salt, full_name, role, phone, designation, status, is_locked, failed_attempts)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+          ON CONFLICT (id) DO NOTHING
+        `, ["usr-root-admin", instId, "admin", "admin@teqverse.in", hash, salt, "Principal Dr. Rajesh Sharma", "Super Admin", "+91 98765 43210", "Managing Director & Head of Institution", "Active", false, 0]);
+        await db.query(`
+          INSERT INTO identity_policies (institution_id, student_prefix, teacher_prefix, staff_prefix, parent_prefix, username_format, sequence_padding, auto_provision_students, auto_provision_teachers, auto_provision_staff, auto_provision_parents, require_activation, activation_token_expiry_hours, password_min_length)
+          VALUES ($1, 'STU', 'TCH', 'STF', 'PAR', '{PREFIX}-{YEAR}-{SEQUENCE}', 4, TRUE, TRUE, TRUE, FALSE, TRUE, 48, 8)
+          ON CONFLICT (institution_id) DO NOTHING
+        `, [instId]);
+      } catch (pgSeedErr) {
+        defaultSeedPromise = null;
+        console.warn("[DB Seed Warning]:", pgSeedErr.message);
+      }
+    }
+  })();
+  return defaultSeedPromise;
 }
 ensureDefaultInstitutionAndAdmin().catch(console.error);
 router.post("/login", loginLimiter, async (req, res) => {
@@ -33563,7 +34090,8 @@ router.post("/login", loginLimiter, async (req, res) => {
     let targetInstitution = null;
     if (db.engine === "PostgreSQL") {
       try {
-        const rows = await db.query(
+        await ensureDefaultInstitutionAndAdmin(false);
+        let rows = await db.query(
           `SELECT u.*, i.name as institution_name, i.code as institution_code, i.academic_year
            FROM users u
            JOIN institutions i ON u.institution_id = i.id
@@ -33571,6 +34099,17 @@ router.post("/login", loginLimiter, async (req, res) => {
            LIMIT 1`,
           [username.trim()]
         );
+        if (rows.length === 0 && (username.trim().toLowerCase() === "admin" || username.trim().toLowerCase() === "admin@teqverse.in")) {
+          await ensureDefaultInstitutionAndAdmin(true);
+          rows = await db.query(
+            `SELECT u.*, i.name as institution_name, i.code as institution_code, i.academic_year
+             FROM users u
+             JOIN institutions i ON u.institution_id = i.id
+             WHERE (LOWER(u.username) = LOWER($1) OR LOWER(u.email) = LOWER($1))
+             LIMIT 1`,
+            [username.trim()]
+          );
+        }
         if (rows.length > 0) {
           targetUser = rows[0];
           targetInstitution = {
@@ -33655,7 +34194,7 @@ router.post("/login", loginLimiter, async (req, res) => {
               targetUser.full_name,
               targetUser.role,
               JSON.stringify({ reason: "Incorrect password", failedAttempts: targetUser.failed_attempts }),
-              req.ip || "127.0.0.1"
+              getClientIp(req)
             ]
           );
         } catch (pgLockErr) {
@@ -33678,7 +34217,7 @@ router.post("/login", loginLimiter, async (req, res) => {
         actor_name: targetUser.full_name,
         actor_role: targetUser.role,
         details: { reason: "Incorrect password", failedAttempts: targetUser.failed_attempts },
-        ip_address: req.ip || "127.0.0.1",
+        ip_address: getClientIp(req),
         timestamp: (/* @__PURE__ */ new Date()).toISOString()
       });
       db.saveLocalState();
@@ -33720,7 +34259,7 @@ router.post("/login", loginLimiter, async (req, res) => {
       institution_id: targetUser.institution_id,
       token_hash: crypto2.createHash("sha256").update(token).digest("hex"),
       device_info: req.headers["user-agent"] || "Client Workstation",
-      ip_address: req.ip || "127.0.0.1",
+      ip_address: getClientIp(req),
       is_revoked: false,
       expires_at: expiresAt.toISOString(),
       created_at: (/* @__PURE__ */ new Date()).toISOString()
@@ -33736,7 +34275,7 @@ router.post("/login", loginLimiter, async (req, res) => {
       actor_name: targetUser.full_name,
       actor_role: targetUser.role,
       details: { platform: req.headers["user-agent"] || "Web/Desktop/Android" },
-      ip_address: req.ip || "127.0.0.1",
+      ip_address: getClientIp(req),
       timestamp: (/* @__PURE__ */ new Date()).toISOString()
     });
     db.saveLocalState();
@@ -33756,7 +34295,7 @@ router.post("/login", loginLimiter, async (req, res) => {
           targetUser.institution_id,
           crypto2.createHash("sha256").update(token).digest("hex"),
           req.headers["user-agent"] || "Client Workstation",
-          req.ip || "127.0.0.1",
+          getClientIp(req),
           false,
           expiresAt.toISOString()
         ]);
@@ -33847,7 +34386,7 @@ router.post("/activate", async (req, res) => {
       actor_name: user.full_name,
       actor_role: user.role,
       details: { activationMethod: "One-Time Cryptographic Token" },
-      ip_address: req.ip || "127.0.0.1",
+      ip_address: getClientIp(req),
       timestamp: (/* @__PURE__ */ new Date()).toISOString()
     });
     db.saveLocalState();
@@ -33865,7 +34404,7 @@ router.post("/activate", async (req, res) => {
       institution_id: user.institution_id,
       token_hash: crypto2.createHash("sha256").update(sessionToken).digest("hex"),
       device_info: req.headers["user-agent"] || "Client Workstation",
-      ip_address: req.ip || "127.0.0.1",
+      ip_address: getClientIp(req),
       is_revoked: false,
       expires_at: expiresAt.toISOString(),
       created_at: (/* @__PURE__ */ new Date()).toISOString()
@@ -33923,7 +34462,7 @@ router.post("/reset-password/request", async (req, res) => {
       actor_name: user.full_name,
       actor_role: user.role,
       details: { expiresAt: resetExpiresAt },
-      ip_address: req.ip || "127.0.0.1",
+      ip_address: getClientIp(req),
       timestamp: (/* @__PURE__ */ new Date()).toISOString()
     });
     db.saveLocalState();
@@ -33982,7 +34521,7 @@ router.post("/reset-password/confirm", async (req, res) => {
       actor_name: user.full_name,
       actor_role: user.role,
       details: { sessionsRevoked: true },
-      ip_address: req.ip || "127.0.0.1",
+      ip_address: getClientIp(req),
       timestamp: (/* @__PURE__ */ new Date()).toISOString()
     });
     db.saveLocalState();
@@ -34909,7 +35448,7 @@ router3.post(
             actor.fullName,
             actor.role,
             JSON.stringify({ message: `Provisioned ${role} account '${username}' for ${fullName}` }),
-            req.ip || "127.0.0.1"
+            getClientIp(req)
           ]
         );
       } catch (err) {
@@ -35485,7 +36024,7 @@ router4.post("/students", authenticateToken, requirePermission("students", "crea
           user.fullName,
           user.role,
           JSON.stringify({ autoProvisionedFromAdmission: true, studentId: id, admissionNo }),
-          req.ip || "127.0.0.1"
+          getClientIp(req)
         ]);
       } catch (userErr) {
         console.error("[ERP Routes] PostgreSQL user auto-provision error:", userErr.message);
@@ -35510,7 +36049,7 @@ router4.post("/students", authenticateToken, requirePermission("students", "crea
       actor_name: user.fullName,
       actor_role: user.role,
       details: { autoProvisionedFromAdmission: true, studentId: id, admissionNo },
-      ip_address: req.ip || "127.0.0.1",
+      ip_address: getClientIp(req),
       timestamp: (/* @__PURE__ */ new Date()).toISOString()
     });
   }
@@ -37402,27 +37941,6 @@ router7.post("/retry/:id", authenticateToken, async (req, res) => {
 });
 var whatsappRoutes_default = router7;
 
-// server/db/migrate.ts
-import fs3 from "fs";
-import path3 from "path";
-async function runMigrations(force = false) {
-  if (db.engine !== "PostgreSQL") {
-    return;
-  }
-  try {
-    const migrationPath = path3.join(process.cwd(), "server", "db", "migrations", "005_centralized_identity.sql");
-    if (fs3.existsSync(migrationPath)) {
-      const sql = fs3.readFileSync(migrationPath, "utf-8");
-      await db.query(sql);
-      if (force) {
-        console.log("[Migrations] Executed 005_centralized_identity.sql on PostgreSQL");
-      }
-    }
-  } catch (err) {
-    console.warn("[Migrations] Non-fatal migration warning:", err.message);
-  }
-}
-
 // server/serverApp.ts
 import_dotenv2.default.config();
 var app = (0, import_express8.default)();
@@ -37516,12 +38034,10 @@ app.use("/api/whatsapp", whatsappRoutes_default);
 app.use("/api/v1", erpRoutes_default);
 app.use("/api/downloads", downloadRoutes_default);
 async function startServer() {
-  try {
-    if (db.engine === "PostgreSQL") {
-      await runMigrations(false);
-    }
-  } catch (err) {
-    console.warn("[Startup Migration Warning]:", err.message);
+  if (db.engine === "PostgreSQL") {
+    runMigrations(false).catch((err) => {
+      console.warn("[Startup Migration Warning]:", err.message);
+    });
   }
   if (!isProduction) {
     const vitePkg = "vite";
@@ -37541,8 +38057,8 @@ async function startServer() {
         return next();
       }
       try {
-        const indexPath = path4.resolve(process.cwd(), "index.html");
-        let template = fs4.readFileSync(indexPath, "utf-8");
+        const indexPath = path3.resolve(process.cwd(), "index.html");
+        let template = fs3.readFileSync(indexPath, "utf-8");
         template = await vite.transformIndexHtml(url, template);
         res.status(200).set({ "Content-Type": "text/html" }).end(template);
       } catch (e) {
@@ -37552,11 +38068,11 @@ async function startServer() {
     });
     console.log(`[Server] Vite middleware mounted (HMR: ${hmrEnabled ? "Enabled" : "Disabled for cloud proxy compatibility"})`);
   } else {
-    const distPath = path4.join(process.cwd(), "dist");
-    if (fs4.existsSync(distPath)) {
+    const distPath = path3.join(process.cwd(), "dist");
+    if (fs3.existsSync(distPath)) {
       app.use(import_express8.default.static(distPath));
       app.get("*", (req, res) => {
-        res.sendFile(path4.join(distPath, "index.html"));
+        res.sendFile(path3.join(distPath, "index.html"));
       });
       console.log("[Server] Serving production static assets from /dist");
     } else {
@@ -37606,15 +38122,22 @@ var serverApp_default = app;
 // server/serverlessHandler.ts
 process.env.IS_SERVERLESS = "true";
 process.env.VERCEL = "1";
-var migrationPromise = null;
+var bootstrapPromise = null;
 async function handler(req, res) {
-  if (process.env.RUN_MIGRATIONS_ON_STARTUP === "true" && db.engine === "PostgreSQL" && !migrationPromise) {
-    migrationPromise = runMigrations(false).catch((err) => {
-      console.warn("[Vercel Serverless Migration Warning]:", err.message);
+  if (db.engine === "PostgreSQL" && !bootstrapPromise) {
+    bootstrapPromise = ensureDefaultInstitutionAndAdmin(false).catch((err) => {
+      bootstrapPromise = null;
+      console.warn("[Vercel Serverless Bootstrap Warning]:", err.message);
     });
   }
-  if (migrationPromise) {
-    await migrationPromise;
+  if (bootstrapPromise) {
+    await bootstrapPromise;
+  }
+  const vercelMatchedPath = req.headers?.["x-matched-path"] || req.headers?.["x-vercel-matched-path"];
+  if (vercelMatchedPath && (req.url === "/api" || req.url === "/api/")) {
+    const queryIndex = req.url.indexOf("?");
+    const queryString = queryIndex !== -1 ? req.url.slice(queryIndex) : "";
+    req.url = `${vercelMatchedPath}${queryString}`;
   }
   if (req.url && !req.url.startsWith("/api/") && req.url !== "/api") {
     req.url = `/api${req.url.startsWith("/") ? "" : "/"}${req.url}`;

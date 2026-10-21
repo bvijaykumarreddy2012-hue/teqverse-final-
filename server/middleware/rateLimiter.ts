@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { getClientIp } from '../utils/clientIp';
 
 interface RateLimitRecord {
   count: number;
@@ -11,11 +12,7 @@ export function rateLimiter(options: { windowMs: number; maxHits: number; messag
   const { windowMs, maxHits, message = 'Too many requests, please try again later.' } = options;
 
   return (req: Request, res: Response, next: NextFunction): void => {
-    const forwarded = req.headers['x-forwarded-for'];
-    const clientIp = (Array.isArray(forwarded) ? forwarded[0] : (forwarded as string)?.split(',')[0]?.trim()) ||
-                     req.socket?.remoteAddress ||
-                     (req as any).ip ||
-                     'unknown-client';
+    const clientIp = getClientIp(req);
     const key = `${req.path}:${clientIp}`;
     const now = Date.now();
 

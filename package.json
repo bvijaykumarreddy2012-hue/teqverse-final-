@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "tsx server.ts",
     "start": "node server.ts",
-    "build:api": "esbuild server/serverlessHandler.ts --bundle --platform=node --format=esm --banner:js=\"import { createRequire } from 'module'; const require = createRequire(import.meta.url);\" --outfile=api/index.js --external:pg-native && node scripts/verify-api-bundle.cjs && node scripts/smoke-test-api-bundle.cjs",
+    "build:api": "esbuild server/serverlessHandler.ts --bundle --platform=node --format=esm --banner:js=\"import { createRequire } from 'module'; const require = createRequire(import.meta.url); process.env.IS_SERVERLESS = 'true';\" --outfile=api/index.js --external:pg-native && node scripts/verify-api-bundle.cjs && node scripts/smoke-test-api-bundle.cjs",
     "build": "vite build && node scripts/verify-dist.cjs && npm run build:api",
     "vercel-build": "npm run build",
     "preview": "vite preview",

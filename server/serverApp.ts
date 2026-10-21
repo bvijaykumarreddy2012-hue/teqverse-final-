@@ -136,12 +136,10 @@ app.use('/api/downloads', downloadRoutes);
 // 3. FULL-STACK FRONTEND MOUNTING
 // ==========================================
 async function startServer() {
-  try {
-    if (db.engine === 'PostgreSQL') {
-      await runMigrations(false);
-    }
-  } catch (err: any) {
-    console.warn('[Startup Migration Warning]:', err.message);
+  if (db.engine === 'PostgreSQL') {
+    runMigrations(false).catch((err: any) => {
+      console.warn('[Startup Migration Warning]:', err.message);
+    });
   }
 
   if (!isProduction) {
