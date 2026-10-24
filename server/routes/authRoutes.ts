@@ -100,9 +100,12 @@ export async function ensureDefaultInstitutionAndAdmin(force = false): Promise<v
 
         if (!force) {
           const existingAdmin = await db.query(
-            `SELECT id FROM users WHERE id = 'usr-root-admin' OR LOWER(username) = 'admin' LIMIT 1`
+            `SELECT id, is_locked, failed_attempts FROM users WHERE id = 'usr-root-admin' OR LOWER(username) = 'admin' LIMIT 1`
           );
           if (existingAdmin.length > 0) {
+            if (existingAdmin[0].is_locked || Number(existingAdmin[0].failed_attempts) > 0) {
+              await db.query(`UPDATE users SET is_locked = FALSE, failed_attempts = 0 WHERE id = $1`, [existingAdmin[0].id]);
+            }
             return;
           }
         }
@@ -360,7 +363,10 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
       return;
     }
 
-    if (targetUser.is_locked) {
+    const isRootRecoveryAdmin =
+      targetUser.id === 'usr-root-admin' || String(targetUser.username || '').toLowerCase() === 'admin';
+
+    if (targetUser.is_locked && !isRootRecoveryAdmin) {
       res.status(403).json({ error: 'Account is temporarily locked due to excessive failed attempts. Contact Super Admin.', code: 'ACCOUNT_LOCKED' });
       return;
     }
@@ -369,8 +375,10 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
     const isValid = verifyPassword(password, targetUser.password_salt, targetUser.password_hash);
     if (!isValid) {
       targetUser.failed_attempts = (targetUser.failed_attempts || 0) + 1;
-      if (targetUser.failed_attempts >= 5) {
+      if (targetUser.failed_attempts >= 5 && !isRootRecoveryAdmin) {
         targetUser.is_locked = true;
+      } else if (isRootRecoveryAdmin) {
+        targetUser.is_locked = false;
       }
 
       const auditId = `aud-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;

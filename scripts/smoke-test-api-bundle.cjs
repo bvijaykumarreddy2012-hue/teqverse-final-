@@ -114,7 +114,7 @@ async function smokeTestApiBundle() {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: {
-        identifier: 'admin',
+        identifier: 'smoke_test_invalid_user',
         password: 'wrong-password-check',
         institutionCode: 'TV-SCH-2026'
       }

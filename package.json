@@ -24,7 +24,8 @@
     "test:pilot": "tsx tests/test-phase9-school-pilot-simulation.ts",
     "clean": "rm -rf dist server.js",
     "test": "tsc --noEmit",
-    "test:integrity": "tsx tests/test-security-rbac-tenant-isolation.ts && tsx tests/test-null-safety-regression.ts && tsx tests/test-students-directory-regression.ts",
+    "test:stability": "tsx tests/test-stability-regression-gate.ts",
+    "test:integrity": "tsx tests/test-stability-regression-gate.ts && tsx tests/test-security-rbac-tenant-isolation.ts && tsx tests/test-null-safety-regression.ts && tsx tests/test-students-directory-regression.ts",
     "lint": "tsc --noEmit"
   },
   "dependencies": {
