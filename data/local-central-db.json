@@ -1489,6 +1489,17 @@
       "is_revoked": false,
       "expires_at": "2026-10-25T08:37:47.080Z",
       "created_at": "2026-10-24T08:37:47.080Z"
+    },
+    {
+      "id": "9e8c84e1-e82a-4f7b-85d8-17ddda36d9ef",
+      "user_id": "usr-root-admin",
+      "institution_id": "inst-teqverse-main",
+      "token_hash": "e80dfb86837788a97f1730d81bea7b0b06c1602d77432957bf8bf7084e5f3597",
+      "device_info": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+      "ip_address": "117.231.192.135",
+      "is_revoked": false,
+      "expires_at": "2026-10-25T10:42:11.486Z",
+      "created_at": "2026-10-24T10:42:11.487Z"
     }
   ],
   "roles": [],
@@ -2253,6 +2264,36 @@
       "id": "std-test-del-1792834611712",
       "institution_id": "inst-teqverse-main",
       "admission_no": "TV-TEST-1792834611712",
+      "first_name": "DeletionTest",
+      "last_name": "Scholar",
+      "gender": "Male",
+      "dob": "2012-05-15",
+      "parent_phone": "+91 98401 11223",
+      "class_grade": "Grade 10",
+      "section": "A",
+      "status": "Active",
+      "is_deleted": false,
+      "version": 1
+    },
+    {
+      "id": "std-test-del-1792838627935",
+      "institution_id": "inst-001",
+      "admission_no": "TV-TEST-1792838627935",
+      "first_name": "DeletionTest",
+      "last_name": "Scholar",
+      "gender": "Male",
+      "dob": "2012-05-15",
+      "parent_phone": "+91 98401 11223",
+      "class_grade": "Grade 10",
+      "section": "A",
+      "status": "Active",
+      "is_deleted": false,
+      "version": 1
+    },
+    {
+      "id": "std-test-del-1792838641657",
+      "institution_id": "inst-001",
+      "admission_no": "TV-TEST-1792838641657",
       "first_name": "DeletionTest",
       "last_name": "Scholar",
       "gender": "Male",
@@ -4183,6 +4224,28 @@
       "entity_type": "student",
       "record_id": "std-conflict-rec-1",
       "operation_id": "op-conf-1792834617502",
+      "local_version": "{\"firstName\":\"LocalVersion\"}",
+      "server_version": "{\"firstName\":\"ServerVersion\"}",
+      "conflict_reason": "VERSION_MISMATCH_DETECTED",
+      "resolution_status": "PENDING"
+    },
+    {
+      "id": "conf-test-1792838633788",
+      "institution_id": "inst-001",
+      "entity_type": "student",
+      "record_id": "std-conflict-rec-1",
+      "operation_id": "op-conf-1792838633788",
+      "local_version": "{\"firstName\":\"LocalVersion\"}",
+      "server_version": "{\"firstName\":\"ServerVersion\"}",
+      "conflict_reason": "VERSION_MISMATCH_DETECTED",
+      "resolution_status": "PENDING"
+    },
+    {
+      "id": "conf-test-1792838647460",
+      "institution_id": "inst-001",
+      "entity_type": "student",
+      "record_id": "std-conflict-rec-1",
+      "operation_id": "op-conf-1792838647460",
       "local_version": "{\"firstName\":\"LocalVersion\"}",
       "server_version": "{\"firstName\":\"ServerVersion\"}",
       "conflict_reason": "VERSION_MISMATCH_DETECTED",
@@ -6610,6 +6673,21 @@
       },
       "ip_address": "127.0.0.1",
       "timestamp": "2026-10-24T08:37:47.080Z"
+    },
+    {
+      "id": "aud-1792838531487-23422f",
+      "institution_id": "inst-teqverse-main",
+      "user_id": "usr-root-admin",
+      "username": "admin",
+      "event_type": "LOGIN_SUCCESS",
+      "actor_id": "usr-root-admin",
+      "actor_name": "Principal Dr. Rajesh Sharma",
+      "actor_role": "Super Admin",
+      "details": {
+        "platform": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+      },
+      "ip_address": "117.231.192.135",
+      "timestamp": "2026-10-24T10:42:11.487Z"
     }
   ],
   "documents": [

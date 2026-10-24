@@ -11,7 +11,6 @@ async function runDocumentStorageTests() {
   let failed = 0;
 
   try {
-    await runMigrations(true);
     const testInstId = 'inst-001';
     const testUserId = 'usr-admin-01';
 

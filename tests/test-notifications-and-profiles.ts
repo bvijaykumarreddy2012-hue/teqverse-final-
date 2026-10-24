@@ -10,7 +10,10 @@ async function runNotificationProfileTests() {
   let failed = 0;
 
   try {
-    await runMigrations(true);
+    const health = await db.checkHealth();
+    if (health.status === 'offline') {
+      throw new Error(`Database connection offline: ${health.error}`);
+    }
 
     // 1. Verify in_app_notifications schema columns
     if (db.engine === 'PostgreSQL') {
@@ -95,7 +98,11 @@ async function runNotificationProfileTests() {
   console.log(`  RESULTS: ${passed} PASSED | ${failed} FAILED`);
   console.log('================================================================');
 
-  if (failed > 0) process.exit(1);
+  if (failed > 0) {
+    process.exit(1);
+  } else {
+    process.exit(0);
+  }
 }
 
 runNotificationProfileTests().catch(err => {

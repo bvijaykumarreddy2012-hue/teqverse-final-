@@ -60,7 +60,11 @@ async function runTests() {
   console.log(`  RESULTS: ${passed} PASSED | ${failed} FAILED`);
   console.log('================================================================');
 
-  if (failed > 0) process.exit(1);
+  if (failed > 0) {
+    process.exit(1);
+  } else {
+    process.exit(0);
+  }
 }
 
 runTests().catch(err => {

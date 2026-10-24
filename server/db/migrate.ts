@@ -1011,6 +1011,8 @@ const COLUMN_PATCH_STATEMENTS = [
   "ALTER TABLE meeting_participants ADD COLUMN IF NOT EXISTS attendance_status VARCHAR(64) DEFAULT 'PRESENT'",
   "ALTER TABLE meeting_participants ADD COLUMN IF NOT EXISTS created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP",
   "ALTER TABLE in_app_notifications ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(128)",
+  "ALTER TABLE sync_conflicts ADD COLUMN IF NOT EXISTS resolution_strategy VARCHAR(64)",
+  "ALTER TABLE sync_conflicts ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMP WITH TIME ZONE",
   "CREATE UNIQUE INDEX IF NOT EXISTS uk_meeting_user ON meeting_participants (meeting_id, user_id)",
   ...NEW_TABLE_DDLS
 ];
