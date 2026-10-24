@@ -110,17 +110,23 @@ export const SyncStatusWidget: React.FC<SyncStatusWidgetProps> = ({ onOpenConfli
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-2 text-center">
+      <div className="grid grid-cols-4 gap-2 text-center">
         <div className="p-2 rounded-lg bg-slate-950 border border-slate-800">
-          <div className="text-[10px] text-slate-400 font-semibold">Pending Outbox</div>
+          <div className="text-[10px] text-slate-400 font-semibold">Pending</div>
           <div className="text-sm font-black text-amber-400 font-mono mt-0.5">{status.pendingCount}</div>
         </div>
         <div className="p-2 rounded-lg bg-slate-950 border border-slate-800">
-          <div className="text-[10px] text-slate-400 font-semibold">Synced Records</div>
+          <div className="text-[10px] text-slate-400 font-semibold">Synced</div>
           <div className="text-sm font-black text-emerald-400 font-mono mt-0.5">{status.syncedCount}</div>
         </div>
         <div className="p-2 rounded-lg bg-slate-950 border border-slate-800">
-          <div className="text-[10px] text-slate-400 font-semibold">Quarantined</div>
+          <div className="text-[10px] text-slate-400 font-semibold">Failed</div>
+          <div className={`text-sm font-black font-mono mt-0.5 ${status.failedCount > 0 ? 'text-rose-400' : 'text-slate-400'}`}>
+            {status.failedCount}
+          </div>
+        </div>
+        <div className="p-2 rounded-lg bg-slate-950 border border-slate-800">
+          <div className="text-[10px] text-slate-400 font-semibold">Conflicts</div>
           <div className={`text-sm font-black font-mono mt-0.5 ${status.conflictCount > 0 ? 'text-rose-400' : 'text-slate-400'}`}>
             {status.conflictCount}
           </div>
@@ -129,7 +135,7 @@ export const SyncStatusWidget: React.FC<SyncStatusWidgetProps> = ({ onOpenConfli
 
       <div className="flex items-center justify-between pt-1 border-t border-slate-800/80">
         <span className="text-[10px] text-slate-400">
-          Last Sync: {status.lastSyncTimestamp ? new Date(status.lastSyncTimestamp).toLocaleTimeString() : 'Pending'}
+          Last Verified Sync: {status.lastSyncTimestamp ? new Date(status.lastSyncTimestamp).toLocaleTimeString() : 'No verified sync yet'}
         </span>
         <button
           onClick={handleManualSync}

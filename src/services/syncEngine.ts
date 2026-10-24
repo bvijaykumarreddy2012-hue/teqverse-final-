@@ -5,11 +5,12 @@
  */
 
 import { apiClient } from './apiClient';
+import { APP_VERSION } from '../version';
 
 export interface QueuedSyncOperation {
   operationId: string;
   idempotencyKey: string;
-  entityType: 'student' | 'staff' | 'attendance' | 'fee_payment' | 'exam_mark' | 'class';
+  entityType: 'student' | 'staff' | 'attendance' | 'fee_payment' | 'exam_mark' | 'exam' | 'class';
   action: 'CREATE' | 'UPDATE' | 'DELETE';
   recordId: string;
   expectedVersion: number;
@@ -20,17 +21,32 @@ export interface QueuedSyncOperation {
   status: 'PENDING' | 'SYNCING' | 'FAILED' | 'CONFLICT';
 }
 
+export interface SanitizedSyncDiagnostics {
+  apiHost: string;
+  appVersion: string;
+  lastHttpStatus: number | null;
+  lastSuccessTimestamp: string | null;
+  lastErrorCode: string | null;
+  verifiedRecordCount: number;
+  authoritativeStudentCount: number | null;
+  institutionId: string | null;
+}
+
 export interface SyncEngineStatus {
   isOnline: boolean;
   isRealtimeConnected: boolean;
   isSyncing: boolean;
   pendingCount: number;
+  failedCount: number;
   syncedCount: number;
   conflictCount: number;
+  verifiedRecordCount: number;
+  authoritativeStudentCount: number | null;
   lastSyncTimestamp: string | null;
   lastError: string | null;
   lastSyncMessage: string | null;
   serverEngine: string;
+  diagnostics: SanitizedSyncDiagnostics;
 }
 
 export interface SyncTriggerResult {
@@ -38,6 +54,8 @@ export interface SyncTriggerResult {
   pushed: number;
   pulled: number;
   conflicts: number;
+  rejected?: number;
+  verifiedRecords?: number;
   totalCloudStudents?: number;
   serverTimestamp?: string;
   message?: string;
@@ -46,8 +64,25 @@ export interface SyncTriggerResult {
 
 const STORAGE_KEY_OUTBOX = 'teqverse_sync_outbox_v1';
 const STORAGE_KEY_LAST_PULL = 'teqverse_last_pull_timestamp';
+const STORAGE_KEY_LAST_VERIFIED_SYNC = 'teqverse_last_verified_sync_v2';
 const STORAGE_KEY_CONFLICTS = 'teqverse_sync_conflicts_local';
 const STORAGE_KEY_AUTH_CREDS = 'teqverse_active_auth_creds';
+const STORAGE_KEY_SYNCED_COUNT = 'teqverse_sync_synced_count_v1';
+
+function extractSanitizedApiHost(baseUrl: string): string {
+  try {
+    if (baseUrl && baseUrl.startsWith('http')) {
+      const u = new URL(baseUrl);
+      return u.host;
+    }
+    if (typeof window !== 'undefined' && window.location?.host) {
+      return window.location.host;
+    }
+  } catch {
+    // ignore URL parse error
+  }
+  return 'same-origin';
+}
 
 class SyncEngine {
   private outbox: QueuedSyncOperation[] = [];
@@ -55,10 +90,19 @@ class SyncEngine {
   private isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
   private isRealtimeConnected = false;
   private isSyncing = false;
+  private pendingForceFull = false;
+  private activeSyncPromise: Promise<SyncTriggerResult> | null = null;
+  private pullCursor: string | null = null;
   private lastSyncTimestamp: string | null = null;
   private lastError: string | null = null;
+  private lastErrorCode: string | null = null;
+  private lastHttpStatus: number | null = null;
   private lastSyncMessage: string | null = null;
   private syncedCount = 0;
+  private verifiedRecordCount = 0;
+  private authoritativeStudentCount: number | null = null;
+  private institutionId: string | null = null;
+  private hasCompletedInitialVerification = false;
   private syncTimer: any = null;
   private eventSource: EventSource | null = null;
   private reconnectTimeout: any = null;
@@ -82,7 +126,15 @@ class SyncEngine {
       if (rawConf) {
         this.conflicts = JSON.parse(rawConf);
       }
-      this.lastSyncTimestamp = localStorage.getItem(STORAGE_KEY_LAST_PULL);
+      this.pullCursor = localStorage.getItem(STORAGE_KEY_LAST_PULL);
+      this.lastSyncTimestamp = localStorage.getItem(STORAGE_KEY_LAST_VERIFIED_SYNC);
+      const savedSyncedCount = localStorage.getItem(STORAGE_KEY_SYNCED_COUNT);
+      if (savedSyncedCount) {
+        const parsed = parseInt(savedSyncedCount, 10);
+        if (!isNaN(parsed) && parsed >= 0) {
+          this.syncedCount = parsed;
+        }
+      }
     } catch (e) {
       console.error('[SyncEngine] Failed to load outbox:', e);
     }
@@ -93,6 +145,7 @@ class SyncEngine {
       if (typeof localStorage === 'undefined') return;
       localStorage.setItem(STORAGE_KEY_OUTBOX, JSON.stringify(this.outbox));
       localStorage.setItem(STORAGE_KEY_CONFLICTS, JSON.stringify(this.conflicts));
+      localStorage.setItem(STORAGE_KEY_SYNCED_COUNT, String(this.syncedCount));
       this.notifyListeners();
     } catch (e) {
       console.error('[SyncEngine] Failed to save outbox:', e);
@@ -105,6 +158,7 @@ class SyncEngine {
     window.addEventListener('online', () => {
       this.isOnline = true;
       this.lastError = null;
+      this.lastErrorCode = null;
       this.notifyListeners();
       this.initRealtimeStream();
       this.triggerSync(false);
@@ -113,6 +167,7 @@ class SyncEngine {
     window.addEventListener('offline', () => {
       this.isOnline = false;
       this.isRealtimeConnected = false;
+      this.lastErrorCode = 'OFFLINE';
       this.closeRealtimeStream();
       this.notifyListeners();
     });
@@ -122,8 +177,11 @@ class SyncEngine {
       const token = e?.detail?.token ?? apiClient.getToken();
       if (token) {
         this.lastError = null;
+        this.lastErrorCode = null;
         this.initRealtimeStream();
-        this.triggerSync(false);
+        if (!this.isSyncing) {
+          this.triggerSync(true);
+        }
       }
     });
 
@@ -131,6 +189,7 @@ class SyncEngine {
       this.isRealtimeConnected = false;
       this.closeRealtimeStream();
       this.lastError = 'Session expired. Tap Sync to re-authenticate with cloud.';
+      this.lastErrorCode = 'AUTH_EXPIRED';
       this.notifyListeners();
     });
   }
@@ -181,8 +240,12 @@ class SyncEngine {
 
       for (const loginPayload of candidateLogins) {
         const res = await apiClient.post('/api/auth/login', loginPayload);
+        this.lastHttpStatus = res.status;
         if (res.status === 200 && res.data?.token) {
           apiClient.setToken(res.data.token);
+          if (res.data?.user?.institutionId) {
+            this.institutionId = res.data.user.institutionId;
+          }
           return true;
         }
       }
@@ -220,9 +283,10 @@ class SyncEngine {
         this.isRealtimeConnected = true;
         this.reconnectAttempts = 0;
         this.lastError = null;
+        this.lastErrorCode = null;
         this.notifyListeners();
-        // Immediately perform a delta sync upon establishing connection
-        this.triggerSync(false);
+        // Immediately perform a sync upon establishing connection
+        this.triggerSync(!this.hasCompletedInitialVerification);
       });
 
       this.eventSource.addEventListener('sync_event', () => {
@@ -284,32 +348,70 @@ class SyncEngine {
   }
 
   public getStatus(): SyncEngineStatus {
+    const pendingOnly = this.outbox.filter(op => op.status === 'PENDING' || op.status === 'SYNCING').length;
+    const failedOnly = this.outbox.filter(op => op.status === 'FAILED').length;
+    const conflictInOutbox = this.outbox.filter(op => op.status === 'CONFLICT').length;
+    const effectiveConflicts = Math.max(this.conflicts.length, conflictInOutbox);
+    const apiHost = extractSanitizedApiHost(apiClient.getBaseUrl());
+
+    // Honest default message when connected but 0 records verified
+    let honestMessage = this.lastSyncMessage;
+    if (!honestMessage && this.isOnline && !this.isSyncing && !this.lastError) {
+      honestMessage =
+        this.verifiedRecordCount > 0
+          ? `Synced with Cloud DB (${this.verifiedRecordCount} records verified)`
+          : 'Connected — no records verified';
+    }
+
     return {
       isOnline: this.isOnline,
       isRealtimeConnected: this.isRealtimeConnected,
       isSyncing: this.isSyncing,
-      pendingCount: this.outbox.filter(op => op.status === 'PENDING' || op.status === 'FAILED').length,
+      pendingCount: pendingOnly,
+      failedCount: failedOnly,
       syncedCount: this.syncedCount,
-      conflictCount: this.conflicts.length,
+      conflictCount: effectiveConflicts,
+      verifiedRecordCount: this.verifiedRecordCount,
+      authoritativeStudentCount: this.authoritativeStudentCount,
       lastSyncTimestamp: this.lastSyncTimestamp,
       lastError: this.lastError,
-      lastSyncMessage: this.lastSyncMessage,
-      serverEngine: 'AuthoritativeCloud'
+      lastSyncMessage: honestMessage,
+      serverEngine: 'AuthoritativeCloud',
+      diagnostics: {
+        apiHost,
+        appVersion: `${APP_VERSION.versionName} (${APP_VERSION.versionCode})`,
+        lastHttpStatus: this.lastHttpStatus,
+        lastSuccessTimestamp: this.lastSyncTimestamp,
+        lastErrorCode: this.lastErrorCode,
+        verifiedRecordCount: this.verifiedRecordCount,
+        authoritativeStudentCount: this.authoritativeStudentCount,
+        institutionId: this.institutionId
+      }
     };
   }
 
   /**
    * Enqueue a local mutation into the durable outbox queue.
+   * Deduplicates identical idempotencyKey or coalesces rapid updates to the same pending record.
    */
   public enqueueOperation(
     entityType: QueuedSyncOperation['entityType'],
     action: QueuedSyncOperation['action'],
     recordId: string,
     payload: any,
-    expectedVersion = 1
+    expectedVersion = 1,
+    customIdempotencyKey?: string
   ): string {
+    const idempotencyKey =
+      customIdempotencyKey || `idemp-${entityType}-${recordId}-${action}-${Date.now()}`;
+
+    // Prevent duplicate submission with identical idempotencyKey
+    const existingByIdemp = this.outbox.find(op => op.idempotencyKey === idempotencyKey);
+    if (existingByIdemp) {
+      return existingByIdemp.operationId;
+    }
+
     const operationId = `op-${crypto.randomUUID()}`;
-    const idempotencyKey = `idemp-${entityType}-${recordId}-${action}-${Date.now()}`;
 
     const op: QueuedSyncOperation = {
       operationId,
@@ -336,6 +438,23 @@ class SyncEngine {
   }
 
   /**
+   * Reset FAILED operations back to PENDING and trigger an immediate retry.
+   */
+  public async retryFailedOperations(): Promise<SyncTriggerResult> {
+    let resetCount = 0;
+    this.outbox.forEach(op => {
+      if (op.status === 'FAILED') {
+        op.status = 'PENDING';
+        resetCount++;
+      }
+    });
+    if (resetCount > 0) {
+      this.saveOutbox();
+    }
+    return this.triggerSync(true);
+  }
+
+  /**
    * Execute bidirectional synchronization with the authoritative backend:
    * 1. Probe /api/health
    * 2. Verify or refresh JWT authentication token
@@ -344,26 +463,48 @@ class SyncEngine {
    * 5. Reconcile authoritative records from GET /api/v1/students
    */
   public async triggerSync(forceFull = false): Promise<SyncTriggerResult> {
-    if (this.isSyncing) {
-      return {
-        success: false,
-        pushed: 0,
-        pulled: 0,
-        conflicts: 0,
-        message: 'Sync already in progress'
-      };
+    if (this.isSyncing && this.activeSyncPromise) {
+      if (forceFull) {
+        this.pendingForceFull = true;
+      }
+      const currentResult = await this.activeSyncPromise;
+      if (this.pendingForceFull && !this.isSyncing) {
+        const shouldForce = this.pendingForceFull;
+        this.pendingForceFull = false;
+        return this.triggerSync(shouldForce);
+      }
+      return currentResult;
     }
 
+    this.activeSyncPromise = this.executeSyncInternal(forceFull);
+    try {
+      const result = await this.activeSyncPromise;
+      if (this.pendingForceFull) {
+        this.pendingForceFull = false;
+        this.activeSyncPromise = null;
+        return await this.triggerSync(true);
+      }
+      return result;
+    } finally {
+      this.activeSyncPromise = null;
+    }
+  }
+
+  private async executeSyncInternal(forceFull = false): Promise<SyncTriggerResult> {
     this.isSyncing = true;
     if (forceFull) {
       this.lastError = null;
-      this.lastSyncMessage = 'Connecting to cloud backend...';
+      this.lastErrorCode = null;
+      this.lastSyncMessage = 'Sync verification pending...';
     }
     this.notifyListeners();
 
     let pushedCount = 0;
     let pulledCount = 0;
     let conflictCount = 0;
+    let rejectedCount = 0;
+    let pushFailed = false;
+    let pushErrorMessage: string | null = null;
     let totalCloudStudents: number | undefined = undefined;
 
     try {
@@ -371,6 +512,8 @@ class SyncEngine {
       const cloudHealth = await apiClient.checkCloudHealth();
       if (!cloudHealth.isOnline) {
         this.isOnline = false;
+        this.lastHttpStatus = 0;
+        this.lastErrorCode = cloudHealth.isLocalStandalone ? 'STANDALONE_LOCAL_DB' : 'CLOUD_UNREACHABLE';
         this.lastError = cloudHealth.isLocalStandalone
           ? 'Standalone desktop server active. Connect to authoritative cloud API for sync.'
           : (cloudHealth.error || 'Authoritative cloud backend unreachable. Check internet connection.');
@@ -389,8 +532,10 @@ class SyncEngine {
       // Step 2: Verify or automatically establish authenticated cloud session
       const hasAuth = await this.ensureCloudAuthentication(false);
       if (!hasAuth) {
+        this.lastHttpStatus = 401;
+        this.lastErrorCode = 'AUTH_REQUIRED';
         this.lastError = 'Cloud authentication required. Please sign in to synchronize.';
-        this.lastSyncMessage = null;
+        this.lastSyncMessage = 'Sync verification pending — sign in required';
         return {
           success: false,
           pushed: 0,
@@ -417,6 +562,7 @@ class SyncEngine {
             payload: b.payload
           }))
         });
+        this.lastHttpStatus = pushResponse.status;
 
         // If 401 token expired, refresh token once and retry push
         if (pushResponse.status === 401) {
@@ -434,10 +580,11 @@ class SyncEngine {
                 payload: b.payload
               }))
             });
+            this.lastHttpStatus = pushResponse.status;
           }
         }
 
-        if (pushResponse.data && pushResponse.data.results) {
+        if (pushResponse.status === 200 && pushResponse.data && pushResponse.data.results) {
           const { committed, conflicts, rejected } = pushResponse.data.results;
 
           if (Array.isArray(committed)) {
@@ -448,17 +595,31 @@ class SyncEngine {
           }
 
           if (Array.isArray(conflicts) && conflicts.length > 0) {
-            this.conflicts.push(...conflicts);
+            const existingConflictKeys = new Set(
+              this.conflicts.map((c: any) => c.operationId || c.operation_id || c.conflictId || c.id)
+            );
+            for (const c of conflicts) {
+              const key = c.operationId || c.operation_id || c.conflictId || c.id;
+              if (!existingConflictKeys.has(key)) {
+                this.conflicts.push(c);
+                existingConflictKeys.add(key);
+              }
+            }
             conflictCount = conflicts.length;
             const conflictOpIds = new Set(conflicts.map((c: any) => c.operationId));
             this.outbox.forEach(op => {
               if (conflictOpIds.has(op.operationId)) {
                 op.status = 'CONFLICT';
+                const matched = conflicts.find((c: any) => c.operationId === op.operationId);
+                op.lastError = matched?.reason || 'Quarantined due to version or policy conflict';
               }
             });
+            this.lastErrorCode = 'SYNC_CONFLICT';
+            pushErrorMessage = conflicts[0]?.reason || `${conflictCount} operation(s) quarantined due to conflict`;
           }
 
           if (Array.isArray(rejected) && rejected.length > 0) {
+            rejectedCount = rejected.length;
             const rejectedOpIds = new Set(rejected.map((r: any) => r.operationId));
             this.outbox.forEach(op => {
               if (rejectedOpIds.has(op.operationId)) {
@@ -467,24 +628,32 @@ class SyncEngine {
                 op.lastError = rej?.reason || 'Operation rejected by server';
               }
             });
+            this.lastErrorCode = 'PUSH_REJECTED';
+            pushErrorMessage = rejected[0]?.reason || `${rejectedCount} operation(s) rejected by server`;
           }
-        } else if (pushResponse.error) {
+        } else {
+          pushFailed = true;
+          this.lastErrorCode = `HTTP_${pushResponse.status || 500}`;
+          pushErrorMessage = pushResponse.error || `Push failed with HTTP ${pushResponse.status}`;
           pendingOps.forEach(op => {
             op.retryCount++;
             op.status = 'FAILED';
-            op.lastError = pushResponse.error;
+            op.lastError = pushErrorMessage || 'Push failed';
           });
         }
+        this.saveOutbox();
       }
 
-      // Step 4: Pull cloud delta updates (use epoch 0 when forceFull=true so all backend records are fetched)
-      const effectiveSince = forceFull
+      // Step 4: Pull cloud delta updates (use epoch 0 when forceFull=true or before initial verification)
+      const shouldForceEpochPull = forceFull || !this.hasCompletedInitialVerification || !this.pullCursor;
+      const effectiveSince = shouldForceEpochPull
         ? new Date(0).toISOString()
-        : (this.lastSyncTimestamp || new Date(0).toISOString());
+        : (this.pullCursor || new Date(0).toISOString());
 
       let pullResponse = await apiClient.get(
         `/api/v1/sync/pull?since=${encodeURIComponent(effectiveSince)}`
       );
+      this.lastHttpStatus = pullResponse.status;
 
       if (pullResponse.status === 401) {
         const refreshed = await this.ensureCloudAuthentication(true);
@@ -492,74 +661,163 @@ class SyncEngine {
           pullResponse = await apiClient.get(
             `/api/v1/sync/pull?since=${encodeURIComponent(effectiveSince)}`
           );
+          this.lastHttpStatus = pullResponse.status;
         }
       }
 
-      // Step 5: Fetch authoritative student list from /api/v1/students to guarantee exact cross-platform parity
-      let authoritativeStudents: any[] | undefined = undefined;
-      if (forceFull || !this.lastSyncTimestamp) {
-        const studentsRes = await apiClient.fetchStudents();
-        if (studentsRes.status === 200 && Array.isArray(studentsRes.data?.students)) {
-          authoritativeStudents = studentsRes.data.students;
-          totalCloudStudents = authoritativeStudents.length;
-        }
-      }
-
-      if (pullResponse.data && pullResponse.data.delta) {
-        const delta = pullResponse.data.delta;
-        this.lastSyncTimestamp = pullResponse.data.serverTimestamp || new Date().toISOString();
-        if (typeof localStorage !== 'undefined') {
-          localStorage.setItem(STORAGE_KEY_LAST_PULL, this.lastSyncTimestamp!);
-        }
-
-        const enrichedDelta = {
-          ...delta,
-          authoritativeStudents
-        };
-
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('teqverse_cloud_delta_received', { detail: enrichedDelta }));
-        }
-
-        pulledCount =
-          (authoritativeStudents ? authoritativeStudents.length : (delta.students?.length || 0)) +
-          (delta.attendance?.length || 0) +
-          (delta.feePayments?.length || 0) +
-          (delta.staff?.length || 0);
-      } else if (authoritativeStudents) {
-        this.lastSyncTimestamp = new Date().toISOString();
-        if (typeof localStorage !== 'undefined') {
-          localStorage.setItem(STORAGE_KEY_LAST_PULL, this.lastSyncTimestamp);
-        }
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(
-            new CustomEvent('teqverse_cloud_delta_received', {
-              detail: { authoritativeStudents }
-            })
-          );
-        }
-        pulledCount = authoritativeStudents.length;
-      } else if (pullResponse.error) {
-        this.lastError = pullResponse.error;
+      // If delta pull failed, do NOT advance lastSyncTimestamp or claim sync success
+      if (pullResponse.status !== 200 || !pullResponse.data || !pullResponse.data.delta) {
+        this.lastErrorCode = `HTTP_${pullResponse.status || 500}`;
+        this.lastError = pullResponse.error || `Cloud delta pull failed (HTTP ${pullResponse.status})`;
         this.lastSyncMessage = null;
+        this.saveOutbox();
         return {
           success: false,
           pushed: pushedCount,
           pulled: 0,
           conflicts: conflictCount,
-          error: pullResponse.error
+          rejected: rejectedCount,
+          error: this.lastError
         };
       }
 
-      this.lastError = null;
-      this.lastSyncMessage =
-        pushedCount > 0
-          ? `Synced with Cloud DB (${pushedCount} pushed, ${pulledCount} pulled)`
-          : `Synced with Cloud DB (${pulledCount} records verified)`;
+      if (pullResponse.data.institutionId) {
+        this.institutionId = pullResponse.data.institutionId;
+      }
+
+      const serverAuthCounts = pullResponse.data.authoritativeCounts;
+      const serverNonDeletedCount: number | undefined =
+        serverAuthCounts?.nonDeletedStudents !== undefined
+          ? Number(serverAuthCounts.nonDeletedStudents)
+          : undefined;
+
+      // Step 5: Fetch authoritative student list from /api/v1/students when:
+      // - forceFull is requested
+      // - initial verification has not completed in this session
+      // - zero records have been verified so far
+      // - server authoritative student count differs from client's last verified authoritative count
+      let authoritativeStudents: any[] | undefined = undefined;
+      const needsAuthoritativeFetch =
+        forceFull ||
+        !this.hasCompletedInitialVerification ||
+        this.verifiedRecordCount === 0 ||
+        (serverNonDeletedCount !== undefined && this.authoritativeStudentCount !== serverNonDeletedCount);
+
+      if (needsAuthoritativeFetch) {
+        const studentsRes = await apiClient.fetchStudents();
+        this.lastHttpStatus = studentsRes.status;
+        if (studentsRes.status === 200 && Array.isArray(studentsRes.data?.students)) {
+          authoritativeStudents = studentsRes.data.students;
+          const nonDeleted = authoritativeStudents.filter((s: any) => !s.is_deleted && !s.isDeleted);
+          totalCloudStudents = nonDeleted.length;
+          this.authoritativeStudentCount = nonDeleted.length;
+          this.hasCompletedInitialVerification = true;
+        }
+      } else if (serverNonDeletedCount !== undefined) {
+        totalCloudStudents = serverNonDeletedCount;
+        this.authoritativeStudentCount = serverNonDeletedCount;
+      }
+
+      const delta = pullResponse.data.delta;
+      const verifiedTimestamp = pullResponse.data.serverTimestamp || new Date().toISOString();
+      this.pullCursor = verifiedTimestamp;
+      this.lastSyncTimestamp = verifiedTimestamp;
+
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(STORAGE_KEY_LAST_PULL, verifiedTimestamp);
+        localStorage.setItem(STORAGE_KEY_LAST_VERIFIED_SYNC, verifiedTimestamp);
+      }
+
+      const enrichedDelta = {
+        ...delta,
+        authoritativeStudents,
+        authoritativeCounts: serverAuthCounts
+      };
+
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('teqverse_cloud_delta_received', { detail: enrichedDelta }));
+      }
+
+      const deltaItemsCount =
+        (delta.students?.length || 0) +
+        (delta.attendance?.length || 0) +
+        (delta.feePayments?.length || 0) +
+        (delta.staff?.length || 0) +
+        (delta.classes?.length || 0) +
+        (delta.exams?.length || 0) +
+        (delta.examMarks?.length || 0);
+
+      pulledCount = authoritativeStudents
+        ? authoritativeStudents.length +
+          (delta.attendance?.length || 0) +
+          (delta.feePayments?.length || 0) +
+          (delta.staff?.length || 0) +
+          (delta.classes?.length || 0) +
+          (delta.exams?.length || 0) +
+          (delta.examMarks?.length || 0)
+        : deltaItemsCount;
+
+      // Update verifiedRecordCount from actual checked records
+      const checkedInThisRun = Math.max(
+        pulledCount,
+        authoritativeStudents ? authoritativeStudents.length : 0,
+        serverNonDeletedCount ?? 0
+      );
+      if (checkedInThisRun > 0) {
+        this.verifiedRecordCount = checkedInThisRun;
+        if (this.syncedCount < checkedInThisRun) {
+          this.syncedCount = checkedInThisRun;
+        }
+      }
+
       this.saveOutbox();
 
       if (!this.isRealtimeConnected) {
         this.initRealtimeStream();
+      }
+
+      // Check remaining outbox items (never claim full success if failed/conflict/pending remain)
+      const remainingPending = this.outbox.filter(op => op.status === 'PENDING' || op.status === 'SYNCING').length;
+      const remainingFailed = this.outbox.filter(op => op.status === 'FAILED').length;
+      const remainingConflicts = Math.max(
+        this.conflicts.length,
+        this.outbox.filter(op => op.status === 'CONFLICT').length
+      );
+
+      if (pushFailed || conflictCount > 0 || rejectedCount > 0 || remainingFailed > 0 || remainingConflicts > 0) {
+        this.lastError =
+          pushErrorMessage ||
+          (remainingConflicts > 0
+            ? `${remainingConflicts} sync conflict(s) quarantined for administrator resolution.`
+            : `${remainingFailed} sync operation(s) failed or rejected by authoritative server.`);
+        this.lastSyncMessage = `Sync completed with issues (${pushedCount} pushed, ${remainingFailed} failed, ${remainingConflicts} conflicts)`;
+        return {
+          success: false,
+          pushed: pushedCount,
+          pulled: pulledCount,
+          conflicts: remainingConflicts,
+          rejected: rejectedCount,
+          verifiedRecords: this.verifiedRecordCount,
+          totalCloudStudents,
+          serverTimestamp: this.lastSyncTimestamp || new Date().toISOString(),
+          message: this.lastSyncMessage,
+          error: this.lastError
+        };
+      }
+
+      this.lastError = null;
+      this.lastErrorCode = null;
+
+      // Requirement C8: Never report "Synced with Cloud DB (0 records verified)"
+      if (this.verifiedRecordCount === 0 && pushedCount === 0 && pulledCount === 0) {
+        this.lastSyncMessage =
+          remainingPending > 0
+            ? `Connected — ${remainingPending} pending in outbox`
+            : 'Connected — no records verified';
+      } else if (pushedCount > 0) {
+        this.lastSyncMessage = `Synced with Cloud DB (${pushedCount} pushed, ${this.verifiedRecordCount} records verified)`;
+      } else {
+        this.lastSyncMessage = `Synced with Cloud DB (${this.verifiedRecordCount} records verified)`;
       }
 
       return {
@@ -567,12 +825,15 @@ class SyncEngine {
         pushed: pushedCount,
         pulled: pulledCount,
         conflicts: conflictCount,
+        rejected: rejectedCount,
+        verifiedRecords: this.verifiedRecordCount,
         totalCloudStudents,
         serverTimestamp: this.lastSyncTimestamp || new Date().toISOString(),
         message: this.lastSyncMessage
       };
     } catch (err: any) {
       console.error('[SyncEngine Execution Error]:', err);
+      this.lastErrorCode = 'NETWORK_EXCEPTION';
       this.lastError = err.message || 'Sync network exchange failed';
       this.lastSyncMessage = null;
       return {
@@ -580,6 +841,7 @@ class SyncEngine {
         pushed: pushedCount,
         pulled: pulledCount,
         conflicts: conflictCount,
+        rejected: rejectedCount,
         error: this.lastError
       };
     } finally {
@@ -596,12 +858,16 @@ class SyncEngine {
     this.conflicts = this.conflicts.filter(
       c => c.id !== conflictId && c.conflictId !== conflictId && c.operationId !== conflictId && c.operation_id !== conflictId
     );
+    this.outbox = this.outbox.filter(
+      op => !(op.status === 'CONFLICT' && (op.operationId === conflictId || op.recordId === conflictId))
+    );
     this.saveOutbox();
     this.notifyListeners();
   }
 
   public clearConflicts(): void {
     this.conflicts = [];
+    this.outbox = this.outbox.filter(op => op.status !== 'CONFLICT');
     this.saveOutbox();
   }
 
@@ -616,3 +882,4 @@ class SyncEngine {
 }
 
 export const syncEngine = new SyncEngine();
+

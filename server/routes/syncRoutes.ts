@@ -53,7 +53,7 @@ export function broadcastSyncEvent(institutionId: string, eventData: {
 
   let sentCount = 0;
   for (const [clientId, client] of sseClients.entries()) {
-    if (!client.institutionId || client.institutionId === institutionId) {
+    if (client.institutionId && client.institutionId === institutionId) {
       try {
         client.res.write(payload);
         sentCount++;
@@ -140,6 +140,16 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
 
   try {
     for (const op of operations) {
+      if (!op || !op.operationId || !op.idempotencyKey || !op.entityType || !op.action || !op.recordId) {
+        results.rejected.push({
+          operationId: op?.operationId || 'unknown',
+          recordId: op?.recordId || 'unknown',
+          code: 'INVALID_OPERATION',
+          reason: 'Missing required sync operation fields (operationId, idempotencyKey, entityType, action, recordId).'
+        });
+        continue;
+      }
+
       // Step A: Idempotency Verification
       let alreadyCommitted = false;
       let existingServerVersion = 1;
@@ -147,12 +157,23 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
       if (db.engine === 'PostgreSQL') {
         try {
           const existingOps = await db.query(
-            'SELECT server_version, status FROM sync_operations_log WHERE idempotency_key = $1 LIMIT 1',
+            'SELECT server_version, status, institution_id FROM sync_operations_log WHERE idempotency_key = $1 LIMIT 1',
             [op.idempotencyKey]
           );
           if (existingOps.length > 0) {
-            alreadyCommitted = true;
-            existingServerVersion = existingOps[0].server_version || 1;
+            if (existingOps[0].institution_id && existingOps[0].institution_id !== user.institutionId) {
+              results.rejected.push({
+                operationId: op.operationId,
+                recordId: op.recordId,
+                code: 'TENANT_VIOLATION',
+                reason: 'Idempotency key belongs to another institution.'
+              });
+              continue;
+            }
+            if (existingOps[0].status === 'COMMITTED') {
+              alreadyCommitted = true;
+              existingServerVersion = existingOps[0].server_version || 1;
+            }
           }
         } catch (e: any) {
           console.warn('[Sync Push] PostgreSQL idempotency check error:', e.message);
@@ -164,6 +185,15 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
           (log: any) => log.idempotency_key === op.idempotencyKey
         );
         if (localOp) {
+          if (localOp.institution_id && localOp.institution_id !== user.institutionId) {
+            results.rejected.push({
+              operationId: op.operationId,
+              recordId: op.recordId,
+              code: 'TENANT_VIOLATION',
+              reason: 'Idempotency key belongs to another institution.'
+            });
+            continue;
+          }
           alreadyCommitted = true;
           existingServerVersion = localOp.server_version || 1;
         }
@@ -181,64 +211,104 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
       }
 
       // Step B: Role-Based Access Control Verification per entity type
-      const isSuperAdminOrAdmin = user.role === 'Super Admin' || user.role === 'Admin' || user.role === 'Principal';
+      const isSuperAdminOrAdmin = [
+        'Super Admin',
+        'School Admin',
+        'Admin',
+        'Principal',
+        'Vice Principal',
+        'Administrative Officer'
+      ].includes(user.role);
+
       if (op.entityType === 'fee_payment') {
         const canManageFees = isSuperAdminOrAdmin || user.role === 'Accountant' || user.role === 'Cashier';
         if (!canManageFees) {
           results.rejected.push({
             operationId: op.operationId,
+            recordId: op.recordId,
+            code: 'INSUFFICIENT_ROLE_PRIVILEGES',
             reason: `Role '${user.role}' lacks financial ledger authorization to submit fee payments.`
           });
           continue;
         }
       } else if (op.entityType === 'attendance') {
-        const canMarkAttendance = isSuperAdminOrAdmin || user.role === 'Teacher';
+        const canMarkAttendance = isSuperAdminOrAdmin || user.role === 'Teacher' || user.role === 'Class Teacher';
         if (!canMarkAttendance) {
           results.rejected.push({
             operationId: op.operationId,
+            recordId: op.recordId,
+            code: 'INSUFFICIENT_ROLE_PRIVILEGES',
             reason: `Role '${user.role}' lacks permissions to record attendance.`
           });
           continue;
         }
-      } else if (op.entityType === 'student' && (op.action === 'CREATE' || op.action === 'DELETE')) {
-        if (!isSuperAdminOrAdmin) {
+      } else if (op.entityType === 'student') {
+        const canCreateOrUpdateStudent =
+          isSuperAdminOrAdmin || user.role === 'Receptionist' || user.role === 'Class Teacher';
+        if (op.action === 'DELETE' && !isSuperAdminOrAdmin) {
           results.rejected.push({
             operationId: op.operationId,
+            recordId: op.recordId,
+            code: 'INSUFFICIENT_ROLE_PRIVILEGES',
+            reason: `Role '${user.role}' lacks student deletion rights.`
+          });
+          continue;
+        }
+        if ((op.action === 'CREATE' || op.action === 'UPDATE') && !canCreateOrUpdateStudent) {
+          results.rejected.push({
+            operationId: op.operationId,
+            recordId: op.recordId,
+            code: 'INSUFFICIENT_ROLE_PRIVILEGES',
             reason: `Role '${user.role}' lacks admissions/student lifecycle management rights.`
           });
           continue;
         }
-      } else if (op.entityType === 'staff' && (op.action === 'CREATE' || op.action === 'DELETE')) {
+      } else if (op.entityType === 'staff') {
         if (!isSuperAdminOrAdmin) {
           results.rejected.push({
             operationId: op.operationId,
+            recordId: op.recordId,
+            code: 'INSUFFICIENT_ROLE_PRIVILEGES',
             reason: `Role '${user.role}' lacks staff management permissions.`
           });
           continue;
         }
-      } else if (op.entityType === 'class' && (op.action === 'CREATE' || op.action === 'DELETE')) {
+      } else if (op.entityType === 'class') {
         if (!isSuperAdminOrAdmin) {
           results.rejected.push({
             operationId: op.operationId,
+            recordId: op.recordId,
+            code: 'INSUFFICIENT_ROLE_PRIVILEGES',
             reason: `Role '${user.role}' lacks class configuration rights.`
           });
           continue;
         }
-      } else if ((op.entityType === 'exam' || op.entityType === 'exam_mark') && op.action === 'CREATE') {
-        const canManageExams = isSuperAdminOrAdmin || user.role === 'Teacher';
+      } else if (op.entityType === 'exam' || op.entityType === 'exam_mark') {
+        const canManageExams = isSuperAdminOrAdmin || user.role === 'Teacher' || user.role === 'Class Teacher';
         if (!canManageExams) {
           results.rejected.push({
             operationId: op.operationId,
+            recordId: op.recordId,
+            code: 'INSUFFICIENT_ROLE_PRIVILEGES',
             reason: `Role '${user.role}' lacks exam/marks entry permissions.`
           });
           continue;
         }
+      } else {
+        results.rejected.push({
+          operationId: op.operationId,
+          recordId: op.recordId,
+          code: 'UNSUPPORTED_ENTITY',
+          reason: `Unsupported sync entityType '${op.entityType}'.`
+        });
+        continue;
       }
 
-      // Step C: Conflict Resolution & Entity Processing
+      // Step C: Cross-Tenant Collision Check, Referential Ownership & Conflict Detection
       let isConflict = false;
       let conflictReason = '';
       let existingRecord: any = null;
+      let crossTenantCollision = false;
 
       if (db.engine === 'PostgreSQL') {
         try {
@@ -252,9 +322,13 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
           else if (op.entityType === 'exam_mark') tableName = 'exam_marks';
 
           if (tableName) {
-            const rows = await db.query(`SELECT * FROM ${tableName} WHERE id = $1 AND institution_id = $2 LIMIT 1`, [op.recordId, user.institutionId]);
-            if (rows.length > 0) {
-              existingRecord = rows[0];
+            const anyRows = await db.query(`SELECT * FROM ${tableName} WHERE id = $1 LIMIT 1`, [op.recordId]);
+            if (anyRows.length > 0) {
+              if (anyRows[0].institution_id && anyRows[0].institution_id !== user.institutionId) {
+                crossTenantCollision = true;
+              } else {
+                existingRecord = anyRows[0];
+              }
             }
           }
         } catch (e: any) {
@@ -262,29 +336,175 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
         }
       }
 
-      if (!existingRecord) {
-        let localCollection: any[] = [];
-        if (op.entityType === 'student') localCollection = state.students;
-        else if (op.entityType === 'staff') localCollection = state.staff;
-        else if (op.entityType === 'attendance') localCollection = state.student_attendance;
-        else if (op.entityType === 'fee_payment') localCollection = state.fee_payments;
-        else if (op.entityType === 'class') localCollection = state.classes;
-        else if (op.entityType === 'exam') localCollection = state.exams;
-        else if (op.entityType === 'exam_mark') localCollection = state.exam_marks;
-        existingRecord = localCollection.find(
-          (item: any) => item.id === op.recordId && (!item.institution_id || item.institution_id === user.institutionId)
+      let localCollection: any[] = [];
+      if (op.entityType === 'student') localCollection = state.students;
+      else if (op.entityType === 'staff') localCollection = state.staff;
+      else if (op.entityType === 'attendance') localCollection = state.student_attendance;
+      else if (op.entityType === 'fee_payment') localCollection = state.fee_payments;
+      else if (op.entityType === 'class') localCollection = state.classes;
+      else if (op.entityType === 'exam') localCollection = state.exams;
+      else if (op.entityType === 'exam_mark') localCollection = state.exam_marks;
+
+      const anyLocalRecord = localCollection.find((item: any) => item.id === op.recordId);
+      if (anyLocalRecord) {
+        if (anyLocalRecord.institution_id && anyLocalRecord.institution_id !== user.institutionId) {
+          crossTenantCollision = true;
+        } else if (!existingRecord && anyLocalRecord.institution_id === user.institutionId) {
+          existingRecord = anyLocalRecord;
+        }
+      }
+
+      if (crossTenantCollision) {
+        results.rejected.push({
+          operationId: op.operationId,
+          recordId: op.recordId,
+          code: 'TENANT_VIOLATION',
+          reason: `Cross-tenant violation: Record '${op.recordId}' belongs to another institution.`
+        });
+        continue;
+      }
+
+      // Referential ownership validation for dependent entities (attendance, fee_payment, exam_mark)
+      if (op.entityType === 'attendance') {
+        const a = op.payload || {};
+        const studentId = a.studentId || a.student_id;
+        if (!studentId) {
+          results.rejected.push({
+            operationId: op.operationId,
+            recordId: op.recordId,
+            code: 'VALIDATION_ERROR',
+            reason: 'Attendance sync payload requires studentId.'
+          });
+          continue;
+        }
+        let studentOwned = state.students.some(
+          (s: any) => s.id === studentId && s.institution_id === user.institutionId
         );
+        if (!studentOwned && db.engine === 'PostgreSQL') {
+          const sRows = await db.query('SELECT id FROM students WHERE id = $1 AND institution_id = $2 LIMIT 1', [
+            studentId,
+            user.institutionId
+          ]);
+          studentOwned = sRows.length > 0;
+        }
+        if (!studentOwned) {
+          results.rejected.push({
+            operationId: op.operationId,
+            recordId: op.recordId,
+            code: 'TENANT_OR_INTEGRITY_VIOLATION',
+            reason: `Student '${studentId}' does not exist in institution '${user.institutionId}'.`
+          });
+          continue;
+        }
+      } else if (op.entityType === 'fee_payment') {
+        const p = op.payload || {};
+        const studentId = p.studentId || p.student_id;
+        const receiptNo = p.receiptNo || p.receipt_no;
+        if (!studentId) {
+          results.rejected.push({
+            operationId: op.operationId,
+            recordId: op.recordId,
+            code: 'VALIDATION_ERROR',
+            reason: 'Fee payment sync payload requires studentId.'
+          });
+          continue;
+        }
+        let studentOwned = state.students.some(
+          (s: any) => s.id === studentId && s.institution_id === user.institutionId
+        );
+        if (!studentOwned && db.engine === 'PostgreSQL') {
+          const sRows = await db.query('SELECT id FROM students WHERE id = $1 AND institution_id = $2 LIMIT 1', [
+            studentId,
+            user.institutionId
+          ]);
+          studentOwned = sRows.length > 0;
+        }
+        if (!studentOwned) {
+          results.rejected.push({
+            operationId: op.operationId,
+            recordId: op.recordId,
+            code: 'TENANT_OR_INTEGRITY_VIOLATION',
+            reason: `Student '${studentId}' does not exist in institution '${user.institutionId}'.`
+          });
+          continue;
+        }
+
+        // Check duplicate receipt_no idempotency within the same institution
+        if (op.action === 'CREATE' && receiptNo) {
+          let existingReceipt = state.fee_payments.find(
+            (fp: any) => fp.institution_id === user.institutionId && fp.receipt_no === receiptNo
+          );
+          if (!existingReceipt && db.engine === 'PostgreSQL') {
+            const rRows = await db.query(
+              'SELECT * FROM fee_payments WHERE institution_id = $1 AND receipt_no = $2 LIMIT 1',
+              [user.institutionId, receiptNo]
+            );
+            if (rRows.length > 0) existingReceipt = rRows[0];
+          }
+          if (existingReceipt) {
+            results.duplicatesSkipped.push(op.idempotencyKey);
+            results.committed.push({
+              operationId: op.operationId,
+              recordId: existingReceipt.id || op.recordId,
+              status: 'ALREADY_COMMITTED',
+              version: existingReceipt.version || 1
+            });
+            continue;
+          }
+        }
+      } else if (op.entityType === 'exam_mark') {
+        const em = op.payload || {};
+        const examId = em.exam_id || em.examId;
+        const studentId = em.student_id || em.studentId;
+        if (!examId || !studentId) {
+          results.rejected.push({
+            operationId: op.operationId,
+            recordId: op.recordId,
+            code: 'VALIDATION_ERROR',
+            reason: 'Exam mark sync payload requires examId and studentId.'
+          });
+          continue;
+        }
+        let examOwned = state.exams.some((ex: any) => ex.id === examId && ex.institution_id === user.institutionId);
+        let studentOwned = state.students.some(
+          (s: any) => s.id === studentId && s.institution_id === user.institutionId
+        );
+        if (db.engine === 'PostgreSQL') {
+          if (!examOwned) {
+            const eRows = await db.query('SELECT id FROM exams WHERE id = $1 AND institution_id = $2 LIMIT 1', [
+              examId,
+              user.institutionId
+            ]);
+            examOwned = eRows.length > 0;
+          }
+          if (!studentOwned) {
+            const sRows = await db.query('SELECT id FROM students WHERE id = $1 AND institution_id = $2 LIMIT 1', [
+              studentId,
+              user.institutionId
+            ]);
+            studentOwned = sRows.length > 0;
+          }
+        }
+        if (!examOwned || !studentOwned) {
+          results.rejected.push({
+            operationId: op.operationId,
+            recordId: op.recordId,
+            code: 'TENANT_OR_INTEGRITY_VIOLATION',
+            reason: `Exam '${examId}' or Student '${studentId}' does not exist in institution '${user.institutionId}'.`
+          });
+          continue;
+        }
       }
 
       // Conflict Policy: Financial records are IMMUTABLE events
-      if (op.entityType === 'fee_payment' && op.action === 'UPDATE' && existingRecord) {
+      if (op.entityType === 'fee_payment' && (op.action === 'UPDATE' || op.action === 'DELETE') && existingRecord) {
         isConflict = true;
-        conflictReason = 'Financial Ledger Integrity: Fee payment receipts are immutable and cannot be overwritten directly. Use reversal or adjustment voucher.';
+        conflictReason = 'Financial Ledger Integrity: Fee payment receipts are immutable and cannot be overwritten or deleted directly. Use reversal or adjustment voucher.';
       }
 
       // Conflict Policy: Attendance concurrent edits
       if (op.entityType === 'attendance' && existingRecord && op.action === 'UPDATE') {
-        if (existingRecord.status !== op.payload.status && (existingRecord.version || 1) > (op.expectedVersion || 1)) {
+        if (existingRecord.status !== op.payload?.status && (existingRecord.version || 1) > (op.expectedVersion || 1)) {
           isConflict = true;
           conflictReason = `Concurrent Attendance Edit: Cloud attendance already marked as '${existingRecord.status}' at version ${existingRecord.version}.`;
         }
@@ -314,6 +534,26 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
 
         if (db.engine === 'PostgreSQL') {
           try {
+            await db.query(
+              `INSERT INTO sync_operations_log (
+                operation_id, institution_id, idempotency_key, entity_type, record_id, action,
+                actor_id, client_timestamp, processed_at, client_version, server_version, status, payload
+              ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), $9, $10, 'CONFLICT', $11)
+              ON CONFLICT (idempotency_key) DO NOTHING`,
+              [
+                op.operationId,
+                user.institutionId,
+                op.idempotencyKey,
+                op.entityType,
+                op.recordId,
+                op.action,
+                user.id,
+                op.clientTimestamp || new Date().toISOString(),
+                op.expectedVersion || 1,
+                existingRecord?.version || 1,
+                JSON.stringify(op.payload || {})
+              ]
+            );
             await db.query(`
               INSERT INTO sync_conflicts (
                 id, institution_id, operation_id, entity_type, record_id,
@@ -341,31 +581,75 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
       }
 
       // Step D: Apply Mutation Safely to Authoritative PostgreSQL & Local Store
+      const nowIso = new Date().toISOString();
       let serverVersion = (existingRecord?.version || 0) + 1;
       let pgMutationSuccess = true;
       let pgErrorMessage = '';
 
       if (db.engine === 'PostgreSQL') {
         try {
-          if (op.entityType === 'student') {
+          if (op.action === 'DELETE') {
+            let tableName = '';
+            if (op.entityType === 'student') tableName = 'students';
+            else if (op.entityType === 'staff') tableName = 'staff';
+            else if (op.entityType === 'class') tableName = 'classes';
+            else if (op.entityType === 'exam') tableName = 'exams';
+            else if (op.entityType === 'exam_mark') tableName = 'exam_marks';
+            else if (op.entityType === 'attendance') tableName = 'student_attendance';
+            if (tableName) {
+              await db.query(`DELETE FROM ${tableName} WHERE id = $1 AND institution_id = $2`, [
+                op.recordId,
+                user.institutionId
+              ]);
+            }
+          } else if (op.entityType === 'student') {
             const s = op.payload || {};
+            let admissionNo = s.admission_no || s.admissionNo || s.studentId || `TV-${op.recordId.slice(-6)}`;
+            // Prevent uk_student_admission collision if another student in this institution already uses this admission_no
+            const admRows = await db.query(
+              'SELECT id FROM students WHERE institution_id = $1 AND admission_no = $2 AND id <> $3 LIMIT 1',
+              [user.institutionId, admissionNo, op.recordId]
+            );
+            if (admRows.length > 0) {
+              admissionNo = `${admissionNo}-${op.recordId.slice(-4)}`;
+            }
+
+            const isDeletedVal = Boolean(s.is_deleted ?? s.isDeleted ?? false);
             await db.query(`
               INSERT INTO students (
                 id, institution_id, admission_no, roll_no, first_name, last_name,
-                class_grade, section, gender, dob, parent_phone, fee_balance, version, created_at, updated_at
-              ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW(), NOW())
+                class_grade, section, gender, dob, blood_group, parent_name,
+                parent_phone, parent_email, address, commute_type, status, photo_url,
+                fee_balance, is_deleted, version, created_at, updated_at
+              ) VALUES (
+                $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, NOW(), NOW()
+              )
               ON CONFLICT (id) DO UPDATE SET
+                admission_no = EXCLUDED.admission_no,
+                roll_no = EXCLUDED.roll_no,
                 first_name = EXCLUDED.first_name,
                 last_name = EXCLUDED.last_name,
                 class_grade = EXCLUDED.class_grade,
                 section = EXCLUDED.section,
+                gender = EXCLUDED.gender,
+                dob = EXCLUDED.dob,
+                blood_group = COALESCE(EXCLUDED.blood_group, students.blood_group),
+                parent_name = COALESCE(EXCLUDED.parent_name, students.parent_name),
+                parent_phone = EXCLUDED.parent_phone,
+                parent_email = COALESCE(EXCLUDED.parent_email, students.parent_email),
+                address = COALESCE(EXCLUDED.address, students.address),
+                commute_type = COALESCE(EXCLUDED.commute_type, students.commute_type),
+                status = EXCLUDED.status,
+                photo_url = COALESCE(EXCLUDED.photo_url, students.photo_url),
                 fee_balance = EXCLUDED.fee_balance,
+                is_deleted = EXCLUDED.is_deleted,
                 version = students.version + 1,
                 updated_at = NOW()
               WHERE students.institution_id = EXCLUDED.institution_id
             `, [
-              op.recordId, user.institutionId,
-              s.admission_no || s.admissionNo || s.studentId || `TV-${op.recordId.slice(-6)}`,
+              op.recordId,
+              user.institutionId,
+              admissionNo,
               s.roll_no || s.rollNo || '',
               s.first_name || s.firstName || 'Student',
               s.last_name || s.lastName || 'Scholar',
@@ -373,12 +657,19 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
               s.section || 'A',
               s.gender || 'Other',
               s.dob || '2012-05-15',
+              s.blood_group || s.bloodGroup || null,
+              s.parent_name || s.parentName || s.fatherName || null,
               s.parent_phone || s.parentPhone || '+91 98765 00000',
-              Number(s.fee_balance || s.feeBalance || 0),
+              s.parent_email || s.parentEmail || null,
+              s.address || null,
+              s.commute_type || s.commuteType || 'Day Scholar',
+              s.status || 'Active',
+              s.photo_url || s.photoUrl || null,
+              Number(s.fee_balance !== undefined ? s.fee_balance : (s.feeBalance !== undefined ? s.feeBalance : 0)),
+              isDeletedVal,
               serverVersion
             ]);
           } else if (op.entityType === 'staff') {
-            // REPAIRED: Staff Mutation Branch
             const st = op.payload || {};
             await db.query(`
               INSERT INTO staff (
@@ -413,7 +704,6 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
               serverVersion
             ]);
           } else if (op.entityType === 'class') {
-            // REPAIRED: Class Mutation Branch
             const c = op.payload || {};
             await db.query(`
               INSERT INTO classes (
@@ -436,7 +726,6 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
               c.class_teacher_id || c.classTeacherId || null
             ]);
           } else if (op.entityType === 'exam') {
-            // REPAIRED: Exam Mutation Branch
             const ex = op.payload || {};
             await db.query(`
               INSERT INTO exams (
@@ -461,18 +750,9 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
               JSON.stringify(ex.applicable_classes || ex.applicableClasses || ['10'])
             ]);
           } else if (op.entityType === 'exam_mark') {
-            // REPAIRED: Exam Mark Mutation Branch with Referential Integrity Check
             const em = op.payload || {};
             const examId = em.exam_id || em.examId;
             const studentId = em.student_id || em.studentId;
-
-            // Referential validation
-            const examExists = await db.query('SELECT id FROM exams WHERE id = $1 AND institution_id = $2', [examId, user.institutionId]);
-            const studentExists = await db.query('SELECT id FROM students WHERE id = $1 AND institution_id = $2', [studentId, user.institutionId]);
-
-            if (examExists.length === 0 || studentExists.length === 0) {
-              throw new Error(`Referential integrity failure: Exam '${examId}' or Student '${studentId}' does not exist in institution ${user.institutionId}`);
-            }
 
             await db.query(`
               INSERT INTO exam_marks (
@@ -534,9 +814,7 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
                 class_grade, amount_paid, payment_mode, payment_date, transaction_ref,
                 fee_heads_breakdown, collected_by, is_cancelled, version, created_at, updated_at
               ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW(), NOW())
-              ON CONFLICT (institution_id, receipt_no) DO UPDATE SET
-                amount_paid = EXCLUDED.amount_paid,
-                updated_at = NOW()
+              ON CONFLICT (institution_id, receipt_no) DO NOTHING
             `, [
               op.recordId, user.institutionId,
               p.receiptNo || p.receipt_no || `REC-${Date.now()}`,
@@ -571,7 +849,7 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
             ON CONFLICT (idempotency_key) DO NOTHING
           `, [
             op.operationId, user.institutionId, op.idempotencyKey, op.entityType, op.recordId,
-            op.action, user.id, op.clientTimestamp || new Date().toISOString(),
+            op.action, user.id, op.clientTimestamp || nowIso,
             op.expectedVersion || 1, serverVersion, JSON.stringify(op.payload || {})
           ]);
         } catch (dbSyncErr: any) {
@@ -600,12 +878,240 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
           server_version: null,
           conflict_reason: `Database persistence failure: ${pgErrorMessage}`,
           resolution_status: 'PENDING',
-          created_at: new Date().toISOString()
+          created_at: nowIso
         });
         continue;
       }
 
-      // Step E: Mirror Committed Operation to Local Store
+      // Step E: Mirror Committed Entity Mutation & Operation Log to Local Store
+      if (op.action === 'DELETE') {
+        if (op.entityType === 'student') {
+          state.students = state.students.filter(
+            (s: any) => !(s.id === op.recordId && s.institution_id === user.institutionId)
+          );
+        } else if (op.entityType === 'staff') {
+          state.staff = state.staff.filter(
+            (st: any) => !(st.id === op.recordId && st.institution_id === user.institutionId)
+          );
+        } else if (op.entityType === 'class') {
+          state.classes = state.classes.filter(
+            (c: any) => !(c.id === op.recordId && c.institution_id === user.institutionId)
+          );
+        } else if (op.entityType === 'exam') {
+          state.exams = state.exams.filter(
+            (ex: any) => !(ex.id === op.recordId && ex.institution_id === user.institutionId)
+          );
+        } else if (op.entityType === 'exam_mark') {
+          state.exam_marks = state.exam_marks.filter(
+            (em: any) => !(em.id === op.recordId && em.institution_id === user.institutionId)
+          );
+        } else if (op.entityType === 'attendance') {
+          state.student_attendance = state.student_attendance.filter(
+            (a: any) => !(a.id === op.recordId && a.institution_id === user.institutionId)
+          );
+        }
+      } else if (op.entityType === 'student') {
+        const s = op.payload || {};
+        const idx = state.students.findIndex(
+          (item: any) => item.id === op.recordId && item.institution_id === user.institutionId
+        );
+        const studentRecord = {
+          ...(idx !== -1 ? state.students[idx] : {}),
+          ...s,
+          id: op.recordId,
+          institution_id: user.institutionId,
+          admission_no: s.admission_no || s.admissionNo || s.studentId || (idx !== -1 ? state.students[idx].admission_no : `TV-${op.recordId.slice(-6)}`),
+          roll_no: s.roll_no || s.rollNo || (idx !== -1 ? state.students[idx].roll_no : ''),
+          first_name: s.first_name || s.firstName || (idx !== -1 ? state.students[idx].first_name : 'Student'),
+          last_name: s.last_name || s.lastName || (idx !== -1 ? state.students[idx].last_name : 'Scholar'),
+          class_grade: s.class_grade || s.classGrade || (idx !== -1 ? state.students[idx].class_grade : '10'),
+          section: s.section || (idx !== -1 ? state.students[idx].section : 'A'),
+          gender: s.gender || (idx !== -1 ? state.students[idx].gender : 'Other'),
+          dob: s.dob || (idx !== -1 ? state.students[idx].dob : '2012-05-15'),
+          parent_phone: s.parent_phone || s.parentPhone || (idx !== -1 ? state.students[idx].parent_phone : '+91 98765 00000'),
+          fee_balance: Number(
+            s.fee_balance !== undefined
+              ? s.fee_balance
+              : s.feeBalance !== undefined
+              ? s.feeBalance
+              : idx !== -1
+              ? state.students[idx].fee_balance || 0
+              : 0
+          ),
+          status: s.status || (idx !== -1 ? state.students[idx].status : 'Active'),
+          version: serverVersion,
+          created_at: idx !== -1 ? state.students[idx].created_at : nowIso,
+          updated_at: nowIso
+        };
+        if (idx !== -1) state.students[idx] = studentRecord;
+        else state.students.push(studentRecord);
+      } else if (op.entityType === 'staff') {
+        const st = op.payload || {};
+        const idx = state.staff.findIndex(
+          (item: any) => item.id === op.recordId && item.institution_id === user.institutionId
+        );
+        const staffRecord = {
+          ...(idx !== -1 ? state.staff[idx] : {}),
+          ...st,
+          id: op.recordId,
+          institution_id: user.institutionId,
+          emp_id: st.emp_id || st.employeeCode || st.empId || (idx !== -1 ? state.staff[idx].emp_id : `EMP-${op.recordId.slice(-6)}`),
+          name: st.name || st.fullName || (idx !== -1 ? state.staff[idx].name : 'Staff Member'),
+          role: st.role || (idx !== -1 ? state.staff[idx].role : 'Teacher'),
+          designation: st.designation || (idx !== -1 ? state.staff[idx].designation : 'Staff'),
+          department: st.department || (idx !== -1 ? state.staff[idx].department : 'General'),
+          phone: st.phone || (idx !== -1 ? state.staff[idx].phone : '+91 98765 00000'),
+          email: st.email || (idx !== -1 ? state.staff[idx].email : 'staff@teqverse.in'),
+          salary_basic: Number(st.salary_basic || st.salaryBasic || (idx !== -1 ? state.staff[idx].salary_basic : 35000)),
+          status: st.status || (idx !== -1 ? state.staff[idx].status : 'Active'),
+          version: serverVersion,
+          created_at: idx !== -1 ? state.staff[idx].created_at : nowIso,
+          updated_at: nowIso
+        };
+        if (idx !== -1) state.staff[idx] = staffRecord;
+        else state.staff.push(staffRecord);
+      } else if (op.entityType === 'class') {
+        const c = op.payload || {};
+        const idx = state.classes.findIndex(
+          (item: any) => item.id === op.recordId && item.institution_id === user.institutionId
+        );
+        const classRecord = {
+          ...(idx !== -1 ? state.classes[idx] : {}),
+          ...c,
+          id: op.recordId,
+          institution_id: user.institutionId,
+          name: c.name || c.classGrade || (idx !== -1 ? state.classes[idx].name : 'Class'),
+          grade_level: Number(c.grade_level || c.gradeLevel || (idx !== -1 ? state.classes[idx].grade_level : 1)),
+          room_number: c.room_number || c.roomNumber || (idx !== -1 ? state.classes[idx].room_number : ''),
+          sections: c.sections || (c.section ? [c.section] : idx !== -1 ? state.classes[idx].sections : ['A']),
+          class_teacher_id: c.class_teacher_id || c.classTeacherId || (idx !== -1 ? state.classes[idx].class_teacher_id : null),
+          version: serverVersion,
+          created_at: idx !== -1 ? state.classes[idx].created_at : nowIso,
+          updated_at: nowIso
+        };
+        if (idx !== -1) state.classes[idx] = classRecord;
+        else state.classes.push(classRecord);
+      } else if (op.entityType === 'exam') {
+        const ex = op.payload || {};
+        const idx = state.exams.findIndex(
+          (item: any) => item.id === op.recordId && item.institution_id === user.institutionId
+        );
+        const examRecord = {
+          ...(idx !== -1 ? state.exams[idx] : {}),
+          ...ex,
+          id: op.recordId,
+          institution_id: user.institutionId,
+          name: ex.name || (idx !== -1 ? state.exams[idx].name : 'Terminal Examination'),
+          academic_year: ex.academic_year || ex.academicYear || (idx !== -1 ? state.exams[idx].academic_year : '2025-2026'),
+          start_date: ex.start_date || ex.startDate || (idx !== -1 ? state.exams[idx].start_date : nowIso.split('T')[0]),
+          end_date: ex.end_date || ex.endDate || (idx !== -1 ? state.exams[idx].end_date : nowIso.split('T')[0]),
+          status: ex.status || (idx !== -1 ? state.exams[idx].status : 'Upcoming'),
+          applicable_classes: ex.applicable_classes || ex.applicableClasses || (idx !== -1 ? state.exams[idx].applicable_classes : ['10']),
+          version: serverVersion,
+          created_at: idx !== -1 ? state.exams[idx].created_at : nowIso,
+          updated_at: nowIso
+        };
+        if (idx !== -1) state.exams[idx] = examRecord;
+        else state.exams.push(examRecord);
+      } else if (op.entityType === 'exam_mark') {
+        const em = op.payload || {};
+        const examId = em.exam_id || em.examId;
+        const studentId = em.student_id || em.studentId;
+        const subjectId = em.subject_id || em.subjectId || 'Subject';
+        const idx = state.exam_marks.findIndex(
+          (item: any) =>
+            item.institution_id === user.institutionId &&
+            (item.id === op.recordId ||
+              (item.exam_id === examId && item.student_id === studentId && item.subject_id === subjectId))
+        );
+        const markRecord = {
+          ...(idx !== -1 ? state.exam_marks[idx] : {}),
+          ...em,
+          id: idx !== -1 ? state.exam_marks[idx].id : op.recordId,
+          institution_id: user.institutionId,
+          exam_id: examId,
+          student_id: studentId,
+          subject_id: subjectId,
+          marks_obtained: Number(
+            em.marks_obtained !== undefined ? em.marks_obtained : em.marksObtained !== undefined ? em.marksObtained : 0
+          ),
+          max_marks: Number(
+            em.max_marks !== undefined ? em.max_marks : em.maxMarks !== undefined ? em.maxMarks : 100
+          ),
+          grade: em.grade || 'A',
+          teacher_remarks: em.teacher_remarks || em.teacherRemarks || '',
+          approved_by: em.approved_by || em.approvedBy || user.fullName,
+          version: serverVersion,
+          created_at: idx !== -1 ? state.exam_marks[idx].created_at : nowIso,
+          updated_at: nowIso
+        };
+        if (idx !== -1) state.exam_marks[idx] = markRecord;
+        else state.exam_marks.push(markRecord);
+      } else if (op.entityType === 'attendance') {
+        const a = op.payload || {};
+        const studentId = a.studentId || a.student_id;
+        const dateStr = a.date || nowIso.split('T')[0];
+        const idx = state.student_attendance.findIndex(
+          (item: any) =>
+            item.institution_id === user.institutionId &&
+            (item.id === op.recordId || (item.student_id === studentId && item.date === dateStr))
+        );
+        const attRecord = {
+          ...(idx !== -1 ? state.student_attendance[idx] : {}),
+          ...a,
+          id: idx !== -1 ? state.student_attendance[idx].id : op.recordId,
+          institution_id: user.institutionId,
+          date: dateStr,
+          student_id: studentId,
+          student_name: a.studentName || a.student_name || 'Scholar',
+          class_grade: a.classGrade || a.class_grade || '10',
+          section: a.section || 'A',
+          status: a.status || 'PRESENT',
+          punch_time: a.punchTime || a.punch_time || nowIso,
+          verification_mode: a.verificationMode || a.verification_mode || 'MANUAL',
+          remarks: a.remarks || '',
+          version: serverVersion,
+          created_at: idx !== -1 ? state.student_attendance[idx].created_at : nowIso,
+          updated_at: nowIso
+        };
+        if (idx !== -1) state.student_attendance[idx] = attRecord;
+        else state.student_attendance.push(attRecord);
+      } else if (op.entityType === 'fee_payment') {
+        const p = op.payload || {};
+        const studentId = p.studentId || p.student_id;
+        const amt = Number(p.amountPaid || p.amount_paid || 0);
+        const receiptNo = p.receiptNo || p.receipt_no || `REC-${Date.now()}`;
+        const paymentRecord = {
+          ...p,
+          id: op.recordId,
+          institution_id: user.institutionId,
+          receipt_no: receiptNo,
+          student_id: studentId,
+          student_name: p.studentName || p.student_name || '',
+          admission_no: p.admissionNo || p.admission_no || '',
+          class_grade: p.classGrade || p.class_grade || '',
+          amount_paid: amt,
+          payment_mode: p.paymentMode || p.payment_mode || 'Cash',
+          payment_date: p.paymentDate || p.payment_date || nowIso.split('T')[0],
+          transaction_ref: p.transactionRef || p.transaction_ref || '',
+          fee_heads_breakdown: p.feeHeadsBreakdown || p.fee_heads_breakdown || [],
+          collected_by: p.collectedBy || user.fullName,
+          is_cancelled: false,
+          version: serverVersion,
+          created_at: nowIso,
+          updated_at: nowIso
+        };
+        state.fee_payments.push(paymentRecord);
+
+        const sIdx = state.students.findIndex(
+          (s: any) => s.id === studentId && s.institution_id === user.institutionId
+        );
+        if (sIdx !== -1) {
+          state.students[sIdx].fee_balance = Math.max(0, Number(state.students[sIdx].fee_balance || 0) - amt);
+          state.students[sIdx].updated_at = nowIso;
+        }
+      }
+
       state.sync_operations_log.push({
         operation_id: op.operationId,
         institution_id: user.institutionId,
@@ -615,7 +1121,7 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
         action: op.action,
         actor_id: user.id,
         client_timestamp: op.clientTimestamp,
-        processed_at: new Date().toISOString(),
+        processed_at: nowIso,
         client_version: op.expectedVersion || 1,
         server_version: serverVersion,
         status: 'COMMITTED',
@@ -681,40 +1187,101 @@ function mapDeltaStudent(raw: any): any {
     address: raw.address || '',
     photoUrl: raw.photo_url || raw.photoUrl || '',
     feeBalance: raw.fee_balance !== undefined ? Number(raw.fee_balance) : (raw.feeBalance !== undefined ? Number(raw.feeBalance) : 0),
+    isDeleted: Boolean(raw.is_deleted ?? raw.isDeleted ?? false),
     createdAt: raw.created_at || raw.createdAt || new Date().toISOString().split('T')[0],
     institutionId: raw.institution_id || raw.institutionId || ''
   };
 }
 
 router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  const sinceTimestamp = (req.query.since as string) || new Date(0).toISOString();
+  const rawSince = req.query.since as string | undefined;
+  let sinceTimestamp = new Date(0).toISOString();
+  if (rawSince && rawSince !== '0') {
+    const parsedNum = Number(rawSince);
+    const d = !isNaN(parsedNum) ? new Date(parsedNum) : new Date(rawSince);
+    if (!isNaN(d.getTime())) {
+      sinceTimestamp = d.toISOString();
+    }
+  }
   const user = req.user!;
 
   if (db.engine === 'PostgreSQL') {
     try {
-      const [students, staff, attendance, feePayments, classes, exams, examMarks] = await Promise.all([
+      const [
+        students,
+        staff,
+        attendance,
+        feePayments,
+        classes,
+        exams,
+        examMarks,
+        documents,
+        virtualMeetings,
+        serviceRequests,
+        documentRequests,
+        payrollRecords,
+        deletedOps,
+        studentCounts
+      ] = await Promise.all([
         db.query('SELECT * FROM students WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]),
         db.query('SELECT * FROM staff WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]),
         db.query('SELECT * FROM student_attendance WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]),
         db.query('SELECT * FROM fee_payments WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]),
         db.query('SELECT * FROM classes WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]),
         db.query('SELECT * FROM exams WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]),
-        db.query('SELECT * FROM exam_marks WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp])
+        db.query('SELECT * FROM exam_marks WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]),
+        db.query('SELECT * FROM documents WHERE institution_id = $1 AND updated_at > $2 AND is_deleted = FALSE', [user.institutionId, sinceTimestamp]),
+        db.query('SELECT * FROM virtual_meetings WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]),
+        db.query('SELECT * FROM service_requests WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]),
+        db.query('SELECT * FROM document_requests WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]),
+        db.query('SELECT * FROM payroll_records WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]),
+        db.query(
+          "SELECT entity_type, record_id FROM sync_operations_log WHERE institution_id = $1 AND action = 'DELETE' AND processed_at > $2",
+          [user.institutionId, sinceTimestamp]
+        ),
+        db.query(
+          "SELECT COUNT(*)::int as total, COUNT(*) FILTER (WHERE COALESCE(is_deleted, FALSE) = FALSE AND status = 'Active')::int as active, COUNT(*) FILTER (WHERE COALESCE(is_deleted, FALSE) = FALSE)::int as non_deleted FROM students WHERE institution_id = $1",
+          [user.institutionId]
+        )
       ]);
+
+      const deletedIds = {
+        students: deletedOps.filter((d: any) => d.entity_type === 'student').map((d: any) => d.record_id),
+        staff: deletedOps.filter((d: any) => d.entity_type === 'staff').map((d: any) => d.record_id),
+        classes: deletedOps.filter((d: any) => d.entity_type === 'class').map((d: any) => d.record_id),
+        exams: deletedOps.filter((d: any) => d.entity_type === 'exam').map((d: any) => d.record_id)
+      };
+
+      const authoritativeCounts = {
+        totalStudents: Number(studentCounts[0]?.total || 0),
+        nonDeletedStudents: Number(studentCounts[0]?.non_deleted || 0),
+        activeStudents: Number(studentCounts[0]?.active || 0)
+      };
+
+      const deltaPayload = {
+        students: students.map(mapDeltaStudent),
+        staff,
+        attendance,
+        feePayments,
+        classes,
+        exams,
+        examMarks,
+        documents,
+        virtualMeetings,
+        serviceRequests,
+        documentRequests,
+        payrollRecords,
+        deletedIds,
+        authoritativeCounts
+      };
 
       res.json({
         success: true,
         serverTimestamp: new Date().toISOString(),
         institutionId: user.institutionId,
-        delta: {
-          students: students.map(mapDeltaStudent),
-          staff,
-          attendance,
-          feePayments,
-          classes,
-          exams,
-          examMarks
-        }
+        authoritativeCounts,
+        delta: deltaPayload,
+        changes: deltaPayload
       });
       return;
     } catch (pullErr: any) {
@@ -732,19 +1299,51 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
         (item.updated_at ? item.updated_at > sinceTimestamp : true)
     );
 
+  const deletedOpsLocal = (state.sync_operations_log || []).filter(
+    (op: any) =>
+      op.institution_id === user.institutionId &&
+      op.action === 'DELETE' &&
+      (op.processed_at ? op.processed_at > sinceTimestamp : true)
+  );
+  const localTenantStudents = (state.students || []).filter(
+    (s: any) => (s.institution_id || s.institutionId) === user.institutionId
+  );
+  const localNonDeleted = localTenantStudents.filter((s: any) => !s.is_deleted && !s.isDeleted);
+  const localAuthoritativeCounts = {
+    totalStudents: localTenantStudents.length,
+    nonDeletedStudents: localNonDeleted.length,
+    activeStudents: localNonDeleted.filter((s: any) => (s.status || 'Active') === 'Active').length
+  };
+
+  const localDelta = {
+    students: filterSince(state.students).map(mapDeltaStudent),
+    staff: filterSince(state.staff),
+    attendance: filterSince(state.student_attendance),
+    feePayments: filterSince(state.fee_payments),
+    exams: filterSince(state.exams),
+    classes: filterSince(state.classes),
+    examMarks: filterSince(state.exam_marks),
+    documents: filterSince(state.documents).filter((d: any) => !d.is_deleted),
+    virtualMeetings: filterSince(state.virtual_meetings),
+    serviceRequests: filterSince(state.service_requests),
+    documentRequests: filterSince(state.document_requests),
+    payrollRecords: filterSince(state.payroll_records),
+    deletedIds: {
+      students: deletedOpsLocal.filter((d: any) => d.entity_type === 'student').map((d: any) => d.record_id),
+      staff: deletedOpsLocal.filter((d: any) => d.entity_type === 'staff').map((d: any) => d.record_id),
+      classes: deletedOpsLocal.filter((d: any) => d.entity_type === 'class').map((d: any) => d.record_id),
+      exams: deletedOpsLocal.filter((d: any) => d.entity_type === 'exam').map((d: any) => d.record_id)
+    },
+    authoritativeCounts: localAuthoritativeCounts
+  };
+
   res.json({
     success: true,
     serverTimestamp: new Date().toISOString(),
     institutionId: user.institutionId,
-    delta: {
-      students: filterSince(state.students).map(mapDeltaStudent),
-      staff: filterSince(state.staff),
-      attendance: filterSince(state.student_attendance),
-      feePayments: filterSince(state.fee_payments),
-      exams: filterSince(state.exams),
-      classes: filterSince(state.classes),
-      examMarks: filterSince(state.exam_marks)
-    }
+    authoritativeCounts: localAuthoritativeCounts,
+    delta: localDelta,
+    changes: localDelta
   });
 });
 
@@ -797,7 +1396,7 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res: 
 // =========================================================================
 // 4. RETRIEVE QUARANTINED SYNC CONFLICTS (ADMIN)
 // =========================================================================
-router.get('/conflicts', authenticateToken, requireRole('Super Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.get('/conflicts', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
 
   if (db.engine === 'PostgreSQL') {
@@ -825,7 +1424,7 @@ router.get('/conflicts', authenticateToken, requireRole('Super Admin', 'Admin', 
 // =========================================================================
 // 5. ADJUDICATE & RESOLVE SYNC CONFLICT (ADMIN)
 // =========================================================================
-router.post('/conflicts/:id/resolve', authenticateToken, requireRole('Super Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/conflicts/:id/resolve', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const conflictId = req.params.id;
   const { resolution } = req.body; // 'KEEP_SERVER' | 'APPLY_LOCAL'
@@ -837,15 +1436,14 @@ router.post('/conflicts/:id/resolve', authenticateToken, requireRole('Super Admi
 
   if (db.engine === 'PostgreSQL') {
     try {
-      // 1. Fetch conflict record
+      // 1. Fetch conflict record strictly scoped to user's institution
       const rows = await db.query(
         'SELECT * FROM sync_conflicts WHERE (id = $1 OR operation_id = $1) AND institution_id = $2',
         [conflictId, user.institutionId]
       );
 
       if (rows.length === 0) {
-        // Return success so workspace client can clear local quarantined conflict
-        res.json({ success: true, message: 'Conflict resolved and cleared from workspace', conflictId });
+        res.status(404).json({ error: 'Conflict record not found in your institution', code: 'NOT_FOUND' });
         return;
       }
 
@@ -857,10 +1455,11 @@ router.post('/conflicts/:id/resolve', authenticateToken, requireRole('Super Admi
           ? JSON.parse(conflict.local_version)
           : conflict.local_version;
 
-        if (conflict.entity_type === 'student' && payload && payload.id) {
+        if (conflict.entity_type === 'student' && payload) {
+          const targetId = conflict.record_id || payload.id;
           await db.query(
             `UPDATE students 
-             SET first_name = $1, last_name = $2, class_grade = $3, section = $4, status = $5, updated_at = NOW() 
+             SET first_name = $1, last_name = $2, class_grade = $3, section = $4, status = $5, version = version + 1, updated_at = NOW() 
              WHERE id = $6 AND institution_id = $7`,
             [
               payload.firstName || payload.first_name || 'Scholar',
@@ -868,7 +1467,7 @@ router.post('/conflicts/:id/resolve', authenticateToken, requireRole('Super Admi
               payload.classGrade || payload.class_grade || 'Grade 10',
               payload.section || 'A',
               payload.status || 'Active',
-              payload.id,
+              targetId,
               user.institutionId
             ]
           );
@@ -897,17 +1496,50 @@ router.post('/conflicts/:id/resolve', authenticateToken, requireRole('Super Admi
     }
   }
 
-  // Local persistence fallback
+  // Local persistence fallback — strictly scoped to user.institutionId
   const state = db.getLocalState();
   const cIdx = state.sync_conflicts.findIndex(
-    (c: any) => (c.id === conflictId || c.operation_id === conflictId) && (!c.institution_id || c.institution_id === user.institutionId)
+    (c: any) => (c.id === conflictId || c.operation_id === conflictId) && c.institution_id === user.institutionId
   );
 
-  if (cIdx !== -1) {
-    state.sync_conflicts[cIdx].resolution_status = 'RESOLVED';
-    state.sync_conflicts[cIdx].resolution_strategy = resolution;
-    state.sync_conflicts[cIdx].resolved_at = new Date().toISOString();
+  if (cIdx === -1) {
+    res.status(404).json({ error: 'Conflict record not found in your institution', code: 'NOT_FOUND' });
+    return;
   }
+
+  const conflict = state.sync_conflicts[cIdx];
+  if (resolution === 'APPLY_LOCAL' && conflict.local_version) {
+    const payload = typeof conflict.local_version === 'string'
+      ? JSON.parse(conflict.local_version)
+      : conflict.local_version;
+    const targetId = conflict.record_id || payload?.id;
+    if (conflict.entity_type === 'student' && targetId) {
+      const sIdx = state.students.findIndex(
+        (s: any) => s.id === targetId && s.institution_id === user.institutionId
+      );
+      if (sIdx !== -1) {
+        state.students[sIdx] = {
+          ...state.students[sIdx],
+          ...payload,
+          id: targetId,
+          institution_id: user.institutionId,
+          first_name: payload.firstName || payload.first_name || state.students[sIdx].first_name,
+          last_name: payload.lastName || payload.last_name || state.students[sIdx].last_name,
+          class_grade: payload.classGrade || payload.class_grade || state.students[sIdx].class_grade,
+          section: payload.section || state.students[sIdx].section,
+          status: payload.status || state.students[sIdx].status,
+          version: (state.students[sIdx].version || 1) + 1,
+          updated_at: new Date().toISOString()
+        };
+      }
+    }
+  }
+
+  state.sync_conflicts[cIdx].resolution_status = 'RESOLVED';
+  state.sync_conflicts[cIdx].resolution_strategy = resolution;
+  state.sync_conflicts[cIdx].resolved_by = user.username;
+  state.sync_conflicts[cIdx].resolved_at = new Date().toISOString();
+  db.saveLocalState();
 
   res.json({
     success: true,

@@ -68,7 +68,8 @@ export type NavItemKey =
   | 'advanced-backup'
   | 'multi-campus'
   | 'api-access'
-  | 'subscription-license';
+  | 'subscription-license'
+  | 'requests';
 
 interface SidebarProps {
   currentTab: NavItemKey;
@@ -192,6 +193,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       title: 'COMMUNICATION & NOTICES',
       items: [
+        { key: 'requests', label: 'Feedback & Service Requests', iconName: 'meetings', color: 'cyan', badge: 'Helpdesk' },
         { key: 'meetings', label: 'Official Circulars & Notices', iconName: 'meetings', color: 'pink', badge: 'Notices' },
         { key: 'events', label: 'Events & Calendar', iconName: 'events', color: 'blue' },
         { key: 'sms', label: 'SMS Gateway', iconName: 'sms', color: 'blue', requiredPlan: 'PRO', featureKey: 'sms' },

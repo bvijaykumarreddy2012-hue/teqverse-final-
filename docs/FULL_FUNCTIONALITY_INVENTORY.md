@@ -162,56 +162,74 @@ TEQVERSE School Management ERP provides an integrated, role-governed operational
 
 ---
 
-### 2.6 Communication & System Intelligence
+### 2.6 Communication & Live Classrooms
 
-#### 27. Official Circulars & Notices (`meetings`)
+#### 27. Official Circulars & Meeting Notices (`meetings`)
 - Publish digital circulars for parents, teachers, or students; track read receipts; attach PDF documents.
+- Target audience segmentation: All School, Grade/Class specific, Faculty only, Guardians only.
 
-#### 28. Events & Calendar (`events`)
+#### 28. Real-time Live Meetings & Virtual Classrooms (`meetings` / `/api/v1/meetings`)
+- **Dual-Mode Infrastructure:**
+  - *Embedded WebRTC / Jitsi:* In-app real-time video, audio, and screen sharing directly embedded within the ERP window.
+  - *External Enterprise Dispatcher:* Single-click authenticated launch of Google Meet (`meet.google.com/xxx-yyyy-zzz`) and Zoom (`zoom.us/j/xxx`) video conferences.
+- **Meeting Lifecycle Controls:** Host-governed state machine (`SCHEDULED` -> `LIVE` -> `ENDED`). Hosts can terminate sessions, after which join attempts are fail-closed with HTTP 400 `MEETING_ENDED`.
+- **Student Eligibility Validation:** Automatic server-side verification that caller's assigned grade/class (`student_id` and `linked_entity_id`) matches target `class_grade`. Unauthorized attendees rejected with HTTP 403 `NOT_ELIGIBLE_FOR_MEETING`.
+- **Idempotent Attendance Tracking:** Automatic join/leave duration calculation logged in PostgreSQL `meeting_participants` with deterministic, bounded 35-character IDs (`mp-{sha256_slice}`) preventing string length database overflow.
+
+#### 29. Events & Calendar (`events`)
 - Academic calendar, holiday schedules, examination dates, sports tournaments, PTM schedules.
 
-#### 29. SMS Gateway (`sms`)
+#### 30. SMS Gateway (`sms`)
 - DLT-compliant SMS templates, transactional admission and fee OTPs, absentee notices, bulk SMS broadcast.
 
-#### 30. WhatsApp Dispatcher (`whatsapp`)
+#### 31. WhatsApp Dispatcher (`whatsapp`)
 - Official Meta Cloud API integration, template approval status, automated fee receipts dispatch, marks card delivery, retry queue.
 
-#### 31. Automated Parent Alerts (`automation`)
+#### 32. Automated Parent Alerts (`automation`)
 - Event-triggered webhooks: Instant SMS on biometric arrival, immediate receipt dispatch on fee collection, birthday greetings, low attendance warnings.
-
-#### 32. TEQVERSE AI Copilot (`teqverse-ai`)
-- Natural language query assistant for school administrators: "Show me Grade 10 uncollected fees", "List teachers absent on Monday".
-
-#### 33. Universal OCR & Auto-Fill (`ai-intelligence`)
-- Automated extraction of student details from scanned birth certificates, Aadhar cards, previous school TCs, and marks sheets directly into admission forms.
 
 ---
 
-### 2.7 System & Security
+### 2.7 AI & Document Intelligence
 
-#### 34. Database Backup & Sync (`backup-data`)
+#### 33. TEQVERSE AI Copilot (`teqverse-ai`)
+- Natural language query assistant for school administrators: "Show me Grade 10 uncollected fees", "List teachers absent on Monday".
+
+#### 34. Universal OCR & Auto-Fill (`ai-intelligence`)
+- Automated extraction of student details from scanned birth certificates, Aadhar cards, previous school TCs, and marks sheets directly into admission forms.
+
+#### 35. Persistent Cloud Document Vault (`/api/v1/documents`)
+- **Magic-Byte MIME Verification:** Enforces raw binary header validation (`%PDF` for PDF, `\x89PNG` for PNG, `\xFF\xD8\xFF` for JPG, `PK\x03\x04` for DOCX/XLSX) preventing extension-spoofing attacks (HTTP 415 `UNSUPPORTED_MEDIA_TYPE`).
+- **Cryptographic Integrity:** Exact SHA-256 checksum computed on raw upload buffer and stored authoritatively in PostgreSQL `institution_documents`.
+- **Expiring HMAC-SHA256 Signed URLs:** 15-minute time-bound signed download tokens (`exp`, `institutionId`, `documentId`, `signature`) ensuring secure, tamper-proof document access. Expired tokens fail with HTTP 403 `TOKEN_EXPIRED`.
+- **Tenant & Guardian Isolation:** Multi-tenant isolation prevents cross-tenant access (`404 NOT_FOUND`). Parents/guardians can only view documents attached to their linked wards (`linked_student_ids`); unauthorized document access blocked with HTTP 403 `UNAUTHORIZED_DOCUMENT_ACCESS`.
+- **PostgreSQL 21-Parameter Clean Binding:** Fully parameterized queries (`$1` through `$21`) without parameter reuse or type deduction conflicts in PostgreSQL query planner.
+
+---
+
+### 2.8 System, Identity & Security
+
+#### 36. Multi-Identifier Authentication & NIST SP 800-63B Provisioning
+- **Strict Username Syntax:** Regex `^[A-Za-z0-9.@]+$`, 3–64 characters, punctuation placement guards (no consecutive `..`, `@@`, `.@`, `@.`, no leading/trailing periods or `@`), homoglyph defense.
+- **Multi-Identifier Login:** Authenticate using Username, Canonical Mobile (+91/0 stripped), or Primary Email. Ambiguous mobile numbers shared between parent and sibling accounts return HTTP 409 `AMBIGUOUS_IDENTITY` with `requiresUsername: true`.
+- **Parent Account Auto-Provisioning:** Sibling deduplication via `linked_student_ids` JSONB array, linking multiple wards to a single guardian account without duplicate user rows.
+- **Immediate Session Revocation:** Suspending or deactivating a user immediately invalidates all active JWT tokens by setting `user_sessions.is_revoked = TRUE`.
+
+#### 37. Database Backup & Sync (`backup-data`)
 - Authoritative PostgreSQL cloud sync, manual trigger, local snapshot download (JSON/SQL), database health check.
 
-#### 35. Advanced Cloud Vault (`advanced-backup`)
+#### 38. Advanced Cloud Vault (`advanced-backup`)
 - Encrypted remote archival, disaster recovery snapshots, point-in-time restore simulation.
 
-#### 36. Multi-Campus Support (`multi-campus`)
+#### 39. Multi-Campus Support (`multi-campus`)
 - Centralized governance for school chains: multi-branch isolation, cross-campus comparative analytics, branch switching for authorized Super Admins.
 
-#### 37. Developer API Access (`api-access`)
+#### 40. Developer API Access (`api-access`)
 - Institutional REST API keys, rate limits, webhook management, documentation for third-party LMS and biometric hardware integration.
 
-#### 38. School Identity & Crest (`school-branding`)
+#### 41. School Identity & Crest (`school-branding`)
 - Custom institutional crest/logo upload, theme customization, affiliation number, signature uploads for Principal and Cashier.
 
-#### 39. Roles & Security RBAC (`user-roles`)
-- 15 predefined institutional roles, custom role creator, granular module-level permission checkboxes (View, Create, Edit, Delete, Export, Print, Approve).
+#### 42. Roles & Security RBAC (`user-roles`)
+- 15 predefined institutional roles, custom role creator, granular module-level permission checkboxes (View, Create, Edit, Delete, Export, Print, Approve). Fail-closed architecture with zero privilege escalation.
 
-#### 40. Offline LAN Standalone Hub (`lan-offline`)
-- Local intranet sync server configuration for campus networks with intermittent cloud connectivity.
-
-#### 41. Commercial Licensing (`subscription-license`)
-- Tier enforcement (`FREE`, `BASIC`, `PRO`, `PREMIUM`, `ENTERPRISE`), cryptographic license key activation, grace period management.
-
-#### 42. Biometric Hardware Client Hub
-- Direct driver integration with USB biometric scanners, local punch cache, tamper-evident hardware verification.

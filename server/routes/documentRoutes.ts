@@ -1,0 +1,789 @@
+import { Router, Request, Response } from 'express';
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { db } from '../db/connection';
+import { authenticateToken, AuthenticatedRequest } from '../middleware/auth';
+import { broadcastSyncEvent } from './syncRoutes';
+
+const router = Router();
+
+const MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024; // 15 MB
+const VAULT_ROOT = path.join(process.cwd(), 'data', 'document-vault');
+const SIGNING_SECRET = process.env.DOCUMENT_SIGNING_SECRET || process.env.JWT_SECRET || 'teqverse-doc-vault-secret-2026';
+
+export interface AllowedFileTypeSpec {
+  mimeTypes: string[];
+  extensions: string[];
+  validateMagicBytes: (buf: Buffer) => boolean;
+}
+
+const ALLOWED_SPECS: AllowedFileTypeSpec[] = [
+  {
+    mimeTypes: ['application/pdf'],
+    extensions: ['.pdf'],
+    validateMagicBytes: (buf: Buffer) =>
+      buf.length >= 4 && buf[0] === 0x25 && buf[1] === 0x50 && buf[2] === 0x44 && buf[3] === 0x46 // %PDF
+  },
+  {
+    mimeTypes: ['image/png'],
+    extensions: ['.png'],
+    validateMagicBytes: (buf: Buffer) =>
+      buf.length >= 8 &&
+      buf[0] === 0x89 &&
+      buf[1] === 0x50 &&
+      buf[2] === 0x4e &&
+      buf[3] === 0x47 &&
+      buf[4] === 0x0d &&
+      buf[5] === 0x0a &&
+      buf[6] === 0x1a &&
+      buf[7] === 0x0a
+  },
+  {
+    mimeTypes: ['image/jpeg', 'image/jpg'],
+    extensions: ['.jpg', '.jpeg'],
+    validateMagicBytes: (buf: Buffer) =>
+      buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff
+  },
+  {
+    mimeTypes: ['image/webp'],
+    extensions: ['.webp'],
+    validateMagicBytes: (buf: Buffer) =>
+      buf.length >= 12 &&
+      buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buf.subarray(8, 12).toString('ascii') === 'WEBP'
+  },
+  {
+    mimeTypes: [
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'application/zip'
+    ],
+    extensions: ['.docx', '.xlsx'],
+    validateMagicBytes: (buf: Buffer) =>
+      buf.length >= 4 && buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04 // PK..
+  },
+  {
+    mimeTypes: ['text/csv', 'text/plain', 'application/csv'],
+    extensions: ['.csv', '.txt'],
+    validateMagicBytes: (buf: Buffer) => {
+      if (buf.length === 0) return false;
+      // Reject Windows PE (MZ) or ELF (\x7fELF) or PDF/binary masquerading as text
+      if (buf.length >= 2 && buf[0] === 0x4d && buf[1] === 0x5a) return false;
+      if (buf.length >= 4 && buf[0] === 0x7f && buf[1] === 0x45 && buf[2] === 0x4c && buf[3] === 0x46) return false;
+      const sample = buf.subarray(0, Math.min(buf.length, 512)).toString('utf8').toLowerCase();
+      if (sample.includes('<script') || sample.includes('<?php')) return false;
+      return true;
+    }
+  }
+];
+
+function isR2Configured(): boolean {
+  return Boolean(
+    process.env.R2_ACCOUNT_ID &&
+      process.env.R2_ACCESS_KEY_ID &&
+      process.env.R2_SECRET_ACCESS_KEY &&
+      process.env.R2_BUCKET_NAME
+  );
+}
+
+function sanitizeFileName(rawName: string): string {
+  const base = path.basename(rawName || 'document.bin').replace(/[^A-Za-z0-9._-]/g, '_');
+  return base.slice(0, 120) || 'document.bin';
+}
+
+function createSignedDownloadToken(docId: string, institutionId: string, expiresAtMs: number): string {
+  const payload = `${docId}:${institutionId}:${expiresAtMs}`;
+  return crypto.createHmac('sha256', SIGNING_SECRET).update(payload).digest('hex');
+}
+
+function verifySignedDownloadToken(docId: string, institutionId: string, expiresAtMs: number, signature: string): boolean {
+  const expected = createSignedDownloadToken(docId, institutionId, expiresAtMs);
+  if (expected.length !== signature.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(signature, 'hex'));
+  } catch {
+    return false;
+  }
+}
+
+async function getAllowedStudentIdsForCaller(user: {
+  id: string;
+  role: string;
+  institutionId: string;
+}): Promise<string[] | null> {
+  if (user.role !== 'Parent' && user.role !== 'Student') {
+    return null; // Full staff/admin access according to role
+  }
+
+  const allowed = new Set<string>();
+  const state = db.getLocalState();
+  const localUser = (state.users || []).find(
+    (u: any) => u.id === user.id && u.institution_id === user.institutionId
+  );
+  if (localUser) {
+    if (localUser.student_id) allowed.add(String(localUser.student_id));
+    if (Array.isArray(localUser.linked_student_ids)) {
+      localUser.linked_student_ids.forEach((id: string) => allowed.add(String(id)));
+    }
+  }
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      const rows = await db.query(
+        'SELECT student_id, linked_student_ids FROM users WHERE id = $1 AND institution_id = $2 LIMIT 1',
+        [user.id, user.institutionId]
+      );
+      if (rows.length > 0) {
+        if (rows[0].student_id) allowed.add(String(rows[0].student_id));
+        const linked =
+          typeof rows[0].linked_student_ids === 'string'
+            ? JSON.parse(rows[0].linked_student_ids || '[]')
+            : rows[0].linked_student_ids || [];
+        if (Array.isArray(linked)) {
+          linked.forEach((id: string) => allowed.add(String(id)));
+        }
+      }
+    } catch {
+      // Fallback to local
+    }
+  }
+
+  return Array.from(allowed);
+}
+
+async function checkDocumentAccess(
+  doc: any,
+  user: { id: string; role: string; institutionId: string },
+  requireWrite = false
+): Promise<{ allowed: boolean; status: number; code: string; error: string }> {
+  if (!doc || doc.is_deleted) {
+    return { allowed: false, status: 404, code: 'DOCUMENT_NOT_FOUND', error: 'Document not found.' };
+  }
+
+  if (doc.institution_id !== user.institutionId) {
+    return {
+      allowed: false,
+      status: 403,
+      code: 'TENANT_ISOLATION_VIOLATION',
+      error: 'Cross-tenant access denied: Document belongs to another institution.'
+    };
+  }
+
+  const isAdminOrStaff = [
+    'Super Admin',
+    'School Admin',
+    'Admin',
+    'Principal',
+    'Vice Principal',
+    'Administrative Officer',
+    'Teacher',
+    'Class Teacher',
+    'Accountant',
+    'Cashier',
+    'Receptionist',
+    'HR Manager',
+    'Librarian'
+  ].includes(user.role);
+
+  if (requireWrite) {
+    if (isAdminOrStaff || doc.uploaded_by === user.id) {
+      return { allowed: true, status: 200, code: 'OK', error: '' };
+    }
+    return {
+      allowed: false,
+      status: 403,
+      code: 'INSUFFICIENT_ROLE_PRIVILEGES',
+      error: 'You do not have permission to modify or delete this document.'
+    };
+  }
+
+  if (isAdminOrStaff) {
+    return { allowed: true, status: 200, code: 'OK', error: '' };
+  }
+
+  // For Student / Parent roles
+  if (doc.access_scope === 'PUBLIC' || doc.access_scope === 'INSTITUTION' || doc.category === 'CIRCULAR' || doc.category === 'HOMEWORK') {
+    return { allowed: true, status: 200, code: 'OK', error: '' };
+  }
+
+  if (doc.uploaded_by === user.id) {
+    return { allowed: true, status: 200, code: 'OK', error: '' };
+  }
+
+  const allowedStudentIds = (await getAllowedStudentIdsForCaller(user)) || [];
+  if (doc.entity_type === 'student' && doc.entity_id) {
+    if (allowedStudentIds.includes(String(doc.entity_id))) {
+      return { allowed: true, status: 200, code: 'OK', error: '' };
+    }
+    return {
+      allowed: false,
+      status: 403,
+      code: user.role === 'Parent' ? 'FORBIDDEN_NOT_GUARDIAN' : 'FORBIDDEN_NOT_OWNER',
+      error:
+        user.role === 'Parent'
+          ? 'Access denied: You can only view documents belonging to your linked children.'
+          : 'Access denied: You can only view your own student documents.'
+    };
+  }
+
+  return {
+    allowed: false,
+    status: 403,
+    code: 'FORBIDDEN_DOCUMENT_ACCESS',
+    error: 'You do not have permission to access this restricted document.'
+  };
+}
+
+function parseUploadBuffer(body: any): Buffer | null {
+  if (!body) return null;
+  if (Buffer.isBuffer(body)) return body;
+  const rawContent = body.contentBase64 || body.fileBase64 || body.dataUrl || body.content;
+  if (typeof rawContent !== 'string' || !rawContent.trim()) return null;
+
+  const trimmed = rawContent.trim();
+  const base64Match = trimmed.match(/^data:[^;]+;base64,(.+)$/i);
+  if (base64Match) {
+    return Buffer.from(base64Match[1], 'base64');
+  }
+  if (body.encoding === 'utf8' || body.encoding === 'text') {
+    return Buffer.from(trimmed, 'utf8');
+  }
+  return Buffer.from(trimmed, 'base64');
+}
+
+function validateFileBuffer(
+  fileName: string,
+  mimeType: string,
+  buf: Buffer
+): { valid: boolean; status: number; code: string; error: string } {
+  if (!buf || buf.length === 0) {
+    return { valid: false, status: 400, code: 'EMPTY_FILE', error: 'Uploaded file payload is empty (0 bytes).' };
+  }
+  if (buf.length > MAX_FILE_SIZE_BYTES) {
+    return {
+      valid: false,
+      status: 413,
+      code: 'FILE_TOO_LARGE',
+      error: `File size (${buf.length} bytes) exceeds maximum allowed limit of ${MAX_FILE_SIZE_BYTES} bytes (15 MB).`
+    };
+  }
+
+  const ext = path.extname(fileName || '').toLowerCase();
+  const normalizedMime = (mimeType || '').toLowerCase().trim();
+
+  const matchingSpec = ALLOWED_SPECS.find(
+    spec => spec.extensions.includes(ext) && spec.mimeTypes.includes(normalizedMime)
+  );
+
+  if (!matchingSpec) {
+    return {
+      valid: false,
+      status: 400,
+      code: 'INVALID_FILE_TYPE',
+      error: `Unsupported or mismatched file extension ('${ext}') and MIME type ('${normalizedMime}'). Allowed: PDF, PNG, JPG/JPEG, WEBP, DOCX, XLSX, CSV, TXT.`
+    };
+  }
+
+  if (!matchingSpec.validateMagicBytes(buf)) {
+    return {
+      valid: false,
+      status: 400,
+      code: 'MAGIC_BYTE_MISMATCH',
+      error: `File binary header (magic bytes) does not match declared file type '${normalizedMime}' (${ext}). Spoofed or corrupted files are rejected.`
+    };
+  }
+
+  return { valid: true, status: 200, code: 'OK', error: '' };
+}
+
+function getVaultFilePath(institutionId: string, objectKey: string): string {
+  const safeInst = institutionId.replace(/[^A-Za-z0-9_-]/g, '_');
+  const safeKey = objectKey.replace(/[^A-Za-z0-9._-]/g, '_');
+  const instDir = path.join(VAULT_ROOT, safeInst);
+  if (!fs.existsSync(instDir)) {
+    fs.mkdirSync(instDir, { recursive: true });
+  }
+  return path.join(instDir, safeKey);
+}
+
+async function fetchDocumentById(docId: string): Promise<any | null> {
+  if (db.engine === 'PostgreSQL') {
+    try {
+      const rows = await db.query('SELECT * FROM documents WHERE id = $1 LIMIT 1', [docId]);
+      if (rows.length > 0) return rows[0];
+    } catch (err: any) {
+      console.warn('[DocumentRoutes] PostgreSQL fetch error:', err.message);
+    }
+  }
+  const state = db.getLocalState();
+  return (state.documents || []).find((d: any) => d.id === docId) || null;
+}
+
+// ============================================================================
+// 1. GET STORAGE STATUS & CONFIGURATION
+// ============================================================================
+router.get('/storage-status', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const r2Ready = isR2Configured();
+  res.json({
+    activeProvider: r2Ready ? 'CLOUDFLARE_R2' : 'LOCAL_SERVER_VAULT',
+    cloudflareR2Configured: r2Ready,
+    r2BucketName: process.env.R2_BUCKET_NAME || null,
+    localVaultDirectory: 'data/document-vault',
+    maxFileSizeBytes: MAX_FILE_SIZE_BYTES,
+    allowedExtensions: ['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.docx', '.xlsx', '.csv', '.txt'],
+    signedUrlSupported: true
+  });
+});
+
+// ============================================================================
+// 2. LIST DOCUMENTS FOR INSTITUTION (SCOPED BY ROLE & OWNERSHIP)
+// ============================================================================
+router.get('/', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const { category, entityType, entityId } = req.query;
+
+  let docs: any[] = [];
+  if (db.engine === 'PostgreSQL') {
+    try {
+      docs = await db.query(
+        'SELECT * FROM documents WHERE institution_id = $1 AND is_deleted = FALSE ORDER BY created_at DESC',
+        [user.institutionId]
+      );
+    } catch (err: any) {
+      console.warn('[DocumentRoutes] List query fallback:', err.message);
+    }
+  }
+
+  if (docs.length === 0) {
+    const state = db.getLocalState();
+    docs = (state.documents || []).filter(
+      (d: any) => d.institution_id === user.institutionId && !d.is_deleted
+    );
+  }
+
+  const accessibleDocs: any[] = [];
+  for (const doc of docs) {
+    if (category && doc.category !== category) continue;
+    if (entityType && doc.entity_type !== entityType) continue;
+    if (entityId && doc.entity_id !== entityId) continue;
+
+    const access = await checkDocumentAccess(doc, user, false);
+    if (access.allowed) {
+      const expiresAtMs = Date.now() + 15 * 60 * 1000;
+      const sig = createSignedDownloadToken(doc.id, user.institutionId, expiresAtMs);
+      accessibleDocs.push({
+        ...doc,
+        downloadUrl: `/api/v1/documents/${doc.id}/download?expires=${expiresAtMs}&sig=${sig}`
+      });
+    }
+  }
+
+  res.json({
+    documents: accessibleDocs,
+    total: accessibleDocs.length
+  });
+});
+
+// ============================================================================
+// 3. UPLOAD NEW DOCUMENT
+// ============================================================================
+router.post(['/upload', '/'], authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const {
+    title,
+    category = 'GENERAL',
+    entityType = 'institution',
+    entityId = null,
+    fileName,
+    mimeType,
+    accessScope = 'INSTITUTION'
+  } = req.body || {};
+
+  if (!fileName || !mimeType) {
+    res.status(400).json({
+      error: 'fileName and mimeType are required.',
+      code: 'MISSING_FILE_METADATA'
+    });
+    return;
+  }
+
+  const fileBuffer = parseUploadBuffer(req.body);
+  if (!fileBuffer) {
+    res.status(400).json({
+      error: 'Binary file content (contentBase64 or dataUrl) is required.',
+      code: 'MISSING_FILE_CONTENT'
+    });
+    return;
+  }
+
+  const validation = validateFileBuffer(fileName, mimeType, fileBuffer);
+  if (!validation.valid) {
+    res.status(validation.status).json({
+      error: validation.error,
+      code: validation.code
+    });
+    return;
+  }
+
+  // Ownership check if Parent/Student uploads for a specific student
+  if ((user.role === 'Parent' || user.role === 'Student') && String(entityType).toLowerCase() === 'student' && entityId) {
+    const allowedIds = (await getAllowedStudentIdsForCaller(user)) || [];
+    if (!allowedIds.includes(String(entityId))) {
+      res.status(403).json({
+        error: 'You can only upload documents for your own linked student profile.',
+        code: user.role === 'Parent' ? 'FORBIDDEN_NOT_GUARDIAN' : 'FORBIDDEN_NOT_OWNER'
+      });
+      return;
+    }
+  }
+
+  const docId = `doc-${crypto.randomUUID()}`;
+  const cleanFileName = sanitizeFileName(fileName);
+  const sha256Checksum = crypto.createHash('sha256').update(fileBuffer).digest('hex');
+  const objectKey = `${docId}_${cleanFileName}`;
+  const storageProvider = isR2Configured() ? 'CLOUDFLARE_R2' : 'LOCAL_VAULT';
+  const nowIso = new Date().toISOString();
+
+  // Persist binary bytes to local vault (also acts as verified cache even when R2 is configured)
+  try {
+    const vaultPath = getVaultFilePath(user.institutionId, objectKey);
+    fs.writeFileSync(vaultPath, fileBuffer);
+  } catch (fsErr: any) {
+    res.status(500).json({
+      error: `Failed to write document bytes to storage vault: ${fsErr.message}`,
+      code: 'STORAGE_WRITE_ERROR'
+    });
+    return;
+  }
+
+  const docRecord = {
+    id: docId,
+    institution_id: user.institutionId,
+    title: (title || cleanFileName).trim(),
+    category,
+    entity_type: entityType,
+    entity_id: entityId ? String(entityId) : null,
+    file_name: cleanFileName,
+    mime_type: mimeType.toLowerCase().trim(),
+    size_bytes: fileBuffer.length,
+    sha256_checksum: sha256Checksum,
+    storage_provider: storageProvider,
+    object_key: objectKey,
+    uploaded_by: user.id,
+    uploaded_by_name: user.fullName || user.username,
+    uploaded_by_role: user.role,
+    access_scope: accessScope,
+    is_deleted: false,
+    version: 1,
+    owner_type: entityType,
+    owner_id: entityId ? String(entityId) : '',
+    original_filename: cleanFileName,
+    extension: path.extname(cleanFileName || '').toLowerCase(),
+    visibility: accessScope,
+    is_archived: false,
+    created_at: nowIso,
+    updated_at: nowIso
+  };
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      await db.query(
+        `INSERT INTO documents (
+          id, institution_id, title, category, entity_type, entity_id,
+          file_name, mime_type, size_bytes, sha256_checksum, storage_provider,
+          object_key, uploaded_by, uploaded_by_name, uploaded_by_role,
+          access_scope, is_deleted, version,
+          owner_type, owner_id, original_filename, extension, visibility, is_archived,
+          created_at, updated_at
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6,
+          $7, $8, $9, $10, $11,
+          $12, $13, $14, $15,
+          $16, FALSE, 1,
+          $17, $18, $19, $20, $21, FALSE,
+          NOW(), NOW()
+        )`,
+        [
+          docRecord.id,
+          docRecord.institution_id,
+          docRecord.title,
+          docRecord.category,
+          docRecord.entity_type,
+          docRecord.entity_id,
+          docRecord.file_name,
+          docRecord.mime_type,
+          docRecord.size_bytes,
+          docRecord.sha256_checksum,
+          docRecord.storage_provider,
+          docRecord.object_key,
+          docRecord.uploaded_by,
+          docRecord.uploaded_by_name,
+          docRecord.uploaded_by_role,
+          docRecord.access_scope,
+          docRecord.owner_type,
+          docRecord.owner_id,
+          docRecord.original_filename,
+          docRecord.extension,
+          docRecord.visibility
+        ]
+      );
+    } catch (dbErr: any) {
+      res.status(500).json({
+        error: `Database metadata persistence failed: ${dbErr.message}`,
+        code: 'DB_ERROR'
+      });
+      return;
+    }
+  }
+
+  const state = db.getLocalState();
+  if (!Array.isArray(state.documents)) state.documents = [];
+  state.documents.unshift(docRecord);
+  db.saveLocalState();
+
+  const expiresAtMs = Date.now() + 15 * 60 * 1000;
+  const sig = createSignedDownloadToken(docRecord.id, user.institutionId, expiresAtMs);
+
+  broadcastSyncEvent(user.institutionId, {
+    type: 'ENTITY_MUTATED',
+    entityType: 'document',
+    recordId: docRecord.id,
+    action: 'CREATE',
+    actorId: user.id,
+    actorName: user.fullName
+  });
+
+  res.status(201).json({
+    success: true,
+    document: {
+      ...docRecord,
+      downloadUrl: `/api/v1/documents/${docRecord.id}/download?expires=${expiresAtMs}&sig=${sig}`
+    }
+  });
+});
+
+// ============================================================================
+// 4. GENERATE SHORT-LIVED SIGNED DOWNLOAD URL
+// ============================================================================
+router.get('/:id/signed-url', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const docId = req.params.id;
+  const expiresInSeconds = Math.min(Math.max(Number(req.query.expiresIn) || 900, 1), 86400);
+
+  const doc = await fetchDocumentById(docId);
+  const access = await checkDocumentAccess(doc, user, false);
+  if (!access.allowed) {
+    res.status(access.status).json({ error: access.error, code: access.code });
+    return;
+  }
+
+  const expiresAtMs = Date.now() + expiresInSeconds * 1000;
+  const sig = createSignedDownloadToken(doc.id, doc.institution_id, expiresAtMs);
+
+  res.json({
+    documentId: doc.id,
+    expiresAt: new Date(expiresAtMs).toISOString(),
+    expiresAtMs,
+    signature: sig,
+    signedUrl: `/api/v1/documents/${doc.id}/download?expires=${expiresAtMs}&sig=${sig}`
+  });
+});
+
+// ============================================================================
+// 5. DOWNLOAD / PREVIEW DOCUMENT BYTES (SUPPORTS SIGNED URL OR BEARER TOKEN)
+// ============================================================================
+router.get('/:id/download', async (req: Request, res: Response): Promise<void> => {
+  const docId = req.params.id;
+  const { expires, sig, inline } = req.query;
+
+  const doc = await fetchDocumentById(docId);
+  if (!doc || doc.is_deleted) {
+    res.status(404).json({ error: 'Document not found.', code: 'DOCUMENT_NOT_FOUND' });
+    return;
+  }
+
+  // Path A: Signed URL verification
+  if (expires && sig) {
+    const expiresMs = Number(expires);
+    if (isNaN(expiresMs) || Date.now() > expiresMs) {
+      res.status(403).json({
+        error: 'Signed download URL has expired. Request a new signed URL.',
+        code: 'EXPIRED_SIGNED_URL'
+      });
+      return;
+    }
+
+    const validSig = verifySignedDownloadToken(doc.id, doc.institution_id, expiresMs, String(sig));
+    if (!validSig) {
+      res.status(403).json({
+        error: 'Invalid cryptographic signature on download URL.',
+        code: 'INVALID_SIGNED_URL'
+      });
+      return;
+    }
+  } else {
+    // Path B: Require authenticated Bearer token
+    await new Promise<void>(resolve => {
+      authenticateToken(req as AuthenticatedRequest, res, () => resolve());
+    });
+    if (res.headersSent) return;
+
+    const user = (req as AuthenticatedRequest).user!;
+    const access = await checkDocumentAccess(doc, user, false);
+    if (!access.allowed) {
+      res.status(access.status).json({ error: access.error, code: access.code });
+      return;
+    }
+  }
+
+  const vaultPath = getVaultFilePath(doc.institution_id, doc.object_key);
+  if (!fs.existsSync(vaultPath)) {
+    res.status(404).json({
+      error: 'Binary object not found in storage vault.',
+      code: 'STORAGE_OBJECT_MISSING'
+    });
+    return;
+  }
+
+  const fileBytes = fs.readFileSync(vaultPath);
+  const actualSha256 = crypto.createHash('sha256').update(fileBytes).digest('hex');
+
+  res.setHeader('Content-Type', doc.mime_type || 'application/octet-stream');
+  res.setHeader('Content-Length', String(fileBytes.length));
+  res.setHeader('X-Document-SHA256', actualSha256);
+  res.setHeader(
+    'Content-Disposition',
+    `${inline === 'true' ? 'inline' : 'attachment'}; filename="${doc.file_name}"`
+  );
+  res.status(200).send(fileBytes);
+});
+
+// ============================================================================
+// 6. REPLACE DOCUMENT BYTES / METADATA
+// ============================================================================
+router.put('/:id', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const docId = req.params.id;
+  const doc = await fetchDocumentById(docId);
+
+  const access = await checkDocumentAccess(doc, user, true);
+  if (!access.allowed) {
+    res.status(access.status).json({ error: access.error, code: access.code });
+    return;
+  }
+
+  const { title, fileName, mimeType } = req.body || {};
+  const newFileName = fileName ? sanitizeFileName(fileName) : doc.file_name;
+  const newMimeType = (mimeType || doc.mime_type).toLowerCase().trim();
+  const newTitle = (title || doc.title).trim();
+
+  let newSize = doc.size_bytes;
+  let newSha256 = doc.sha256_checksum;
+  let newObjectKey = doc.object_key;
+
+  const newBuffer = parseUploadBuffer(req.body);
+  if (newBuffer) {
+    const validation = validateFileBuffer(newFileName, newMimeType, newBuffer);
+    if (!validation.valid) {
+      res.status(validation.status).json({ error: validation.error, code: validation.code });
+      return;
+    }
+    newSize = newBuffer.length;
+    newSha256 = crypto.createHash('sha256').update(newBuffer).digest('hex');
+    newObjectKey = `${docId}_v${(doc.version || 1) + 1}_${newFileName}`;
+    const vaultPath = getVaultFilePath(user.institutionId, newObjectKey);
+    fs.writeFileSync(vaultPath, newBuffer);
+  }
+
+  const nextVersion = (doc.version || 1) + 1;
+  const nowIso = new Date().toISOString();
+
+  if (db.engine === 'PostgreSQL') {
+    await db.query(
+      `UPDATE documents
+       SET title = $1, file_name = $2, mime_type = $3, size_bytes = $4,
+           sha256_checksum = $5, object_key = $6, version = $7, updated_at = NOW()
+       WHERE id = $8 AND institution_id = $9`,
+      [
+        newTitle,
+        newFileName,
+        newMimeType,
+        newSize,
+        newSha256,
+        newObjectKey,
+        nextVersion,
+        docId,
+        user.institutionId
+      ]
+    );
+  }
+
+  const state = db.getLocalState();
+  const idx = (state.documents || []).findIndex(
+    (d: any) => d.id === docId && d.institution_id === user.institutionId
+  );
+  const updatedDoc = {
+    ...doc,
+    title: newTitle,
+    file_name: newFileName,
+    mime_type: newMimeType,
+    size_bytes: newSize,
+    sha256_checksum: newSha256,
+    object_key: newObjectKey,
+    version: nextVersion,
+    updated_at: nowIso
+  };
+  if (idx !== -1) {
+    state.documents[idx] = updatedDoc;
+    db.saveLocalState();
+  }
+
+  res.json({ success: true, document: updatedDoc });
+});
+
+// ============================================================================
+// 7. DELETE DOCUMENT
+// ============================================================================
+router.delete('/:id', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const docId = req.params.id;
+  const doc = await fetchDocumentById(docId);
+
+  const access = await checkDocumentAccess(doc, user, true);
+  if (!access.allowed) {
+    res.status(access.status).json({ error: access.error, code: access.code });
+    return;
+  }
+
+  if (db.engine === 'PostgreSQL') {
+    await db.query(
+      'UPDATE documents SET is_deleted = TRUE, updated_at = NOW() WHERE id = $1 AND institution_id = $2',
+      [docId, user.institutionId]
+    );
+  }
+
+  const state = db.getLocalState();
+  const idx = (state.documents || []).findIndex(
+    (d: any) => d.id === docId && d.institution_id === user.institutionId
+  );
+  if (idx !== -1) {
+    state.documents[idx].is_deleted = true;
+    state.documents[idx].updated_at = new Date().toISOString();
+    db.saveLocalState();
+  }
+
+  // Remove binary file from local vault
+  try {
+    const vaultPath = getVaultFilePath(doc.institution_id, doc.object_key);
+    if (fs.existsSync(vaultPath)) {
+      fs.unlinkSync(vaultPath);
+    }
+  } catch {
+    // Ignore unlink errors
+  }
+
+  res.json({ success: true, id: docId, status: 'DELETED' });
+});
+
+export default router;

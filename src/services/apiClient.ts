@@ -39,7 +39,7 @@ function resolveApiBaseUrl(): string {
 
     // 2. Native standalone builds (Windows Electron / Android Capacitor APK)
     if (isFileProtocol || isCapacitorLocal || isElectron) {
-      const envUrl = import.meta.env.VITE_API_BASE_URL;
+      const envUrl = (import.meta as any).env?.VITE_API_BASE_URL;
       if (isValidBackendOrigin(envUrl)) {
         return envUrl.trim().replace(/\/$/, '');
       }
@@ -50,7 +50,7 @@ function resolveApiBaseUrl(): string {
     return '';
   }
 
-  const envUrl = import.meta.env.VITE_API_BASE_URL;
+  const envUrl = (import.meta as any).env?.VITE_API_BASE_URL;
   if (isValidBackendOrigin(envUrl)) {
     return envUrl.trim().replace(/\/$/, '');
   }
@@ -196,6 +196,10 @@ class ApiClient {
 
   public async del<T = any>(endpoint: string): Promise<ApiResponse<T>> {
     return this.request<T>(endpoint, { method: 'DELETE' });
+  }
+
+  public async delete<T = any>(endpoint: string): Promise<ApiResponse<T>> {
+    return this.del<T>(endpoint);
   }
 
   public async checkHealth(): Promise<boolean> {

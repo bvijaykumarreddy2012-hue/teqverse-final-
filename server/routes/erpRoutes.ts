@@ -10,9 +10,15 @@ import {
   hashPassword
 } from '../middleware/auth';
 import { broadcastSyncEvent } from './syncRoutes';
-import { generateUniqueUsername, getInstitutionPolicy } from './identityRoutes';
+import {
+  generateUniqueUsername,
+  getInstitutionPolicy,
+  generateSecureTempPassword,
+  provisionOrLinkParentAccount
+} from './identityRoutes';
 import { getClientIp } from '../utils/clientIp';
 import { APP_VERSION } from '../../src/version';
+import serviceRequestRoutes, { createInAppNotification } from './serviceRequestRoutes';
 
 const router = Router();
 
@@ -52,6 +58,7 @@ export function mapPgStudentToClient(raw: any): any {
     address: raw.address || '',
     medicalAlerts: raw.medical_alerts || raw.medicalAlerts || '',
     photoUrl: raw.photo_url || raw.photoUrl || '',
+    feeBalance: raw.fee_balance !== undefined ? Number(raw.fee_balance) : (raw.feeBalance !== undefined ? Number(raw.feeBalance) : 0),
     isDeleted: Boolean(raw.is_deleted || raw.isDeleted || false),
     createdAt: raw.created_at || raw.createdAt || new Date().toISOString().split('T')[0],
     institutionId: raw.institution_id || raw.institutionId || ''
@@ -61,7 +68,7 @@ export function mapPgStudentToClient(raw: any): any {
 // ==========================================
 // 0. DIAGNOSTICS & SYSTEM AUDIT ENDPOINT
 // ==========================================
-router.get('/diagnostics', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.get('/diagnostics', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const user = req.user!;
     const dbHealth = await db.checkHealth();
@@ -70,43 +77,52 @@ router.get('/diagnostics', authenticateToken, async (req: AuthenticatedRequest, 
       active: 0,
       inactive: 0,
       archived: 0,
-      tcIssued: 0
+      tcIssued: 0,
+      deleted: 0
     };
 
     if (db.engine === 'PostgreSQL') {
       const countsRes = await db.query(
-        `SELECT status, count(*)::int as count 
+        `SELECT status, COALESCE(is_deleted, FALSE) as is_deleted, count(*)::int as count 
          FROM students 
          WHERE institution_id = $1 
-         GROUP BY status`,
+         GROUP BY status, COALESCE(is_deleted, FALSE)`,
         [user.institutionId]
       );
       
       let total = 0;
       countsRes.forEach((row: any) => {
         const c = Number(row.count || 0);
+        if (row.is_deleted) {
+          serverScholarCounts.deleted += c;
+          return;
+        }
         total += c;
-        if (row.status === 'Active') serverScholarCounts.active = c;
-        else if (row.status === 'Inactive') serverScholarCounts.inactive = c;
-        else if (row.status === 'TC Issued') serverScholarCounts.tcIssued = c;
-        else if (row.status === 'Archived') serverScholarCounts.archived = c;
+        if (row.status === 'Active') serverScholarCounts.active += c;
+        else if (row.status === 'Inactive') serverScholarCounts.inactive += c;
+        else if (row.status === 'TC Issued') serverScholarCounts.tcIssued += c;
+        else if (row.status === 'Archived') serverScholarCounts.archived += c;
       });
       serverScholarCounts.total = total;
     } else {
       const state = db.getLocalState();
       const localStudents = (state.students || []).filter(
-        (s: any) => !s.institution_id || s.institution_id === user.institutionId
+        (s: any) => (s.institution_id || s.institutionId) === user.institutionId
       );
-      serverScholarCounts.total = localStudents.length;
-      serverScholarCounts.active = localStudents.filter((s: any) => s.status === 'Active' || !s.status).length;
-      serverScholarCounts.inactive = localStudents.filter((s: any) => s.status === 'Inactive').length;
-      serverScholarCounts.tcIssued = localStudents.filter((s: any) => s.status === 'TC Issued').length;
+      const nonDeleted = localStudents.filter((s: any) => !s.is_deleted && !s.isDeleted);
+      serverScholarCounts.deleted = localStudents.length - nonDeleted.length;
+      serverScholarCounts.total = nonDeleted.length;
+      serverScholarCounts.active = nonDeleted.filter((s: any) => s.status === 'Active' || !s.status).length;
+      serverScholarCounts.inactive = nonDeleted.filter((s: any) => s.status === 'Inactive').length;
+      serverScholarCounts.tcIssued = nonDeleted.filter((s: any) => s.status === 'TC Issued').length;
+      serverScholarCounts.archived = nonDeleted.filter((s: any) => s.status === 'Archived').length;
     }
 
-    const dbUrl = process.env.DATABASE_URL || '';
-    const safeDbFingerprint = dbUrl
-      ? dbUrl.replace(/\/\/[^:]+:[^@]+@/, '//***:***@').split('?')[0]
-      : 'LocalPersistenceDurableFile';
+    const rawDbUrl = process.env.DATABASE_URL || '';
+    const hostMatch = rawDbUrl.match(/@([^/?]+)/);
+    const dbFingerprint = db.engine === 'PostgreSQL' && hostMatch
+      ? `postgresql://***:***@${hostMatch[1]}`
+      : 'local://data/local-central-db.json';
 
     res.json({
       success: true,
@@ -115,6 +131,7 @@ router.get('/diagnostics', authenticateToken, async (req: AuthenticatedRequest, 
       appId: APP_VERSION.appId,
       versionName: APP_VERSION.versionName,
       versionCode: APP_VERSION.versionCode,
+      apiCompatVersion: APP_VERSION.apiCompatVersion,
       sourceCommit: APP_VERSION.sourceCommit,
       buildTimestamp: APP_VERSION.buildTimestamp,
       environment: process.env.VERCEL_ENV || process.env.NODE_ENV || 'development',
@@ -123,7 +140,7 @@ router.get('/diagnostics', authenticateToken, async (req: AuthenticatedRequest, 
         engine: db.engine,
         status: dbHealth.status,
         latencyMs: dbHealth.latencyMs,
-        fingerprint: safeDbFingerprint
+        fingerprint: dbFingerprint
       },
       userContext: {
         id: user.id,
@@ -247,11 +264,85 @@ router.post('/v1/notifications/send', authenticateToken, requirePermission('auto
   }
 });
 
+// Helper to resolve allowed student IDs for Parent or Student role
+async function getAllowedStudentIdsForCaller(user: any): Promise<Set<string> | null> {
+  if (user.role !== 'Parent' && user.role !== 'Student') {
+    return null; // Full institution-scoped access for authorized staff/admin roles
+  }
+  const state = db.getLocalState();
+  let callerRecord: any = null;
+  if (db.engine === 'PostgreSQL') {
+    try {
+      const rows = await db.query('SELECT * FROM users WHERE id = $1 AND institution_id = $2 LIMIT 1', [user.id, user.institutionId]);
+      if (rows.length > 0) callerRecord = rows[0];
+    } catch {}
+  }
+  if (!callerRecord) {
+    callerRecord = (state.users || []).find((u: any) => u.id === user.id && (u.institution_id || u.institutionId) === user.institutionId);
+  }
+  const allowed = new Set<string>();
+  if (callerRecord) {
+    if (callerRecord.linked_entity_id) allowed.add(String(callerRecord.linked_entity_id));
+    if (callerRecord.linkedEntityId) allowed.add(String(callerRecord.linkedEntityId));
+    const arr = Array.isArray(callerRecord.linked_student_ids)
+      ? callerRecord.linked_student_ids
+      : Array.isArray(callerRecord.linkedStudentIds)
+      ? callerRecord.linkedStudentIds
+      : [];
+    arr.forEach((sid: any) => {
+      if (sid) allowed.add(String(sid));
+    });
+  }
+  return allowed;
+}
+
 // ==========================================
 // 1. STUDENTS
 // ==========================================
 router.get('/students', authenticateToken, requirePermission('students', 'view'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
+  const allowedStudentIds = await getAllowedStudentIdsForCaller(user);
+  const search = (req.query.search as string | undefined)?.trim().toLowerCase() || '';
+  const classGrade = req.query.classGrade as string | undefined;
+  const section = req.query.section as string | undefined;
+  const status = req.query.status as string | undefined;
+  const sortBy = (req.query.sortBy as string | undefined) || 'firstName';
+  const sortOrder = ((req.query.sortOrder as string | undefined) || 'asc').toLowerCase() === 'desc' ? 'desc' : 'asc';
+
+  const SORT_ALLOWLIST = new Set(['firstName', 'lastName', 'admissionNo', 'rollNo', 'classGrade', 'feeBalance', 'createdAt']);
+  const safeSortField = SORT_ALLOWLIST.has(sortBy) ? sortBy : 'firstName';
+
+  const applyFilterAndSort = (list: any[]) => {
+    let result = list;
+    if (allowedStudentIds !== null) {
+      result = result.filter((s: any) => allowedStudentIds.has(s.id));
+    }
+    if (classGrade && classGrade !== 'ALL' && classGrade !== 'All') {
+      result = result.filter((s: any) => s.classGrade === classGrade);
+    }
+    if (section && section !== 'ALL' && section !== 'All') {
+      result = result.filter((s: any) => s.section === section);
+    }
+    if (status && status !== 'ALL' && status !== 'All') {
+      result = result.filter((s: any) => s.status === status);
+    }
+    if (search) {
+      result = result.filter((s: any) => {
+        const hay = `${s.firstName || ''} ${s.lastName || ''} ${s.admissionNo || ''} ${s.rollNo || ''} ${s.parentName || ''} ${s.parentPhone || ''}`.toLowerCase();
+        return hay.includes(search);
+      });
+    }
+    result.sort((a: any, b: any) => {
+      const valA = a[safeSortField] ?? '';
+      const valB = b[safeSortField] ?? '';
+      if (typeof valA === 'number' && typeof valB === 'number') {
+        return sortOrder === 'asc' ? valA - valB : valB - valA;
+      }
+      const cmp = String(valA).localeCompare(String(valB), undefined, { numeric: true, sensitivity: 'base' });
+      return sortOrder === 'asc' ? cmp : -cmp;
+    });
+    return result;
+  };
 
   if (db.engine === 'PostgreSQL') {
     try {
@@ -259,7 +350,7 @@ router.get('/students', authenticateToken, requirePermission('students', 'view')
         'SELECT * FROM students WHERE institution_id = $1 ORDER BY first_name ASC, last_name ASC',
         [user.institutionId]
       );
-      const mapped = rows.map(mapPgStudentToClient);
+      const mapped = applyFilterAndSort(rows.map(mapPgStudentToClient));
       res.json({ students: mapped, total: mapped.length, institutionId: user.institutionId });
       return;
     } catch (err: any) {
@@ -270,8 +361,51 @@ router.get('/students', authenticateToken, requirePermission('students', 'view')
   }
 
   const state = db.getLocalState();
-  const students = state.students.filter((s: any) => !s.institution_id || s.institution_id === user.institutionId);
+  const students = applyFilterAndSort(
+    state.students
+      .filter((s: any) => (s.institution_id || s.institutionId) === user.institutionId)
+      .map(mapPgStudentToClient)
+  );
   res.json({ students, total: students.length, institutionId: user.institutionId });
+});
+
+router.get('/students/:id', authenticateToken, requirePermission('students', 'view'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const { id } = req.params;
+  const allowedStudentIds = await getAllowedStudentIdsForCaller(user);
+
+  if (allowedStudentIds !== null && !allowedStudentIds.has(id)) {
+    res.status(403).json({
+      error: user.role === 'Parent'
+        ? 'Guardian Ownership Violation: You are not authorized to access an unrelated student profile.'
+        : 'Student Ownership Violation: You may only view your own student profile.',
+      code: user.role === 'Parent' ? 'FORBIDDEN_NOT_GUARDIAN' : 'FORBIDDEN_NOT_OWNER'
+    });
+    return;
+  }
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      const rows = await db.query('SELECT * FROM students WHERE id = $1 AND institution_id = $2 LIMIT 1', [id, user.institutionId]);
+      if (rows.length === 0) {
+        res.status(404).json({ error: 'Student not found in this institution' });
+        return;
+      }
+      res.json({ student: mapPgStudentToClient(rows[0]) });
+      return;
+    } catch (err: any) {
+      res.status(500).json({ error: 'Database error fetching student', details: err.message });
+      return;
+    }
+  }
+
+  const state = db.getLocalState();
+  const found = (state.students || []).find((s: any) => s.id === id && (s.institution_id || s.institutionId) === user.institutionId);
+  if (!found) {
+    res.status(404).json({ error: 'Student not found in this institution' });
+    return;
+  }
+  res.json({ student: mapPgStudentToClient(found) });
 });
 
 router.post('/students', authenticateToken, requirePermission('students', 'create'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
@@ -288,7 +422,7 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
   const gender = studentData.gender || 'Other';
   const dob = studentData.dob || '2012-05-15';
   const bloodGroup = studentData.blood_group || studentData.bloodGroup || '';
-  const parentName = studentData.parent_name || studentData.parentName || '';
+  const parentName = studentData.parent_name || studentData.parentName || studentData.fatherName || '';
   const parentPhone = studentData.parent_phone || studentData.parentPhone || studentData.phone || '+91 98765 00000';
   const parentEmail = studentData.parent_email || studentData.parentEmail || studentData.email || '';
   const address = studentData.address || '';
@@ -370,100 +504,144 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
   const state = db.getLocalState();
   const existingIdx = state.students.findIndex((s: any) => s.id === id);
   if (existingIdx !== -1) {
+    const existingTenant = state.students[existingIdx].institution_id || state.students[existingIdx].institutionId;
+    if (existingTenant && existingTenant !== user.institutionId) {
+      res.status(403).json({ error: 'Tenant Security Violation: Cross-institution record collision', code: 'TENANT_VIOLATION' });
+      return;
+    }
     state.students[existingIdx] = newStudent;
   } else {
     state.students.push(newStudent);
   }
 
-  // Auto-provision student user account if enabled in institution identity policy
+  // Auto-provision student & parent user accounts if enabled in institution identity policy
   const policy = getInstitutionPolicy(user.institutionId);
   let provisionedAccount: any = null;
+  let parentAccount: any = null;
 
   if (policy.auto_provision_students) {
-    const studentName = `${firstName} ${lastName}`.trim() || 'Student';
-    const studentUsername = generateUniqueUsername(user.institutionId, 'Student');
-    const studentUserId = `usr-${crypto.randomUUID()}`;
-    const activationToken = `act-${crypto.randomBytes(20).toString('hex')}`;
-    const activationExpiresAt = new Date(Date.now() + (policy.activation_token_expiry_hours || 48) * 60 * 60 * 1000).toISOString();
-    const { salt, hash } = hashPassword(crypto.randomBytes(16).toString('hex'));
+    // Check if a Student user is already linked to this student ID (idempotent retry protection)
+    const existingStudentUser = (state.users || []).find(
+      (u: any) =>
+        (u.institution_id || u.institutionId) === user.institutionId &&
+        u.linked_entity_type === 'Student' &&
+        u.linked_entity_id === id
+    );
 
-    const studentUser = {
-      id: studentUserId,
-      institution_id: user.institutionId,
-      username: studentUsername,
-      email: parentEmail || '',
-      password_hash: hash,
-      password_salt: salt,
-      full_name: studentName,
-      role: 'Student',
-      permissions: [],
-      designation: `Scholar (Class ${classGrade}-${section})`,
-      phone: parentPhone,
-      status: policy.require_activation ? 'Pending Activation' : 'Active',
-      is_locked: false,
-      failed_attempts: 0,
-      linked_entity_type: 'Student',
-      linked_entity_id: id,
-      activation_token: policy.require_activation ? activationToken : undefined,
-      activation_expires_at: policy.require_activation ? activationExpiresAt : undefined,
-      created_by: user.id,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString()
-    };
+    if (existingStudentUser) {
+      provisionedAccount = {
+        userId: existingStudentUser.id,
+        username: existingStudentUser.username,
+        role: 'Student',
+        status: existingStudentUser.status,
+        existingAccountLinked: true
+      };
+    } else {
+      const studentName = `${firstName} ${lastName}`.trim() || 'Student';
+      const studentUsername = generateUniqueUsername(user.institutionId, 'Student', firstName);
+      const studentUserId = `usr-${crypto.randomUUID()}`;
+      const activationToken = `act-${crypto.randomBytes(20).toString('hex')}`;
+      const activationExpiresAt = new Date(Date.now() + (policy.activation_token_expiry_hours || 48) * 60 * 60 * 1000).toISOString();
+      const tempPassword = generateSecureTempPassword();
+      const { salt, hash } = hashPassword(tempPassword);
 
-    if (db.engine === 'PostgreSQL') {
-      try {
-        await db.query(`
-          INSERT INTO users (
-            id, institution_id, username, email, password_hash, password_salt,
-            full_name, role, designation, phone, status, is_locked, failed_attempts,
-            linked_entity_type, linked_entity_id, activation_token, activation_expires_at, created_at, updated_at
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, NOW(), NOW())
-          ON CONFLICT (id) DO NOTHING
-        `, [
-          studentUserId, user.institutionId, studentUsername, parentEmail || '',
-          hash, salt, studentName, 'Student', `Scholar (Class ${classGrade}-${section})`,
-          parentPhone, policy.require_activation ? 'Pending Activation' : 'Active',
-          false, 0, 'Student', id, activationToken, activationExpiresAt
-        ]);
+      const studentUser = {
+        id: studentUserId,
+        institution_id: user.institutionId,
+        username: studentUsername,
+        email: '',
+        password_hash: hash,
+        password_salt: salt,
+        full_name: studentName,
+        role: 'Student',
+        permissions: [],
+        designation: `Scholar (Class ${classGrade}-${section})`,
+        phone: studentData.phone || parentPhone || '',
+        status: policy.require_activation ? 'Pending Activation' : 'Active',
+        is_locked: false,
+        failed_attempts: 0,
+        linked_entity_type: 'Student',
+        linked_entity_id: id,
+        student_id: id,
+        activation_token: policy.require_activation ? activationToken : undefined,
+        activation_expires_at: policy.require_activation ? activationExpiresAt : undefined,
+        created_by: user.id,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      };
 
-        await db.query(`
-          INSERT INTO user_audit_events (
-            id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address, timestamp
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
-        `, [
-          `aud-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
-          user.institutionId, studentUserId, 'CREATED', user.id, user.fullName, user.role,
-          JSON.stringify({ autoProvisionedFromAdmission: true, studentId: id, admissionNo }),
-          getClientIp(req)
-        ]);
-      } catch (userErr: any) {
-        console.error('[ERP Routes] PostgreSQL user auto-provision error:', userErr.message);
+      if (db.engine === 'PostgreSQL') {
+        try {
+          await db.query(`
+            INSERT INTO users (
+              id, institution_id, username, email, password_hash, password_salt,
+              full_name, role, designation, phone, status, is_locked, failed_attempts,
+              linked_entity_type, linked_entity_id, student_id, activation_token, activation_expires_at, created_at, updated_at
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $15, $16, $17, NOW(), NOW())
+            ON CONFLICT (id) DO NOTHING
+          `, [
+            studentUserId, user.institutionId, studentUsername, '',
+            hash, salt, studentName, 'Student', `Scholar (Class ${classGrade}-${section})`,
+            studentData.phone || parentPhone || '', policy.require_activation ? 'Pending Activation' : 'Active',
+            false, 0, 'Student', id, activationToken, activationExpiresAt
+          ]);
+
+          await db.query(`
+            INSERT INTO user_audit_events (
+              id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address, timestamp
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
+          `, [
+            `aud-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+            user.institutionId, studentUserId, 'CREATED', user.id, user.fullName, user.role,
+            JSON.stringify({ autoProvisionedFromAdmission: true, studentId: id, admissionNo }),
+            getClientIp(req)
+          ]);
+        } catch (userErr: any) {
+          console.error('[ERP Routes] PostgreSQL user auto-provision error:', userErr.message);
+        }
       }
+
+      state.users.push(studentUser);
+      provisionedAccount = {
+        userId: studentUserId,
+        username: studentUsername,
+        role: 'Student',
+        status: studentUser.status,
+        tempPassword,
+        activationToken: policy.require_activation ? activationToken : null
+      };
+
+      if (!state.user_audit_events) state.user_audit_events = [];
+      state.user_audit_events.push({
+        id: `aud-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+        institution_id: user.institutionId,
+        user_id: studentUserId,
+        username: studentUsername,
+        event_type: 'CREATED',
+        actor_id: user.id,
+        actor_name: user.fullName,
+        actor_role: user.role,
+        details: { autoProvisionedFromAdmission: true, studentId: id, admissionNo },
+        ip_address: getClientIp(req),
+        timestamp: new Date().toISOString()
+      });
     }
+  }
 
-    state.users.push(studentUser);
-    provisionedAccount = {
-      userId: studentUserId,
-      username: studentUsername,
-      role: 'Student',
-      status: studentUser.status,
-      activationToken: policy.require_activation ? activationToken : null
-    };
-
-    if (!state.user_audit_events) state.user_audit_events = [];
-    state.user_audit_events.push({
-      id: `aud-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
-      institution_id: user.institutionId,
-      user_id: studentUserId,
-      username: studentUsername,
-      event_type: 'CREATED',
-      actor_id: user.id,
-      actor_name: user.fullName,
-      actor_role: user.role,
-      details: { autoProvisionedFromAdmission: true, studentId: id, admissionNo },
-      ip_address: getClientIp(req),
-      timestamp: new Date().toISOString()
+  if (policy.auto_provision_parents !== false && studentData.provisionParentAccount !== false) {
+    parentAccount = await provisionOrLinkParentAccount({
+      institutionId: user.institutionId,
+      studentId: id,
+      studentName: `${firstName} ${lastName}`.trim(),
+      parentName,
+      parentPhone,
+      parentEmail,
+      requireActivation: Boolean(policy.require_activation),
+      expiryHours: Number(policy.activation_token_expiry_hours || 48),
+      actorId: user.id,
+      actorName: user.fullName,
+      actorRole: user.role,
+      ipAddress: getClientIp(req)
     });
   }
 
@@ -480,9 +658,11 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
   });
 
   res.status(201).json({
+    id: newStudent.id,
     success: true,
     student: newStudent,
-    provisionedAccount
+    provisionedAccount,
+    parentAccount
   });
 });
 
@@ -499,6 +679,13 @@ router.put('/students/:id', authenticateToken, requirePermission('students', 'ed
         return;
       }
 
+      const isDeletedParam =
+        updateData.isDeleted !== undefined
+          ? Boolean(updateData.isDeleted)
+          : updateData.is_deleted !== undefined
+          ? Boolean(updateData.is_deleted)
+          : null;
+
       await db.query(`
         UPDATE students SET
           first_name = COALESCE($1, first_name),
@@ -510,25 +697,36 @@ router.put('/students/:id', authenticateToken, requirePermission('students', 'ed
           parent_email = COALESCE($7, parent_email),
           status = COALESCE($8, status),
           fee_balance = COALESCE($9, fee_balance),
+          is_deleted = COALESCE($10, is_deleted),
           version = version + 1,
           updated_at = NOW()
-        WHERE id = $10 AND institution_id = $11
+        WHERE id = $11 AND institution_id = $12
       `, [
-        updateData.firstName || updateData.first_name,
-        updateData.lastName || updateData.last_name,
-        updateData.classGrade || updateData.class_grade,
-        updateData.section,
-        updateData.rollNo || updateData.roll_no,
-        updateData.parentPhone || updateData.parent_phone,
-        updateData.parentEmail || updateData.parent_email,
-        updateData.status,
+        updateData.firstName || updateData.first_name || null,
+        updateData.lastName || updateData.last_name || null,
+        updateData.classGrade || updateData.class_grade || null,
+        updateData.section || null,
+        updateData.rollNo || updateData.roll_no || null,
+        updateData.parentPhone || updateData.parent_phone || null,
+        updateData.parentEmail || updateData.parent_email || null,
+        updateData.status || null,
         updateData.feeBalance !== undefined ? Number(updateData.feeBalance) : (updateData.fee_balance !== undefined ? Number(updateData.fee_balance) : null),
+        isDeletedParam,
         id,
         user.institutionId
       ]);
 
       const updated = await db.query('SELECT * FROM students WHERE id = $1 AND institution_id = $2', [id, user.institutionId]);
-      res.json({ success: true, student: updated[0] });
+      broadcastSyncEvent(user.institutionId, {
+        type: 'RECORD_COMMITTED',
+        entityType: 'student',
+        recordId: id,
+        action: 'UPDATE',
+        version: updated[0]?.version || 2,
+        actorId: user.id,
+        actorName: user.fullName
+      });
+      res.json({ success: true, student: mapPgStudentToClient(updated[0]) });
       return;
     } catch (err: any) {
       console.error('[ERP Routes] PostgreSQL student update error:', err.message);
@@ -538,7 +736,7 @@ router.put('/students/:id', authenticateToken, requirePermission('students', 'ed
   }
 
   const state = db.getLocalState();
-  const idx = state.students.findIndex((s: any) => s.id === id && (!s.institution_id || s.institution_id === user.institutionId));
+  const idx = state.students.findIndex((s: any) => s.id === id && (s.institution_id || s.institutionId) === user.institutionId);
   if (idx === -1) {
     res.status(404).json({ error: 'Student not found' });
     return;
@@ -547,14 +745,24 @@ router.put('/students/:id', authenticateToken, requirePermission('students', 'ed
   state.students[idx] = {
     ...state.students[idx],
     ...updateData,
+    institution_id: user.institutionId,
     version: (state.students[idx].version || 1) + 1,
     updated_at: new Date().toISOString()
   };
   db.saveLocalState();
-  res.json({ success: true, student: state.students[idx] });
+  broadcastSyncEvent(user.institutionId, {
+    type: 'RECORD_COMMITTED',
+    entityType: 'student',
+    recordId: id,
+    action: 'UPDATE',
+    version: state.students[idx].version,
+    actorId: user.id,
+    actorName: user.fullName
+  });
+  res.json({ success: true, student: mapPgStudentToClient(state.students[idx]) });
 });
 
-router.delete('/students/:id', authenticateToken, requireRole('Super Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.delete('/students/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
 
@@ -565,6 +773,30 @@ router.delete('/students/:id', authenticateToken, requireRole('Super Admin', 'Ad
         res.status(404).json({ error: 'Student not found' });
         return;
       }
+      await db.query(
+        `INSERT INTO sync_operations_log (
+          operation_id, institution_id, idempotency_key, entity_type, record_id, action,
+          actor_id, client_timestamp, processed_at, client_version, server_version, status, payload
+        ) VALUES ($1, $2, $3, 'student', $4, 'DELETE', $5, NOW(), NOW(), 1, 1, 'COMMITTED', $6)
+        ON CONFLICT (idempotency_key) DO NOTHING`,
+        [
+          `op-del-${crypto.randomUUID()}`,
+          user.institutionId,
+          `idemp-student-${id}-DELETE-${Date.now()}`,
+          id,
+          user.id,
+          JSON.stringify({ id })
+        ]
+      );
+      broadcastSyncEvent(user.institutionId, {
+        type: 'RECORD_COMMITTED',
+        entityType: 'student',
+        recordId: id,
+        action: 'DELETE',
+        version: 1,
+        actorId: user.id,
+        actorName: user.fullName
+      });
       res.json({ success: true, deletedId: id });
       return;
     } catch (err: any) {
@@ -575,13 +807,37 @@ router.delete('/students/:id', authenticateToken, requireRole('Super Admin', 'Ad
   }
 
   const state = db.getLocalState();
-  const idx = state.students.findIndex((s: any) => s.id === id && (!s.institution_id || s.institution_id === user.institutionId));
+  const idx = state.students.findIndex((s: any) => s.id === id && (s.institution_id || s.institutionId) === user.institutionId);
   if (idx === -1) {
     res.status(404).json({ error: 'Student not found' });
     return;
   }
   state.students.splice(idx, 1);
+  state.sync_operations_log.push({
+    operation_id: `op-del-${crypto.randomUUID()}`,
+    institution_id: user.institutionId,
+    idempotency_key: `idemp-student-${id}-DELETE-${Date.now()}`,
+    entity_type: 'student',
+    record_id: id,
+    action: 'DELETE',
+    actor_id: user.id,
+    client_timestamp: new Date().toISOString(),
+    processed_at: new Date().toISOString(),
+    client_version: 1,
+    server_version: 1,
+    status: 'COMMITTED',
+    payload: { id }
+  });
   db.saveLocalState();
+  broadcastSyncEvent(user.institutionId, {
+    type: 'RECORD_COMMITTED',
+    entityType: 'student',
+    recordId: id,
+    action: 'DELETE',
+    version: 1,
+    actorId: user.id,
+    actorName: user.fullName
+  });
   res.json({ success: true, deletedId: id });
 });
 
@@ -607,7 +863,7 @@ router.get('/staff', authenticateToken, requirePermission('staff', 'view'), asyn
   }
 
   const state = db.getLocalState();
-  const staff = state.staff.filter((st: any) => !st.institution_id || st.institution_id === user.institutionId);
+  const staff = state.staff.filter((st: any) => (st.institution_id || st.institutionId) === user.institutionId);
   res.json({ staff });
 });
 
@@ -630,6 +886,22 @@ router.post('/staff', authenticateToken, requirePermission('staff', 'create'), a
   const photoUrl = staffData.photo_url || '';
   const biometricEnrolled = Boolean(staffData.biometric_enrolled);
   const biometricTemplateId = staffData.biometric_template_id || null;
+
+  // Privilege Escalation Prevention on Staff Creation
+  if (role === 'Super Admin' && user.role !== 'Super Admin') {
+    res.status(403).json({
+      error: 'Privilege Escalation Forbidden: Only a Super Admin can create a Super Admin staff profile.',
+      code: 'FORBIDDEN_ROLE_ESCALATION'
+    });
+    return;
+  }
+  if (user.role !== 'Super Admin' && user.role !== 'School Admin' && user.role !== 'Admin' && (role === 'School Admin' || role === 'Admin')) {
+    res.status(403).json({
+      error: 'Privilege Escalation Forbidden: Non-Admin users cannot provision School Admin accounts via staff onboarding.',
+      code: 'FORBIDDEN_ROLE_ESCALATION'
+    });
+    return;
+  }
 
   const newStaff = {
     id,
@@ -692,15 +964,138 @@ router.post('/staff', authenticateToken, requirePermission('staff', 'create'), a
   const state = db.getLocalState();
   const existingIdx = state.staff.findIndex((st: any) => st.id === id);
   if (existingIdx !== -1) {
+    const existingTenant = state.staff[existingIdx].institution_id || state.staff[existingIdx].institutionId;
+    if (existingTenant && existingTenant !== user.institutionId) {
+      res.status(403).json({ error: 'Tenant Security Violation: Cross-institution record collision', code: 'TENANT_VIOLATION' });
+      return;
+    }
     state.staff[existingIdx] = newStaff;
   } else {
     state.staff.push(newStaff);
   }
+
+  // Auto-provision Teacher or Staff user account according to institution policy
+  const policy = getInstitutionPolicy(user.institutionId);
+  const isTeacherRole = role === 'Teacher' || role === 'Class Teacher';
+  const shouldProvision = isTeacherRole ? policy.auto_provision_teachers !== false : policy.auto_provision_staff !== false;
+  let provisionedAccount: any = null;
+
+  if (shouldProvision && staffData.provisionAccount !== false) {
+    const existingStaffUser = (state.users || []).find(
+      (u: any) =>
+        (u.institution_id || u.institutionId) === user.institutionId &&
+        (u.linked_entity_type === 'Teacher' || u.linked_entity_type === 'Staff') &&
+        u.linked_entity_id === id
+    );
+
+    if (existingStaffUser) {
+      provisionedAccount = {
+        userId: existingStaffUser.id,
+        username: existingStaffUser.username,
+        role: existingStaffUser.role,
+        status: existingStaffUser.status,
+        existingAccountLinked: true
+      };
+    } else {
+      const prefixType = isTeacherRole ? 'Teacher' : 'Staff';
+      const staffUsername = generateUniqueUsername(user.institutionId, prefixType, name);
+      const staffUserId = `usr-${crypto.randomUUID()}`;
+      const tempPassword = generateSecureTempPassword();
+      const { salt, hash } = hashPassword(tempPassword);
+      const activationToken = `act-${crypto.randomBytes(20).toString('hex')}`;
+      const activationExpiresAt = new Date(Date.now() + (policy.activation_token_expiry_hours || 48) * 60 * 60 * 1000).toISOString();
+      const userStatus = policy.require_activation ? 'Pending Activation' : 'Active';
+
+      const staffUser = {
+        id: staffUserId,
+        institution_id: user.institutionId,
+        username: staffUsername,
+        email: email || '',
+        password_hash: hash,
+        password_salt: salt,
+        full_name: name,
+        role,
+        permissions: [],
+        designation: designation || role,
+        phone: phone || '',
+        status: userStatus,
+        is_locked: false,
+        failed_attempts: 0,
+        linked_entity_type: prefixType,
+        linked_entity_id: id,
+        activation_token: policy.require_activation ? activationToken : undefined,
+        activation_expires_at: policy.require_activation ? activationExpiresAt : undefined,
+        created_by: user.id,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      };
+
+      if (db.engine === 'PostgreSQL') {
+        try {
+          await db.query(
+            `INSERT INTO users (
+              id, institution_id, username, email, password_hash, password_salt,
+              full_name, role, designation, phone, status, is_locked, failed_attempts,
+              linked_entity_type, linked_entity_id, activation_token, activation_expires_at, created_by
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, FALSE, 0, $12, $13, $14, $15, $16)
+            ON CONFLICT (id) DO NOTHING`,
+            [
+              staffUserId,
+              user.institutionId,
+              staffUsername,
+              email || '',
+              hash,
+              salt,
+              name,
+              role,
+              designation || role,
+              phone || '',
+              userStatus,
+              prefixType,
+              id,
+              policy.require_activation ? activationToken : null,
+              policy.require_activation ? activationExpiresAt : null,
+              user.id
+            ]
+          );
+        } catch (stfUserErr: any) {
+          console.warn('[ERP Routes] Staff user auto-provision PG warning:', stfUserErr.message);
+        }
+      }
+
+      state.users.push(staffUser);
+      if (!state.user_audit_events) state.user_audit_events = [];
+      state.user_audit_events.push({
+        id: `aud-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+        institution_id: user.institutionId,
+        user_id: staffUserId,
+        username: staffUsername,
+        event_type: 'USER_PROVISIONED',
+        actor_id: user.id,
+        actor_name: user.fullName,
+        actor_role: user.role,
+        details: { autoProvisionedFromStaffOnboarding: true, staffId: id, empId, role },
+        ip_address: getClientIp(req),
+        timestamp: new Date().toISOString()
+      });
+
+      provisionedAccount = {
+        userId: staffUserId,
+        username: staffUsername,
+        role,
+        status: userStatus,
+        tempPassword,
+        activationToken: policy.require_activation ? activationToken : null
+      };
+    }
+  }
+
   db.saveLocalState();
 
   res.status(201).json({
     success: true,
-    staff: newStaff
+    staff: newStaff,
+    provisionedAccount
   });
 });
 
@@ -754,7 +1149,7 @@ router.put('/staff/:id', authenticateToken, requirePermission('staff', 'edit'), 
   }
 
   const state = db.getLocalState();
-  const idx = state.staff.findIndex((st: any) => st.id === id && (!st.institution_id || st.institution_id === user.institutionId));
+  const idx = state.staff.findIndex((st: any) => st.id === id && (st.institution_id || st.institutionId) === user.institutionId);
   if (idx === -1) {
     res.status(404).json({ error: 'Staff member not found' });
     return;
@@ -763,6 +1158,7 @@ router.put('/staff/:id', authenticateToken, requirePermission('staff', 'edit'), 
   state.staff[idx] = {
     ...state.staff[idx],
     ...updateData,
+    institution_id: user.institutionId,
     version: (state.staff[idx].version || 1) + 1,
     updated_at: new Date().toISOString()
   };
@@ -770,7 +1166,7 @@ router.put('/staff/:id', authenticateToken, requirePermission('staff', 'edit'), 
   res.json({ success: true, staff: state.staff[idx] });
 });
 
-router.delete('/staff/:id', authenticateToken, requireRole('Super Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.delete('/staff/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
 
@@ -791,7 +1187,7 @@ router.delete('/staff/:id', authenticateToken, requireRole('Super Admin', 'Admin
   }
 
   const state = db.getLocalState();
-  const idx = state.staff.findIndex((st: any) => st.id === id && (!st.institution_id || st.institution_id === user.institutionId));
+  const idx = state.staff.findIndex((st: any) => st.id === id && (st.institution_id || st.institutionId) === user.institutionId);
   if (idx === -1) {
     res.status(404).json({ error: 'Staff member not found' });
     return;
@@ -804,17 +1200,69 @@ router.delete('/staff/:id', authenticateToken, requireRole('Super Admin', 'Admin
 // ==========================================
 // 3. ATTENDANCE
 // ==========================================
-router.get('/attendance', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.get('/attendance', authenticateToken, requirePermission('attendance', 'view'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
-  const date = (req.query.date as string) || new Date().toISOString().split('T')[0];
+  const exactDate = req.query.date as string | undefined;
+  let startDate = req.query.startDate as string | undefined;
+  let endDate = req.query.endDate as string | undefined;
+  const classGrade = req.query.classGrade as string | undefined;
+  const section = req.query.section as string | undefined;
+  const status = req.query.status as string | undefined;
+
+  const now = new Date();
+  if (!exactDate) {
+    if (!startDate) {
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      startDate = `${y}-${m}-01`;
+    }
+    if (!endDate) {
+      const y = now.getFullYear();
+      const m = now.getMonth() + 1;
+      const lastDay = new Date(y, m, 0).getDate();
+      endDate = `${y}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+    }
+    if (new Date(startDate) > new Date(endDate)) {
+      res.status(400).json({ error: 'Start date cannot be after end date', code: 'INVALID_DATE_RANGE' });
+      return;
+    }
+  }
 
   if (db.engine === 'PostgreSQL') {
     try {
-      const rows = await db.query(
-        'SELECT * FROM student_attendance WHERE institution_id = $1 AND date = $2 ORDER BY student_name ASC',
-        [user.institutionId, date]
-      );
-      res.json({ attendance: rows });
+      let query = 'SELECT * FROM student_attendance WHERE institution_id = $1';
+      const params: any[] = [user.institutionId];
+      let pIdx = 2;
+
+      if (exactDate) {
+        query += ` AND date = $${pIdx}`;
+        params.push(exactDate);
+        pIdx++;
+      } else {
+        query += ` AND date >= $${pIdx} AND date <= $${pIdx + 1}`;
+        params.push(startDate, endDate);
+        pIdx += 2;
+      }
+
+      if (classGrade && classGrade !== 'ALL') {
+        query += ` AND class_grade = $${pIdx}`;
+        params.push(classGrade);
+        pIdx++;
+      }
+      if (section && section !== 'ALL') {
+        query += ` AND section = $${pIdx}`;
+        params.push(section);
+        pIdx++;
+      }
+      if (status && status !== 'ALL') {
+        query += ` AND status = $${pIdx}`;
+        params.push(status);
+        pIdx++;
+      }
+
+      query += ' ORDER BY date DESC, student_name ASC';
+      const rows = await db.query(query, params);
+      res.json({ attendance: rows, startDate: exactDate || startDate, endDate: exactDate || endDate });
       return;
     } catch (err: any) {
       console.error('[ERP Routes] PostgreSQL attendance query error:', err.message);
@@ -824,13 +1272,15 @@ router.get('/attendance', authenticateToken, async (req: AuthenticatedRequest, r
   }
 
   const state = db.getLocalState();
-  const attendance = state.student_attendance.filter(
-    (a: any) => (!a.institution_id || a.institution_id === user.institutionId) && a.date === date
-  );
-  res.json({ attendance });
+  const attendance = state.student_attendance.filter((a: any) => {
+    if ((a.institution_id || a.institutionId) !== user.institutionId) return false;
+    if (exactDate) return a.date === exactDate;
+    return (!startDate || a.date >= startDate) && (!endDate || a.date <= endDate);
+  });
+  res.json({ attendance, startDate: exactDate || startDate, endDate: exactDate || endDate });
 });
 
-router.post('/attendance/mark', authenticateToken, requireRole('Super Admin', 'Admin', 'Principal', 'Teacher'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/attendance/mark', authenticateToken, requirePermission('attendance', 'create'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   let records = req.body.records;
 
@@ -865,9 +1315,9 @@ router.post('/attendance/mark', authenticateToken, requireRole('Super Admin', 'A
   }
 
   if (records.length === 0) {
-    res.status(400).json({
+    res.status(studentIds.length > 0 ? 403 : 400).json({
       error: 'No authorized student records found in this institution for attendance logging',
-      code: 'INVALID_ATTENDANCE_STUDENTS'
+      code: studentIds.length > 0 ? 'TENANT_VIOLATION' : 'INVALID_ATTENDANCE_STUDENTS'
     });
     return;
   }
@@ -924,7 +1374,7 @@ router.post('/attendance/mark', authenticateToken, requireRole('Super Admin', 'A
     const remarks = rec.remarks || '';
 
     const existingIdx = state.student_attendance.findIndex(
-      (a: any) => (!a.institution_id || a.institution_id === user.institutionId) && a.student_id === studentId && a.date === date
+      (a: any) => (a.institution_id || a.institutionId) === user.institutionId && a.student_id === studentId && a.date === date
     );
 
     if (existingIdx !== -1) {
@@ -973,15 +1423,47 @@ router.post('/attendance/mark', authenticateToken, requireRole('Super Admin', 'A
 // ==========================================
 // 4. FEES & INVOICING (IMMUTABLE EVENT LEDGER)
 // ==========================================
-router.get('/fees/payments', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.get('/fees/payments', authenticateToken, requirePermission('fees', 'view'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
+  const startDate = req.query.startDate as string | undefined;
+  const endDate = req.query.endDate as string | undefined;
+  const paymentMode = req.query.paymentMode as string | undefined;
+  const studentId = req.query.studentId as string | undefined;
+
+  if (startDate && endDate && new Date(startDate) > new Date(endDate)) {
+    res.status(400).json({ error: 'Start date cannot be after end date', code: 'INVALID_DATE_RANGE' });
+    return;
+  }
 
   if (db.engine === 'PostgreSQL') {
     try {
-      const rows = await db.query(
-        'SELECT * FROM fee_payments WHERE institution_id = $1 ORDER BY payment_date DESC, created_at DESC',
-        [user.institutionId]
-      );
+      let query = 'SELECT * FROM fee_payments WHERE institution_id = $1';
+      const params: any[] = [user.institutionId];
+      let pIdx = 2;
+
+      if (startDate) {
+        query += ` AND payment_date >= $${pIdx}`;
+        params.push(startDate);
+        pIdx++;
+      }
+      if (endDate) {
+        query += ` AND payment_date <= $${pIdx}`;
+        params.push(endDate);
+        pIdx++;
+      }
+      if (paymentMode && paymentMode !== 'ALL') {
+        query += ` AND payment_mode = $${pIdx}`;
+        params.push(paymentMode);
+        pIdx++;
+      }
+      if (studentId) {
+        query += ` AND student_id = $${pIdx}`;
+        params.push(studentId);
+        pIdx++;
+      }
+
+      query += ' ORDER BY payment_date DESC, created_at DESC';
+      const rows = await db.query(query, params);
       res.json({ payments: rows });
       return;
     } catch (err: any) {
@@ -992,21 +1474,28 @@ router.get('/fees/payments', authenticateToken, async (req: AuthenticatedRequest
   }
 
   const state = db.getLocalState();
-  const payments = state.fee_payments.filter((p: any) => !p.institution_id || p.institution_id === user.institutionId);
+  const payments = state.fee_payments.filter((p: any) => {
+    if ((p.institution_id || p.institutionId) !== user.institutionId) return false;
+    if (startDate && p.payment_date < startDate) return false;
+    if (endDate && p.payment_date > endDate) return false;
+    if (paymentMode && paymentMode !== 'ALL' && p.payment_mode !== paymentMode) return false;
+    if (studentId && p.student_id !== studentId) return false;
+    return true;
+  });
   res.json({ payments });
 });
 
-router.post('/fees/collect', authenticateToken, requireRole('Super Admin', 'Admin', 'Accountant', 'Cashier', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/fees/collect', authenticateToken, requirePermission('fees', 'create'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const paymentData = req.body;
 
   const id = paymentData.id || `pay-${crypto.randomUUID()}`;
   const receiptNo = paymentData.receiptNo || paymentData.receipt_no || `REC-${Date.now()}`;
   const studentId = paymentData.studentId || paymentData.student_id;
-  const studentName = paymentData.studentName || paymentData.student_name || '';
-  const admissionNo = paymentData.admissionNo || paymentData.admission_no || '';
-  const classGrade = paymentData.classGrade || paymentData.class_grade || '';
-  const amountPaid = Number(paymentData.amountPaid || paymentData.amount_paid || 0);
+  let studentName = paymentData.studentName || paymentData.student_name || '';
+  let admissionNo = paymentData.admissionNo || paymentData.admission_no || '';
+  let classGrade = paymentData.classGrade || paymentData.class_grade || '';
+  const amountPaid = Number(paymentData.amountPaid ?? paymentData.amount_paid ?? 0);
   const paymentMode = paymentData.paymentMode || paymentData.payment_mode || 'Cash';
   const paymentDate = paymentData.paymentDate || paymentDateStr(paymentData.payment_date);
   const transactionRef = paymentData.transactionRef || paymentData.transaction_ref || '';
@@ -1015,6 +1504,78 @@ router.post('/fees/collect', authenticateToken, requireRole('Super Admin', 'Admi
   function paymentDateStr(d?: string) {
     if (!d) return new Date().toISOString().split('T')[0];
     return d.includes('T') ? d.split('T')[0] : d;
+  }
+
+  if (isNaN(amountPaid) || amountPaid <= 0) {
+    res.status(400).json({ error: 'Payment amount must be a positive number', code: 'INVALID_PAYMENT_AMOUNT' });
+    return;
+  }
+
+  const state = db.getLocalState();
+
+  // 1. Check idempotency in LocalState or PostgreSQL first
+  const existingPayIdx = state.fee_payments.findIndex(
+    (p: any) => (p.institution_id || p.institutionId) === user.institutionId && (p.id === id || p.receipt_no === receiptNo)
+  );
+  if (existingPayIdx !== -1) {
+    res.status(200).json({
+      success: true,
+      payment: state.fee_payments[existingPayIdx],
+      duplicateSkipped: true,
+      idempotentReplay: true
+    });
+    return;
+  }
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      const existingPg = await db.query(
+        'SELECT * FROM fee_payments WHERE institution_id = $1 AND (id = $2 OR receipt_no = $3) LIMIT 1',
+        [user.institutionId, id, receiptNo]
+      );
+      if (existingPg.length > 0) {
+        res.status(200).json({
+          success: true,
+          payment: existingPg[0],
+          duplicateSkipped: true,
+          idempotentReplay: true
+        });
+        return;
+      }
+
+      if (studentId) {
+        const studentCheck = await db.query(
+          'SELECT id, first_name, last_name, admission_no, class_grade FROM students WHERE id = $1 AND institution_id = $2',
+          [studentId, user.institutionId]
+        );
+        if (studentCheck.length === 0) {
+          res.status(403).json({
+            error: `Student '${studentId}' does not belong to institution '${user.institutionId}'`,
+            code: 'TENANT_VIOLATION'
+          });
+          return;
+        }
+        const sRow = studentCheck[0];
+        if (!studentName) studentName = `${sRow.first_name} ${sRow.last_name}`.trim();
+        if (!admissionNo) admissionNo = sRow.admission_no || '';
+        if (!classGrade) classGrade = sRow.class_grade || '';
+      }
+    } catch (chkErr: any) {
+      res.status(500).json({ error: 'Database verification error collecting fee', details: chkErr.message });
+      return;
+    }
+  } else if (studentId) {
+    const localStudent = state.students.find((s: any) => s.id === studentId && (s.institution_id || s.institutionId) === user.institutionId);
+    if (!localStudent) {
+      res.status(403).json({
+        error: `Student '${studentId}' does not belong to institution '${user.institutionId}'`,
+        code: 'TENANT_VIOLATION'
+      });
+      return;
+    }
+    if (!studentName) studentName = `${localStudent.first_name || localStudent.firstName || ''} ${localStudent.last_name || localStudent.lastName || ''}`.trim();
+    if (!admissionNo) admissionNo = localStudent.admission_no || localStudent.admissionNo || '';
+    if (!classGrade) classGrade = localStudent.class_grade || localStudent.classGrade || '';
   }
 
   const newPayment = {
@@ -1048,9 +1609,6 @@ router.post('/fees/collect', authenticateToken, requireRole('Super Admin', 'Admi
           ) VALUES (
             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW(), NOW()
           )
-          ON CONFLICT (institution_id, receipt_no) DO UPDATE SET
-            amount_paid = EXCLUDED.amount_paid,
-            updated_at = NOW()
         `, [
           id, user.institutionId, receiptNo, studentId, studentName, admissionNo,
           classGrade, amountPaid, paymentMode, paymentDate, transactionRef,
@@ -1058,11 +1616,6 @@ router.post('/fees/collect', authenticateToken, requireRole('Super Admin', 'Admi
         ]);
 
         if (studentId) {
-          const studentCheck = await client.query('SELECT id FROM students WHERE id = $1 AND institution_id = $2', [studentId, user.institutionId]);
-          if (studentCheck.length === 0) {
-            throw new Error(`Student '${studentId}' does not belong to institution '${user.institutionId}'`);
-          }
-
           await client.query(`
             UPDATE students
             SET fee_balance = GREATEST(0, fee_balance - $1), updated_at = NOW()
@@ -1080,6 +1633,44 @@ router.post('/fees/collect', authenticateToken, requireRole('Super Admin', 'Admi
           `Collected ₹${amountPaid} from student ${studentName} (${admissionNo}). Receipt #${receiptNo}`
         ]);
       });
+
+      // Trigger durable fee payment notifications to Parent and Student accounts
+      if (studentId) {
+        try {
+          const uRows = await db.query(
+            `SELECT id, role FROM users 
+             WHERE institution_id = $1 AND is_active = TRUE
+               AND (
+                 (role = 'Student' AND (student_id = $2 OR linked_entity_id = $2))
+                 OR (role = 'Parent' AND (linked_entity_id = $2 OR linked_student_ids ? $2))
+               )`,
+            [user.institutionId, studentId]
+          );
+          for (const rec of uRows) {
+            await createInAppNotification({
+              institutionId: user.institutionId,
+              recipientUserId: rec.id,
+              recipientRole: rec.role,
+              title: `Fee Payment Confirmed — Receipt #${receiptNo}`,
+              body: `Payment of ₹${amountPaid.toLocaleString()} for ${studentName} (${classGrade}) via ${paymentMode} on ${paymentDate} is confirmed.`,
+              category: 'FEES',
+              actionUrl: `/fees/receipt/${receiptNo}`,
+              dataPayload: {
+                paymentId: id,
+                receiptNo,
+                studentId,
+                studentName,
+                amountPaid,
+                paymentMode,
+                paymentDate,
+                status: 'CONFIRMED'
+              }
+            });
+          }
+        } catch (notifErr: any) {
+          console.warn('[ERP Routes] Fee notification warning:', notifErr.message);
+        }
+      }
     } catch (feeErr: any) {
       console.error('[ERP Routes] PostgreSQL fee collection transaction error:', feeErr.message);
       res.status(500).json({ error: 'Database persistence error collecting fee', details: feeErr.message });
@@ -1087,7 +1678,6 @@ router.post('/fees/collect', authenticateToken, requireRole('Super Admin', 'Admi
     }
   }
 
-  const state = db.getLocalState();
   state.fee_payments.push(newPayment);
 
   const student = state.students.find((s: any) => s.id === studentId && (s.institution_id || s.institutionId) === user.institutionId);
@@ -1126,7 +1716,7 @@ router.post('/fees/collect', authenticateToken, requireRole('Super Admin', 'Admi
 // ==========================================
 // 5. CLASSES & SECTIONS (POSTGRESQL-BACKED CRUD)
 // ==========================================
-router.get('/classes', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.get('/classes', authenticateToken, requirePermission('classes', 'view'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
 
   if (db.engine === 'PostgreSQL') {
@@ -1145,11 +1735,11 @@ router.get('/classes', authenticateToken, async (req: AuthenticatedRequest, res:
   }
 
   const state = db.getLocalState();
-  const classes = state.classes.filter((c: any) => !c.institution_id || c.institution_id === user.institutionId);
+  const classes = state.classes.filter((c: any) => (c.institution_id || c.institutionId) === user.institutionId);
   res.json({ classes });
 });
 
-router.post('/classes', authenticateToken, requireRole('Super Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/classes', authenticateToken, requirePermission('classes', 'create'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const classData = req.body;
 
@@ -1213,6 +1803,11 @@ router.post('/classes', authenticateToken, requireRole('Super Admin', 'Admin', '
   const state = db.getLocalState();
   const existingIdx = state.classes.findIndex((c: any) => c.id === id);
   if (existingIdx !== -1) {
+    const existingTenant = state.classes[existingIdx].institution_id || state.classes[existingIdx].institutionId;
+    if (existingTenant && existingTenant !== user.institutionId) {
+      res.status(403).json({ error: 'Tenant Security Violation: Cross-institution record collision', code: 'TENANT_VIOLATION' });
+      return;
+    }
     state.classes[existingIdx] = newClass;
   } else {
     state.classes.push(newClass);
@@ -1232,7 +1827,7 @@ router.post('/classes', authenticateToken, requireRole('Super Admin', 'Admin', '
   res.status(201).json({ success: true, class: newClass });
 });
 
-router.put('/classes/:id', authenticateToken, requireRole('Super Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.put('/classes/:id', authenticateToken, requirePermission('classes', 'edit'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
   const updateData = req.body;
@@ -1275,7 +1870,7 @@ router.put('/classes/:id', authenticateToken, requireRole('Super Admin', 'Admin'
   }
 
   const state = db.getLocalState();
-  const idx = state.classes.findIndex((c: any) => c.id === id && (!c.institution_id || c.institution_id === user.institutionId));
+  const idx = state.classes.findIndex((c: any) => c.id === id && (c.institution_id || c.institutionId) === user.institutionId);
   if (idx === -1) {
     res.status(404).json({ error: 'Class not found' });
     return;
@@ -1283,13 +1878,14 @@ router.put('/classes/:id', authenticateToken, requireRole('Super Admin', 'Admin'
   state.classes[idx] = {
     ...state.classes[idx],
     ...updateData,
+    institution_id: user.institutionId,
     updated_at: new Date().toISOString()
   };
   db.saveLocalState();
   res.json({ success: true, class: state.classes[idx] });
 });
 
-router.delete('/classes/:id', authenticateToken, requireRole('Super Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.delete('/classes/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
 
@@ -1310,7 +1906,7 @@ router.delete('/classes/:id', authenticateToken, requireRole('Super Admin', 'Adm
   }
 
   const state = db.getLocalState();
-  const idx = state.classes.findIndex((c: any) => c.id === id && (!c.institution_id || c.institution_id === user.institutionId));
+  const idx = state.classes.findIndex((c: any) => c.id === id && (c.institution_id || c.institutionId) === user.institutionId);
   if (idx === -1) {
     res.status(404).json({ error: 'Class not found' });
     return;
@@ -1323,7 +1919,7 @@ router.delete('/classes/:id', authenticateToken, requireRole('Super Admin', 'Adm
 // ==========================================
 // 6. EXAMS (POSTGRESQL-BACKED CRUD)
 // ==========================================
-router.get('/exams', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.get('/exams', authenticateToken, requirePermission('exams', 'view'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
 
   if (db.engine === 'PostgreSQL') {
@@ -1342,11 +1938,11 @@ router.get('/exams', authenticateToken, async (req: AuthenticatedRequest, res: R
   }
 
   const state = db.getLocalState();
-  const exams = state.exams.filter((e: any) => !e.institution_id || e.institution_id === user.institutionId);
+  const exams = state.exams.filter((e: any) => (e.institution_id || e.institutionId) === user.institutionId);
   res.json({ exams });
 });
 
-router.post('/exams', authenticateToken, requireRole('Super Admin', 'Admin', 'Principal', 'Teacher'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/exams', authenticateToken, requirePermission('exams', 'create'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const examData = req.body;
 
@@ -1411,6 +2007,11 @@ router.post('/exams', authenticateToken, requireRole('Super Admin', 'Admin', 'Pr
   const state = db.getLocalState();
   const existingIdx = state.exams.findIndex((e: any) => e.id === id);
   if (existingIdx !== -1) {
+    const existingTenant = state.exams[existingIdx].institution_id || state.exams[existingIdx].institutionId;
+    if (existingTenant && existingTenant !== user.institutionId) {
+      res.status(403).json({ error: 'Tenant Security Violation: Cross-institution record collision', code: 'TENANT_VIOLATION' });
+      return;
+    }
     state.exams[existingIdx] = newExam;
   } else {
     state.exams.push(newExam);
@@ -1420,7 +2021,7 @@ router.post('/exams', authenticateToken, requireRole('Super Admin', 'Admin', 'Pr
   res.status(201).json({ success: true, exam: newExam });
 });
 
-router.put('/exams/:id', authenticateToken, requireRole('Super Admin', 'Admin', 'Principal', 'Teacher'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.put('/exams/:id', authenticateToken, requirePermission('exams', 'edit'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
   const updateData = req.body;
@@ -1465,7 +2066,7 @@ router.put('/exams/:id', authenticateToken, requireRole('Super Admin', 'Admin', 
   }
 
   const state = db.getLocalState();
-  const idx = state.exams.findIndex((e: any) => e.id === id && (!e.institution_id || e.institution_id === user.institutionId));
+  const idx = state.exams.findIndex((e: any) => e.id === id && (e.institution_id || e.institutionId) === user.institutionId);
   if (idx === -1) {
     res.status(404).json({ error: 'Exam not found' });
     return;
@@ -1473,13 +2074,14 @@ router.put('/exams/:id', authenticateToken, requireRole('Super Admin', 'Admin', 
   state.exams[idx] = {
     ...state.exams[idx],
     ...updateData,
+    institution_id: user.institutionId,
     updated_at: new Date().toISOString()
   };
   db.saveLocalState();
   res.json({ success: true, exam: state.exams[idx] });
 });
 
-router.delete('/exams/:id', authenticateToken, requireRole('Super Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.delete('/exams/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
 
@@ -1500,7 +2102,7 @@ router.delete('/exams/:id', authenticateToken, requireRole('Super Admin', 'Admin
   }
 
   const state = db.getLocalState();
-  const idx = state.exams.findIndex((e: any) => e.id === id && (!e.institution_id || e.institution_id === user.institutionId));
+  const idx = state.exams.findIndex((e: any) => e.id === id && (e.institution_id || e.institutionId) === user.institutionId);
   if (idx === -1) {
     res.status(404).json({ error: 'Exam not found' });
     return;
@@ -1513,7 +2115,7 @@ router.delete('/exams/:id', authenticateToken, requireRole('Super Admin', 'Admin
 // ==========================================
 // 7. EXAM MARKS (POSTGRESQL-BACKED CRUD)
 // ==========================================
-router.get('/exam-marks', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.get('/exam-marks', authenticateToken, requirePermission('exams', 'view'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { examId, studentId, subjectId } = req.query;
 
@@ -1548,7 +2150,7 @@ router.get('/exam-marks', authenticateToken, async (req: AuthenticatedRequest, r
 
   const state = db.getLocalState();
   const marks = state.exam_marks.filter((m: any) => {
-    if (m.institution_id && m.institution_id !== user.institutionId) return false;
+    if ((m.institution_id || m.institutionId) !== user.institutionId) return false;
     if (examId && m.exam_id !== examId) return false;
     if (studentId && m.student_id !== studentId) return false;
     if (subjectId && m.subject_id !== subjectId) return false;
@@ -1557,7 +2159,7 @@ router.get('/exam-marks', authenticateToken, async (req: AuthenticatedRequest, r
   res.json({ marks });
 });
 
-router.post('/exam-marks', authenticateToken, requireRole('Super Admin', 'Admin', 'Principal', 'Teacher'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/exam-marks', authenticateToken, requirePermission('exams', 'create'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const markData = req.body;
 
@@ -1631,8 +2233,29 @@ router.post('/exam-marks', authenticateToken, requireRole('Super Admin', 'Admin'
   }
 
   const state = db.getLocalState();
+  if (db.engine !== 'PostgreSQL') {
+    const localExam = state.exams.find((e: any) => e.id === examId && (e.institution_id || e.institutionId) === user.institutionId);
+    if (!localExam) {
+      const foreignExam = state.exams.find((e: any) => e.id === examId);
+      res.status(foreignExam ? 403 : 404).json({
+        error: `Exam with ID '${examId}' does not exist in this institution.`,
+        code: foreignExam ? 'TENANT_OR_INTEGRITY_VIOLATION' : 'NOT_FOUND'
+      });
+      return;
+    }
+    const localStudent = state.students.find((s: any) => s.id === studentId && (s.institution_id || s.institutionId) === user.institutionId);
+    if (!localStudent) {
+      const foreignStudent = state.students.find((s: any) => s.id === studentId);
+      res.status(foreignStudent ? 403 : 404).json({
+        error: `Student with ID '${studentId}' does not exist in this institution.`,
+        code: foreignStudent ? 'TENANT_OR_INTEGRITY_VIOLATION' : 'NOT_FOUND'
+      });
+      return;
+    }
+  }
+
   const existingIdx = state.exam_marks.findIndex(
-    (m: any) => (!m.institution_id || m.institution_id === user.institutionId) &&
+    (m: any) => (m.institution_id || m.institutionId) === user.institutionId &&
       m.exam_id === examId && m.student_id === studentId && m.subject_id === subjectId
   );
   if (existingIdx !== -1) {
@@ -1645,7 +2268,7 @@ router.post('/exam-marks', authenticateToken, requireRole('Super Admin', 'Admin'
   res.status(201).json({ success: true, mark: newMark });
 });
 
-router.post('/exam-marks/bulk', authenticateToken, requireRole('Super Admin', 'Admin', 'Principal', 'Teacher'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/exam-marks/bulk', authenticateToken, requirePermission('exams', 'create'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { examId, records } = req.body;
 
@@ -1700,6 +2323,14 @@ router.post('/exam-marks/bulk', authenticateToken, requireRole('Super Admin', 'A
   }
 
   const state = db.getLocalState();
+  if (db.engine !== 'PostgreSQL') {
+    const localExam = state.exams.find((e: any) => e.id === examId && (e.institution_id || e.institutionId) === user.institutionId);
+    if (!localExam) {
+      res.status(404).json({ error: `Exam with ID '${examId}' does not exist in this institution.` });
+      return;
+    }
+  }
+
   for (const markData of records) {
     const id = markData.id || `mark-${crypto.randomUUID()}`;
     const studentId = markData.student_id || markData.studentId;
@@ -1711,7 +2342,7 @@ router.post('/exam-marks/bulk', authenticateToken, requireRole('Super Admin', 'A
     const approvedBy = markData.approved_by || markData.approvedBy || user.fullName;
 
     const existingIdx = state.exam_marks.findIndex(
-      (m: any) => (!m.institution_id || m.institution_id === user.institutionId) &&
+      (m: any) => (m.institution_id || m.institutionId) === user.institutionId &&
         m.exam_id === examId && m.student_id === studentId && m.subject_id === subjectId
     );
     if (existingIdx !== -1) {
@@ -1746,7 +2377,7 @@ router.post('/exam-marks/bulk', authenticateToken, requireRole('Super Admin', 'A
   res.json({ success: true, count: records.length });
 });
 
-router.delete('/exam-marks/:id', authenticateToken, requireRole('Super Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.delete('/exam-marks/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
 
@@ -1767,7 +2398,7 @@ router.delete('/exam-marks/:id', authenticateToken, requireRole('Super Admin', '
   }
 
   const state = db.getLocalState();
-  const idx = state.exam_marks.findIndex((m: any) => m.id === id && (!m.institution_id || m.institution_id === user.institutionId));
+  const idx = state.exam_marks.findIndex((m: any) => m.id === id && (m.institution_id || m.institutionId) === user.institutionId);
   if (idx === -1) {
     res.status(404).json({ error: 'Exam mark not found' });
     return;
@@ -1780,7 +2411,7 @@ router.delete('/exam-marks/:id', authenticateToken, requireRole('Super Admin', '
 // ==========================================
 // 8. AUDIT LOGS
 // ==========================================
-router.get('/audit-logs', authenticateToken, requireRole('Super Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.get('/audit-logs', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
 
   if (db.engine === 'PostgreSQL') {
@@ -1799,7 +2430,7 @@ router.get('/audit-logs', authenticateToken, requireRole('Super Admin', 'Admin',
   }
 
   const state = db.getLocalState();
-  const logs = state.audit_logs.filter((l: any) => !l.institution_id || l.institution_id === user.institutionId);
+  const logs = state.audit_logs.filter((l: any) => (l.institution_id || l.institutionId) === user.institutionId);
   res.json({ logs });
 });
 
@@ -1827,11 +2458,11 @@ router.get('/institution', authenticateToken, async (req: AuthenticatedRequest, 
   }
 
   const state = db.getLocalState();
-  const inst = state.institutions.find((i: any) => i.id === user.institutionId) || state.institutions[0];
+  const inst = state.institutions.find((i: any) => i.id === user.institutionId) || null;
   res.json({ institution: inst });
 });
 
-router.put('/institution', authenticateToken, requireRole('Super Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.put('/institution', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const update = req.body;
 
@@ -1893,5 +2524,8 @@ router.put('/institution', authenticateToken, requireRole('Super Admin', 'Admin'
     res.status(404).json({ error: 'Institution not found' });
   }
 });
+
+// Mount Service Requests, Document Requests, Notifications, Payroll, and Staff Attendance/Leaves
+router.use('/', serviceRequestRoutes);
 
 export default router;

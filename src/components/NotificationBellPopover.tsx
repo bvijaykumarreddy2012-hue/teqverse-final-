@@ -50,7 +50,38 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
   const [activeFilter, setActiveFilter] = useState<'all' | 'fees' | 'events' | 'inventory'>('all');
   const [readIds, setReadIds] = useState<Set<string>>(() => new Set());
   const [dismissedIds, setDismissedIds] = useState<Set<string>>(() => new Set());
+  const [serverNotifications, setServerNotifications] = useState<AlertItem[]>([]);
   const popoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    import('../services/apiClient').then(({ apiClient }) => {
+      apiClient
+        .get<{ notifications: any[] }>('/api/v1/notifications?limit=15')
+        .then(res => {
+          const list = res.data?.notifications || (res as any).notifications;
+          if (Array.isArray(list)) {
+            const mapped: AlertItem[] = list.map((n: any) => ({
+              id: n.id,
+              category:
+                n.category === 'FEES'
+                  ? 'fees'
+                  : n.category === 'SALARY'
+                  ? 'fees'
+                  : 'notices',
+              title: n.title,
+              description: n.body,
+              timestamp: n.created_at ? new Date(n.created_at).toLocaleDateString('en-IN') : 'Recent',
+              urgency: n.priority === 'HIGH' || n.priority === 'URGENT' ? 'high' : 'medium',
+              actionLabel: n.category === 'SALARY' ? 'View Payslip' : n.category === 'REQUEST' ? 'Open Helpdesk' : 'View Details',
+              targetTab: n.category === 'SALARY' ? 'payroll' : n.category === 'FEES' ? 'fees' : 'requests'
+            }));
+            setServerNotifications(mapped);
+          }
+        })
+        .catch(() => {});
+    });
+  }, [isOpen]);
 
   // Fallback to loaded store if not passed in props
   const store = useMemo(() => {
@@ -59,7 +90,7 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
 
   // Compute pending institutional alerts dynamically from store
   const allAlerts = useMemo<AlertItem[]>(() => {
-    const list: AlertItem[] = [];
+    const list: AlertItem[] = [...serverNotifications];
 
     // 1. Fee Dues Alerts (Students with pending or partial fees)
     if (store.payments && store.payments.length > 0) {

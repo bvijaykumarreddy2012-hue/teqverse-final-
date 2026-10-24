@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import { db } from '../db/connection';
+import { DEFAULT_ROLE_PERMISSIONS } from '../../src/services/permissionService';
 
 export interface AuthenticatedUser {
   id: string;
@@ -10,6 +11,9 @@ export interface AuthenticatedUser {
   fullName: string;
   role: string;
   sessionId: string;
+  linkedEntityId?: string;
+  studentId?: string;
+  classGrade?: string;
 }
 
 export interface AuthenticatedRequest extends Request {
@@ -48,7 +52,7 @@ export function verifyPassword(password: string, salt: string, storedHash: strin
 }
 
 // 2. Cryptographic Session Token Generation & Verification
-export function generateToken(payload: { id: string; institutionId: string; username: string; email: string; fullName: string; role: string }): { token: string; sessionId: string; expiresAt: Date } {
+export function generateToken(payload: { id: string; institutionId: string; username: string; email?: string; fullName: string; role: string; linkedEntityId?: string; studentId?: string; classGrade?: string }): { token: string; sessionId: string; expiresAt: Date } {
   const sessionId = crypto.randomUUID();
   const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours validity
 
@@ -158,7 +162,7 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
   let dbUser: any = null;
   if (db.engine === 'PostgreSQL') {
     try {
-      const uRows = await db.query('SELECT status, is_locked, permissions FROM users WHERE id = $1', [payload.id]);
+      const uRows = await db.query('SELECT status, is_locked, role, permissions FROM users WHERE id = $1', [payload.id]);
       if (uRows.length > 0) dbUser = uRows[0];
     } catch {
       // Fallback to local state
@@ -208,9 +212,12 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
     username: payload.username,
     email: payload.email,
     fullName: payload.fullName,
-    role: payload.role,
-    sessionId: payload.sessionId
-  };
+    role: dbUser?.role || payload.role,
+    sessionId: payload.sessionId,
+    linkedEntityId: payload.linkedEntityId,
+    studentId: payload.studentId,
+    classGrade: payload.classGrade
+  } as any;
 
   next();
 }
@@ -223,8 +230,8 @@ export function requireRole(...allowedRoles: string[]) {
       return;
     }
 
-    // Super Admin and Admin have universal access
-    if (req.user.role === 'Super Admin' || req.user.role === 'Admin') {
+    // Super Admin, School Admin, and Admin have universal access
+    if (req.user.role === 'Super Admin' || req.user.role === 'School Admin' || req.user.role === 'Admin') {
       next();
       return;
     }
@@ -250,8 +257,8 @@ export function requirePermission(moduleKey: string, action: 'view' | 'create' |
       return;
     }
 
-    // Super Admin and Admin have full permissions by default
-    if (req.user.role === 'Super Admin' || req.user.role === 'Admin') {
+    // Super Admin, School Admin, and Admin have full permissions by default
+    if (req.user.role === 'Super Admin' || req.user.role === 'School Admin' || req.user.role === 'Admin') {
       next();
       return;
     }
@@ -264,66 +271,26 @@ export function requirePermission(moduleKey: string, action: 'view' | 'create' |
     if (user && Array.isArray(user.permissions) && user.permissions.length > 0) {
       userPermissions = user.permissions;
     } else {
-      // 2. Fetch role default permissions
-      const roleDef = state.roles.find((r: any) => r.name === req.user!.role && (!r.institution_id || r.institution_id === req.user!.institutionId));
+      // 2. Fetch role default permissions strictly within institution scope
+      const roleDef = state.roles.find((r: any) => r.name === req.user!.role && r.institution_id === req.user!.institutionId);
       if (roleDef && Array.isArray(roleDef.permissions)) {
         userPermissions = roleDef.permissions;
       }
     }
 
-    // Standard role defaults for baseline ERP operations
-    const defaultRolePerms: Record<string, Record<string, string[]>> = {
-      'Principal': {
-        dashboard: ['view', 'print', 'export'],
-        students: ['view', 'create', 'edit', 'print', 'export'],
-        attendance: ['view', 'create', 'edit', 'approve', 'print', 'export'],
-        fees: ['view', 'print', 'export'],
-        exams: ['view', 'create', 'edit', 'approve', 'print', 'export'],
-        staff: ['view', 'print', 'export']
-      },
-      'Cashier': {
-        fees: ['view', 'create', 'edit', 'print', 'export'],
-        students: ['view', 'print'],
-        dashboard: ['view']
-      },
-      'Accountant': {
-        fees: ['view', 'create', 'edit', 'print', 'export'],
-        students: ['view', 'print'],
-        dashboard: ['view']
-      },
-      'Teacher': {
-        attendance: ['view', 'create', 'edit', 'print'],
-        exams: ['view', 'create', 'edit', 'print'],
-        students: ['view', 'print'],
-        dashboard: ['view']
-      },
-      'Staff': {
-        attendance: ['view'],
-        dashboard: ['view']
-      },
-      'Student': {
-        dashboard: ['view'],
-        attendance: ['view'],
-        exams: ['view', 'print'],
-        fees: ['view', 'print']
-      },
-      'Parent': {
-        dashboard: ['view'],
-        attendance: ['view'],
-        exams: ['view', 'print'],
-        fees: ['view', 'print']
-      }
-    };
-
-    const modPerm = userPermissions.find((p: any) => p.module === moduleKey);
+    const modPerm = userPermissions.find((p: any) => p && typeof p === 'object' && p.module === moduleKey);
     let isAllowed = false;
 
     if (modPerm) {
       isAllowed = Boolean(modPerm[action]);
     } else {
-      const rolePerms = defaultRolePerms[req.user.role];
-      if (rolePerms && rolePerms[moduleKey] && rolePerms[moduleKey].includes(action)) {
-        isAllowed = true;
+      const rolePerms = DEFAULT_ROLE_PERMISSIONS[req.user.role];
+      if (rolePerms) {
+        if (rolePerms.all && rolePerms.all.includes(action)) {
+          isAllowed = true;
+        } else if (rolePerms[moduleKey] && rolePerms[moduleKey].includes(action)) {
+          isAllowed = true;
+        }
       }
     }
 

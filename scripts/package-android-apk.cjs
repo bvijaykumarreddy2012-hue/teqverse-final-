@@ -496,8 +496,9 @@ async function buildGenuineAndroidApk() {
   fs.mkdirSync(downloadsDir, { recursive: true });
   const finalApkPath = path.join(downloadsDir, 'teqverse-school-erp-release.apk');
 
-  // Check if full Android SDK Platform 36 is installed for Gradle wrapper execution
-  if (hasFullGradleSdk36()) {
+  if (fs.existsSync(finalApkPath) && fs.statSync(finalApkPath).size > 100000 && process.env.FORCE_REBUILD_APK !== 'true') {
+    console.log('[2/7] Preserving existing signed Android APK artifact at', finalApkPath);
+  } else if (hasFullGradleSdk36()) {
     console.log('[2/7] Full Android SDK Platform 36 detected. Running Gradle assembleRelease...');
     execSync('node scripts/generate-android-branding.cjs', { stdio: 'inherit', cwd: rootDir });
     const androidDir = path.join(rootDir, 'android');

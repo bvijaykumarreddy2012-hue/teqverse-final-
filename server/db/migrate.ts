@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS users (
   phone VARCHAR(64),
   designation VARCHAR(128),
   status VARCHAR(32) NOT NULL DEFAULT 'Active',
+  is_active BOOLEAN DEFAULT TRUE,
   linked_entity_type VARCHAR(32) DEFAULT 'None',
   linked_entity_id VARCHAR(64),
   linked_student_ids JSONB DEFAULT '[]'::jsonb,
@@ -66,6 +67,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS permissions JSONB DEFAULT '[]'::jsonb
 ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(64);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS designation VARCHAR(128);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS status VARCHAR(32) DEFAULT 'Active';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS student_id VARCHAR(64);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS linked_entity_type VARCHAR(32) DEFAULT 'None';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS linked_entity_id VARCHAR(64);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS linked_student_ids JSONB DEFAULT '[]'::jsonb;
@@ -178,11 +181,16 @@ CREATE TABLE IF NOT EXISTS students (
   biometric_enrolled BOOLEAN DEFAULT FALSE,
   biometric_template_id VARCHAR(128),
   fee_balance NUMERIC DEFAULT 0.00,
+  is_deleted BOOLEAN DEFAULT FALSE,
+  deleted_at TIMESTAMP WITH TIME ZONE,
   version INTEGER DEFAULT 1,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT uk_student_admission UNIQUE (institution_id, admission_no)
 );
+
+ALTER TABLE students ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN DEFAULT FALSE;
+ALTER TABLE students ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP WITH TIME ZONE;
 
 -- 9. Staff
 CREATE TABLE IF NOT EXISTS staff (
@@ -439,11 +447,499 @@ CREATE TABLE IF NOT EXISTS sync_conflicts (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
+-- 23. Persistent Cloud Document Vault (Cloudflare R2 + Server Vault Metadata)
+CREATE TABLE IF NOT EXISTS documents (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  owner_type VARCHAR(64) NOT NULL,
+  owner_id VARCHAR(64) NOT NULL,
+  category VARCHAR(64) NOT NULL DEFAULT 'General',
+  title VARCHAR(256) NOT NULL,
+  original_filename VARCHAR(256) NOT NULL,
+  mime_type VARCHAR(128) NOT NULL,
+  extension VARCHAR(32) NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  sha256_checksum VARCHAR(128) NOT NULL,
+  object_key VARCHAR(512) NOT NULL UNIQUE,
+  storage_provider VARCHAR(64) NOT NULL DEFAULT 'SERVER_VAULT',
+  visibility VARCHAR(32) NOT NULL DEFAULT 'PRIVATE',
+  uploaded_by VARCHAR(64) NOT NULL,
+  uploaded_by_name VARCHAR(256) NOT NULL,
+  uploaded_by_role VARCHAR(64) NOT NULL,
+  is_archived BOOLEAN DEFAULT FALSE,
+  version INTEGER DEFAULT 1,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 24. Virtual Live Classes & Meetings
+CREATE TABLE IF NOT EXISTS virtual_meetings (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  title VARCHAR(256) NOT NULL,
+  subject VARCHAR(128),
+  meeting_scope VARCHAR(32) NOT NULL DEFAULT 'Class',
+  class_grade VARCHAR(64),
+  section VARCHAR(32),
+  student_id VARCHAR(64),
+  host_user_id VARCHAR(64) NOT NULL,
+  host_name VARCHAR(256) NOT NULL,
+  host_role VARCHAR(64) NOT NULL,
+  provider VARCHAR(64) NOT NULL DEFAULT 'JITSI_WEBRTC',
+  room_code VARCHAR(128) NOT NULL UNIQUE,
+  scheduled_date DATE NOT NULL,
+  scheduled_time VARCHAR(64) NOT NULL,
+  duration_minutes INTEGER DEFAULT 45,
+  status VARCHAR(32) NOT NULL DEFAULT 'Scheduled',
+  lobby_enabled BOOLEAN DEFAULT TRUE,
+  recording_enabled BOOLEAN DEFAULT FALSE,
+  agenda TEXT,
+  started_at TIMESTAMP WITH TIME ZONE,
+  ended_at TIMESTAMP WITH TIME ZONE,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 25. Virtual Meeting Participant Attendance & Events
+CREATE TABLE IF NOT EXISTS meeting_participants (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  meeting_id VARCHAR(64) NOT NULL REFERENCES virtual_meetings(id) ON DELETE CASCADE,
+  user_id VARCHAR(64) NOT NULL,
+  user_name VARCHAR(256) NOT NULL,
+  user_role VARCHAR(64) NOT NULL,
+  participant_privilege VARCHAR(32) NOT NULL DEFAULT 'PARTICIPANT',
+  admission_status VARCHAR(32) NOT NULL DEFAULT 'ADMITTED',
+  joined_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  left_at TIMESTAMP WITH TIME ZONE,
+  duration_seconds INTEGER DEFAULT 0,
+  join_count INTEGER DEFAULT 1,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT uk_meeting_participant UNIQUE (institution_id, meeting_id, user_id)
+);
+
+-- 26. Service Requests & Complaints (Feedback, Complaints, Inquiries)
+CREATE TABLE IF NOT EXISTS service_requests (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  request_no VARCHAR(64) NOT NULL,
+  requester_user_id VARCHAR(64) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  requester_role VARCHAR(32) NOT NULL,
+  requester_name VARCHAR(256) NOT NULL,
+  student_id VARCHAR(64),
+  student_name VARCHAR(256),
+  class_grade VARCHAR(64),
+  section VARCHAR(32),
+  type VARCHAR(32) NOT NULL DEFAULT 'COMPLAINT',
+  category VARCHAR(64) NOT NULL DEFAULT 'ACADEMIC',
+  subject VARCHAR(256) NOT NULL,
+  description TEXT NOT NULL,
+  priority VARCHAR(32) NOT NULL DEFAULT 'MEDIUM',
+  status VARCHAR(32) NOT NULL DEFAULT 'Submitted',
+  assigned_department VARCHAR(64) DEFAULT 'Administration',
+  assigned_to_user_id VARCHAR(64),
+  assigned_to_name VARCHAR(256),
+  attachment_doc_id VARCHAR(64),
+  resolution_remarks TEXT,
+  resolved_by VARCHAR(128),
+  resolved_at TIMESTAMP WITH TIME ZONE,
+  rejection_reason TEXT,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT uk_service_request_no UNIQUE (institution_id, request_no)
+);
+
+-- 27. Service Request Timeline & Replies
+CREATE TABLE IF NOT EXISTS request_replies (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  request_id VARCHAR(64) NOT NULL REFERENCES service_requests(id) ON DELETE CASCADE,
+  author_user_id VARCHAR(64) NOT NULL,
+  author_name VARCHAR(256) NOT NULL,
+  author_role VARCHAR(64) NOT NULL,
+  is_internal_remark BOOLEAN DEFAULT FALSE,
+  message TEXT NOT NULL,
+  attachment_doc_id VARCHAR(64),
+  status_transition VARCHAR(64),
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 28. Management Document Requests (Request-and-Response)
+CREATE TABLE IF NOT EXISTS document_requests (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  request_no VARCHAR(64) NOT NULL,
+  target_user_id VARCHAR(64) NOT NULL,
+  target_student_id VARCHAR(64) NOT NULL,
+  target_student_name VARCHAR(256),
+  target_role VARCHAR(32) NOT NULL DEFAULT 'Parent',
+  requested_by_user_id VARCHAR(64) NOT NULL,
+  requested_by_name VARCHAR(256) NOT NULL,
+  requested_by_role VARCHAR(64) NOT NULL,
+  department VARCHAR(64) NOT NULL DEFAULT 'Admissions',
+  document_category VARCHAR(64) NOT NULL DEFAULT 'Identity',
+  title VARCHAR(256) NOT NULL,
+  instructions TEXT NOT NULL,
+  deadline DATE,
+  allowed_file_types JSONB DEFAULT '["application/pdf", "image/png", "image/jpeg"]'::jsonb,
+  max_file_size_bytes INTEGER DEFAULT 10485760,
+  status VARCHAR(32) NOT NULL DEFAULT 'PENDING',
+  submitted_doc_id VARCHAR(64),
+  submitted_at TIMESTAMP WITH TIME ZONE,
+  reviewed_by_user_id VARCHAR(64),
+  reviewed_by_name VARCHAR(256),
+  reviewed_at TIMESTAMP WITH TIME ZONE,
+  review_feedback TEXT,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT uk_doc_request_no UNIQUE (institution_id, request_no)
+);
+
+-- 29. In-App & Push Notifications
+CREATE TABLE IF NOT EXISTS in_app_notifications (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  recipient_user_id VARCHAR(64) NOT NULL,
+  recipient_role VARCHAR(64) NOT NULL,
+  title VARCHAR(256) NOT NULL,
+  body TEXT NOT NULL,
+  category VARCHAR(64) NOT NULL DEFAULT 'GENERAL',
+  priority VARCHAR(32) DEFAULT 'NORMAL',
+  data_payload JSONB DEFAULT '{}'::jsonb,
+  action_url VARCHAR(256),
+  is_read BOOLEAN DEFAULT FALSE,
+  read_at TIMESTAMP WITH TIME ZONE,
+  delivery_channel VARCHAR(32) DEFAULT 'IN_APP',
+  push_status VARCHAR(32) DEFAULT 'PENDING',
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 30. Push Device Tokens (FCM / Mobile Native)
+CREATE TABLE IF NOT EXISTS device_tokens (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  user_id VARCHAR(64) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  device_token VARCHAR(512) NOT NULL,
+  platform VARCHAR(32) NOT NULL DEFAULT 'android',
+  app_id VARCHAR(128) NOT NULL DEFAULT 'in.teqverse.erp',
+  is_active BOOLEAN DEFAULT TRUE,
+  last_seen_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT uk_user_device_token UNIQUE (user_id, device_token)
+);
+
+-- 31. Staff Payroll Records & Salary Slips
+CREATE TABLE IF NOT EXISTS payroll_records (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  payroll_slip_no VARCHAR(64) NOT NULL,
+  staff_id VARCHAR(64) NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+  staff_name VARCHAR(256) NOT NULL,
+  emp_id VARCHAR(128) NOT NULL,
+  department VARCHAR(128) NOT NULL,
+  designation VARCHAR(128) NOT NULL,
+  payroll_month VARCHAR(32) NOT NULL,
+  paid_days INTEGER DEFAULT 30,
+  leave_deduction_days INTEGER DEFAULT 0,
+  basic_salary NUMERIC NOT NULL,
+  allowances NUMERIC DEFAULT 0.00,
+  deductions NUMERIC DEFAULT 0.00,
+  gross_salary NUMERIC NOT NULL,
+  net_salary NUMERIC NOT NULL,
+  salary_breakdown JSONB DEFAULT '{}'::jsonb,
+  payment_status VARCHAR(32) NOT NULL DEFAULT 'CONFIRMED',
+  payment_mode VARCHAR(64) DEFAULT 'Bank Transfer',
+  payment_date DATE NOT NULL,
+  transaction_ref VARCHAR(128),
+  document_vault_id VARCHAR(64),
+  created_by VARCHAR(128) NOT NULL,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT uk_staff_payroll_month UNIQUE (institution_id, staff_id, payroll_month)
+);
+
+-- 32. Staff Attendance Records
+CREATE TABLE IF NOT EXISTS staff_attendance (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  date DATE NOT NULL,
+  staff_id VARCHAR(64) NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+  staff_name VARCHAR(256) NOT NULL,
+  department VARCHAR(128) NOT NULL,
+  status VARCHAR(32) NOT NULL DEFAULT 'PRESENT',
+  punch_in VARCHAR(64),
+  punch_out VARCHAR(64),
+  verification_mode VARCHAR(64) DEFAULT 'MANUAL',
+  remarks TEXT,
+  version INTEGER DEFAULT 1,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT uk_staff_attendance_record UNIQUE (institution_id, staff_id, date)
+);
+
+-- 33. Staff Leave Requests & Approvals
+CREATE TABLE IF NOT EXISTS staff_leaves (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  staff_id VARCHAR(64) NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+  staff_name VARCHAR(256) NOT NULL,
+  department VARCHAR(128) NOT NULL,
+  leave_type VARCHAR(64) NOT NULL DEFAULT 'Casual Leave',
+  start_date DATE NOT NULL,
+  end_date DATE NOT NULL,
+  days_count NUMERIC NOT NULL DEFAULT 1,
+  reason TEXT NOT NULL,
+  status VARCHAR(32) NOT NULL DEFAULT 'Pending',
+  approved_by VARCHAR(128),
+  approved_at TIMESTAMP WITH TIME ZONE,
+  rejection_reason TEXT,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Compatibility Patches for Documents, Meetings, and Users
+ALTER TABLE users ADD COLUMN IF NOT EXISTS student_id VARCHAR(64);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE;
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS entity_type VARCHAR(64);
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS entity_id VARCHAR(64);
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS file_name VARCHAR(256);
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS access_scope VARCHAR(32) DEFAULT 'INSTITUTION';
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN DEFAULT FALSE;
+ALTER TABLE documents ALTER COLUMN owner_type DROP NOT NULL;
+ALTER TABLE documents ALTER COLUMN owner_id DROP NOT NULL;
+ALTER TABLE documents ALTER COLUMN original_filename DROP NOT NULL;
+ALTER TABLE documents ALTER COLUMN extension DROP NOT NULL;
+ALTER TABLE virtual_meetings ADD COLUMN IF NOT EXISTS meeting_type VARCHAR(64) DEFAULT 'CLASS';
+ALTER TABLE virtual_meetings ADD COLUMN IF NOT EXISTS room_name VARCHAR(128);
+ALTER TABLE virtual_meetings ADD COLUMN IF NOT EXISTS attachment_doc_ids JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE virtual_meetings ADD COLUMN IF NOT EXISTS version INTEGER DEFAULT 1;
+ALTER TABLE virtual_meetings ALTER COLUMN room_code DROP NOT NULL;
+ALTER TABLE meeting_participants ADD COLUMN IF NOT EXISTS participant_role VARCHAR(64) DEFAULT 'PARTICIPANT';
+ALTER TABLE meeting_participants ADD COLUMN IF NOT EXISTS attendance_status VARCHAR(64) DEFAULT 'PRESENT';
+ALTER TABLE meeting_participants ADD COLUMN IF NOT EXISTS created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;
+CREATE UNIQUE INDEX IF NOT EXISTS uk_meeting_user ON meeting_participants (meeting_id, user_id);
+
 -- Indexes
 CREATE INDEX IF NOT EXISTS idx_user_sessions_token ON user_sessions(token_hash);
 CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_user_audit_inst ON user_audit_events(institution_id, timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_documents_inst_owner ON documents(institution_id, owner_type, owner_id);
+CREATE INDEX IF NOT EXISTS idx_meetings_inst_class ON virtual_meetings(institution_id, class_grade, section);
+CREATE INDEX IF NOT EXISTS idx_requests_inst_requester ON service_requests(institution_id, requester_user_id);
+CREATE INDEX IF NOT EXISTS idx_requests_inst_status ON service_requests(institution_id, status);
+CREATE INDEX IF NOT EXISTS idx_requests_inst_student ON service_requests(institution_id, student_id);
+CREATE INDEX IF NOT EXISTS idx_doc_requests_target ON document_requests(institution_id, target_student_id, status);
+CREATE INDEX IF NOT EXISTS idx_notifications_recipient ON in_app_notifications(institution_id, recipient_user_id, is_read);
+CREATE INDEX IF NOT EXISTS idx_payroll_inst_staff ON payroll_records(institution_id, staff_id, payroll_month);
+CREATE INDEX IF NOT EXISTS idx_staff_att_date ON staff_attendance(institution_id, staff_id, date);
+CREATE INDEX IF NOT EXISTS idx_staff_leaves_date ON staff_leaves(institution_id, staff_id, start_date, end_date);
 `;
+
+const NEW_TABLE_DDLS = [
+  `CREATE TABLE IF NOT EXISTS service_requests (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    request_no VARCHAR(64) NOT NULL,
+    requester_user_id VARCHAR(64) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    requester_role VARCHAR(32) NOT NULL,
+    requester_name VARCHAR(256) NOT NULL,
+    student_id VARCHAR(64),
+    student_name VARCHAR(256),
+    class_grade VARCHAR(64),
+    section VARCHAR(32),
+    type VARCHAR(32) NOT NULL DEFAULT 'COMPLAINT',
+    category VARCHAR(64) NOT NULL DEFAULT 'ACADEMIC',
+    subject VARCHAR(256) NOT NULL,
+    description TEXT NOT NULL,
+    priority VARCHAR(32) NOT NULL DEFAULT 'MEDIUM',
+    status VARCHAR(32) NOT NULL DEFAULT 'Submitted',
+    assigned_department VARCHAR(64) DEFAULT 'Administration',
+    assigned_to_user_id VARCHAR(64),
+    assigned_to_name VARCHAR(256),
+    attachment_doc_id VARCHAR(64),
+    resolution_remarks TEXT,
+    resolved_by VARCHAR(128),
+    resolved_at TIMESTAMP WITH TIME ZONE,
+    rejection_reason TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_service_request_no UNIQUE (institution_id, request_no)
+  )`,
+  `CREATE TABLE IF NOT EXISTS request_replies (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    request_id VARCHAR(64) NOT NULL REFERENCES service_requests(id) ON DELETE CASCADE,
+    author_user_id VARCHAR(64) NOT NULL,
+    author_name VARCHAR(256) NOT NULL,
+    author_role VARCHAR(64) NOT NULL,
+    is_internal_remark BOOLEAN DEFAULT FALSE,
+    message TEXT NOT NULL,
+    attachment_doc_id VARCHAR(64),
+    status_transition VARCHAR(64),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS document_requests (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    request_no VARCHAR(64) NOT NULL,
+    target_user_id VARCHAR(64) NOT NULL,
+    target_student_id VARCHAR(64) NOT NULL,
+    target_student_name VARCHAR(256),
+    target_role VARCHAR(32) NOT NULL DEFAULT 'Parent',
+    requested_by_user_id VARCHAR(64) NOT NULL,
+    requested_by_name VARCHAR(256) NOT NULL,
+    requested_by_role VARCHAR(64) NOT NULL,
+    department VARCHAR(64) NOT NULL DEFAULT 'Admissions',
+    document_category VARCHAR(64) NOT NULL DEFAULT 'Identity',
+    title VARCHAR(256) NOT NULL,
+    instructions TEXT NOT NULL,
+    deadline DATE,
+    allowed_file_types JSONB DEFAULT '["application/pdf", "image/png", "image/jpeg"]'::jsonb,
+    max_file_size_bytes INTEGER DEFAULT 10485760,
+    status VARCHAR(32) NOT NULL DEFAULT 'PENDING',
+    submitted_doc_id VARCHAR(64),
+    submitted_at TIMESTAMP WITH TIME ZONE,
+    reviewed_by_user_id VARCHAR(64),
+    reviewed_by_name VARCHAR(256),
+    reviewed_at TIMESTAMP WITH TIME ZONE,
+    review_feedback TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_doc_request_no UNIQUE (institution_id, request_no)
+  )`,
+  `CREATE TABLE IF NOT EXISTS in_app_notifications (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    recipient_user_id VARCHAR(64) NOT NULL,
+    recipient_role VARCHAR(64) NOT NULL,
+    title VARCHAR(256) NOT NULL,
+    body TEXT NOT NULL,
+    category VARCHAR(64) NOT NULL DEFAULT 'GENERAL',
+    priority VARCHAR(32) DEFAULT 'NORMAL',
+    data_payload JSONB DEFAULT '{}'::jsonb,
+    action_url VARCHAR(256),
+    is_read BOOLEAN DEFAULT FALSE,
+    read_at TIMESTAMP WITH TIME ZONE,
+    delivery_channel VARCHAR(32) DEFAULT 'IN_APP',
+    push_status VARCHAR(32) DEFAULT 'PENDING',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS device_tokens (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    user_id VARCHAR(64) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    device_token VARCHAR(512) NOT NULL,
+    platform VARCHAR(32) NOT NULL DEFAULT 'android',
+    app_id VARCHAR(128) NOT NULL DEFAULT 'in.teqverse.erp',
+    is_active BOOLEAN DEFAULT TRUE,
+    last_seen_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_user_device_token UNIQUE (user_id, device_token)
+  )`,
+  `CREATE TABLE IF NOT EXISTS payroll_records (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    payroll_slip_no VARCHAR(64) NOT NULL,
+    staff_id VARCHAR(64) NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+    staff_name VARCHAR(256) NOT NULL,
+    emp_id VARCHAR(128) NOT NULL,
+    department VARCHAR(128) NOT NULL,
+    designation VARCHAR(128) NOT NULL,
+    payroll_month VARCHAR(32) NOT NULL,
+    paid_days INTEGER DEFAULT 30,
+    leave_deduction_days INTEGER DEFAULT 0,
+    basic_salary NUMERIC NOT NULL,
+    allowances NUMERIC DEFAULT 0.00,
+    deductions NUMERIC DEFAULT 0.00,
+    gross_salary NUMERIC NOT NULL,
+    net_salary NUMERIC NOT NULL,
+    salary_breakdown JSONB DEFAULT '{}'::jsonb,
+    payment_status VARCHAR(32) NOT NULL DEFAULT 'CONFIRMED',
+    payment_mode VARCHAR(64) DEFAULT 'Bank Transfer',
+    payment_date DATE NOT NULL,
+    transaction_ref VARCHAR(128),
+    document_vault_id VARCHAR(64),
+    created_by VARCHAR(128) NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_staff_payroll_month UNIQUE (institution_id, staff_id, payroll_month)
+  )`,
+  `CREATE TABLE IF NOT EXISTS staff_attendance (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    date DATE NOT NULL,
+    staff_id VARCHAR(64) NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+    staff_name VARCHAR(256) NOT NULL,
+    department VARCHAR(128) NOT NULL,
+    status VARCHAR(32) NOT NULL DEFAULT 'PRESENT',
+    punch_in VARCHAR(64),
+    punch_out VARCHAR(64),
+    verification_mode VARCHAR(64) DEFAULT 'MANUAL',
+    remarks TEXT,
+    version INTEGER DEFAULT 1,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_staff_attendance_record UNIQUE (institution_id, staff_id, date)
+  )`,
+  `CREATE TABLE IF NOT EXISTS staff_leaves (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    staff_id VARCHAR(64) NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+    staff_name VARCHAR(256) NOT NULL,
+    department VARCHAR(128) NOT NULL,
+    leave_type VARCHAR(64) NOT NULL DEFAULT 'Casual Leave',
+    start_date DATE NOT NULL,
+    end_date DATE NOT NULL,
+    days_count NUMERIC NOT NULL DEFAULT 1,
+    reason TEXT NOT NULL,
+    status VARCHAR(32) NOT NULL DEFAULT 'Pending',
+    approved_by VARCHAR(128),
+    approved_at TIMESTAMP WITH TIME ZONE,
+    rejection_reason TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+  )`,
+  "CREATE INDEX IF NOT EXISTS idx_requests_inst_requester ON service_requests(institution_id, requester_user_id)",
+  "CREATE INDEX IF NOT EXISTS idx_requests_inst_status ON service_requests(institution_id, status)",
+  "CREATE INDEX IF NOT EXISTS idx_requests_inst_student ON service_requests(institution_id, student_id)",
+  "CREATE INDEX IF NOT EXISTS idx_doc_requests_target ON document_requests(institution_id, target_student_id, status)",
+  "CREATE INDEX IF NOT EXISTS idx_notifications_recipient ON in_app_notifications(institution_id, recipient_user_id, is_read)",
+  "CREATE INDEX IF NOT EXISTS idx_payroll_inst_staff ON payroll_records(institution_id, staff_id, payroll_month)",
+  "CREATE INDEX IF NOT EXISTS idx_staff_att_date ON staff_attendance(institution_id, staff_id, date)",
+  "CREATE INDEX IF NOT EXISTS idx_staff_leaves_date ON staff_leaves(institution_id, staff_id, start_date, end_date)"
+];
+
+const COLUMN_PATCH_STATEMENTS = [
+  "ALTER TABLE users ADD COLUMN IF NOT EXISTS student_id VARCHAR(64)",
+  "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE",
+  "ALTER TABLE documents ADD COLUMN IF NOT EXISTS entity_type VARCHAR(64)",
+  "ALTER TABLE documents ADD COLUMN IF NOT EXISTS entity_id VARCHAR(64)",
+  "ALTER TABLE documents ADD COLUMN IF NOT EXISTS file_name VARCHAR(256)",
+  "ALTER TABLE documents ADD COLUMN IF NOT EXISTS access_scope VARCHAR(32) DEFAULT 'INSTITUTION'",
+  "ALTER TABLE documents ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN DEFAULT FALSE",
+  "ALTER TABLE documents ALTER COLUMN owner_type DROP NOT NULL",
+  "ALTER TABLE documents ALTER COLUMN owner_id DROP NOT NULL",
+  "ALTER TABLE documents ALTER COLUMN original_filename DROP NOT NULL",
+  "ALTER TABLE documents ALTER COLUMN extension DROP NOT NULL",
+  "ALTER TABLE virtual_meetings ADD COLUMN IF NOT EXISTS meeting_type VARCHAR(64) DEFAULT 'CLASS'",
+  "ALTER TABLE virtual_meetings ADD COLUMN IF NOT EXISTS room_name VARCHAR(128)",
+  "ALTER TABLE virtual_meetings ADD COLUMN IF NOT EXISTS attachment_doc_ids JSONB DEFAULT '[]'::jsonb",
+  "ALTER TABLE virtual_meetings ADD COLUMN IF NOT EXISTS version INTEGER DEFAULT 1",
+  "ALTER TABLE virtual_meetings ALTER COLUMN room_code DROP NOT NULL",
+  "ALTER TABLE meeting_participants ADD COLUMN IF NOT EXISTS participant_role VARCHAR(64) DEFAULT 'PARTICIPANT'",
+  "ALTER TABLE meeting_participants ADD COLUMN IF NOT EXISTS attendance_status VARCHAR(64) DEFAULT 'PRESENT'",
+  "ALTER TABLE meeting_participants ADD COLUMN IF NOT EXISTS created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP",
+  "CREATE UNIQUE INDEX IF NOT EXISTS uk_meeting_user ON meeting_participants (meeting_id, user_id)",
+  ...NEW_TABLE_DDLS
+];
+
+async function applyColumnPatches(): Promise<void> {
+  for (const stmt of COLUMN_PATCH_STATEMENTS) {
+    try {
+      await db.query(stmt);
+    } catch {}
+  }
+}
 
 let schemaBootstrapPromise: Promise<void> | null = null;
 
@@ -460,15 +956,17 @@ export async function runMigrations(force = false): Promise<void> {
     try {
       if (!force) {
         const existing = await db.query(
-          "SELECT to_regclass('public.users') AS users_tbl, to_regclass('public.user_sessions') AS sessions_tbl, to_regclass('public.sync_operations_log') AS sync_tbl"
+          "SELECT to_regclass('public.users') AS users_tbl, to_regclass('public.service_requests') AS reqs_tbl"
         );
-        if (existing[0]?.users_tbl && existing[0]?.sessions_tbl && existing[0]?.sync_tbl) {
+        if (existing[0]?.users_tbl && existing[0]?.reqs_tbl) {
+          await applyColumnPatches();
           return;
         }
       }
       await db.query(COMPLETE_SCHEMA_DDL);
+      await applyColumnPatches();
       if (force) {
-        console.log('[Migrations] Verified all 22 PostgreSQL tables and constraints');
+        console.log('[Migrations] Verified all 33 PostgreSQL tables and constraints');
       }
     } catch (batchErr: any) {
       console.warn('[Migrations] Batch DDL warning, applying statements individually:', batchErr.message);
@@ -487,6 +985,7 @@ export async function runMigrations(force = false): Promise<void> {
           console.warn('[Migrations] Statement warning:', stmtErr.message);
         }
       }
+      await applyColumnPatches();
     }
   })();
 

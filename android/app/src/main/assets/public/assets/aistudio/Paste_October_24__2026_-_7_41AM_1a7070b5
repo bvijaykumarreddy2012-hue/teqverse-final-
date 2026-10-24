@@ -1,0 +1,662 @@
+TEQVERSE SCHOOL MANAGEMENT ERP — FINAL MASTER IMPLEMENTATION, ANDROID PARITY, SECURITY & END-TO-END TESTING PROMPT
+
+1. PROJECT CONTINUATION — DO NOT RESTART
+
+Continue the existing TEQVERSE School Management ERP repository.
+
+Project directory:
+"C:\Users\Pawan Paarthiv\Downloads\teqverse-school-management-erp"
+
+Production API:
+"https://teqverse-school-management-software.vercel.app"
+
+Existing system includes Web functionality, a Windows EXE, Android APK, PostgreSQL, existing authentication, institution isolation, RBAC, local/offline storage, synchronization services and school-management modules. Verify the actual architecture and current implementation before making assumptions.
+
+Previous Phase 1 work reportedly changed authentication, permissions, ERP and sync routes, sync engine, tests and audit documentation. Verify the actual working tree and tests instead of trusting earlier summaries.
+
+Final objective
+
+Deliver a secure, fully tested, institution-aware TEQVERSE School ERP in which:
+
+1. All existing ERP features are implemented in the Android APK wherever technically supported.
+2. Roles and permissions are enforced on the server and reflected consistently across Web, Windows and Android.
+3. Authorized account provisioning automatically creates the required student, parent and staff/teacher accounts according to institution policy.
+4. Login identifiers support username, mobile number and email according to the configured account policy.
+5. Username validation follows the exact rules specified below.
+6. Real documents can be uploaded, stored securely in persistent cloud storage, retrieved and downloaded across authorized devices.
+7. Real virtual meetings provide actual audio/video communication using a verified compatible meeting provider.
+8. Authenticated bidirectional sync works across all supported platforms.
+9. Every source update triggers the relevant tests, defects are investigated and fixes are regression-tested.
+10. Release builds are produced only after applicable tests pass and the actual packaged applications are verified.
+
+Do not rebuild from scratch, remove existing features, silently change the database architecture, disable security, or claim completion without test evidence.
+
+---
+
+2. MANDATORY WORKFLOW AND TESTING RULES
+
+Before editing:
+
+- Inspect the current Git branch and working tree.
+- Inspect package scripts, app architecture, routes, API handlers, database schema, migrations, authentication, permissions, sync services, Android manifest, desktop packaging and existing tests.
+- Read the existing functionality inventory, test matrix, security audit and sync report.
+- Record the current release metadata and hashes of existing release artifacts.
+- Establish a baseline using the repository's actual test and build scripts.
+- Never expose ".env" values, passwords, tokens, private keys or signing secrets.
+
+For every implementation change:
+
+1. Identify the defect or missing requirement.
+2. Reproduce the issue or establish a test demonstrating the missing behavior.
+3. Implement the smallest safe fix.
+4. Add or update automated regression tests.
+5. Run the targeted tests.
+6. Run related tests for authentication, authorization, database integrity and synchronization.
+7. Run type checking, linting and relevant build checks.
+8. Investigate every failure.
+9. Fix the root cause and rerun the failed test.
+10. Repeat until the affected tests pass or a genuine external blocker is identified.
+11. Run the relevant regression suite again.
+12. Update the documentation with actual results.
+
+Do not merely rerun a failing test without investigating its cause.
+
+Do not make unrelated changes to hide a failure. Do not weaken security or skip assertions to obtain a passing result.
+
+If a failure depends on unavailable credentials, a paid service, a physical Android device or another external dependency, document it as BLOCKED, explain the exact reason and continue with independent tests.
+
+Do not claim that a blocked test passed. Do not claim every feature works while any discovered feature remains untested.
+
+Use the following statuses:
+
+- "PASS" — the operation was actually executed and the expected outcome verified.
+- "FAIL" — the test was executed and failed.
+- "BLOCKED" — external configuration, credentials, service or hardware is unavailable.
+- "NOT TESTED" — actual verification has not occurred.
+- "NOT APPLICABLE" — the feature genuinely does not apply, with a reason.
+
+---
+
+3. COMPLETE ERP FEATURE INVENTORY AND ANDROID PARITY
+
+Inventory every existing module and option in the current ERP. Do not assume that an incomplete list represents the whole product.
+
+Inspect every:
+
+- Page, route, menu, submenu, tab, button, form, dialog, dropdown and action.
+- Create, view, edit, delete and archive operation.
+- Search, filter, sorting, pagination, import, export, print and download operation.
+- Dashboard card, counter, chart, notification and report.
+- Authentication, password reset, account activation and session management flow.
+- Role, permission, protected route, server action and API endpoint.
+- File upload, document preview, replacement, download and deletion operation.
+- Attendance, examination, fees, finance, HR, transport, library and academic workflow where implemented.
+- Offline operation, sync queue, retry, conflict resolution and error handler.
+- Integration, background task, scheduled operation and administrative setting.
+
+Use the actual repository inventory as the source of truth.
+
+Android implementation requirement
+
+For every existing Web/ERP feature, determine whether it is:
+
+- Fully implemented and tested on Android.
+- Implemented with platform-specific behavior.
+- Missing and requiring implementation.
+- Blocked by an external service or platform limitation.
+- Not applicable.
+
+Create a feature-parity matrix with separate Web, Windows EXE and Android APK columns.
+
+Every existing ERP option must have an appropriate Android implementation wherever technically supported. A responsive Web page does not automatically prove that Android-specific behavior works.
+
+Test Android navigation, back button, keyboard behavior, file selection, permissions, screen sizes, API calls, offline behavior, error handling and session recovery.
+
+Do not remove an existing feature from Android just because it is inconvenient to implement. Document genuine platform limitations and provide a suitable alternative where possible.
+
+---
+
+4. ROLES, PERMISSIONS AND INSTITUTION ISOLATION
+
+Inspect the actual roles and permission model before changing it.
+
+Cover the existing roles and applicable equivalents of:
+
+- Platform Super Admin.
+- Institution Owner / Institution Admin.
+- Principal / Head of Institution.
+- Vice Principal / Academic Administrator.
+- Teacher / Faculty.
+- Class Teacher.
+- Accountant / Fee Manager.
+- HR / Staff Administrator.
+- Librarian.
+- Transport / Fleet Manager.
+- Reception / Front Office.
+- Student.
+- Parent / Guardian.
+- Auditor / Read-only Officer.
+- Custom institution-defined roles.
+
+Do not create unnecessary duplicate roles if equivalent roles already exist.
+
+Required authorization behavior
+
+- Enforce all protected operations on the server.
+- Apply least-privilege defaults.
+- Deny access by default.
+- Never trust a client-supplied role, institution ID, permission array or ownership claim.
+- Validate active user status and institution membership.
+- Check record ownership and institution boundaries on reads, writes, deletes, exports, uploads and downloads.
+- Prevent privilege escalation through account creation, bulk imports or role changes.
+- Restrict platform-level administrative operations to explicitly authorized users.
+- Revoke or refresh sessions when security-sensitive role or permission changes require it.
+- Ensure database and authorization failures cannot silently grant access.
+- Audit sensitive administrative actions.
+- Test direct API calls, not only hidden or disabled UI buttons.
+
+Build a permission matrix for every actual module and role.
+
+Test each role against permitted and forbidden operations. Verify that changing local storage, modifying a request or calling an endpoint directly cannot bypass authorization.
+
+Use two separate test institutions to verify that data never leaks across tenant boundaries.
+
+---
+
+5. AUTOMATIC ACCOUNT CREATION AND CREDENTIAL PROVISIONING
+
+Implement secure account provisioning for students, parents/guardians, teachers and staff.
+
+Inspect the existing data model and connect account creation to existing records rather than creating duplicate identities.
+
+Student accounts
+
+When an authorized administrator creates or imports a student:
+
+- Create the student account automatically when enabled by institution policy.
+- Generate a unique username or account identifier.
+- Generate a cryptographically secure temporary password or a secure one-time activation link.
+- Link the login identity to the correct student and institution.
+- Provide an authorized account-provisioning result.
+- Require secure activation or password setup where applicable.
+- Prevent duplicate accounts during repeated imports or retry operations.
+
+Parent/guardian accounts
+
+- Automatically provision parent accounts when institution policy enables this.
+- Link guardians to the correct student or students.
+- Support multiple guardians per student where the existing schema permits it.
+- Support one guardian linked to multiple children.
+- Avoid creating duplicate parent identities when the same guardian is associated with multiple children.
+- Verify guardian ownership before displaying student information.
+- Ensure a parent cannot access unrelated students by changing an ID or URL.
+
+Teacher and staff accounts
+
+- Provide account creation when an authorized administrator creates or activates a teacher/staff record.
+- Link the login account to the correct staff profile and institution.
+- Assign only the authorized role.
+- Prevent teachers or ordinary staff from creating administrator accounts unless explicitly permitted.
+- Handle existing accounts and profile linking safely.
+
+Credential security
+
+- Never use predictable passwords, sequential passwords or universal default credentials.
+- Never automatically create production administrator accounts with known passwords.
+- Never store plaintext passwords or return password hashes.
+- Use a suitable password hashing implementation already supported by the architecture.
+- Do not expose passwords repeatedly or write credentials to logs.
+- Show temporary credentials only once in an explicitly authorized provisioning flow, or use a one-time activation link.
+- Provide secure password reset and account recovery.
+- Revoke or refresh relevant sessions after account deactivation or permission changes.
+- Record account creation, activation, reset and role-change audit events.
+
+Support manual creation and bulk import without generating duplicate accounts or partially linked identities.
+
+Use database transactions or equivalent safe workflows for related account/profile creation. Test rollback and retry behavior.
+
+---
+
+6. LOGIN IDENTIFIERS AND USERNAME VALIDATION
+
+Implement a clear, backward-compatible login identity policy.
+
+Login options
+
+Support the identifiers configured by the institution:
+
+1. Username.
+2. Mobile number.
+3. Email address.
+
+If the product supports a configurable identifier format, also support other explicitly approved formats without compromising uniqueness or account recovery.
+
+The login screen should clearly indicate the accepted identifier types. A user should not need to guess whether to enter a username, email or mobile number.
+
+Normalize identifiers consistently on the server and client. Preserve the original display value where necessary.
+
+Username rules — mandatory
+
+For the username field:
+
+- Allow English letters "A-Z" and "a-z".
+- Allow digits "0-9".
+- Allow the period character ".".
+- Allow the at-sign "@".
+- Reject spaces.
+- Reject underscores.
+- Reject hyphens.
+- Reject all other special characters in usernames.
+- Reject usernames containing only punctuation.
+- Apply consistent minimum and maximum length rules.
+- Prevent duplicate usernames according to the intended institution/account scope.
+- Validate both client-side and server-side.
+- Prevent Unicode lookalikes or normalization tricks from bypassing the agreed validation policy.
+- Do not silently transform an invalid username into a different account identifier.
+
+Use the equivalent of this allowed-character rule:
+
+"^[A-Za-z0-9.@]+$"
+
+This expression validates allowed characters only. Add separate length and semantic validation, including appropriate rules for consecutive dots, leading/trailing punctuation and "@" placement if required by the identity policy.
+
+Important distinction: username, email address and mobile number are different identifier types. An email address may contain an "@" and a domain period. A mobile number must be validated according to the supported country/phone-number policy. Do not apply username character rules blindly to email or phone inputs.
+
+Prevent ambiguous login resolution when the same text could match different users. Enforce appropriate uniqueness constraints and reject ambiguous identities rather than authenticating the wrong account.
+
+Required validation tests
+
+Create automated tests for valid and invalid examples.
+
+Valid username examples:
+
+- "student123"
+- "teacher.01"
+- "parent@school"
+- "staff01@campus.in"
+- "admin.school01"
+
+Invalid username examples:
+
+- "student_01"
+- "teacher-01"
+- "user name"
+- "name#123"
+- "user!"
+- "user/123"
+- "user:123"
+
+Test:
+
+- Minimum and maximum length.
+- Leading/trailing spaces.
+- Consecutive dots.
+- Invalid "@" placement according to the agreed username policy.
+- Duplicate username registration.
+- Case normalization.
+- Unicode lookalike input.
+- Login by username.
+- Login by mobile number.
+- Login by email.
+- Invalid password.
+- Disabled/deactivated account.
+- Expired or revoked session.
+- Cross-institution identity collisions.
+- Password reset and activation.
+
+Test every validation rule on both the UI and server API. A client-side validation test alone is insufficient.
+
+Do not break existing legitimate accounts. If the new rules conflict with existing usernames, provide a migration/compatibility plan instead of silently locking users out.
+
+---
+
+7. REAL DOCUMENT UPLOADS FOR STUDENTS, PARENTS, TEACHERS AND STAFF
+
+Implement a real, secure document vault integrated into the existing ERP.
+
+Supported document workflows
+
+Where appropriate to the existing modules, support:
+
+- Student photos, identity documents, certificates and admission records.
+- Parent/guardian documents and authorized attachments.
+- Teacher qualifications, identity documents and employment records.
+- Staff photographs, HR documents and certificates.
+- Fee receipts, signed acknowledgements and administrative attachments.
+- Assignments, notes, study materials, notices and institution documents.
+
+Reuse existing records and relationships wherever possible.
+
+Cloud architecture
+
+Evaluate and implement:
+
+- Cloudflare R2 for persistent file bytes.
+- Existing authenticated server API or a suitable secure server-side upload handler.
+- PostgreSQL for document metadata, relationships, tenant IDs, ownership and access policies.
+
+Do not migrate the authoritative relational database to Cloudflare D1 merely to use R2.
+
+Required document functionality
+
+- Upload actual file bytes.
+- Upload progress, retry and cancellation where feasible.
+- Validate MIME type, file extension, content signature where practical and size.
+- Use secure generated object keys.
+- Save metadata only after appropriate upload verification.
+- Preview supported formats safely.
+- Download documents on another authorized device.
+- Replace, archive or delete documents according to policy.
+- Verify actual file size/checksum where appropriate.
+- Handle interrupted uploads and orphan cleanup.
+- Support the Android system file picker and browser file picker.
+- Preserve document references during sync.
+- Provide useful errors instead of fake success messages.
+
+Support relevant formats such as PDF, JPG/JPEG, PNG, WebP, DOC/DOCX, XLS/XLSX, PPT/PPTX, CSV and TXT. Support audio/video uploads where a real existing feature requires them.
+
+Keep sensitive files private by default. Use short-lived signed URLs or equivalent server-mediated authorization. Never embed privileged storage keys in client code.
+
+Document security tests
+
+- Unauthorized upload must fail.
+- Unauthorized preview/download must fail.
+- Cross-institution document access must fail.
+- Expired signed URLs must be rejected.
+- Invalid file types and excessive sizes must be rejected.
+- Interrupted uploads must not be reported as successful.
+- Uploaded file bytes must persist.
+- Downloaded bytes must match the original where expected.
+- Authorized users on another platform must be able to retrieve the document.
+- Deletion and replacement must not break unrelated records.
+- Storage cleanup must not delete valid documents because of a transient sync failure.
+
+Test with real disposable files and actual configured storage.
+
+---
+
+8. REAL GOOGLE MEET / ZOOM-LIKE VIRTUAL CLASSES
+
+Implement real meetings with actual live audio/video communication, not static screens or placeholder meeting links.
+
+Provider selection
+
+Evaluate currently supported options such as Google Meet integration, Zoom Meeting SDK, Cloudflare RealtimeKit or another suitable real-time meeting SDK.
+
+Verify current official documentation, SDK support, platform compatibility, licensing, pricing, quotas and account requirements before committing to a provider.
+
+Document the decision and required configuration. Do not fabricate credentials or claim a provider is configured if it is not.
+
+Meeting features
+
+- Schedule and reschedule classes.
+- Associate meetings with institution, class, section, subject and teacher.
+- Select authorized students or groups.
+- Generate unique meeting records and secure join access.
+- Support real two-way audio and video on supported platforms.
+- Camera on/off and microphone mute/unmute.
+- Participant list.
+- Teacher/host controls.
+- Lobby/admission controls where supported.
+- Screen sharing where the platform/provider supports it.
+- Leave and end-meeting controls.
+- Reconnection and device permission handling.
+- Meeting cancellation and ended-session enforcement.
+- Meeting reminders through existing notification infrastructure where available.
+- Meeting history and participant attendance.
+
+Security
+
+- Authenticate meeting participants.
+- Verify institution membership and meeting authorization on the server.
+- Generate provider tokens server-side.
+- Never expose provider secrets in APK, EXE, browser bundles or public configuration.
+- Prevent unauthorized meeting joins.
+- Prevent students from obtaining host privileges.
+- Prevent unauthorized users from ending meetings or admitting participants.
+- Validate meeting state before allowing joins.
+- Protect attendance records from forged client submissions.
+
+Attendance
+
+Where reliable provider events are available, persist actual join/leave timestamps and participant records. Make event processing idempotent.
+
+Do not treat a scheduled meeting or opened link as proof of attendance.
+
+Required real meeting test
+
+Use two real authorized participants and a configured provider.
+
+Verify:
+
+1. A teacher schedules a class.
+2. A student is authorized to join.
+3. Both participants connect successfully.
+4. They can actually hear and see one another.
+5. Mute and camera controls affect real media.
+6. Unauthorized participants cannot join.
+7. Student accounts cannot use host-only actions.
+8. Join/leave events persist correctly.
+9. Reconnection works after a temporary network interruption.
+10. Ending the meeting prevents unauthorized re-entry.
+
+If the provider, credentials, second device or subscription is unavailable, mark the affected test BLOCKED. Do not mark the meeting feature fully working until real participant-to-participant communication is verified.
+
+---
+
+9. ANDROID BRANDING, PERMISSIONS AND APK IMPLEMENTATION
+
+Audit the existing Android architecture and implement appropriate branding and platform behavior.
+
+Branding
+
+- App name: "TEQVERSE School ERP".
+- Use the existing approved logo and colors.
+- Correct launcher icon and adaptive icon.
+- Professional splash screen.
+- Consistent login, dashboard, offline and sync branding.
+- Correct status/navigation bar handling.
+- Remove unrelated template branding.
+- Verify icon and splash rendering on real screen densities.
+
+Android permissions
+
+Request only permissions needed by implemented features.
+
+Evaluate:
+
+- Internet/network access.
+- Camera and microphone for real meeting or capture features.
+- Notifications where required by Android version and target SDK.
+- File access through system pickers.
+- Biometric access only if the product actually implements it.
+- Other device permissions only when a supported feature genuinely requires them.
+
+Request runtime permissions contextually. Handle grant, denial, permanent denial and revocation. Never request unrestricted storage access unnecessarily.
+
+Verify permissions introduced by third-party plugins.
+
+Android UX
+
+Test:
+
+- Login and logout.
+- Navigation and Android back button.
+- Keyboard and form validation.
+- Student/staff record workflows.
+- File picker, upload, preview and download.
+- Camera/microphone permissions.
+- Live classes.
+- Notifications where configured.
+- Offline data and synchronization.
+- Token expiry and reauthentication.
+- Small-screen layouts, rotation where supported, and accessibility basics.
+
+Verify the package ID, version, signing configuration and upgrade compatibility. Never expose signing secrets. Preserve the existing application ID unless a documented migration requires a change.
+
+---
+
+10. AUTHENTICATED BIDIRECTIONAL SYNC ACROSS WEB, WINDOWS AND ANDROID
+
+Preserve PostgreSQL as the authoritative relational database.
+
+Test real authenticated data synchronization between the Web application, installed Windows EXE and installed Android APK.
+
+Required scenarios:
+
+- Create a student on Web and verify it appears on Windows and Android.
+- Update a student on Android and verify Web and Windows receive the update.
+- Create a fee payment on Windows and verify other platforms receive it without duplication.
+- Synchronize document metadata and securely retrieve the actual object from another authorized platform.
+- Test offline create/update/delete, app restart, reconnect and recovery.
+- Test expired tokens, server errors, retries and conflicting edits.
+- Test initial full sync and incremental sync.
+- Test duplicate requests and idempotency.
+- Test two institutions for isolation.
+- Verify pending, failed and conflicting operations are accurately displayed.
+- Verify Last Cloud Sync updates only after a genuine successful authenticated exchange.
+- Never report “All Changes Pushed” when failed or conflicting operations remain unresolved.
+
+Check HTTP status codes, response schemas, institution ownership, transaction boundaries and outbox durability.
+
+Do not use an HTTP 200 health endpoint as proof of synchronization.
+
+---
+
+11. COMPLETE FUNCTIONAL TESTING OF EVERY OPTION
+
+For every discovered option:
+
+1. Open the actual page or screen.
+2. Execute the action.
+3. Verify the expected result.
+4. Test valid and invalid input.
+5. Check the network/API result.
+6. Verify PostgreSQL persistence where applicable.
+7. Refresh/reopen and verify retrieval.
+8. Test permission enforcement.
+9. Test errors, duplicate submissions and recovery.
+10. Verify dependent screens, counters, reports and synchronization.
+11. Run the relevant regression tests after fixes.
+12. Record the evidence and actual result.
+
+For destructive operations, use disposable test data only.
+
+Test every existing module, not just newly added features. A passing test for one button does not certify an entire module.
+
+Cross-platform test matrix
+
+Create a matrix with:
+
+- Feature/module.
+- Individual option or operation.
+- Web result.
+- Windows EXE result.
+- Android APK result.
+- Database/API verification.
+- Security/permission result.
+- Test command or test procedure.
+- Evidence and timestamp.
+- Status.
+- Defect and fix reference.
+
+---
+
+12. BUILD AND RELEASE RULES
+
+Do not package a new APK or EXE until the corresponding source checks pass.
+
+After changes:
+
+- Run existing test suites.
+- Run type checking and linting where configured.
+- Run security, RBAC and tenant-isolation tests.
+- Run relevant database tests.
+- Run upload/download tests.
+- Run authenticated sync tests.
+- Run meeting integration tests where configured.
+- Run production builds.
+- Verify APK signing, package ID, versionName and versionCode.
+- Verify Windows packaging and startup.
+- Verify Web deployment readiness.
+- Test actual installed applications where devices are available.
+- Calculate final artifact hashes.
+- Preserve previous known-good release artifacts.
+- Reconcile source version metadata with API health and packaged artifact metadata.
+
+Do not overwrite a known-good release with an unverified build.
+
+Do not claim a build, deployment, migration, upload or meeting test passed unless it actually did.
+
+---
+
+13. REQUIRED DOCUMENTATION
+
+Create or update the following files:
+
+1. "docs/FULL_FUNCTIONALITY_INVENTORY.md"
+2. "docs/FUNCTIONALITY_TEST_MATRIX.md"
+3. "docs/SECURITY_AND_PERMISSIONS_AUDIT.md"
+4. "docs/ROLE_PERMISSION_MATRIX.md"
+5. "docs/ACCOUNT_PROVISIONING_AND_LOGIN.md"
+6. "docs/USERNAME_VALIDATION_TESTS.md"
+7. "docs/DOCUMENT_STORAGE_ARCHITECTURE.md"
+8. "docs/DOCUMENT_UPLOAD_TEST_REPORT.md"
+9. "docs/MEETING_PROVIDER_DECISION.md"
+10. "docs/LIVE_CLASS_IMPLEMENTATION.md"
+11. "docs/CROSS_PLATFORM_SYNC_REPORT.md"
+12. "docs/CROSS_PLATFORM_FEATURE_MATRIX.md"
+13. "docs/ANDROID_PERMISSION_MATRIX.md"
+14. "docs/ANDROID_TEST_REPORT.md"
+15. "docs/BUGS_AND_FIXES.md"
+16. "docs/RELEASE_READINESS_REPORT.md"
+
+Do not create misleading reports that claim unexecuted tests passed. Distinguish code inspection, automated tests, manual tests, physical-device tests and external-service tests.
+
+---
+
+14. REQUIRED FINAL REPORT
+
+Provide:
+
+- Initial repository status and source commit.
+- Complete list of implemented features and changed files.
+- Role/permission matrix and security findings.
+- Account provisioning results for students, parents, teachers and staff.
+- Username validation results, including every valid/invalid test.
+- Actual document upload/download evidence and storage verification.
+- Meeting provider selection, configuration requirements and real two-participant test results.
+- Feature parity status for Web, Windows EXE and Android APK.
+- Authenticated synchronization results.
+- Exact commands executed and actual exit codes.
+- Tests passed, failed, blocked and not tested.
+- Root cause and fix for each failure.
+- Final APK/EXE paths, sizes, hashes and version metadata where builds succeeded.
+- Remaining limitations and external configuration requirements.
+- Next action for every unresolved issue.
+
+Do not mark the entire product PASS when any required feature remains untested or blocked.
+
+EXECUTION ORDER
+
+P0. Inspect repository, Git state, current audit documents and baseline tests.
+
+P1. Complete the feature inventory and Android parity matrix.
+
+P2. Verify and fix roles, permissions, authentication and tenant isolation.
+
+P3. Implement and test secure automatic student, parent, teacher and staff account provisioning.
+
+P4. Implement and test username/mobile/email login and the exact username validation policy.
+
+P5. Implement and test real persistent document uploads, downloads and permissions.
+
+P6. Select and integrate a real compatible meeting provider, then test two-participant communication.
+
+P7. Complete Android branding, permissions and platform-specific functionality.
+
+P8. Verify authenticated bidirectional sync across Web, Windows and Android.
+
+P9. Run the complete regression suite, fix failures, rebuild only after tests pass, and verify release artifacts.
+
+Begin now with P0. Continue through the phases in order. Make safe, reviewable changes and execute available tests. If work cannot finish in one run, save progress, update the remaining-work checklist and continue from the exact unfinished phase. Never restart the project, fabricate test results or abandon a reproducible failure without documenting the blocker.

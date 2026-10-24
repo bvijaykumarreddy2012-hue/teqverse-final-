@@ -881,7 +881,11 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
         return acc + p.paidAmount;
       }
       if (p.items && p.items.length > 0) {
-        const idItem = p.items.find(it => it.category === 'ID Card Fee' || it.title.toLowerCase().includes('id card'));
+        const idItem = p.items.find(
+          (it: any) =>
+            it.category === 'ID Card Fee' ||
+            String(it.title || it.name || '').toLowerCase().includes('id card')
+        );
         if (idItem) return acc + idItem.amount;
       }
       return acc;
@@ -904,7 +908,11 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
           return acc + p.paidAmount;
         }
         if (p.items && p.items.length > 0) {
-          const idItem = p.items.find(it => it.category === 'ID Card Fee' || it.title.toLowerCase().includes('id card'));
+          const idItem = p.items.find(
+            (it: any) =>
+              it.category === 'ID Card Fee' ||
+              String(it.title || it.name || '').toLowerCase().includes('id card')
+          );
           if (idItem) return acc + idItem.amount;
         }
         return acc;

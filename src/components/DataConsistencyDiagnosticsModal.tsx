@@ -90,7 +90,7 @@ export const DataConsistencyDiagnosticsModal: React.FC<DataConsistencyDiagnostic
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('teqverse_force_cloud_sync'));
     }
-    await syncEngine.triggerSync();
+    await syncEngine.triggerSync(true);
     await fetchAuditData();
     setRefreshing(false);
   };

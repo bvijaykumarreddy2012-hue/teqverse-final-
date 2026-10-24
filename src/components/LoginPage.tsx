@@ -224,7 +224,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       return;
     }
     if (!username.trim()) {
-      setErrorMessage('Please enter your registered Username or School Email.');
+      setErrorMessage('Please enter your registered Username, Email, or Mobile Number.');
       return;
     }
     if (!password) {
@@ -239,6 +239,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       let apiRes: any = null;
       try {
         apiRes = await apiClient.post('/api/auth/login', {
+          identifier: username.trim(),
           username: username.trim(),
           password,
           institutionCode: schoolId.trim()
@@ -273,6 +274,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       }
 
       // 2. Specific Account Status & Security Policies from Server
+      if (apiRes?.code === 'AMBIGUOUS_IDENTITY' || apiRes?.status === 409) {
+        setIsLoading(false);
+        setErrorMessage(
+          apiRes.error ||
+            'Multiple accounts share this mobile number or email. Please sign in using your unique Username instead.'
+        );
+        return;
+      }
+
       if (apiRes?.code === 'ACCOUNT_PENDING_ACTIVATION') {
         setIsLoading(false);
         const targetUser = findMatchingUser(username) || {
@@ -307,9 +317,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       }
 
       // Handle explicit server rejection or server/database unavailability (do not mask as cloud login)
-      if (apiRes && apiRes.status === 401) {
+      if (apiRes && (apiRes.status === 401 || apiRes.status === 400)) {
         setIsLoading(false);
-        setErrorMessage(apiRes.error || 'Invalid username, email, or password.');
+        setErrorMessage(apiRes.error || 'Invalid username, email, mobile number, or password.');
         return;
       }
 
@@ -716,11 +726,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 </div>
               </div>
 
-              {/* Field 2: Username / Email */}
+              {/* Field 2: Username / Email / Mobile Number */}
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className={`text-[11px] font-semibold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                    Username / Email
+                    Username, Email, or Mobile Number
                   </label>
                   {detectedRole && (
                     <span className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
@@ -735,7 +745,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     required
                     value={username}
                     onChange={e => setUsername(e.target.value)}
-                    placeholder="admin, principal, teacher, accountant..."
+                    placeholder="Username, email, or mobile (+91 9876543210)"
                     className={`w-full border rounded-xl pl-9 pr-3 py-2 text-xs outline-none transition-colors ${
                       isDark
                         ? 'bg-[#020b18] border-slate-700/80 text-white placeholder-slate-500 focus:border-sky-400'

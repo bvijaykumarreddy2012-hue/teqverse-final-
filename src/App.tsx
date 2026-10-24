@@ -8,6 +8,7 @@ import { IdleTimeoutWarningModal } from './components/IdleTimeoutWarningModal';
 import { useIdleTimeout } from './hooks/useIdleTimeout';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { InAppUpdateChecker } from './components/InAppUpdateChecker';
+import { APP_VERSION } from './version';
 
 import { DashboardView } from './views/DashboardView';
 import { TodayDashboardView } from './views/TodayDashboardView';
@@ -36,6 +37,7 @@ import { HostelView } from './views/HostelView';
 import { AccountsView } from './views/AccountsView';
 import { UserRolesView } from './views/UserRolesView';
 import { SchoolBrandingView } from './views/SchoolBrandingView';
+import { FeedbackRequestsView } from './views/FeedbackRequestsView';
 
 import {
   LicenseInfo,
@@ -206,6 +208,68 @@ function AppContent() {
       setCurrentRole('Super Admin');
     }
   }, [store.roles, currentRole]);
+
+  // Android Hardware Back Button & Mobile Drawer Navigation Handler
+  useEffect(() => {
+    const handleBackNavigation = (ev?: any) => {
+      if (isMobileMenuOpen) {
+        if (ev?.preventDefault) ev.preventDefault();
+        setIsMobileMenuOpen(false);
+        return;
+      }
+      if (
+        isSearchOpen ||
+        isVoiceModalOpen ||
+        isAiAssistantOpen ||
+        isOcrModalOpen ||
+        isAiControlOpen ||
+        isBiometricModalOpen ||
+        isBulkWizardOpen ||
+        isAboutModalOpen ||
+        isSyncConflictModalOpen ||
+        isDiagnosticsModalOpen ||
+        isDisclaimerModalOpen
+      ) {
+        if (ev?.preventDefault) ev.preventDefault();
+        setIsSearchOpen(false);
+        setIsVoiceModalOpen(false);
+        setIsAiAssistantOpen(false);
+        setIsOcrModalOpen(false);
+        setIsAiControlOpen(false);
+        setIsBiometricModalOpen(false);
+        setIsBulkWizardOpen(false);
+        setIsAboutModalOpen(false);
+        setIsSyncConflictModalOpen(false);
+        setIsDiagnosticsModalOpen(false);
+        setIsDisclaimerModalOpen(false);
+        return;
+      }
+      if (isAuthenticated && currentTab !== 'dashboard') {
+        if (ev?.preventDefault) ev.preventDefault();
+        setCurrentTab('dashboard');
+      }
+    };
+
+    window.addEventListener('backbutton', handleBackNavigation);
+    return () => {
+      window.removeEventListener('backbutton', handleBackNavigation);
+    };
+  }, [
+    isMobileMenuOpen,
+    isSearchOpen,
+    isVoiceModalOpen,
+    isAiAssistantOpen,
+    isOcrModalOpen,
+    isAiControlOpen,
+    isBiometricModalOpen,
+    isBulkWizardOpen,
+    isAboutModalOpen,
+    isSyncConflictModalOpen,
+    isDiagnosticsModalOpen,
+    isDisclaimerModalOpen,
+    isAuthenticated,
+    currentTab
+  ]);
 
   // Global comprehensive keyboard listener for school staff workflow efficiency
   useEffect(() => {
@@ -529,7 +593,7 @@ function AppContent() {
           }
         }
 
-        // 2. Merge Staff from Cloud
+          // 2. Merge Staff from Cloud
         if (Array.isArray(delta.staff) && delta.staff.length > 0) {
           for (const rawSt of delta.staff) {
             const idx = nextStaff.findIndex(item => item.id === rawSt.id);
@@ -539,6 +603,22 @@ function AppContent() {
               nextStaff.unshift(normalizeCloudStaff(rawSt));
             }
             changed = true;
+          }
+        }
+
+        // 2b. Reconcile hard-deleted IDs from server sync_operations_log
+        if (delta.deletedIds) {
+          if (Array.isArray(delta.deletedIds.students) && delta.deletedIds.students.length > 0) {
+            const deletedStuSet = new Set<string>(delta.deletedIds.students);
+            const beforeLen = nextStudents.length;
+            nextStudents = nextStudents.filter(s => !deletedStuSet.has(s.id));
+            if (nextStudents.length !== beforeLen) changed = true;
+          }
+          if (Array.isArray(delta.deletedIds.staff) && delta.deletedIds.staff.length > 0) {
+            const deletedStaffSet = new Set<string>(delta.deletedIds.staff);
+            const beforeStaffLen = nextStaff.length;
+            nextStaff = nextStaff.filter(st => !deletedStaffSet.has(st.id));
+            if (nextStaff.length !== beforeStaffLen) changed = true;
           }
         }
 
@@ -1134,6 +1214,9 @@ function AppContent() {
         }
         return <CertificatesView store={store} onUpdateStore={handleUpdateStore} />;
 
+      case 'requests':
+        return <FeedbackRequestsView store={store} currentRole={currentRole} />;
+
       case 'meetings':
         return <MeetingsView store={store} onUpdateStore={handleUpdateStore} />;
 
@@ -1564,7 +1647,7 @@ function AppContent() {
       {isDiagnosticsModalOpen && (
         <DataConsistencyDiagnosticsModal
           onClose={() => setIsDiagnosticsModalOpen(false)}
-          clientScholarCount={store.students ? store.students.length : 0}
+          clientScholarCount={store.students ? store.students.filter(s => !s.isDeleted).length : 0}
         />
       )}
 
@@ -1574,7 +1657,7 @@ function AppContent() {
       )}
 
       {/* Live In-App Update Notification Checker */}
-      <InAppUpdateChecker currentVersionCode={100} isDark={theme === 'dark'} />
+      <InAppUpdateChecker currentVersionCode={APP_VERSION.versionCode} isDark={theme === 'dark'} />
     </div>
   );
 }

@@ -3,16 +3,196 @@ import crypto from 'crypto';
 import { db } from '../db/connection';
 import { authenticateToken, AuthenticatedRequest, hashPassword, requireRole } from '../middleware/auth';
 import { getClientIp } from '../utils/clientIp';
+import { validateUsername, normalizeMobileNumber } from '../../src/utils/usernameValidation';
 
 const router = Router();
+
+export function generateSecureTempPassword(): string {
+  return `Teq@${crypto.randomInt(100000, 999999)}!`;
+}
 
 export function generateUniqueUsername(institutionId: string, role: string, baseName?: string): string {
   const prefix = role ? role.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 3) : 'usr';
   const namePart = baseName
-    ? baseName.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 6)
+    ? baseName.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8)
     : (institutionId || 'inst').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 5);
-  const rand = Math.floor(1000 + Math.random() * 9000);
-  return `${prefix}.${namePart}.${rand}`;
+  const rand = crypto.randomInt(1000, 9999);
+  const candidate = `${prefix}.${namePart || 'user'}.${rand}`;
+  const check = validateUsername(candidate);
+  return check.valid ? check.normalized : `usr.${rand}`;
+}
+
+export async function provisionOrLinkParentAccount(params: {
+  institutionId: string;
+  studentId: string;
+  studentName?: string;
+  parentName?: string;
+  parentPhone?: string;
+  parentEmail?: string;
+  requireActivation?: boolean;
+  expiryHours?: number;
+  actorId?: string;
+  actorName?: string;
+  actorRole?: string;
+  ipAddress?: string;
+}): Promise<{
+  userId: string;
+  username: string;
+  tempPassword?: string;
+  activationToken?: string;
+  linkedStudentIds: string[];
+  createdNew: boolean;
+  existingAccountLinked?: boolean;
+} | null> {
+  const { institutionId, studentId, parentName, parentPhone, parentEmail, actorId } = params;
+  const cleanPhone = normalizeMobileNumber(parentPhone || '');
+  const cleanEmail = (parentEmail || '').trim().toLowerCase();
+
+  if (!cleanPhone && !cleanEmail && !parentName) {
+    return null;
+  }
+
+  const state = db.getLocalState();
+  let existingParent: any = null;
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      const pRows = await db.query(
+        "SELECT * FROM users WHERE institution_id = $1 AND LOWER(role) = 'parent'",
+        [institutionId]
+      );
+      existingParent = pRows.find((u: any) => {
+        const uPhone = normalizeMobileNumber(u.phone || '');
+        const uEmail = (u.email || '').trim().toLowerCase();
+        return (cleanPhone && uPhone === cleanPhone) || (cleanEmail && uEmail === cleanEmail);
+      });
+    } catch {
+      // Fallback to local state
+    }
+  }
+
+  if (!existingParent) {
+    existingParent = (state.users || []).find((u: any) => {
+      if ((u.institution_id || u.institutionId) !== institutionId) return false;
+      if ((u.role || '').toLowerCase() !== 'parent') return false;
+      const uPhone = normalizeMobileNumber(u.phone || '');
+      const uEmail = (u.email || '').trim().toLowerCase();
+      return (cleanPhone && uPhone === cleanPhone) || (cleanEmail && uEmail === cleanEmail);
+    });
+  }
+
+  if (existingParent) {
+    let currentLinked: string[] = [];
+    if (Array.isArray(existingParent.linked_student_ids)) {
+      currentLinked = [...existingParent.linked_student_ids];
+    } else if (typeof existingParent.linked_student_ids === 'string') {
+      try {
+        currentLinked = JSON.parse(existingParent.linked_student_ids || '[]');
+      } catch {
+        currentLinked = [];
+      }
+    }
+    if (existingParent.student_id && !currentLinked.includes(existingParent.student_id)) {
+      currentLinked.push(existingParent.student_id);
+    }
+    if (!currentLinked.includes(studentId)) {
+      currentLinked.push(studentId);
+    }
+
+    if (db.engine === 'PostgreSQL') {
+      try {
+        await db.query(
+          'UPDATE users SET linked_student_ids = $1::jsonb, updated_at = NOW() WHERE id = $2 AND institution_id = $3',
+          [JSON.stringify(currentLinked), existingParent.id, institutionId]
+        );
+      } catch {}
+    }
+
+    const localTarget = (state.users || []).find((u: any) => u.id === existingParent.id);
+    if (localTarget) {
+      localTarget.linked_student_ids = currentLinked;
+      localTarget.updated_at = new Date().toISOString();
+      db.saveLocalState();
+    }
+
+    return {
+      userId: existingParent.id,
+      username: existingParent.username,
+      linkedStudentIds: currentLinked,
+      createdNew: false,
+      existingAccountLinked: true
+    };
+  }
+
+  // Create new Parent account
+  const fullName = (parentName || 'Parent Guardian').trim();
+  const username = generateUniqueUsername(institutionId, 'Parent', fullName);
+  const tempPassword = generateSecureTempPassword();
+  const { salt, hash } = hashPassword(tempPassword);
+  const activationToken = `act-${crypto.randomBytes(16).toString('hex')}`;
+  const newUserId = `usr-par-${crypto.randomUUID()}`;
+  const linkedStudentIds = [studentId];
+  const nowIso = new Date().toISOString();
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      await db.query(
+        `INSERT INTO users (
+          id, institution_id, username, email, phone, password_hash, password_salt,
+          full_name, role, designation, status, is_active, student_id, linked_student_ids,
+          linked_entity_type, linked_entity_id, activation_token, created_by
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'Parent', 'Parent / Guardian', 'Pending Activation', TRUE, $9, $10::jsonb, 'Parent', $9, $11, $12)
+        ON CONFLICT (institution_id, username) DO NOTHING`,
+        [
+          newUserId,
+          institutionId,
+          username,
+          parentEmail || `${username}@teqverse.edu`,
+          parentPhone || '',
+          hash,
+          salt,
+          fullName,
+          studentId,
+          JSON.stringify(linkedStudentIds),
+          activationToken,
+          actorId || 'system'
+        ]
+      );
+    } catch {}
+  }
+
+  state.users.push({
+    id: newUserId,
+    institution_id: institutionId,
+    username,
+    email: parentEmail || `${username}@teqverse.edu`,
+    phone: parentPhone || '',
+    password_hash: hash,
+    password_salt: salt,
+    full_name: fullName,
+    role: 'Parent',
+    designation: 'Parent / Guardian',
+    status: 'Pending Activation',
+    is_active: true,
+    student_id: studentId,
+    linked_student_ids: linkedStudentIds,
+    linked_entity_type: 'Parent',
+    linked_entity_id: studentId,
+    activation_token: activationToken,
+    created_at: nowIso,
+    updated_at: nowIso
+  });
+  db.saveLocalState();
+
+  return {
+    userId: newUserId,
+    username,
+    tempPassword,
+    activationToken,
+    linkedStudentIds,
+    createdNew: true,
+    existingAccountLinked: false
+  };
 }
 
 export function getInstitutionPolicy(institutionId: string) {
@@ -29,12 +209,12 @@ export function getInstitutionPolicy(institutionId: string) {
       teacher_prefix: 'TCH',
       staff_prefix: 'STF',
       parent_prefix: 'PAR',
-      username_format: '{PREFIX}-{YEAR}-{SEQUENCE}',
+      username_format: '{PREFIX}.{YEAR}.{SEQUENCE}',
       sequence_padding: 4,
       auto_provision_students: true,
       auto_provision_teachers: true,
       auto_provision_staff: true,
-      auto_provision_parents: false,
+      auto_provision_parents: true,
       require_activation: true,
       activation_token_expiry_hours: 48,
       password_min_length: 8,
@@ -165,7 +345,21 @@ router.post(
       return;
     }
 
-    const username = customUsername?.trim() || generateUniqueUsername(actor.institutionId, role, fullName);
+    const hasCustomUsername = customUsername !== undefined && customUsername !== null && String(customUsername).length > 0;
+    const rawUsername = hasCustomUsername
+      ? String(customUsername)
+      : generateUniqueUsername(actor.institutionId, role, fullName);
+
+    const uValidation = validateUsername(rawUsername);
+    if (!uValidation.valid) {
+      res.status(400).json({
+        error: uValidation.error || 'Invalid username format.',
+        code: 'INVALID_USERNAME'
+      });
+      return;
+    }
+
+    const username = uValidation.normalized;
     const state = db.getLocalState();
 
     // Check duplicate in PostgreSQL or LocalState
@@ -190,7 +384,7 @@ router.post(
       }
     }
 
-    const tempPassword = `Teq@${Math.floor(100000 + Math.random() * 900000)}`;
+    const tempPassword = generateSecureTempPassword();
     const { salt, hash } = hashPassword(tempPassword);
     const activationToken = `act-${crypto.randomBytes(16).toString('hex')}`;
     const userStatus = requireActivation ? 'Pending Activation' : 'Active';
@@ -334,13 +528,23 @@ router.post(
     const preview = rows.map((row: any, idx: number) => {
       const fullName = (row.fullName || row.name || '').trim();
       const role = (row.role || 'Student').trim();
-      const username = (row.username || generateUniqueUsername(actor.institutionId, role, fullName)).trim();
-      const exists = existingUsernames.has(username.toLowerCase());
+      const hasCustomUsername = row.username !== undefined && row.username !== null && String(row.username).length > 0;
+      const username = hasCustomUsername
+        ? String(row.username)
+        : generateUniqueUsername(actor.institutionId, role, fullName);
 
       if (!fullName) {
         invalidCount++;
         return { ...row, rowIndex: idx + 1, username, status: 'Invalid', reason: 'Missing full name' };
       }
+
+      const uCheck = validateUsername(username);
+      if (!uCheck.valid) {
+        invalidCount++;
+        return { ...row, rowIndex: idx + 1, fullName, role, username, status: 'Invalid', reason: uCheck.error };
+      }
+
+      const exists = existingUsernames.has(username.toLowerCase());
       if (exists) {
         duplicateCount++;
         return { ...row, rowIndex: idx + 1, fullName, role, username, status: 'Duplicate', reason: 'Username exists' };
@@ -367,18 +571,51 @@ router.post(
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const actor = req.user!;
     const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+    const createParentAccounts = Boolean(req.body?.createParentAccounts);
     const state = db.getLocalState();
     const createdUsers: any[] = [];
+    const skippedRows: any[] = [];
 
     for (const row of rows) {
       const fullName = (row.fullName || row.name || '').trim();
-      if (!fullName) continue;
+      if (!fullName) {
+        skippedRows.push({ row, reason: 'Missing fullName' });
+        continue;
+      }
       const role = (row.role || 'Student').trim();
       // Privilege escalation filter
-      if (role === 'Super Admin' && actor.role !== 'Super Admin') continue;
-      if (actor.role === 'Principal' && (role === 'Super Admin' || role === 'School Admin')) continue;
-      const username = (row.username || generateUniqueUsername(actor.institutionId, role, fullName)).trim();
-      const tempPassword = `Teq@${Math.floor(100000 + Math.random() * 900000)}`;
+      if (role === 'Super Admin' && actor.role !== 'Super Admin') {
+        skippedRows.push({ row, reason: 'Forbidden role escalation' });
+        continue;
+      }
+      if (actor.role === 'Principal' && (role === 'Super Admin' || role === 'School Admin' || role === 'Admin')) {
+        skippedRows.push({ row, reason: 'Forbidden role escalation' });
+        continue;
+      }
+
+      const hasCustomUsername = row.username !== undefined && row.username !== null && String(row.username).length > 0;
+      const username = hasCustomUsername
+        ? String(row.username)
+        : generateUniqueUsername(actor.institutionId, role, fullName);
+
+      const uCheck = validateUsername(username);
+      if (!uCheck.valid) {
+        skippedRows.push({ row, username, reason: uCheck.error, code: uCheck.code });
+        continue;
+      }
+
+      // Prevent duplicate accounts during repeated imports
+      const alreadyExists = (state.users || []).some(
+        (u: any) =>
+          (u.institution_id || u.institutionId) === actor.institutionId &&
+          u.username?.toLowerCase() === username.toLowerCase()
+      );
+      if (alreadyExists) {
+        skippedRows.push({ row, username, reason: 'Duplicate username' });
+        continue;
+      }
+
+      const tempPassword = generateSecureTempPassword();
       const { salt, hash } = hashPassword(tempPassword);
       const userId = `usr-${crypto.randomUUID()}`;
 
@@ -393,6 +630,7 @@ router.post(
             [userId, actor.institutionId, username, row.email || '', hash, salt, fullName, role, row.phone || '', row.designation || role, actor.id]
           );
         } catch {
+          skippedRows.push({ row, username, reason: 'Database conflict' });
           continue;
         }
       }
@@ -415,13 +653,40 @@ router.post(
       };
       state.users.push(newUser);
       createdUsers.push({ id: newUser.id, username, fullName, role, tempPassword });
+
+      if (createParentAccounts && role === 'Student' && (row.parentPhone || row.phone || row.parentEmail)) {
+        const parentProvisioned = await provisionOrLinkParentAccount({
+          institutionId: actor.institutionId,
+          studentId: row.linkedEntityId || userId,
+          studentName: fullName,
+          parentName: row.parentName || `Parent of ${fullName}`,
+          parentPhone: row.parentPhone || row.phone,
+          parentEmail: row.parentEmail,
+          requireActivation: false,
+          actorId: actor.id,
+          actorName: actor.fullName,
+          actorRole: actor.role,
+          ipAddress: getClientIp(req)
+        });
+        if (parentProvisioned && !parentProvisioned.existingAccountLinked) {
+          createdUsers.push({
+            id: parentProvisioned.userId,
+            username: parentProvisioned.username,
+            fullName: row.parentName || `Parent of ${fullName}`,
+            role: 'Parent',
+            tempPassword: parentProvisioned.tempPassword
+          });
+        }
+      }
     }
 
     db.saveLocalState();
     res.status(201).json({
       success: true,
       createdCount: createdUsers.length,
-      createdUsers
+      skippedCount: skippedRows.length,
+      createdUsers,
+      skippedRows
     });
   }
 );
@@ -430,11 +695,45 @@ router.post(
 router.put(
   '/users/:userId/status',
   authenticateToken,
-  requireRole('Super Admin', 'School Admin', 'Principal'),
+  requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'),
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const actor = req.user!;
     const { userId } = req.params;
     const { status } = req.body || {};
+
+    if (userId === actor.id && status !== 'Active') {
+      res.status(403).json({
+        error: 'Users cannot suspend or deactivate their own active session account.',
+        code: 'FORBIDDEN_SELF_MODIFICATION'
+      });
+      return;
+    }
+
+    if (actor.role !== 'Super Admin') {
+      let targetCurrentRole: string | null = null;
+      if (db.engine === 'PostgreSQL') {
+        const uCheck = await db.query('SELECT role FROM users WHERE id = $1 AND institution_id = $2', [userId, actor.institutionId]);
+        if (uCheck.length > 0) targetCurrentRole = uCheck[0].role;
+      } else {
+        const state = db.getLocalState();
+        const uCheck = (state.users || []).find((u: any) => u.id === userId && (u.institution_id || u.institutionId) === actor.institutionId);
+        if (uCheck) targetCurrentRole = uCheck.role;
+      }
+      if (targetCurrentRole === 'Super Admin') {
+        res.status(403).json({
+          error: 'Privilege Violation: Only a Super Admin can modify a Super Admin user account.',
+          code: 'FORBIDDEN_TARGET_ROLE'
+        });
+        return;
+      }
+      if (actor.role === 'Principal' && (targetCurrentRole === 'School Admin' || targetCurrentRole === 'Admin')) {
+        res.status(403).json({
+          error: 'Privilege Violation: Principals cannot modify School Admin user accounts.',
+          code: 'FORBIDDEN_TARGET_ROLE'
+        });
+        return;
+      }
+    }
 
     if (db.engine === 'PostgreSQL') {
       const updated = await db.query(
@@ -444,6 +743,9 @@ router.put(
       if (updated.length === 0) {
         res.status(404).json({ error: 'User not found in institution' });
         return;
+      }
+      if (status !== 'Active') {
+        await db.query('UPDATE user_sessions SET is_revoked = TRUE WHERE user_id = $1 AND institution_id = $2', [userId, actor.institutionId]);
       }
     }
 
@@ -459,10 +761,30 @@ router.put(
       target.status = status;
       target.is_active = status === 'Active';
       target.updated_at = new Date().toISOString();
-      db.saveLocalState();
     }
+    if (status !== 'Active') {
+      (state.user_sessions || []).forEach((s: any) => {
+        if (s.user_id === userId && (s.institution_id || actor.institutionId) === actor.institutionId) {
+          s.is_revoked = true;
+        }
+      });
+    }
+    state.user_audit_events = state.user_audit_events || [];
+    state.user_audit_events.unshift({
+      id: `uae-${crypto.randomUUID()}`,
+      institution_id: actor.institutionId,
+      user_id: userId,
+      event_type: status === 'Active' ? 'ACCOUNT_REACTIVATED' : 'ACCOUNT_SUSPENDED',
+      actor_id: actor.id,
+      actor_name: actor.fullName,
+      actor_role: actor.role,
+      details: { status, sessionsRevoked: status !== 'Active' },
+      ip_address: getClientIp(req),
+      timestamp: new Date().toISOString()
+    });
+    db.saveLocalState();
 
-    res.json({ success: true, message: `User status updated to ${status}` });
+    res.json({ success: true, message: `User status updated to ${status}`, sessionsRevoked: status !== 'Active' });
   }
 );
 
@@ -470,7 +792,7 @@ router.put(
 router.put(
   '/users/:userId/role',
   authenticateToken,
-  requireRole('Super Admin', 'School Admin', 'Principal'),
+  requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'),
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const actor = req.user!;
     const { userId } = req.params;
@@ -495,7 +817,7 @@ router.put(
     }
 
     // 3. Principal cannot assign administrative roles (School Admin or Super Admin)
-    if (actor.role === 'Principal' && (role === 'Super Admin' || role === 'School Admin')) {
+    if (actor.role === 'Principal' && (role === 'Super Admin' || role === 'School Admin' || role === 'Admin')) {
       res.status(403).json({
         error: 'Privilege Escalation Forbidden: Principals cannot assign administrative roles.',
         code: 'FORBIDDEN_ROLE_ESCALATION'
@@ -503,7 +825,7 @@ router.put(
       return;
     }
 
-    // 4. Verify target user is not Super Admin unless actor is Super Admin
+    // 4. Verify target user role hierarchy before modification
     if (actor.role !== 'Super Admin') {
       let targetCurrentRole: string | null = null;
       if (db.engine === 'PostgreSQL') {
@@ -517,6 +839,13 @@ router.put(
       if (targetCurrentRole === 'Super Admin') {
         res.status(403).json({
           error: 'Privilege Violation: Only a Super Admin can modify a Super Admin user account.',
+          code: 'FORBIDDEN_TARGET_ROLE'
+        });
+        return;
+      }
+      if (actor.role === 'Principal' && (targetCurrentRole === 'School Admin' || targetCurrentRole === 'Admin')) {
+        res.status(403).json({
+          error: 'Privilege Violation: Principals cannot modify School Admin user accounts.',
           code: 'FORBIDDEN_TARGET_ROLE'
         });
         return;
@@ -538,6 +867,7 @@ router.put(
         res.status(404).json({ error: 'User not found in institution' });
         return;
       }
+      await db.query('UPDATE user_sessions SET is_revoked = TRUE WHERE user_id = $1 AND institution_id = $2', [userId, actor.institutionId]);
     }
 
     const state = db.getLocalState();
@@ -553,10 +883,28 @@ router.put(
       if (permissions) target.permissions = permissions;
       if (designation) target.designation = designation;
       target.updated_at = new Date().toISOString();
-      db.saveLocalState();
     }
+    (state.user_sessions || []).forEach((s: any) => {
+      if (s.user_id === userId && (s.institution_id || actor.institutionId) === actor.institutionId) {
+        s.is_revoked = true;
+      }
+    });
+    state.user_audit_events = state.user_audit_events || [];
+    state.user_audit_events.unshift({
+      id: `uae-${crypto.randomUUID()}`,
+      institution_id: actor.institutionId,
+      user_id: userId,
+      event_type: 'ROLE_UPDATED',
+      actor_id: actor.id,
+      actor_name: actor.fullName,
+      actor_role: actor.role,
+      details: { newRole: role, sessionsRevoked: true },
+      ip_address: getClientIp(req),
+      timestamp: new Date().toISOString()
+    });
+    db.saveLocalState();
 
-    res.json({ success: true, message: 'User role and permissions updated' });
+    res.json({ success: true, message: 'User role and permissions updated; existing sessions refreshed/revoked' });
   }
 );
 

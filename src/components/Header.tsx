@@ -175,7 +175,8 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header
-      className={`sticky top-0 z-40 w-full select-none transition-colors duration-150 ${
+      id="teqverse-app-header"
+      className={`sticky top-0 z-50 w-full select-none transition-colors duration-150 ${
         isDark
           ? 'bg-[#040e20] border-b border-slate-800 text-slate-100 shadow-md'
           : 'bg-white border-b border-slate-200 text-slate-900 shadow-xs'

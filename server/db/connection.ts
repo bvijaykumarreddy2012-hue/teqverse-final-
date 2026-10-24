@@ -41,6 +41,17 @@ interface LocalStoreState {
   timetable_slots: any[];
   identity_policies: any[];
   user_audit_events: any[];
+  documents: any[];
+  virtual_meetings: any[];
+  meeting_participants: any[];
+  service_requests?: any[];
+  request_replies?: any[];
+  document_requests?: any[];
+  notifications?: any[];
+  device_tokens?: any[];
+  payroll_records?: any[];
+  staff_attendance?: any[];
+  staff_leaves?: any[];
 }
 
 const BUNDLED_LOCAL_DATA_FILE = path.join(process.cwd(), 'data', 'local-central-db.json');
@@ -110,16 +121,39 @@ class DatabaseAdapter {
 
       if (sourceFile) {
         const raw = fs.readFileSync(sourceFile, 'utf-8');
-        this.localState = JSON.parse(raw);
-        if (!this.localState!.whatsapp_messages) this.localState!.whatsapp_messages = [];
-        if (!this.localState!.hall_tickets) this.localState!.hall_tickets = [];
-        if (!this.localState!.certificates) this.localState!.certificates = [];
-        if (!this.localState!.staff_replacements) this.localState!.staff_replacements = [];
-        if (!this.localState!.assets) this.localState!.assets = [];
-        if (!this.localState!.timetable_slots) this.localState!.timetable_slots = [];
-        if (!this.localState!.identity_policies) this.localState!.identity_policies = [];
-        if (!this.localState!.user_audit_events) this.localState!.user_audit_events = [];
-        return this.localState!;
+        const parsed = JSON.parse(raw) || {};
+        this.localState = {
+          institutions: Array.isArray(parsed.institutions) ? parsed.institutions : [],
+          users: Array.isArray(parsed.users) ? parsed.users : [],
+          user_sessions: Array.isArray(parsed.user_sessions) ? parsed.user_sessions : [],
+          roles: Array.isArray(parsed.roles) ? parsed.roles : [],
+          students: Array.isArray(parsed.students) ? parsed.students : [],
+          staff: Array.isArray(parsed.staff) ? parsed.staff : [],
+          student_attendance: Array.isArray(parsed.student_attendance) ? parsed.student_attendance : [],
+          biometric_punches: Array.isArray(parsed.biometric_punches) ? parsed.biometric_punches : [],
+          fee_payments: Array.isArray(parsed.fee_payments) ? parsed.fee_payments : [],
+          exams: Array.isArray(parsed.exams) ? parsed.exams : [],
+          exam_marks: Array.isArray(parsed.exam_marks) ? parsed.exam_marks : [],
+          classes: Array.isArray(parsed.classes) ? parsed.classes : [],
+          audit_logs: Array.isArray(parsed.audit_logs) ? parsed.audit_logs : [],
+          sync_operations_log: Array.isArray(parsed.sync_operations_log) ? parsed.sync_operations_log : [],
+          sync_conflicts: Array.isArray(parsed.sync_conflicts) ? parsed.sync_conflicts : [],
+          migration_versions: Array.isArray(parsed.migration_versions) ? parsed.migration_versions : [],
+          vpn_devices: Array.isArray(parsed.vpn_devices) ? parsed.vpn_devices : [],
+          whatsapp_messages: Array.isArray(parsed.whatsapp_messages) ? parsed.whatsapp_messages : [],
+          whatsapp_config: parsed.whatsapp_config,
+          hall_tickets: Array.isArray(parsed.hall_tickets) ? parsed.hall_tickets : [],
+          certificates: Array.isArray(parsed.certificates) ? parsed.certificates : [],
+          staff_replacements: Array.isArray(parsed.staff_replacements) ? parsed.staff_replacements : [],
+          assets: Array.isArray(parsed.assets) ? parsed.assets : [],
+          timetable_slots: Array.isArray(parsed.timetable_slots) ? parsed.timetable_slots : [],
+          identity_policies: Array.isArray(parsed.identity_policies) ? parsed.identity_policies : [],
+          user_audit_events: Array.isArray(parsed.user_audit_events) ? parsed.user_audit_events : [],
+          documents: Array.isArray(parsed.documents) ? parsed.documents : [],
+          virtual_meetings: Array.isArray(parsed.virtual_meetings) ? parsed.virtual_meetings : [],
+          meeting_participants: Array.isArray(parsed.meeting_participants) ? parsed.meeting_participants : []
+        };
+        return this.localState;
       }
     } catch (e) {
       console.error('[DB] Failed to load local data file:', e);
@@ -150,7 +184,10 @@ class DatabaseAdapter {
       assets: [],
       timetable_slots: [],
       identity_policies: [],
-      user_audit_events: []
+      user_audit_events: [],
+      documents: [],
+      virtual_meetings: [],
+      meeting_participants: []
     };
     this.saveLocalState();
     return this.localState;
@@ -204,9 +241,9 @@ class DatabaseAdapter {
     for (const key of Object.keys(state) as (keyof LocalStoreState)[]) {
       if (cleanSql.includes(`from ${key}`) || cleanSql.includes(`from "${key}"`)) {
         const collection = state[key] as any[];
-        // Basic filtering by institution_id if present
+        // Strict filtering by institution_id if present
         if (params.length > 0 && typeof params[0] === 'string') {
-          const filtered = collection.filter(item => !item.institution_id || item.institution_id === params[0]);
+          const filtered = collection.filter(item => item.institution_id === params[0]);
           return filtered as any;
         }
         return collection as any;

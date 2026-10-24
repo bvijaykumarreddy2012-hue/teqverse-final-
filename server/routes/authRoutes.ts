@@ -11,6 +11,7 @@ import {
 } from '../middleware/auth';
 import { rateLimiter } from '../middleware/rateLimiter';
 import { getClientIp } from '../utils/clientIp';
+import { parseLoginIdentifier, normalizeMobileNumber } from '../../src/utils/usernameValidation';
 
 const router = Router();
 
@@ -113,12 +114,16 @@ if (!process.env.IS_SERVERLESS && !process.env.VERCEL) {
 
 // 1. LOGIN ENDPOINT
 router.post('/login', loginLimiter, async (req: Request, res: Response): Promise<void> => {
-  const { username, password, institutionCode } = req.body;
+  const rawIdentifier = String(req.body.identifier || req.body.username || req.body.email || req.body.phone || '').trim();
+  const password = req.body.password;
+  const institutionCode = String(req.body.institutionCode || req.body.institution_id || req.body.institutionId || '').trim();
 
-  if (!username || !password) {
-    res.status(400).json({ error: 'Username and password are required', code: 'MISSING_CREDENTIALS' });
+  if (!rawIdentifier || !password) {
+    res.status(400).json({ error: 'Username/identifier and password are required', code: 'MISSING_CREDENTIALS' });
     return;
   }
+
+  const parsed = parseLoginIdentifier(rawIdentifier);
 
   try {
     const state = db.getLocalState();
@@ -126,27 +131,79 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
     let targetInstitution: any = null;
 
     if (db.engine === 'PostgreSQL') {
-      const lookupSql = `
-        SELECT u.*, i.name as institution_name, i.code as institution_code, i.academic_year
-        FROM users u
-        JOIN institutions i ON u.institution_id = i.id
-        WHERE (LOWER(u.username) = LOWER($1) OR LOWER(u.email) = LOWER($1))
-        LIMIT 1
-      `;
       try {
-        let rows: any[] = [];
-        try {
-          rows = await db.query(lookupSql, [username.trim()]);
-        } catch {
-          await ensureDefaultInstitutionAndAdmin(true);
-          rows = await db.query(lookupSql, [username.trim()]);
+        let targetInstId: string | null = null;
+        if (institutionCode) {
+          const instRows = await db.query(
+            'SELECT id, name, code, academic_year FROM institutions WHERE LOWER(code) = LOWER($1) OR id = $1 LIMIT 1',
+            [institutionCode]
+          );
+          if (instRows.length > 0) {
+            targetInstId = instRows[0].id;
+          } else if (institutionCode.toUpperCase() === 'TV-SCH-2026') {
+            targetInstId = 'inst-teqverse-main';
+          }
         }
-        if (rows.length === 0 && (username.trim().toLowerCase() === 'admin' || username.trim().toLowerCase() === 'admin@teqverse.in')) {
-          await ensureDefaultInstitutionAndAdmin(true);
-          rows = await db.query(lookupSql, [username.trim()]);
+
+        let candidateRows: any[] = [];
+        const isRootAdminAlias = ['admin', 'admin@teqverse.in', 'admin@teqverse.edu'].includes(rawIdentifier.toLowerCase());
+
+        if (parsed.type === 'mobile') {
+          const digits = parsed.normalized;
+          candidateRows = await db.query(
+            `SELECT u.*, i.name as institution_name, i.code as institution_code, i.academic_year
+             FROM users u
+             JOIN institutions i ON u.institution_id = i.id
+             WHERE ($1::text IS NULL OR u.institution_id = $1)
+               AND (
+                 REGEXP_REPLACE(u.phone, '\\D', '', 'g') LIKE '%' || $2
+                 OR u.phone = $3
+               )`,
+            [targetInstId, digits, rawIdentifier]
+          );
+        } else if (parsed.type === 'email' && !isRootAdminAlias) {
+          candidateRows = await db.query(
+            `SELECT u.*, i.name as institution_name, i.code as institution_code, i.academic_year
+             FROM users u
+             JOIN institutions i ON u.institution_id = i.id
+             WHERE ($1::text IS NULL OR u.institution_id = $1)
+               AND LOWER(u.email) = LOWER($2)`,
+            [targetInstId, parsed.normalized]
+          );
+        } else {
+          // Username or root admin alias fallback
+          const searchVal = isRootAdminAlias ? 'admin' : (parsed.normalized || rawIdentifier);
+          candidateRows = await db.query(
+            `SELECT u.*, i.name as institution_name, i.code as institution_code, i.academic_year
+             FROM users u
+             JOIN institutions i ON u.institution_id = i.id
+             WHERE ($1::text IS NULL OR u.institution_id = $1)
+               AND (LOWER(u.username) = LOWER($2) OR LOWER(u.email) = LOWER($2) OR LOWER(u.email) = LOWER($3))`,
+            [targetInstId, searchVal, rawIdentifier]
+          );
         }
-        if (rows.length > 0) {
-          targetUser = rows[0];
+
+        if (candidateRows.length === 0 && isRootAdminAlias) {
+          await ensureDefaultInstitutionAndAdmin(true);
+          candidateRows = await db.query(
+            `SELECT u.*, i.name as institution_name, i.code as institution_code, i.academic_year
+             FROM users u
+             JOIN institutions i ON u.institution_id = i.id
+             WHERE (LOWER(u.username) = 'admin' OR LOWER(u.email) = 'admin@teqverse.in')`,
+            []
+          );
+        }
+
+        if (candidateRows.length > 1) {
+          res.status(409).json({
+            error: 'Multiple accounts are associated with this identifier. Please log in using your unique Username.',
+            code: 'AMBIGUOUS_IDENTITY'
+          });
+          return;
+        }
+
+        if (candidateRows.length === 1) {
+          targetUser = candidateRows[0];
           targetInstitution = {
             id: targetUser.institution_id,
             name: targetUser.institution_name,
@@ -160,18 +217,52 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
           res.status(503).json({ error: 'Authoritative database unavailable', code: 'DATABASE_UNAVAILABLE' });
           return;
         }
-        console.warn('[Auth PG Warning - falling back to local state]:', pgErr.message);
       }
     }
 
     if (!targetUser && (db.engine !== 'PostgreSQL' || process.env.ALLOW_LOCAL_FALLBACK === 'true')) {
-      // Local fallback for standalone offline desktop
-      const lower = username.toLowerCase().trim();
-      targetUser = (state.users || []).find(
-        (u: any) => (u.username && u.username.toLowerCase() === lower) || (u.email && u.email.toLowerCase() === lower)
-      );
-      if (targetUser) {
-        targetInstitution = (state.institutions || []).find((i: any) => i.id === targetUser.institution_id) || state.institutions?.[0];
+      let targetInstId: string | null = null;
+      if (institutionCode) {
+        const instLocal = (state.institutions || []).find(
+          (i: any) => (i.code && i.code.toLowerCase() === institutionCode.toLowerCase()) || i.id === institutionCode
+        );
+        if (instLocal) targetInstId = instLocal.id;
+      }
+
+      let candidateLocal: any[] = [];
+      if (parsed.type === 'mobile') {
+        candidateLocal = (state.users || []).filter((u: any) => {
+          if (targetInstId && (u.institution_id || u.institutionId) !== targetInstId) return false;
+          if (!u.phone) return false;
+          const norm = normalizeMobileNumber(u.phone);
+          return norm === parsed.normalized || u.phone === rawIdentifier || u.phone.replace(/\D/g, '').endsWith(parsed.normalized);
+        });
+      } else if (parsed.type === 'email') {
+        candidateLocal = (state.users || []).filter((u: any) => {
+          if (targetInstId && (u.institution_id || u.institutionId) !== targetInstId) return false;
+          return u.email && u.email.toLowerCase() === parsed.normalized.toLowerCase();
+        });
+      } else {
+        const searchVal = (parsed.normalized || rawIdentifier).toLowerCase();
+        candidateLocal = (state.users || []).filter((u: any) => {
+          if (targetInstId && (u.institution_id || u.institutionId) !== targetInstId) return false;
+          return (u.username && u.username.toLowerCase() === searchVal) || (u.email && u.email.toLowerCase() === searchVal);
+        });
+      }
+
+      if (candidateLocal.length > 1) {
+        res.status(409).json({
+          error: 'Multiple accounts are associated with this identifier. Please log in using your unique Username.',
+          code: 'AMBIGUOUS_IDENTITY'
+        });
+        return;
+      }
+
+      if (candidateLocal.length === 1) {
+        targetUser = candidateLocal[0];
+        targetInstitution =
+          (state.institutions || []).find((i: any) => i.id === (targetUser.institution_id || targetUser.institutionId)) ||
+          state.institutions?.[0];
       }
     }
 
@@ -516,19 +607,40 @@ router.post('/activate', async (req: Request, res: Response): Promise<void> => {
 
 // 3. PASSWORD RESET REQUEST
 router.post('/reset-password/request', async (req: Request, res: Response): Promise<void> => {
-  const { usernameOrEmail } = req.body;
+  const { usernameOrEmail } = req.body || {};
 
-  if (!usernameOrEmail) {
-    res.status(400).json({ error: 'Username or registered email is required', code: 'MISSING_FIELD' });
+  if (!usernameOrEmail || typeof usernameOrEmail !== 'string') {
+    res.status(400).json({ error: 'Username, mobile number, or registered email is required', code: 'MISSING_FIELD' });
     return;
   }
 
   try {
     const state = db.getLocalState();
     const lower = usernameOrEmail.toLowerCase().trim();
-    const user = state.users.find(
-      (u: any) => u.username.toLowerCase() === lower || (u.email && u.email.toLowerCase() === lower)
-    );
+    const phoneDigits = normalizeMobileNumber(usernameOrEmail)?.slice(-10) || '';
+    let user: any = null;
+
+    if (db.engine === 'PostgreSQL') {
+      const rows = await db.query(
+        `SELECT * FROM users
+         WHERE LOWER(username) = LOWER($1)
+            OR (email IS NOT NULL AND email <> '' AND LOWER(email) = LOWER($1))
+            OR ($2 <> '' AND REGEXP_REPLACE(COALESCE(phone, ''), '[^0-9]', '', 'g') LIKE '%' || $2)
+         LIMIT 1`,
+        [lower, phoneDigits]
+      );
+      if (rows.length > 0) user = rows[0];
+    }
+
+    if (!user) {
+      user = state.users.find((u: any) => {
+        const mUser = u.username && u.username.toLowerCase() === lower;
+        const mEmail = u.email && u.email.toLowerCase() === lower;
+        const uPhone = normalizeMobileNumber(u.phone || '');
+        const mPhone = Boolean(phoneDigits && uPhone && uPhone.endsWith(phoneDigits));
+        return mUser || mEmail || mPhone;
+      });
+    }
 
     if (!user) {
       // Safe response to prevent account enumeration
@@ -542,9 +654,19 @@ router.post('/reset-password/request', async (req: Request, res: Response): Prom
     const resetToken = `rst-${crypto.randomBytes(24).toString('hex')}`;
     const resetExpiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(); // 2 hours validity
 
-    user.reset_token = resetToken;
-    user.reset_expires_at = resetExpiresAt;
-    user.updated_at = new Date().toISOString();
+    if (db.engine === 'PostgreSQL') {
+      await db.query(
+        `UPDATE users SET reset_token = $1, reset_expires_at = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3`,
+        [resetToken, resetExpiresAt, user.id]
+      );
+    }
+
+    const localUser = state.users.find((u: any) => u.id === user.id);
+    if (localUser) {
+      localUser.reset_token = resetToken;
+      localUser.reset_expires_at = resetExpiresAt;
+      localUser.updated_at = new Date().toISOString();
+    }
 
     state.user_audit_events.push({
       id: `aud-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
@@ -575,7 +697,7 @@ router.post('/reset-password/request', async (req: Request, res: Response): Prom
 
 // 4. PASSWORD RESET CONFIRMATION
 router.post('/reset-password/confirm', async (req: Request, res: Response): Promise<void> => {
-  const { resetToken, newPassword } = req.body;
+  const { resetToken, newPassword } = req.body || {};
 
   if (!resetToken || !newPassword) {
     res.status(400).json({ error: 'Reset token and new password are required', code: 'MISSING_DATA' });
@@ -589,7 +711,15 @@ router.post('/reset-password/confirm', async (req: Request, res: Response): Prom
 
   try {
     const state = db.getLocalState();
-    const user = state.users.find((u: any) => u.reset_token === resetToken.trim());
+    let user: any = null;
+
+    if (db.engine === 'PostgreSQL') {
+      const rows = await db.query('SELECT * FROM users WHERE reset_token = $1 LIMIT 1', [resetToken.trim()]);
+      if (rows.length > 0) user = rows[0];
+    }
+    if (!user) {
+      user = state.users.find((u: any) => u.reset_token === resetToken.trim());
+    }
 
     if (!user) {
       res.status(400).json({ error: 'Invalid or already used password reset token', code: 'INVALID_RESET_TOKEN' });
@@ -602,14 +732,27 @@ router.post('/reset-password/confirm', async (req: Request, res: Response): Prom
     }
 
     const { salt, hash } = hashPassword(newPassword);
-    user.password_salt = salt;
-    user.password_hash = hash;
-    user.reset_token = null; // Single-use guarantee
-    user.reset_expires_at = null;
-    user.is_locked = false;
-    user.failed_attempts = 0;
-    user.last_password_reset = new Date().toISOString();
-    user.updated_at = new Date().toISOString();
+
+    if (db.engine === 'PostgreSQL') {
+      await db.query(
+        `UPDATE users
+         SET password_salt = $1, password_hash = $2, reset_token = NULL, reset_expires_at = NULL,
+             is_locked = FALSE, failed_attempts = 0, last_password_reset = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+         WHERE id = $3`,
+        [salt, hash, user.id]
+      );
+      await db.query('UPDATE user_sessions SET is_revoked = TRUE WHERE user_id = $1', [user.id]);
+    }
+
+    const localUser = state.users.find((u: any) => u.id === user.id) || user;
+    localUser.password_salt = salt;
+    localUser.password_hash = hash;
+    localUser.reset_token = null; // Single-use guarantee
+    localUser.reset_expires_at = null;
+    localUser.is_locked = false;
+    localUser.failed_attempts = 0;
+    localUser.last_password_reset = new Date().toISOString();
+    localUser.updated_at = new Date().toISOString();
 
     // Revoke all existing sessions for this user across all devices
     state.user_sessions.forEach((s: any) => {

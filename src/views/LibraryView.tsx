@@ -85,11 +85,12 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ store, onUpdateStore }
     }
   ]);
 
-  const filteredBooks = store.books.filter(b => {
+  const filteredBooks = (store.books || []).filter(b => {
+    const q = searchTerm.toLowerCase();
     const matchesSearch =
-      b.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      b.author.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      b.isbn.includes(searchTerm);
+      (b.title || '').toLowerCase().includes(q) ||
+      (b.author || '').toLowerCase().includes(q) ||
+      (b.isbn || '').toLowerCase().includes(q);
     const matchesCategory = selectedCategory === 'All' || b.category === selectedCategory;
     return matchesSearch && matchesCategory;
   });

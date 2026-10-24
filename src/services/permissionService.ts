@@ -45,6 +45,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     inventory: ['view', 'print', 'export'],
     meetings: ['view', 'create', 'edit', 'print', 'export'],
     events: ['view', 'create', 'edit', 'print', 'export'],
+    requests: ['view', 'create', 'edit', 'approve', 'print', 'export'],
     sms: ['view', 'create'],
     whatsapp: ['view', 'create'],
     automation: ['view'],
@@ -71,7 +72,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     'basic-reports': ['view', 'print'],
     staff: ['view', 'print'],
     meetings: ['view', 'create', 'print'],
-    events: ['view', 'create', 'print']
+    events: ['view', 'create', 'print'],
+    requests: ['view', 'create', 'edit', 'print']
   },
   'Accountant': {
     dashboard: ['view'],
@@ -85,7 +87,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     payroll: ['view', 'create', 'edit', 'print', 'export'],
     'basic-reports': ['view', 'print', 'export'],
     'advanced-reports': ['view', 'print', 'export'],
-    analytics: ['view', 'print']
+    analytics: ['view', 'print'],
+    requests: ['view', 'edit', 'print']
   },
   'Cashier': {
     dashboard: ['view'],
@@ -95,7 +98,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     'fee-history': ['view', 'print'],
     'fee-statement': ['view', 'print'],
     'fee-reports': ['view', 'print'],
-    accounts: ['view', 'print']
+    accounts: ['view', 'print'],
+    requests: ['view', 'print']
   },
   'Teacher': {
     dashboard: ['view'],
@@ -108,7 +112,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     'hall-tickets': ['view', 'print'],
     meetings: ['view', 'print'],
     events: ['view', 'print'],
-    library: ['view']
+    library: ['view'],
+    requests: ['view', 'edit']
   },
   'Class Teacher': {
     dashboard: ['view'],
@@ -123,14 +128,17 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     certificates: ['view', 'create', 'print'],
     meetings: ['view', 'create', 'print'],
     events: ['view', 'print'],
-    library: ['view']
+    library: ['view'],
+    requests: ['view', 'edit']
   },
   'Staff': {
     dashboard: ['view'],
     today: ['view'],
     attendance: ['view'],
     meetings: ['view'],
-    events: ['view']
+    events: ['view'],
+    payroll: ['view'],
+    requests: ['view', 'create']
   },
   'Librarian': {
     dashboard: ['view'],
@@ -145,6 +153,36 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     students: ['view', 'print'],
     transport: ['view', 'create', 'edit', 'delete', 'print', 'export']
   },
+  'Driver': {
+    dashboard: ['view'],
+    today: ['view'],
+    transport: ['view', 'print']
+  },
+  'Hostel Warden': {
+    dashboard: ['view'],
+    today: ['view'],
+    students: ['view', 'print'],
+    hostel: ['view', 'create', 'edit', 'print', 'export']
+  },
+  'Administrative Officer': {
+    dashboard: ['view', 'print', 'export'],
+    today: ['view', 'print'],
+    students: ['view', 'create', 'edit', 'print', 'export'],
+    admissions: ['view', 'create', 'edit', 'print', 'export'],
+    classes: ['view', 'create', 'edit', 'print'],
+    attendance: ['view', 'create', 'edit', 'print', 'export'],
+    staff: ['view', 'create', 'edit', 'print', 'export'],
+    inventory: ['view', 'create', 'edit', 'print', 'export'],
+    transport: ['view', 'print'],
+    hostel: ['view', 'print'],
+    meetings: ['view', 'create', 'edit', 'print'],
+    events: ['view', 'create', 'edit', 'print'],
+    certificates: ['view', 'create', 'print'],
+    requests: ['view', 'create', 'edit', 'print', 'export']
+  },
+  'Admin': {
+    all: ['view', 'create', 'edit', 'delete', 'export', 'print', 'approve']
+  },
   'Receptionist': {
     dashboard: ['view'],
     today: ['view'],
@@ -152,11 +190,13 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     admissions: ['view', 'create', 'print'],
     meetings: ['view', 'create', 'print'],
     events: ['view', 'print'],
-    'id-cards': ['view', 'print']
+    'id-cards': ['view', 'print'],
+    requests: ['view', 'create', 'print']
   },
   'Student': {
     dashboard: ['view'],
     today: ['view'],
+    students: ['view'],
     attendance: ['view'],
     timetable: ['view'],
     exams: ['view', 'print'],
@@ -167,11 +207,13 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     'fee-statement': ['view', 'print'],
     library: ['view'],
     meetings: ['view'],
-    events: ['view']
+    events: ['view'],
+    requests: ['view', 'create']
   },
   'Parent': {
     dashboard: ['view'],
     today: ['view'],
+    students: ['view'],
     attendance: ['view'],
     timetable: ['view'],
     exams: ['view', 'print'],
@@ -182,7 +224,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     'fee-statement': ['view', 'print'],
     meetings: ['view'],
     events: ['view'],
-    transport: ['view']
+    transport: ['view'],
+    requests: ['view', 'create']
   }
 };
 

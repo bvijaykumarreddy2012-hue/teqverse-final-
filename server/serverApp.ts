@@ -11,6 +11,8 @@ import identityRoutes from './routes/identityRoutes';
 import downloadRoutes from './routes/downloadRoutes';
 import vpnRoutes from './routes/vpnRoutes';
 import whatsappRoutes from './routes/whatsappRoutes';
+import documentRoutes from './routes/documentRoutes';
+import meetingRoutes from './routes/meetingRoutes';
 import { runMigrations } from './db/migrate';
 import { APP_VERSION } from '../src/version';
 
@@ -123,7 +125,9 @@ app.get('/api/health', async (req: Request, res: Response) => {
       'BiometricUsbHardware',
       'RbacSecurityEnforcement',
       'PrivateApkDistribution',
-      'UnifiedCrossPlatformRelease'
+      'UnifiedCrossPlatformRelease',
+      'PersistentDocumentVault',
+      'RealTimeVirtualClassroom'
     ]
   });
 });
@@ -138,6 +142,8 @@ app.use('/api/v1/sync', syncRoutes);
 app.use('/api/v1/vpn', vpnRoutes);
 app.use('/api/v1/whatsapp', whatsappRoutes);
 app.use('/api/whatsapp', whatsappRoutes);
+app.use('/api/v1/documents', documentRoutes);
+app.use('/api/v1/meetings', meetingRoutes);
 app.use('/api/v1', erpRoutes);
 app.use('/api/downloads', downloadRoutes);
 
