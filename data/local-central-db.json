@@ -1456,6 +1456,39 @@
       "is_revoked": false,
       "expires_at": "2026-10-25T08:21:10.769Z",
       "created_at": "2026-10-24T08:21:10.770Z"
+    },
+    {
+      "id": "1050dec8-a1d5-4389-aebb-d0ce46ccc8b1",
+      "user_id": "usr-root-admin",
+      "institution_id": "inst-teqverse-main",
+      "token_hash": "cd414a48aeba25547c33cee40d045f0474a88203893c0124fe5d2374ff33ffa0",
+      "device_info": "node",
+      "ip_address": "127.0.0.1",
+      "is_revoked": false,
+      "expires_at": "2026-10-25T08:37:32.922Z",
+      "created_at": "2026-10-24T08:37:32.923Z"
+    },
+    {
+      "id": "8c884dfc-4151-4b9e-9f20-e13e1ce98dd1",
+      "user_id": "usr-root-admin",
+      "institution_id": "inst-teqverse-main",
+      "token_hash": "474ec682fa1dde20c14f9e584f587776077599b6cd47d91f4dcbeaa99eb2fb79",
+      "device_info": "node",
+      "ip_address": "127.0.0.1",
+      "is_revoked": false,
+      "expires_at": "2026-10-25T08:37:33.836Z",
+      "created_at": "2026-10-24T08:37:33.836Z"
+    },
+    {
+      "id": "4574432f-80c1-48bc-80c3-3f3ef5846f23",
+      "user_id": "usr-root-admin",
+      "institution_id": "inst-teqverse-main",
+      "token_hash": "e81f26a44197998c1b5f9e319b87d52032c9018aeffc295cc77e5c4534a03872",
+      "device_info": "node",
+      "ip_address": "127.0.0.1",
+      "is_revoked": false,
+      "expires_at": "2026-10-25T08:37:47.080Z",
+      "created_at": "2026-10-24T08:37:47.080Z"
     }
   ],
   "roles": [],
@@ -2078,6 +2111,28 @@
       "version": 1,
       "created_at": "2026-10-24T08:21:12.045Z",
       "updated_at": "2026-10-24T08:21:12.045Z"
+    },
+    {
+      "id": "stu-client-e2e-1792831066388",
+      "admissionNo": "ADM-CE2E-66388",
+      "firstName": "Meera",
+      "lastName": "OfflineQueue",
+      "classGrade": "Class 8",
+      "section": "B",
+      "status": "Active",
+      "institution_id": "inst-teqverse-main",
+      "admission_no": "ADM-CE2E-66388",
+      "roll_no": "",
+      "first_name": "Meera",
+      "last_name": "OfflineQueue",
+      "class_grade": "Class 8",
+      "gender": "Other",
+      "dob": "2012-05-15",
+      "parent_phone": "+91 98765 00000",
+      "fee_balance": 0,
+      "version": 1,
+      "created_at": "2026-10-24T08:37:48.349Z",
+      "updated_at": "2026-10-24T08:37:48.349Z"
     }
   ],
   "staff": [
@@ -3403,6 +3458,99 @@
         "section": "B",
         "status": "Active"
       }
+    },
+    {
+      "operation_id": "op-create-1792831054260",
+      "institution_id": "inst-teqverse-main",
+      "idempotency_key": "idemp-student-stu-sync-parity-1792831054260-CREATE-test",
+      "entity_type": "student",
+      "record_id": "stu-sync-parity-1792831054260",
+      "action": "CREATE",
+      "actor_id": "usr-root-admin",
+      "client_timestamp": "2026-10-24T08:37:34.260Z",
+      "processed_at": "2026-10-24T08:37:35.104Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "stu-sync-parity-1792831054260",
+        "admissionNo": "ADM-SYNC-054260",
+        "rollNo": "99",
+        "firstName": "Aarav",
+        "lastName": "SyncTest",
+        "classGrade": "Class 10",
+        "section": "A",
+        "gender": "Male",
+        "status": "Active",
+        "parentName": "Ramesh SyncTest",
+        "parentPhone": "9876543210",
+        "feeBalance": 15000,
+        "isDeleted": false
+      }
+    },
+    {
+      "operation_id": "op-softdel-1792831058750",
+      "institution_id": "inst-teqverse-main",
+      "idempotency_key": "idemp-student-stu-sync-parity-1792831054260-SOFTDEL-1792831058750",
+      "entity_type": "student",
+      "record_id": "stu-sync-parity-1792831054260",
+      "action": "UPDATE",
+      "actor_id": "usr-root-admin",
+      "client_timestamp": "2026-10-24T08:37:38.750Z",
+      "processed_at": "2026-10-24T08:37:39.599Z",
+      "client_version": 1,
+      "server_version": 2,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "stu-sync-parity-1792831054260",
+        "admissionNo": "ADM-SYNC-054260",
+        "firstName": "Aarav",
+        "lastName": "SyncTest",
+        "classGrade": "Class 10",
+        "section": "A",
+        "status": "Active",
+        "isDeleted": true
+      }
+    },
+    {
+      "operation_id": "op-del-1792831062563",
+      "institution_id": "inst-teqverse-main",
+      "idempotency_key": "idemp-student-stu-sync-parity-1792831054260-DELETE-1792831062563",
+      "entity_type": "student",
+      "record_id": "stu-sync-parity-1792831054260",
+      "action": "DELETE",
+      "actor_id": "usr-root-admin",
+      "client_timestamp": "2026-10-24T08:37:42.563Z",
+      "processed_at": "2026-10-24T08:37:43.407Z",
+      "client_version": 5,
+      "server_version": 6,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "stu-sync-parity-1792831054260"
+      }
+    },
+    {
+      "operation_id": "op-e6c0cb61-2781-46d6-a486-679cf0092cb1",
+      "institution_id": "inst-teqverse-main",
+      "idempotency_key": "idemp-fixed-stu-client-e2e-1792831066388",
+      "entity_type": "student",
+      "record_id": "stu-client-e2e-1792831066388",
+      "action": "CREATE",
+      "actor_id": "usr-root-admin",
+      "client_timestamp": "2026-10-24T08:37:46.388Z",
+      "processed_at": "2026-10-24T08:37:48.349Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "stu-client-e2e-1792831066388",
+        "admissionNo": "ADM-CE2E-66388",
+        "firstName": "Meera",
+        "lastName": "OfflineQueue",
+        "classGrade": "Class 8",
+        "section": "B",
+        "status": "Active"
+      }
     }
   ],
   "sync_conflicts": [
@@ -3763,6 +3911,49 @@
       "conflict_reason": "Version Mismatch: Server record is version 5, but client expected version 1.",
       "resolution_status": "PENDING",
       "created_at": "2026-10-24T08:21:05.655Z"
+    },
+    {
+      "id": "conflict-292352e2-4d4a-4bbf-b681-6ad767c211c6",
+      "institution_id": "inst-teqverse-main",
+      "operation_id": "op-conflict-1792831061293",
+      "entity_type": "student",
+      "record_id": "stu-sync-parity-1792831054260",
+      "local_version": {
+        "id": "stu-sync-parity-1792831054260",
+        "firstName": "StaleEdit",
+        "status": "Active"
+      },
+      "server_version": {
+        "id": "stu-sync-parity-1792831054260",
+        "institution_id": "inst-teqverse-main",
+        "admission_no": "ADM-SYNC-054260",
+        "roll_no": "",
+        "first_name": "Aarav",
+        "last_name": "SyncTest",
+        "class_grade": "Class 10",
+        "section": "A",
+        "gender": "Other",
+        "dob": "2012-05-15T00:00:00.000Z",
+        "blood_group": null,
+        "parent_name": "Ramesh SyncTest",
+        "parent_phone": "+91 98765 00000",
+        "parent_email": null,
+        "address": null,
+        "commute_type": "Day Scholar",
+        "status": "Active",
+        "photo_url": null,
+        "biometric_enrolled": false,
+        "biometric_template_id": null,
+        "fee_balance": "0.00",
+        "version": 5,
+        "created_at": "2026-10-24T08:37:35.420Z",
+        "updated_at": "2026-10-24T08:37:39.915Z",
+        "is_deleted": true,
+        "deleted_at": null
+      },
+      "conflict_reason": "Version Mismatch: Server record is version 5, but client expected version 1.",
+      "resolution_status": "PENDING",
+      "created_at": "2026-10-24T08:37:42.137Z"
     }
   ],
   "migration_versions": [],
@@ -6141,6 +6332,51 @@
       },
       "ip_address": "127.0.0.1",
       "timestamp": "2026-10-24T08:21:10.770Z"
+    },
+    {
+      "id": "aud-1792831052923-0dc581",
+      "institution_id": "inst-teqverse-main",
+      "user_id": "usr-root-admin",
+      "username": "admin",
+      "event_type": "LOGIN_SUCCESS",
+      "actor_id": "usr-root-admin",
+      "actor_name": "Principal Dr. Rajesh Sharma",
+      "actor_role": "Super Admin",
+      "details": {
+        "platform": "node"
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-10-24T08:37:32.923Z"
+    },
+    {
+      "id": "aud-1792831053836-f63554",
+      "institution_id": "inst-teqverse-main",
+      "user_id": "usr-root-admin",
+      "username": "admin",
+      "event_type": "LOGIN_SUCCESS",
+      "actor_id": "usr-root-admin",
+      "actor_name": "Principal Dr. Rajesh Sharma",
+      "actor_role": "Super Admin",
+      "details": {
+        "platform": "node"
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-10-24T08:37:33.836Z"
+    },
+    {
+      "id": "aud-1792831067080-5de69c",
+      "institution_id": "inst-teqverse-main",
+      "user_id": "usr-root-admin",
+      "username": "admin",
+      "event_type": "LOGIN_SUCCESS",
+      "actor_id": "usr-root-admin",
+      "actor_name": "Principal Dr. Rajesh Sharma",
+      "actor_role": "Super Admin",
+      "details": {
+        "platform": "node"
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-10-24T08:37:47.080Z"
     }
   ],
   "documents": [

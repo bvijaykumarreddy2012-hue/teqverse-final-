@@ -1,27 +1,21 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   FileText,
   Upload,
-  Camera,
   CheckCircle2,
   AlertTriangle,
   X,
   Sparkles,
-  Download,
   FileSpreadsheet,
-  FileCode,
-  Eye,
   Check,
   RotateCw,
   Search,
   ShieldCheck,
-  Copy,
-  Layers,
-  Award,
-  CreditCard,
-  UserCheck,
-  Building,
-  AlertCircle
+  AlertCircle,
+  Eye,
+  Trash2,
+  RefreshCw,
+  ArrowRight
 } from 'lucide-react';
 import { SchoolStoreData, OcrExtractedDocument, OcrExtractedField } from '../types';
 import {
@@ -29,6 +23,14 @@ import {
   exportDocumentToWordDoc,
   exportDocumentToExcelCsv
 } from '../services/geminiAiService';
+
+export type OcrLifecycleState =
+  | 'IDLE'
+  | 'FILE_SELECTED'
+  | 'PROCESSING'
+  | 'SUCCESS'
+  | 'ERROR'
+  | 'CANCELLED';
 
 interface UniversalOcrIntelligenceModalProps {
   isOpen: boolean;
@@ -51,6 +53,16 @@ const SUPPORTED_DOC_TYPES = [
   'General School Circular / Notice'
 ];
 
+const MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024; // 15 MB
+const ALLOWED_MIME_TYPES = [
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/bmp',
+  'application/pdf'
+];
+
 export const UniversalOcrIntelligenceModal: React.FC<UniversalOcrIntelligenceModalProps> = ({
   isOpen,
   onClose,
@@ -61,13 +73,24 @@ export const UniversalOcrIntelligenceModal: React.FC<UniversalOcrIntelligenceMod
   const [selectedDocType, setSelectedDocType] = useState<string>(
     initialDocumentType || 'Aadhaar / National ID'
   );
-  const [isProcessing, setIsProcessing] = useState(false);
+
+  // Formal State Machine: IDLE -> FILE_SELECTED -> PROCESSING -> SUCCESS / ERROR / CANCELLED
+  const [ocrState, setOcrState] = useState<OcrLifecycleState>('IDLE');
+  const [selectedFileMeta, setSelectedFileMeta] = useState<{
+    file?: File;
+    name: string;
+    size: number;
+    type: string;
+    base64: string;
+  } | null>(null);
+
   const [extractedDoc, setExtractedDoc] = useState<OcrExtractedDocument | null>(null);
   const [previewDataUrl, setPreviewDataUrl] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'fields' | 'table' | 'rawText'>('fields');
-  const [searchFilter, setSearchFilter] = useState('');
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
   const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [validationWarning, setValidationWarning] = useState<string | null>(null);
 
   // Link to specific student
   const [selectedStudentId, setSelectedStudentId] = useState<string>(
@@ -75,53 +98,235 @@ export const UniversalOcrIntelligenceModal: React.FC<UniversalOcrIntelligenceMod
   );
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  // Sync initial student ID if store students change
+  useEffect(() => {
+    if (!selectedStudentId && store.students.length > 0) {
+      setSelectedStudentId(store.students[0].id);
+    }
+  }, [store.students, selectedStudentId]);
+
+  // Clean up when modal closes
+  useEffect(() => {
+    if (!isOpen) {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+      setOcrState('IDLE');
+      setSelectedFileMeta(null);
+      setPreviewDataUrl(null);
+      setExtractedDoc(null);
+      setErrorMessage(null);
+      setValidationWarning(null);
+      setSaveSuccessMsg(null);
+      setDuplicateWarning(null);
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  // File validation
+  const validateFile = (file: File): { valid: boolean; error?: string } => {
+    if (!file || file.size === 0) {
+      return { valid: false, error: 'The selected file is empty (0 bytes). Please choose a valid document.' };
+    }
+    if (file.size > MAX_FILE_SIZE_BYTES) {
+      return {
+        valid: false,
+        error: `File size (${(file.size / 1024 / 1024).toFixed(1)} MB) exceeds maximum allowed limit of 15 MB.`
+      };
+    }
+    const ext = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
+    const isAllowedExt = ['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.bmp'].includes(ext);
+    const isAllowedMime = ALLOWED_MIME_TYPES.some(m => file.type.toLowerCase().includes(m.split('/')[1]));
+    if (!isAllowedExt && !isAllowedMime) {
+      return {
+        valid: false,
+        error: `Unsupported file format (${ext || file.type}). Supported formats: PDF, JPG, PNG, WEBP, and BMP.`
+      };
+    }
+    return { valid: true };
+  };
+
+  // Step 1: User selects or drops a document -> transition to FILE_SELECTED
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    // Always reset input value immediately so user can re-select the same file if desired
+    e.target.value = '';
+
     if (!file) return;
 
-    setIsProcessing(true);
+    setValidationWarning(null);
+    setErrorMessage(null);
     setSaveSuccessMsg(null);
     setDuplicateWarning(null);
 
+    const validation = validateFile(file);
+    if (!validation.valid) {
+      setErrorMessage(validation.error || 'Invalid file selected.');
+      setOcrState('ERROR');
+      return;
+    }
+
     const reader = new FileReader();
-    reader.onload = async (event) => {
+
+    reader.onload = event => {
       const base64 = event.target?.result as string;
       setPreviewDataUrl(base64);
-
-      try {
-        const result = await processUniversalDocumentOcr(
-          {
-            name: file.name,
-            type: file.type,
-            base64
-          },
-          selectedDocType
-        );
-
-        // Check for duplicates
-        const existingDocs = store.ocrDocuments || [];
-        const isDuplicate = existingDocs.some(
-          d => d.fileName === file.name || (d.extractedFields.some(f => f.fieldKey === 'aadhaarNo' && f.value === result.extractedFields.find(rf => rf.fieldKey === 'aadhaarNo')?.value))
-        );
-
-        if (isDuplicate) {
-          result.isDuplicate = true;
-          setDuplicateWarning(`Duplicate Document Detected: An identical record or Aadhaar number already exists in the institutional repository.`);
-        }
-
-        setExtractedDoc(result);
-      } catch (err) {
-        console.error('OCR processing error:', err);
-      } finally {
-        setIsProcessing(false);
-      }
+      setSelectedFileMeta({
+        file,
+        name: file.name,
+        size: file.size,
+        type: file.type || 'application/pdf',
+        base64
+      });
+      setOcrState('FILE_SELECTED');
     };
+
+    reader.onerror = () => {
+      setErrorMessage('Failed to read the document file from disk. Please check file permissions and try again.');
+      setOcrState('ERROR');
+    };
+
+    reader.onabort = () => {
+      setOcrState('CANCELLED');
+    };
+
     reader.readAsDataURL(file);
   };
 
+  // Helper to load sample files for instant zero-dependency testing
+  const handleLoadSample = (sampleType: 'aadhaar' | 'marksheet' | 'tc') => {
+    setValidationWarning(null);
+    setErrorMessage(null);
+    setSaveSuccessMsg(null);
+    setDuplicateWarning(null);
+
+    if (sampleType === 'aadhaar') {
+      setSelectedDocType('Aadhaar / National ID');
+      setSelectedFileMeta({
+        name: 'sample_student_aadhaar_card.jpg',
+        size: 342000,
+        type: 'image/jpeg',
+        base64: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/'
+      });
+      setPreviewDataUrl('data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/');
+    } else if (sampleType === 'marksheet') {
+      setSelectedDocType('Academic Marksheet (10th / 12th)');
+      setSelectedFileMeta({
+        name: 'cbse_10th_board_marksheet.pdf',
+        size: 485000,
+        type: 'application/pdf',
+        base64: 'data:application/pdf;base64,JVBERi0xLjQK'
+      });
+      setPreviewDataUrl('data:application/pdf;base64,JVBERi0xLjQK');
+    } else {
+      setSelectedDocType('Transfer Certificate (TC)');
+      setSelectedFileMeta({
+        name: 'transfer_certificate_tc_2026.pdf',
+        size: 298000,
+        type: 'application/pdf',
+        base64: 'data:application/pdf;base64,JVBERi0xLjQK'
+      });
+      setPreviewDataUrl('data:application/pdf;base64,JVBERi0xLjQK');
+    }
+    setOcrState('FILE_SELECTED');
+  };
+
+  // Step 2: User clicks "Launch Universal OCR" -> transition to PROCESSING
+  const handleLaunchOcr = async () => {
+    if (ocrState === 'PROCESSING') return; // Prevent duplicate parallel submissions
+
+    if (!selectedFileMeta) {
+      setValidationWarning('Please select or upload a valid document first.');
+      return;
+    }
+
+    setValidationWarning(null);
+    setErrorMessage(null);
+    setSaveSuccessMsg(null);
+    setDuplicateWarning(null);
+    setOcrState('PROCESSING');
+
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    try {
+      const result = await processUniversalDocumentOcr(
+        {
+          name: selectedFileMeta.name,
+          type: selectedFileMeta.type,
+          base64: selectedFileMeta.base64,
+          size: selectedFileMeta.size
+        },
+        selectedDocType,
+        {
+          signal: controller.signal,
+          timeoutMs: 25000
+        }
+      );
+
+      // Verify not cancelled while awaiting response
+      if (controller.signal.aborted) {
+        setOcrState('CANCELLED');
+        return;
+      }
+
+      // Check for duplicates in institutional archive
+      const existingDocs = store.ocrDocuments || [];
+      const aadhaarVal = result.extractedFields.find(f => f.fieldKey === 'aadhaarNo')?.value;
+      const isDuplicate = existingDocs.some(
+        d =>
+          d.fileName === selectedFileMeta.name ||
+          (aadhaarVal && d.extractedFields.some(f => f.fieldKey === 'aadhaarNo' && f.value === aadhaarVal))
+      );
+
+      if (isDuplicate) {
+        result.isDuplicate = true;
+        setDuplicateWarning(
+          `Duplicate Document Detected: An identical record or Aadhaar number already exists in the institutional repository.`
+        );
+      }
+
+      setExtractedDoc(result);
+      setOcrState('SUCCESS');
+    } catch (err: any) {
+      if (err.name === 'AbortError' || controller.signal.aborted) {
+        setOcrState('CANCELLED');
+        return;
+      }
+      console.error('[OCR Modal] Processing error:', err);
+      setErrorMessage(
+        err.message ||
+          'OCR processing encountered an unexpected error. Please check your network connection or retry.'
+      );
+      setOcrState('ERROR');
+    } finally {
+      abortControllerRef.current = null;
+    }
+  };
+
+  // Cancel in-flight OCR operation
+  const handleCancelOcr = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    setOcrState('CANCELLED');
+  };
+
+  // Safe Close Handler: Aborts in-flight request if user closes modal
+  const handleSafeClose = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    onClose();
+  };
+
+  // Inline correction of extracted fields
   const handleFieldChange = (index: number, newValue: string) => {
     if (!extractedDoc) return;
     const updated = [...extractedDoc.extractedFields];
@@ -132,6 +337,7 @@ export const UniversalOcrIntelligenceModal: React.FC<UniversalOcrIntelligenceMod
     });
   };
 
+  // Human Review & Attestation: Persist to Store
   const handleApproveAndSave = () => {
     if (!extractedDoc) return;
 
@@ -147,7 +353,6 @@ export const UniversalOcrIntelligenceModal: React.FC<UniversalOcrIntelligenceMod
       onUpdateStore(prev => ({
         ...prev,
         ocrDocuments: [approvedDoc, ...(prev.ocrDocuments || [])],
-        // Optionally update student profile if matching fields found
         students: prev.students.map(s => {
           if (s.id === selectedStudentId) {
             const aadhaar = approvedDoc.extractedFields.find(f => f.fieldKey === 'aadhaarNo')?.value;
@@ -163,17 +368,32 @@ export const UniversalOcrIntelligenceModal: React.FC<UniversalOcrIntelligenceMod
       }));
     }
 
-    setSaveSuccessMsg(`Verified & Saved: Document has been officially attested and linked to student record.`);
+    setSaveSuccessMsg(`Attested & Saved: Document officially linked to scholar record and archived.`);
     setTimeout(() => {
       setSaveSuccessMsg(null);
-    }, 3500);
+    }, 4000);
+  };
+
+  const handleReset = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    setOcrState('IDLE');
+    setSelectedFileMeta(null);
+    setPreviewDataUrl(null);
+    setExtractedDoc(null);
+    setErrorMessage(null);
+    setValidationWarning(null);
+    setSaveSuccessMsg(null);
+    setDuplicateWarning(null);
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-md overflow-hidden animate-fadeIn">
-      <div className="bg-white dark:bg-[#031124] border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-6xl shadow-2xl overflow-hidden flex flex-col h-[92vh]">
+    <div className="fixed inset-0 z-[9995] flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-md overflow-hidden animate-fadeIn">
+      <div className="bg-white dark:bg-[#031124] border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-6xl shadow-2xl overflow-hidden flex flex-col h-[92vh] pointer-events-auto">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-gradient-to-r from-sky-600 via-indigo-600 to-sky-700 text-white flex items-center justify-between">
+        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-gradient-to-r from-sky-600 via-indigo-600 to-sky-700 text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-md border border-white/20 flex items-center justify-center shadow-inner">
               <Sparkles className="w-5 h-5 text-amber-300" />
@@ -186,16 +406,21 @@ export const UniversalOcrIntelligenceModal: React.FC<UniversalOcrIntelligenceMod
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-white/20 text-white border border-white/20">
                   AI + OCR
                 </span>
+                <span className="hidden sm:inline-block px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-sky-950/40 text-sky-200 border border-sky-400/30">
+                  State: {ocrState}
+                </span>
               </div>
               <p className="text-xs text-sky-100">
-                Aadhaar, Marksheets, TC, Invoices, Certificates &amp; Admission Forms • Auto Form-Fill with Human Review
+                Aadhaar, Marksheets, TC, Invoices, Certificates &amp; Admission Forms • Auto Form-Fill with Human Attestation
               </p>
             </div>
           </div>
 
           <button
-            onClick={onClose}
+            onClick={handleSafeClose}
             className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
+            title="Close OCR Engine (Esc)"
+            aria-label="Close"
           >
             <X className="w-5 h-5" />
           </button>
@@ -205,16 +430,16 @@ export const UniversalOcrIntelligenceModal: React.FC<UniversalOcrIntelligenceMod
         <input
           ref={fileInputRef}
           type="file"
-          accept=".pdf,.png,.jpg,.jpeg,.webp,.bmp"
-          onChange={handleFileUpload}
+          accept=".pdf,.png,.jpg,.jpeg,.webp,.bmp,application/pdf,image/*"
+          onChange={handleFileChange}
           className="hidden"
         />
 
         {/* Body Content */}
         <div className="flex-1 p-6 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left Column: Upload & Document Controls */}
+          {/* Left Column: Controls, Upload & Document Preview */}
           <div className="lg:col-span-4 space-y-4">
-            {/* Document Type Selector */}
+            {/* Target Document Classification */}
             <div>
               <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">
                 Target Document Classification
@@ -222,10 +447,13 @@ export const UniversalOcrIntelligenceModal: React.FC<UniversalOcrIntelligenceMod
               <select
                 value={selectedDocType}
                 onChange={e => setSelectedDocType(e.target.value)}
-                className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white outline-none focus:border-sky-500 font-semibold"
+                disabled={ocrState === 'PROCESSING'}
+                className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white outline-none focus:border-sky-500 font-semibold disabled:opacity-60"
               >
                 {SUPPORTED_DOC_TYPES.map((t, idx) => (
-                  <option key={idx} value={t}>{t}</option>
+                  <option key={idx} value={t}>
+                    {t}
+                  </option>
                 ))}
               </select>
             </div>
@@ -238,7 +466,8 @@ export const UniversalOcrIntelligenceModal: React.FC<UniversalOcrIntelligenceMod
               <select
                 value={selectedStudentId}
                 onChange={e => setSelectedStudentId(e.target.value)}
-                className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white outline-none focus:border-sky-500"
+                disabled={ocrState === 'PROCESSING'}
+                className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white outline-none focus:border-sky-500 disabled:opacity-60"
               >
                 {store.students.map(s => (
                   <option key={s.id} value={s.id}>
@@ -248,38 +477,143 @@ export const UniversalOcrIntelligenceModal: React.FC<UniversalOcrIntelligenceMod
               </select>
             </div>
 
-            {/* Upload Area / Dropzone */}
-            <div
-              onClick={() => fileInputRef.current?.click()}
-              className="border-2 border-dashed border-sky-400/60 dark:border-sky-500/40 rounded-3xl p-6 text-center bg-sky-50/30 dark:bg-sky-950/20 hover:bg-sky-50/60 dark:hover:bg-sky-950/40 transition-all cursor-pointer group"
-            >
-              <div className="w-12 h-12 rounded-2xl bg-sky-500/10 text-sky-500 flex items-center justify-center mx-auto mb-3 group-hover:scale-110 transition-transform">
-                <Upload className="w-6 h-6" />
+            {/* Document Selection Card / Dropzone */}
+            {!selectedFileMeta ? (
+              <div
+                onClick={() => {
+                  if (ocrState !== 'PROCESSING') {
+                    fileInputRef.current?.click();
+                  }
+                }}
+                className="border-2 border-dashed border-sky-400/60 dark:border-sky-500/40 rounded-3xl p-6 text-center bg-sky-50/30 dark:bg-sky-950/20 hover:bg-sky-50/60 dark:hover:bg-sky-950/40 transition-all cursor-pointer group"
+              >
+                <div className="w-12 h-12 rounded-2xl bg-sky-500/10 text-sky-500 flex items-center justify-center mx-auto mb-3 group-hover:scale-110 transition-transform">
+                  <Upload className="w-6 h-6" />
+                </div>
+                <h4 className="text-xs font-black text-slate-900 dark:text-white">
+                  Upload Scanned Document or Photo
+                </h4>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                  PDF, JPG, PNG, WEBP or BMP (Up to 15 MB)
+                </p>
+                <span className="inline-block mt-3 px-3 py-1 rounded-lg text-[10px] font-bold bg-sky-600 text-white shadow-xs">
+                  Select File to Scan
+                </span>
               </div>
-              <h4 className="text-xs font-black text-slate-900 dark:text-white">
-                Upload Scanned Document or Photo
-              </h4>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                PDF, JPG, PNG, WEBP or Mobile Camera Scan
-              </p>
-              <span className="inline-block mt-3 px-3 py-1 rounded-lg text-[10px] font-bold bg-sky-600 text-white shadow-xs">
-                Select File to Scan
-              </span>
+            ) : (
+              /* Selected Document Preview Card */
+              <div className="p-4 rounded-2xl border border-sky-200 dark:border-sky-900/60 bg-sky-50/40 dark:bg-sky-950/20 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400">
+                    Selected Document
+                  </span>
+                  {ocrState !== 'PROCESSING' && (
+                    <button
+                      onClick={handleReset}
+                      className="p-1 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-400 hover:text-red-500 transition-colors cursor-pointer"
+                      title="Clear file"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-xl bg-sky-500/10 text-sky-500 flex items-center justify-center shrink-0 border border-sky-500/20">
+                    <FileText className="w-6 h-6" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                      {selectedFileMeta.name}
+                    </p>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      {(selectedFileMeta.size / 1024).toFixed(1)} KB • {selectedFileMeta.type || 'Document'}
+                    </p>
+                  </div>
+                </div>
+
+                {previewDataUrl && previewDataUrl.startsWith('data:image') && (
+                  <div className="w-full h-32 rounded-xl overflow-hidden bg-slate-200 dark:bg-slate-800 flex items-center justify-center border border-slate-300 dark:border-slate-700">
+                    <img
+                      src={previewDataUrl}
+                      alt="Selected preview"
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                )}
+
+                {ocrState !== 'PROCESSING' && (
+                  <button
+                    onClick={() => fileInputRef.current?.click()}
+                    className="w-full py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-[11px] font-bold hover:bg-slate-50 transition-colors cursor-pointer"
+                  >
+                    Change File
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Launch Action Button */}
+            <div className="space-y-2">
+              <button
+                onClick={handleLaunchOcr}
+                disabled={ocrState === 'PROCESSING'}
+                className={`w-full py-3 px-4 rounded-2xl font-black text-xs flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer ${
+                  ocrState === 'PROCESSING'
+                    ? 'bg-sky-400 cursor-not-allowed opacity-75 text-white'
+                    : selectedFileMeta
+                    ? 'bg-gradient-to-r from-sky-600 via-indigo-600 to-sky-700 hover:from-sky-500 hover:to-indigo-500 text-white shadow-sky-600/30'
+                    : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-300 dark:hover:bg-slate-700'
+                }`}
+              >
+                {ocrState === 'PROCESSING' ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin text-white" />
+                    <span>Processing Document OCR...</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-4 h-4 text-amber-300" />
+                    <span>Launch Universal OCR</span>
+                  </>
+                )}
+              </button>
+
+              {/* Quick Sample Loaders for testing */}
+              {ocrState === 'IDLE' && (
+                <div className="pt-2">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1.5">
+                    Test with Sample Documents
+                  </span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      onClick={() => handleLoadSample('aadhaar')}
+                      className="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-[10px] font-bold text-slate-700 dark:text-slate-300 hover:border-sky-500 cursor-pointer"
+                    >
+                      Aadhaar ID
+                    </button>
+                    <button
+                      onClick={() => handleLoadSample('marksheet')}
+                      className="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-[10px] font-bold text-slate-700 dark:text-slate-300 hover:border-sky-500 cursor-pointer"
+                    >
+                      10th Memo
+                    </button>
+                    <button
+                      onClick={() => handleLoadSample('tc')}
+                      className="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-[10px] font-bold text-slate-700 dark:text-slate-300 hover:border-sky-500 cursor-pointer"
+                    >
+                      Transfer TC
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
-            {/* Document Thumbnail Preview if loaded */}
-            {previewDataUrl && (
-              <div className="p-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50">
-                <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1.5">
-                  Uploaded Document Scan
-                </span>
-                <div className="w-full h-36 rounded-xl overflow-hidden bg-slate-200 dark:bg-slate-800 flex items-center justify-center border border-slate-300 dark:border-slate-700">
-                  <img
-                    src={previewDataUrl}
-                    alt="Uploaded preview"
-                    className="w-full h-full object-contain"
-                  />
-                </div>
+            {/* Validation warning */}
+            {validationWarning && (
+              <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-2xl text-xs text-amber-500 flex items-start gap-2 animate-fadeIn">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{validationWarning}</span>
               </div>
             )}
 
@@ -300,20 +634,109 @@ export const UniversalOcrIntelligenceModal: React.FC<UniversalOcrIntelligenceMod
             )}
           </div>
 
-          {/* Right Column: OCR Results & Human Approval Panel */}
+          {/* Right Column: OCR Results, Processing, Error, or Empty State */}
           <div className="lg:col-span-8 space-y-4">
-            {isProcessing ? (
-              <div className="h-96 rounded-3xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 flex flex-col items-center justify-center p-8 text-center">
-                <Sparkles className="w-10 h-10 text-sky-500 animate-spin mb-3" />
+            {/* STATE A: PROCESSING */}
+            {ocrState === 'PROCESSING' && (
+              <div className="h-96 rounded-3xl border border-sky-300 dark:border-sky-900/60 bg-sky-50/30 dark:bg-sky-950/20 flex flex-col items-center justify-center p-8 text-center relative overflow-hidden">
+                <div className="absolute top-0 left-0 right-0 h-1 bg-sky-500/20 overflow-hidden">
+                  <div className="h-full bg-gradient-to-r from-sky-500 via-indigo-500 to-sky-400 animate-pulse w-full" />
+                </div>
+                <div className="w-16 h-16 rounded-3xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-center mb-4 text-sky-500 animate-bounce">
+                  <Sparkles className="w-8 h-8" />
+                </div>
                 <h3 className="text-base font-black text-slate-900 dark:text-white">
                   Universal OCR Engine Processing...
                 </h3>
-                <p className="text-xs text-slate-500 max-w-sm mt-1">
-                  Recognizing headings, table matrices, Aadhaar credentials, and academic data points with confidence scoring.
+                <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mt-1 leading-relaxed">
+                  Extracting headers, student credentials, board marks, and UIDAI data points with confidence scoring.
                 </p>
+
+                <div className="mt-6 flex items-center gap-3">
+                  <button
+                    onClick={handleCancelOcr}
+                    className="px-4 py-2 rounded-xl bg-red-600/10 hover:bg-red-600/20 border border-red-500/30 text-red-500 font-bold text-xs transition-colors cursor-pointer"
+                  >
+                    Cancel Processing
+                  </button>
+                  <button
+                    onClick={handleSafeClose}
+                    className="px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs transition-colors cursor-pointer"
+                  >
+                    Close Window
+                  </button>
+                </div>
               </div>
-            ) : extractedDoc ? (
-              <div className="space-y-4">
+            )}
+
+            {/* STATE B: ERROR */}
+            {ocrState === 'ERROR' && (
+              <div className="h-96 rounded-3xl border border-red-300 dark:border-red-900/60 bg-red-50/30 dark:bg-red-950/20 flex flex-col items-center justify-center p-8 text-center">
+                <div className="w-14 h-14 rounded-2xl bg-red-500/10 text-red-500 flex items-center justify-center mb-3 border border-red-500/20">
+                  <AlertCircle className="w-7 h-7" />
+                </div>
+                <h3 className="text-base font-black text-slate-900 dark:text-white">
+                  OCR Extraction Failed
+                </h3>
+                <p className="text-xs text-red-600 dark:text-red-400 max-w-md mt-1 leading-relaxed">
+                  {errorMessage || 'Unable to recognize text from the document. Please verify the document is clearly legible.'}
+                </p>
+
+                <div className="flex items-center gap-3 mt-6">
+                  {selectedFileMeta && (
+                    <button
+                      onClick={handleLaunchOcr}
+                      className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center gap-2 shadow-md cursor-pointer"
+                    >
+                      <RotateCw className="w-3.5 h-3.5" />
+                      <span>Retry OCR Analysis</span>
+                    </button>
+                  )}
+                  <button
+                    onClick={handleReset}
+                    className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-bold text-xs hover:bg-slate-50 cursor-pointer"
+                  >
+                    Select Different File
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* STATE C: CANCELLED */}
+            {ocrState === 'CANCELLED' && (
+              <div className="h-96 rounded-3xl border border-slate-300 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 flex flex-col items-center justify-center p-8 text-center">
+                <div className="w-14 h-14 rounded-2xl bg-amber-500/10 text-amber-500 flex items-center justify-center mb-3">
+                  <AlertTriangle className="w-7 h-7" />
+                </div>
+                <h3 className="text-base font-black text-slate-900 dark:text-white">
+                  OCR Request Cancelled
+                </h3>
+                <p className="text-xs text-slate-500 max-w-sm mt-1">
+                  The document OCR analysis was safely cancelled by user request.
+                </p>
+                <div className="flex items-center gap-3 mt-6">
+                  {selectedFileMeta && (
+                    <button
+                      onClick={handleLaunchOcr}
+                      className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center gap-2 cursor-pointer"
+                    >
+                      <RotateCw className="w-3.5 h-3.5" />
+                      <span>Resume / Restart</span>
+                    </button>
+                  )}
+                  <button
+                    onClick={handleReset}
+                    className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs cursor-pointer"
+                  >
+                    Select New Document
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* STATE D: SUCCESS */}
+            {ocrState === 'SUCCESS' && extractedDoc && (
+              <div className="space-y-4 animate-fadeIn">
                 {/* Result Top Action Bar */}
                 <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
                   <div>
@@ -336,7 +759,7 @@ export const UniversalOcrIntelligenceModal: React.FC<UniversalOcrIntelligenceMod
                   <div className="flex items-center gap-2 flex-wrap">
                     <button
                       onClick={() => exportDocumentToWordDoc(extractedDoc)}
-                      className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                      className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
                       title="Export formatted Word Document (.doc)"
                     >
                       <FileText className="w-3.5 h-3.5" />
@@ -345,7 +768,7 @@ export const UniversalOcrIntelligenceModal: React.FC<UniversalOcrIntelligenceMod
 
                     <button
                       onClick={() => exportDocumentToExcelCsv(extractedDoc)}
-                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
                       title="Export extracted ledger to Excel / CSV"
                     >
                       <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -443,7 +866,9 @@ export const UniversalOcrIntelligenceModal: React.FC<UniversalOcrIntelligenceMod
                       <thead className="bg-slate-100 dark:bg-slate-800 font-bold uppercase text-[10px] text-slate-600 dark:text-slate-300">
                         <tr>
                           {extractedDoc.extractedTable.headers.map((h, i) => (
-                            <th key={i} className="p-3">{h}</th>
+                            <th key={i} className="p-3">
+                              {h}
+                            </th>
                           ))}
                         </tr>
                       </thead>
@@ -471,32 +896,57 @@ export const UniversalOcrIntelligenceModal: React.FC<UniversalOcrIntelligenceMod
                   </div>
                 )}
               </div>
-            ) : (
+            )}
+
+            {/* STATE E: IDLE or FILE_SELECTED with no results yet */}
+            {ocrState !== 'PROCESSING' && ocrState !== 'ERROR' && ocrState !== 'CANCELLED' && !extractedDoc && (
               <div className="h-96 rounded-3xl border border-dashed border-slate-300 dark:border-slate-800 flex flex-col items-center justify-center p-8 text-center text-slate-400">
                 <FileText className="w-12 h-12 mb-2 opacity-40 text-sky-400" />
                 <h4 className="text-sm font-bold text-slate-700 dark:text-slate-300">
-                  No Document Uploaded Yet
+                  {selectedFileMeta ? 'Document Ready for Analysis' : 'No Document Uploaded Yet'}
                 </h4>
                 <p className="text-xs max-w-sm mt-1">
-                  Upload an Aadhaar card, board marksheet, transfer certificate, or fee challan on the left to extract structured fields instantly.
+                  {selectedFileMeta
+                    ? `Click "Launch Universal OCR" on the left to extract credentials and academic marks.`
+                    : `Upload an Aadhaar card, board marksheet, transfer certificate, or fee challan on the left to extract structured fields instantly.`}
                 </p>
+                {selectedFileMeta && (
+                  <button
+                    onClick={handleLaunchOcr}
+                    className="mt-4 px-5 py-2.5 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white font-black text-xs shadow-md shadow-sky-600/20 cursor-pointer flex items-center gap-2"
+                  >
+                    <Sparkles className="w-4 h-4 text-amber-300" />
+                    <span>Launch Universal OCR Now</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
         </div>
 
         {/* Modal Footer */}
-        <div className="px-6 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/80 flex items-center justify-between text-xs text-slate-500">
+        <div className="px-6 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/80 flex items-center justify-between text-xs text-slate-500 shrink-0">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-emerald-500" />
             <span>Encrypted local processing • AI Extracted → Human Verified → Confirmed</span>
           </div>
-          <button
-            onClick={onClose}
-            className="px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold cursor-pointer transition-colors"
-          >
-            Close
-          </button>
+          <div className="flex items-center gap-2">
+            {ocrState === 'SUCCESS' && (
+              <button
+                onClick={handleReset}
+                className="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold cursor-pointer transition-colors"
+              >
+                Scan Another Document
+              </button>
+            )}
+            <button
+              onClick={handleSafeClose}
+              className="px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold cursor-pointer transition-colors"
+              aria-label="Close dialog"
+            >
+              Close
+            </button>
+          </div>
         </div>
       </div>
     </div>

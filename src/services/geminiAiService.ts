@@ -351,16 +351,84 @@ You can ask me to search absentees, filter fee defaulters, generate notices, ana
 // 2. UNIVERSAL OCR & DOCUMENT INTELLIGENCE
 // -------------------------------------------------------------
 export async function processUniversalDocumentOcr(
-  file: File | { name: string; base64?: string; type: string; text?: string },
-  docTypeHint?: string
+  file: File | { name: string; base64?: string; type: string; size?: number; text?: string },
+  docTypeHint?: string,
+  options?: { signal?: AbortSignal; timeoutMs?: number }
 ): Promise<OcrExtractedDocument> {
   const fileName = file.name || 'scanned_document.pdf';
   const fileSize = (file as any).size || 245000;
-  const client = getGenAiClient();
+  const timeoutMs = options?.timeoutMs || 25000;
 
-  // Try Online Multimodal Gemini OCR if image data is present
+  if (options?.signal?.aborted) {
+    throw new DOMException('OCR request was cancelled by the user.', 'AbortError');
+  }
+
+  // 1. First priority: Server-side secure OCR route (/api/v1/ocr/process)
+  if ((file as any).base64) {
+    try {
+      const controller = new AbortController();
+      const combinedSignal = options?.signal
+        ? (options.signal.addEventListener('abort', () => controller.abort()), controller.signal)
+        : controller.signal;
+
+      const timeoutTimer = setTimeout(() => {
+        controller.abort();
+      }, timeoutMs);
+
+      const mimeType = file.type || 'image/jpeg';
+      const token = typeof localStorage !== 'undefined' ? localStorage.getItem('teqverse_auth_token') : null;
+
+      const response = await fetch('/api/v1/ocr/process', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          fileName,
+          mimeType,
+          base64: (file as any).base64,
+          docTypeHint
+        }),
+        signal: combinedSignal
+      });
+
+      clearTimeout(timeoutTimer);
+
+      if (response.ok) {
+        const data = await response.json();
+        if (data && data.success) {
+          return {
+            id: data.id || `OCR-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`,
+            documentType: data.documentType || docTypeHint || 'Official School Record',
+            fileName: data.fileName || fileName,
+            fileSize: data.fileSize || fileSize,
+            classification: data.classification || 'Identity Document',
+            confidence: data.confidence || 95,
+            status: data.status || 'Pending Approval',
+            createdAt: data.createdAt || new Date().toISOString(),
+            rawText: data.rawText || 'Text recognized by TEQVERSE Universal OCR Engine.',
+            extractedFields: data.extractedFields || [],
+            extractedTable: data.extractedTable || undefined
+          };
+        }
+      }
+    } catch (err: any) {
+      if (err.name === 'AbortError' || options?.signal?.aborted) {
+        throw new DOMException('OCR request was cancelled by the user.', 'AbortError');
+      }
+      console.warn('[OCR Engine] Server endpoint fallback to local pattern engine:', err.message);
+    }
+  }
+
+  // 2. Direct browser Gemini fallback if API key is in local client
+  const client = getGenAiClient();
   if (client && (file as any).base64) {
     try {
+      if (options?.signal?.aborted) {
+        throw new DOMException('OCR request was cancelled by the user.', 'AbortError');
+      }
+
       const mimeType = file.type || 'image/jpeg';
       const prompt = `Analyze this school document. Extract all identity, academic, financial, or institutional fields as structured JSON.
 Return JSON with this schema:
@@ -378,8 +446,8 @@ Return JSON with this schema:
   }
 }`;
 
-      const response = await client.models.generateContent({
-        model: 'gemini-3.8-flash',
+      const ocrCall = client.models.generateContent({
+        model: 'gemini-2.5-flash',
         contents: [
           prompt,
           {
@@ -394,6 +462,11 @@ Return JSON with this schema:
         }
       });
 
+      const timeoutPromise = new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new DOMException('Client OCR request timed out', 'TimeoutError')), timeoutMs)
+      );
+
+      const response = await Promise.race([ocrCall, timeoutPromise]);
       const parsed = JSON.parse(response.text || '{}');
       if (parsed.fields && Array.isArray(parsed.fields)) {
         return {
@@ -403,19 +476,22 @@ Return JSON with this schema:
           fileSize,
           classification: parsed.classification || 'Identity Document',
           extractedFields: parsed.fields,
-          rawText: parsed.rawText || 'Text successfully recognized by TEQVERSE Universal OCR.',
+          rawText: parsed.rawText || 'Text recognized by TEQVERSE Universal OCR Engine.',
           extractedTable: parsed.table || undefined,
           confidence: parsed.confidence || 95,
           status: 'Pending Approval',
           createdAt: new Date().toISOString()
         };
       }
-    } catch (err) {
-      console.warn('Gemini multimodal OCR call fallback to local pattern engine:', err);
+    } catch (err: any) {
+      if (err.name === 'AbortError' || options?.signal?.aborted) {
+        throw new DOMException('OCR request was cancelled by the user.', 'AbortError');
+      }
+      console.warn('[OCR Engine] Browser Gemini fallback to local pattern extraction:', err.message);
     }
   }
 
-  // ROBUST LOCAL DOCUMENT INTELLIGENCE & PATTERN EXTRACTION ENGINE
+  // 3. Robust local deterministic document intelligence extraction
   return extractLocalDocumentIntelligence(fileName, fileSize, docTypeHint);
 }
 

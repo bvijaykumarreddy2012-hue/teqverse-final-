@@ -13,6 +13,7 @@ import vpnRoutes from './routes/vpnRoutes';
 import whatsappRoutes from './routes/whatsappRoutes';
 import documentRoutes from './routes/documentRoutes';
 import meetingRoutes from './routes/meetingRoutes';
+import ocrRoutes from './routes/ocrRoutes';
 import { runMigrations } from './db/migrate';
 import { APP_VERSION } from '../src/version';
 
@@ -144,6 +145,7 @@ app.use('/api/v1/whatsapp', whatsappRoutes);
 app.use('/api/whatsapp', whatsappRoutes);
 app.use('/api/v1/documents', documentRoutes);
 app.use('/api/v1/meetings', meetingRoutes);
+app.use('/api/v1/ocr', ocrRoutes);
 app.use('/api/v1', erpRoutes);
 app.use('/api/downloads', downloadRoutes);
 
@@ -252,7 +254,7 @@ async function startServer() {
   process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 }
 
-if (!process.env.VERCEL && !process.env.VERCEL_ENV && !process.env.AWS_LAMBDA_FUNCTION_NAME && !process.env.IS_SERVERLESS) {
+if (!process.env.VERCEL && !process.env.VERCEL_ENV && !process.env.AWS_LAMBDA_FUNCTION_NAME && !process.env.IS_SERVERLESS && !process.env.IS_TEST) {
   startServer().catch(err => {
     console.error('[Server Fatal Error]:', err);
     process.exit(1);
