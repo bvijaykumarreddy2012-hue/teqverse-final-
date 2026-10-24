@@ -32,6 +32,7 @@ import {
 import { Student, SchoolStoreData, StudentDocument, DocumentCategory, CommuteType } from '../types';
 import { processDocumentOcr, OcrExtractionResult } from '../services/ocrIntelligenceService';
 import { apiClient } from '../services/apiClient';
+import { DocumentViewerModal } from './DocumentViewerModal';
 
 interface AdmissionApplicationFormProps {
   store: SchoolStoreData;
@@ -139,6 +140,7 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
   const [isUploadingDoc, setIsUploadingDoc] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState<number>(0);
+  const [viewingDocTarget, setViewingDocTarget] = useState<UploadedDocItem | null>(null);
   const docFileInputRef = useRef<HTMLInputElement>(null);
 
   // OCR state
@@ -1278,15 +1280,35 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
                               {doc.verified ? 'Verified ✓' : 'Pending Verification'}
                             </button>
 
+                            <button
+                              type="button"
+                              onClick={() => setViewingDocTarget(doc)}
+                              className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-sky-50 dark:hover:bg-slate-800 text-sky-600 dark:text-sky-400 font-bold text-[11px] flex items-center gap-1 cursor-pointer transition-colors"
+                              title="View Document"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>View</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setViewingDocTarget(doc)}
+                              className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-[11px] flex items-center gap-1 cursor-pointer transition-colors"
+                              title="Print Document"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                              <span>Print</span>
+                            </button>
+
                             {doc.fileUrl && (
                               <a
                                 href={doc.fileUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-sky-50 dark:hover:bg-slate-800 text-sky-600 dark:text-sky-400 transition-colors cursor-pointer"
-                                title="Download / View Stored Document"
+                                download={doc.name}
+                                className="px-2 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-[11px] flex items-center gap-1 cursor-pointer transition-colors"
+                                title="Download Document"
                               >
                                 <ExternalLink className="w-3.5 h-3.5" />
+                                <span>Download</span>
                               </a>
                             )}
 
@@ -1832,6 +1854,22 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
             </div>
           </div>
         </div>
+      )}
+
+      {/* Document Viewer, Download & Print Modal */}
+      {viewingDocTarget && (
+        <DocumentViewerModal
+          documentId={viewingDocTarget.serverDocId || viewingDocTarget.id}
+          title={viewingDocTarget.name}
+          fileName={viewingDocTarget.name}
+          mimeType={viewingDocTarget.mimeType || 'application/octet-stream'}
+          category={viewingDocTarget.category}
+          sha256={viewingDocTarget.sha256}
+          uploadDate={viewingDocTarget.uploadDate}
+          initialDownloadUrl={viewingDocTarget.fileUrl}
+          isOpen={!!viewingDocTarget}
+          onClose={() => setViewingDocTarget(null)}
+        />
       )}
 
       {/* Submission Success Banner Modal */}

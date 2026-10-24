@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { db } from '../db/connection';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth';
 import { broadcastSyncEvent } from './syncRoutes';
@@ -9,7 +10,6 @@ import { broadcastSyncEvent } from './syncRoutes';
 const router = Router();
 
 const MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024; // 15 MB
-const VAULT_ROOT = path.join(process.cwd(), 'data', 'document-vault');
 const SIGNING_SECRET = process.env.DOCUMENT_SIGNING_SECRET || process.env.JWT_SECRET || 'teqverse-doc-vault-secret-2026';
 
 export interface AllowedFileTypeSpec {
@@ -68,9 +68,8 @@ const ALLOWED_SPECS: AllowedFileTypeSpec[] = [
     extensions: ['.csv', '.txt'],
     validateMagicBytes: (buf: Buffer) => {
       if (buf.length === 0) return false;
-      // Reject Windows PE (MZ) or ELF (\x7fELF) or PDF/binary masquerading as text
-      if (buf.length >= 2 && buf[0] === 0x4d && buf[1] === 0x5a) return false;
-      if (buf.length >= 4 && buf[0] === 0x7f && buf[1] === 0x45 && buf[2] === 0x4c && buf[3] === 0x46) return false;
+      if (buf.length >= 2 && buf[0] === 0x4d && buf[1] === 0x5a) return false; // Windows PE
+      if (buf.length >= 4 && buf[0] === 0x7f && buf[1] === 0x45 && buf[2] === 0x4c && buf[3] === 0x46) return false; // ELF
       const sample = buf.subarray(0, Math.min(buf.length, 512)).toString('utf8').toLowerCase();
       if (sample.includes('<script') || sample.includes('<?php')) return false;
       return true;
@@ -85,6 +84,51 @@ function isR2Configured(): boolean {
       process.env.R2_SECRET_ACCESS_KEY &&
       process.env.R2_BUCKET_NAME
   );
+}
+
+function getR2Client(): S3Client | null {
+  if (!isR2Configured()) return null;
+  return new S3Client({
+    region: 'auto',
+    endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+    credentials: {
+      accessKeyId: process.env.R2_ACCESS_KEY_ID!,
+      secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!
+    }
+  });
+}
+
+function isLocalDirectoryWritable(dirPath: string): boolean {
+  try {
+    if (!fs.existsSync(dirPath)) {
+      fs.mkdirSync(dirPath, { recursive: true });
+    }
+    fs.accessSync(dirPath, fs.constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function getLocalVaultRoot(): string | null {
+  if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    // In Vercel serverless environment, /tmp is writable
+    const tmpVault = path.join('/tmp', 'teqverse-doc-vault');
+    if (isLocalDirectoryWritable(tmpVault)) return tmpVault;
+    return null;
+  }
+
+  const defaultVault = process.env.LOCAL_VAULT_PATH || path.join(process.cwd(), 'data', 'document-vault');
+  if (isLocalDirectoryWritable(defaultVault)) {
+    return defaultVault;
+  }
+
+  const tmpVault = path.join('/tmp', 'teqverse-doc-vault');
+  if (isLocalDirectoryWritable(tmpVault)) {
+    return tmpVault;
+  }
+
+  return null;
 }
 
 function sanitizeFileName(rawName: string): string {
@@ -113,7 +157,7 @@ async function getAllowedStudentIdsForCaller(user: {
   institutionId: string;
 }): Promise<string[] | null> {
   if (user.role !== 'Parent' && user.role !== 'Student') {
-    return null; // Full staff/admin access according to role
+    return null;
   }
 
   const allowed = new Set<string>();
@@ -145,7 +189,7 @@ async function getAllowedStudentIdsForCaller(user: {
         }
       }
     } catch {
-      // Fallback to local
+      // Fallback
     }
   }
 
@@ -202,7 +246,7 @@ async function checkDocumentAccess(
     return { allowed: true, status: 200, code: 'OK', error: '' };
   }
 
-  // For Student / Parent roles
+  // Student / Parent roles
   if (doc.access_scope === 'PUBLIC' || doc.access_scope === 'INSTITUTION' || doc.category === 'CIRCULAR' || doc.category === 'HOMEWORK') {
     return { allowed: true, status: 200, code: 'OK', error: '' };
   }
@@ -297,16 +341,6 @@ function validateFileBuffer(
   return { valid: true, status: 200, code: 'OK', error: '' };
 }
 
-function getVaultFilePath(institutionId: string, objectKey: string): string {
-  const safeInst = institutionId.replace(/[^A-Za-z0-9_-]/g, '_');
-  const safeKey = objectKey.replace(/[^A-Za-z0-9._-]/g, '_');
-  const instDir = path.join(VAULT_ROOT, safeInst);
-  if (!fs.existsSync(instDir)) {
-    fs.mkdirSync(instDir, { recursive: true });
-  }
-  return path.join(instDir, safeKey);
-}
-
 async function fetchDocumentById(docId: string): Promise<any | null> {
   if (db.engine === 'PostgreSQL') {
     try {
@@ -325,11 +359,21 @@ async function fetchDocumentById(docId: string): Promise<any | null> {
 // ============================================================================
 router.get('/storage-status', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const r2Ready = isR2Configured();
+  const pgReady = db.engine === 'PostgreSQL';
+  const localRoot = getLocalVaultRoot();
+
+  let activeProvider = 'NONE';
+  if (r2Ready) activeProvider = 'CLOUDFLARE_R2';
+  else if (pgReady) activeProvider = 'POSTGRES_BYTEA';
+  else if (localRoot) activeProvider = 'LOCAL_VAULT';
+
   res.json({
-    activeProvider: r2Ready ? 'CLOUDFLARE_R2' : 'LOCAL_SERVER_VAULT',
+    activeProvider,
     cloudflareR2Configured: r2Ready,
     r2BucketName: process.env.R2_BUCKET_NAME || null,
-    localVaultDirectory: 'data/document-vault',
+    postgresPersistenceConfigured: pgReady,
+    localVaultWritable: Boolean(localRoot),
+    localVaultDirectory: localRoot || 'NONE (Read-Only Runtime)',
     maxFileSizeBytes: MAX_FILE_SIZE_BYTES,
     allowedExtensions: ['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.docx', '.xlsx', '.csv', '.txt'],
     signedUrlSupported: true
@@ -386,13 +430,13 @@ router.get('/', authenticateToken, async (req: AuthenticatedRequest, res: Respon
 });
 
 // ============================================================================
-// 3. UPLOAD NEW DOCUMENT
+// 3. UPLOAD NEW DOCUMENT (MULTI-TIER PERSISTENT STORAGE: R2 -> POSTGRES -> LOCAL)
 // ============================================================================
 router.post(['/upload', '/'], authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const {
     title,
-    category = 'GENERAL',
+    category = 'General',
     entityType = 'institution',
     entityId = null,
     fileName,
@@ -442,19 +486,67 @@ router.post(['/upload', '/'], authenticateToken, async (req: AuthenticatedReques
   const cleanFileName = sanitizeFileName(fileName);
   const sha256Checksum = crypto.createHash('sha256').update(fileBuffer).digest('hex');
   const objectKey = `${docId}_${cleanFileName}`;
-  const storageProvider = isR2Configured() ? 'CLOUDFLARE_R2' : 'LOCAL_VAULT';
+  const base64Content = fileBuffer.toString('base64');
   const nowIso = new Date().toISOString();
 
-  // Persist binary bytes to local vault (also acts as verified cache even when R2 is configured)
-  try {
-    const vaultPath = getVaultFilePath(user.institutionId, objectKey);
-    fs.writeFileSync(vaultPath, fileBuffer);
-  } catch (fsErr: any) {
-    res.status(500).json({
-      error: `Failed to write document bytes to storage vault: ${fsErr.message}`,
-      code: 'STORAGE_WRITE_ERROR'
-    });
-    return;
+  let storageProvider = 'NONE';
+  let uploadedToR2 = false;
+
+  // Tier 1: Cloudflare R2 Persistent Object Storage
+  if (isR2Configured()) {
+    try {
+      const r2 = getR2Client()!;
+      await r2.send(
+        new PutObjectCommand({
+          Bucket: process.env.R2_BUCKET_NAME!,
+          Key: objectKey,
+          Body: fileBuffer,
+          ContentType: mimeType.toLowerCase().trim(),
+          Metadata: {
+            institutionId: user.institutionId,
+            docId,
+            sha256Checksum
+          }
+        })
+      );
+      storageProvider = 'CLOUDFLARE_R2';
+      uploadedToR2 = true;
+    } catch (r2Err: any) {
+      console.warn('[DocumentRoutes] Cloudflare R2 upload error, attempting database fallback:', r2Err.message);
+    }
+  }
+
+  // Tier 2: PostgreSQL Database Binary Storage (if R2 not configured or R2 upload failed)
+  if (!uploadedToR2 && db.engine === 'PostgreSQL') {
+    storageProvider = 'POSTGRES_BYTEA';
+  }
+
+  // Tier 3: Local Writable Vault (Development Mode)
+  if (!uploadedToR2 && db.engine !== 'PostgreSQL') {
+    const localVault = getLocalVaultRoot();
+    if (localVault) {
+      try {
+        const instDir = path.join(localVault, user.institutionId.replace(/[^A-Za-z0-9_-]/g, '_'));
+        if (!fs.existsSync(instDir)) {
+          fs.mkdirSync(instDir, { recursive: true });
+        }
+        const filePath = path.join(instDir, objectKey);
+        fs.writeFileSync(filePath, fileBuffer);
+        storageProvider = 'LOCAL_VAULT';
+      } catch (fsErr: any) {
+        res.status(500).json({
+          error: `Failed to write document bytes to storage vault: ${fsErr.message}`,
+          code: 'STORAGE_WRITE_ERROR'
+        });
+        return;
+      }
+    } else {
+      res.status(503).json({
+        error: 'Persistent document storage is not configured for production environment. Please configure Cloudflare R2 credentials (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME) or PostgreSQL database URL.',
+        code: 'STORAGE_CONFIG_ERROR'
+      });
+      return;
+    }
   }
 
   const docRecord = {
@@ -482,6 +574,7 @@ router.post(['/upload', '/'], authenticateToken, async (req: AuthenticatedReques
     extension: path.extname(cleanFileName || '').toLowerCase(),
     visibility: accessScope,
     is_archived: false,
+    file_data_base64: base64Content,
     created_at: nowIso,
     updated_at: nowIso
   };
@@ -495,14 +588,14 @@ router.post(['/upload', '/'], authenticateToken, async (req: AuthenticatedReques
           object_key, uploaded_by, uploaded_by_name, uploaded_by_role,
           access_scope, is_deleted, version,
           owner_type, owner_id, original_filename, extension, visibility, is_archived,
-          created_at, updated_at
+          file_data_bytea, file_data_base64, created_at, updated_at
         ) VALUES (
           $1, $2, $3, $4, $5, $6,
           $7, $8, $9, $10, $11,
           $12, $13, $14, $15,
           $16, FALSE, 1,
           $17, $18, $19, $20, $21, FALSE,
-          NOW(), NOW()
+          $22, $23, NOW(), NOW()
         )`,
         [
           docRecord.id,
@@ -525,10 +618,29 @@ router.post(['/upload', '/'], authenticateToken, async (req: AuthenticatedReques
           docRecord.owner_id,
           docRecord.original_filename,
           docRecord.extension,
-          docRecord.visibility
+          docRecord.visibility,
+          fileBuffer,
+          base64Content
         ]
       );
     } catch (dbErr: any) {
+      // Compensating Transaction Cleanup: Remove uploaded R2 object if DB insert failed
+      if (uploadedToR2) {
+        try {
+          const r2 = getR2Client();
+          if (r2) {
+            await r2.send(
+              new DeleteObjectCommand({
+                Bucket: process.env.R2_BUCKET_NAME!,
+                Key: objectKey
+              })
+            );
+          }
+        } catch {
+          // Cleanup error ignored
+        }
+      }
+
       res.status(500).json({
         error: `Database metadata persistence failed: ${dbErr.message}`,
         code: 'DB_ERROR'
@@ -558,6 +670,7 @@ router.post(['/upload', '/'], authenticateToken, async (req: AuthenticatedReques
     success: true,
     document: {
       ...docRecord,
+      file_data_base64: undefined, // Do not bloat response payload with raw base64
       downloadUrl: `/api/v1/documents/${docRecord.id}/download?expires=${expiresAtMs}&sig=${sig}`
     }
   });
@@ -593,7 +706,7 @@ router.get('/:id/signed-url', authenticateToken, async (req: AuthenticatedReques
 // ============================================================================
 // 5. DOWNLOAD / PREVIEW DOCUMENT BYTES (SUPPORTS SIGNED URL OR BEARER TOKEN)
 // ============================================================================
-router.get('/:id/download', async (req: Request, res: Response): Promise<void> => {
+router.get(['/:id/download', '/:id/view'], async (req: Request, res: Response): Promise<void> => {
   const docId = req.params.id;
   const { expires, sig, inline } = req.query;
 
@@ -637,24 +750,88 @@ router.get('/:id/download', async (req: Request, res: Response): Promise<void> =
     }
   }
 
-  const vaultPath = getVaultFilePath(doc.institution_id, doc.object_key);
-  if (!fs.existsSync(vaultPath)) {
+  let fileBytes: Buffer | null = null;
+
+  // Retrieve bytes from Tier 1 (Cloudflare R2)
+  if (doc.storage_provider === 'CLOUDFLARE_R2' && isR2Configured()) {
+    try {
+      const r2 = getR2Client()!;
+      const r2Res = await r2.send(
+        new GetObjectCommand({
+          Bucket: process.env.R2_BUCKET_NAME!,
+          Key: doc.object_key
+        })
+      );
+      if (r2Res.Body) {
+        const chunks: Uint8Array[] = [];
+        for await (const chunk of r2Res.Body as any) {
+          chunks.push(chunk);
+        }
+        fileBytes = Buffer.concat(chunks);
+      }
+    } catch (r2FetchErr: any) {
+      console.warn('[DocumentRoutes] R2 fetch error, falling back to database bytea:', r2FetchErr.message);
+    }
+  }
+
+  // Retrieve bytes from Tier 2 (PostgreSQL Database)
+  if (!fileBytes && db.engine === 'PostgreSQL') {
+    try {
+      const rows = await db.query(
+        'SELECT file_data_bytea, file_data_base64 FROM documents WHERE id = $1 LIMIT 1',
+        [doc.id]
+      );
+      if (rows.length > 0) {
+        if (rows[0].file_data_bytea) {
+          fileBytes = Buffer.isBuffer(rows[0].file_data_bytea)
+            ? rows[0].file_data_bytea
+            : Buffer.from(rows[0].file_data_bytea);
+        } else if (rows[0].file_data_base64) {
+          fileBytes = Buffer.from(rows[0].file_data_base64, 'base64');
+        }
+      }
+    } catch (dbFetchErr: any) {
+      console.warn('[DocumentRoutes] PostgreSQL binary fetch error:', dbFetchErr.message);
+    }
+  }
+
+  // Retrieve bytes from Tier 3 (Local Vault)
+  if (!fileBytes) {
+    const localVault = getLocalVaultRoot();
+    if (localVault) {
+      const vaultPath = path.join(
+        localVault,
+        doc.institution_id.replace(/[^A-Za-z0-9_-]/g, '_'),
+        doc.object_key
+      );
+      if (fs.existsSync(vaultPath)) {
+        fileBytes = fs.readFileSync(vaultPath);
+      }
+    }
+  }
+
+  // Retrieve bytes from local state base64 fallback
+  if (!fileBytes && doc.file_data_base64) {
+    fileBytes = Buffer.from(doc.file_data_base64, 'base64');
+  }
+
+  if (!fileBytes || fileBytes.length === 0) {
     res.status(404).json({
-      error: 'Binary object not found in storage vault.',
+      error: 'Binary document content not found in persistent object storage or database vault.',
       code: 'STORAGE_OBJECT_MISSING'
     });
     return;
   }
 
-  const fileBytes = fs.readFileSync(vaultPath);
   const actualSha256 = crypto.createHash('sha256').update(fileBytes).digest('hex');
+  const isInlineView = inline === 'true' || req.path.endsWith('/view');
 
   res.setHeader('Content-Type', doc.mime_type || 'application/octet-stream');
   res.setHeader('Content-Length', String(fileBytes.length));
   res.setHeader('X-Document-SHA256', actualSha256);
   res.setHeader(
     'Content-Disposition',
-    `${inline === 'true' ? 'inline' : 'attachment'}; filename="${doc.file_name}"`
+    `${isInlineView ? 'inline' : 'attachment'}; filename="${doc.file_name}"`
   );
   res.status(200).send(fileBytes);
 });
@@ -673,16 +850,18 @@ router.put('/:id', authenticateToken, async (req: AuthenticatedRequest, res: Res
     return;
   }
 
-  const { title, fileName, mimeType } = req.body || {};
+  const { title, fileName, mimeType, category } = req.body || {};
   const newFileName = fileName ? sanitizeFileName(fileName) : doc.file_name;
   const newMimeType = (mimeType || doc.mime_type).toLowerCase().trim();
   const newTitle = (title || doc.title).trim();
+  const newCategory = category || doc.category || 'General';
 
   let newSize = doc.size_bytes;
   let newSha256 = doc.sha256_checksum;
   let newObjectKey = doc.object_key;
+  let base64Content = doc.file_data_base64;
+  let newBuffer = parseUploadBuffer(req.body);
 
-  const newBuffer = parseUploadBuffer(req.body);
   if (newBuffer) {
     const validation = validateFileBuffer(newFileName, newMimeType, newBuffer);
     if (!validation.valid) {
@@ -692,31 +871,59 @@ router.put('/:id', authenticateToken, async (req: AuthenticatedRequest, res: Res
     newSize = newBuffer.length;
     newSha256 = crypto.createHash('sha256').update(newBuffer).digest('hex');
     newObjectKey = `${docId}_v${(doc.version || 1) + 1}_${newFileName}`;
-    const vaultPath = getVaultFilePath(user.institutionId, newObjectKey);
-    fs.writeFileSync(vaultPath, newBuffer);
+    base64Content = newBuffer.toString('base64');
+
+    if (isR2Configured()) {
+      try {
+        const r2 = getR2Client()!;
+        await r2.send(
+          new PutObjectCommand({
+            Bucket: process.env.R2_BUCKET_NAME!,
+            Key: newObjectKey,
+            Body: newBuffer,
+            ContentType: newMimeType
+          })
+        );
+      } catch (e: any) {
+        console.warn('[DocumentRoutes] R2 replace upload error:', e.message);
+      }
+    }
   }
 
   const nextVersion = (doc.version || 1) + 1;
   const nowIso = new Date().toISOString();
 
   if (db.engine === 'PostgreSQL') {
-    await db.query(
-      `UPDATE documents
-       SET title = $1, file_name = $2, mime_type = $3, size_bytes = $4,
-           sha256_checksum = $5, object_key = $6, version = $7, updated_at = NOW()
-       WHERE id = $8 AND institution_id = $9`,
-      [
-        newTitle,
-        newFileName,
-        newMimeType,
-        newSize,
-        newSha256,
-        newObjectKey,
-        nextVersion,
-        docId,
-        user.institutionId
-      ]
-    );
+    if (newBuffer) {
+      await db.query(
+        `UPDATE documents
+         SET title = $1, category = $2, file_name = $3, mime_type = $4, size_bytes = $5,
+             sha256_checksum = $6, object_key = $7, version = $8,
+             file_data_bytea = $9, file_data_base64 = $10, updated_at = NOW()
+         WHERE id = $11 AND institution_id = $12`,
+        [
+          newTitle,
+          newCategory,
+          newFileName,
+          newMimeType,
+          newSize,
+          newSha256,
+          newObjectKey,
+          nextVersion,
+          newBuffer,
+          base64Content,
+          docId,
+          user.institutionId
+        ]
+      );
+    } else {
+      await db.query(
+        `UPDATE documents
+         SET title = $1, category = $2, file_name = $3, mime_type = $4, updated_at = NOW()
+         WHERE id = $5 AND institution_id = $6`,
+        [newTitle, newCategory, newFileName, newMimeType, docId, user.institutionId]
+      );
+    }
   }
 
   const state = db.getLocalState();
@@ -726,12 +933,14 @@ router.put('/:id', authenticateToken, async (req: AuthenticatedRequest, res: Res
   const updatedDoc = {
     ...doc,
     title: newTitle,
+    category: newCategory,
     file_name: newFileName,
     mime_type: newMimeType,
     size_bytes: newSize,
     sha256_checksum: newSha256,
     object_key: newObjectKey,
     version: nextVersion,
+    file_data_base64: base64Content,
     updated_at: nowIso
   };
   if (idx !== -1) {
@@ -739,7 +948,13 @@ router.put('/:id', authenticateToken, async (req: AuthenticatedRequest, res: Res
     db.saveLocalState();
   }
 
-  res.json({ success: true, document: updatedDoc });
+  res.json({
+    success: true,
+    document: {
+      ...updatedDoc,
+      file_data_base64: undefined
+    }
+  });
 });
 
 // ============================================================================
@@ -773,14 +988,36 @@ router.delete('/:id', authenticateToken, async (req: AuthenticatedRequest, res: 
     db.saveLocalState();
   }
 
-  // Remove binary file from local vault
-  try {
-    const vaultPath = getVaultFilePath(doc.institution_id, doc.object_key);
-    if (fs.existsSync(vaultPath)) {
-      fs.unlinkSync(vaultPath);
+  // Delete underlying R2 object if configured
+  if (doc.storage_provider === 'CLOUDFLARE_R2' && isR2Configured()) {
+    try {
+      const r2 = getR2Client()!;
+      await r2.send(
+        new DeleteObjectCommand({
+          Bucket: process.env.R2_BUCKET_NAME!,
+          Key: doc.object_key
+        })
+      );
+    } catch {
+      // Ignore delete errors
     }
-  } catch {
-    // Ignore unlink errors
+  }
+
+  // Remove binary file from local vault if present
+  const localVault = getLocalVaultRoot();
+  if (localVault) {
+    try {
+      const vaultPath = path.join(
+        localVault,
+        doc.institution_id.replace(/[^A-Za-z0-9_-]/g, '_'),
+        doc.object_key
+      );
+      if (fs.existsSync(vaultPath)) {
+        fs.unlinkSync(vaultPath);
+      }
+    } catch {
+      // Ignore unlink errors
+    }
   }
 
   res.json({ success: true, id: docId, status: 'DELETED' });

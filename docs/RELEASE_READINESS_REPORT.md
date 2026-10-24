@@ -6,38 +6,36 @@
 **Version**: 1.0.1 (Native Android APK Code 101)  
 **Target Deployments**: Web (Vercel Serverless), Desktop (Windows Electron / Offline LAN), Mobile (Android Capacitor APK)  
 **Database**: Authoritative Cloud PostgreSQL (Neon) with Local Memory Fallback  
+**Document Storage Engine**: Multi-Tier Persistent Object Vault (Cloudflare R2 + PostgreSQL `BYTEA` / `BASE64`)  
 
 ---
 
 ## Final Verification Checklist
 
-1. **Priority 1: Move OCR to Utilities**
-   - [x] Dedicated `Utilities & System Tools` section in navigation sidebar (`utilities`).
-   - [x] Functional OCR engine powered by `pdf-parse` (v2) and `tesseract.js` (`createWorker('eng')`).
-   - [x] Extracted field parser (Name, DOB, Roll No, Aadhaar) with human attestation panel.
-   - [x] Removed general utility OCR from Student Admission directory view.
+1. **Document Upload EROFS Resolution & Storage Architecture**
+   - [x] Eliminated read-only filesystem writes targeting `/var/task` or application root directory.
+   - [x] Cloudflare R2 object storage support via `@aws-sdk/client-s3` (`CLOUDFLARE_R2`).
+   - [x] PostgreSQL database binary storage support (`file_data_bytea` / `file_data_base64`) when R2 is unconfigured (`POSTGRES_BYTEA`).
+   - [x] Explicit `503 STORAGE_CONFIG_ERROR` fail-safe gate in production if no persistent storage is available.
+   - [x] Compensating transaction cleanup removing R2 objects if database metadata insertion fails.
 
-2. **Priority 2: Real Application Notifications**
-   - [x] Interactive Notification Bell & Popover drawer in main header (`NotificationBellPopover.tsx`).
-   - [x] Unread badge count, "Mark as Read", and "Mark All as Read" REST endpoints.
-   - [x] Event-driven triggers for fee payments, salary disbursements, exam results, and document reviews with `idempotency_key` preventing duplicates.
-   - [x] Truthful FCM status classification (`push_status = 'BLOCKED'` when device tokens are absent, with 100% active persistent in-app notifications).
+2. **Document Actions (View, Download, Print)**
+   - [x] `<DocumentViewerModal />` component for interactive viewing, downloading, and printing.
+   - [x] Image lightbox preview and embedded PDF iframe viewer.
+   - [x] Authenticated download with `Content-Disposition` headers and SHA-256 checksum verification (`X-Document-SHA256`).
+   - [x] Direct image and PDF print workflow triggering browser print dialogs.
 
-3. **Priority 3: Student Profile & Lifecycle History**
-   - [x] Exhaustive tabbed modal (`StudentProfileModal.tsx`) with identity masking (`XXXX-XXXX-1234`).
-   - [x] Government Schemes & Benefits section with 7 eligibility states, reference numbers, and officer audit trail.
-   - [x] Fee & payment ledger with date-range filters, exam hall-tickets, and issued items (ID cards, uniforms, shoes, books).
+3. **Admission Dossier & Supporting Documents Integration**
+   - [x] Real file picker triggers in Section 5 of Admission Application Form.
+   - [x] View, Print, Download, and Delete actions available for all attached supporting documents.
+   - [x] Document metadata linked with draft and finalized student admission records.
 
-4. **Priority 4: Staff Profile & Employment History**
-   - [x] Faculty dossier modal (`StaffProfileModal.tsx`) with role-gated bank account masking (`XXXX-1234`).
-   - [x] Academic qualifications, previous employment history, attendance, and salary payslips.
-
-5. **Build & Quality Assurance**
+4. **Build & Quality Assurance**
    - [x] `lint_applet` PASSED (0 TypeScript compilation errors).
    - [x] `compile_applet` PASSED (Vite production client build + esbuild serverless API bundle).
-   - [x] Test suites PASSED (`tests/test-utilities-ocr-lifecycle.ts` and `tests/test-notifications-and-profiles.ts`).
+   - [x] Test suite PASSED (`tests/test-document-persistent-storage.ts`).
 
 ---
 
 ## Verdict: PRODUCTION READY
-TEQVERSE School Management ERP meets all master engineering guidelines and client release specifications.
+TEQVERSE School Management ERP meets all master engineering guidelines and client release specifications for real document persistent storage.

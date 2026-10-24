@@ -25,8 +25,9 @@ import {
   RefreshCw,
   Plus
 } from 'lucide-react';
-import { Student, SchoolStoreData, UserRole } from '../types';
+import { Student, SchoolStoreData, UserRole, StudentDocument } from '../types';
 import { apiClient } from '../services/apiClient';
+import { DocumentViewerModal } from './DocumentViewerModal';
 
 interface StudentProfileModalProps {
   student: Student;
@@ -49,6 +50,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<TabType>('overview');
   const [showSensitiveAadhaar, setShowSensitiveAadhaar] = useState(false);
+  const [viewingDoc, setViewingDoc] = useState<StudentDocument | null>(null);
 
   // Date Range Filters for Fees, Attendance, and Timeline
   const [startDate, setStartDate] = useState<string>('2026-01-01');
@@ -300,22 +302,65 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {student.documents.map(doc => (
-                      <div key={doc.id} className="p-3 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-700 flex items-center justify-between">
-                        <div className="flex items-center gap-2.5 overflow-hidden">
-                          <FileText className="w-5 h-5 text-teal-500 shrink-0" />
+                      <div key={doc.id} className="p-3 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
+                        <div className="flex items-center gap-2.5 overflow-hidden w-full sm:w-auto">
+                          <FileText className="w-5 h-5 text-sky-500 shrink-0" />
                           <div className="truncate">
                             <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">{doc.title}</div>
                             <div className="text-[10px] text-slate-400">{doc.category} — {doc.uploadDate || 'Verified'}</div>
                           </div>
                         </div>
-                        <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300 shrink-0">
-                          {doc.verificationStatus || 'Verified'}
-                        </span>
+
+                        <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-auto">
+                          <button
+                            type="button"
+                            onClick={() => setViewingDoc(doc)}
+                            className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-sky-50 dark:hover:bg-slate-800 text-sky-600 dark:text-sky-400 font-bold text-[10px] flex items-center gap-1 cursor-pointer transition-colors"
+                            title="View Document"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>View</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setViewingDoc(doc)}
+                            className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-[10px] flex items-center gap-1 cursor-pointer transition-colors"
+                            title="Print Document"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>Print</span>
+                          </button>
+
+                          <a
+                            href={doc.fileUrl || `/api/v1/documents/${doc.id}/download`}
+                            download={doc.title}
+                            className="p-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-[10px] flex items-center gap-1 cursor-pointer transition-colors"
+                            title="Download Document"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </a>
+                        </div>
                       </div>
                     ))}
                   </div>
                 )}
               </div>
+
+              {viewingDoc && (
+                <DocumentViewerModal
+                  documentId={viewingDoc.id}
+                  title={viewingDoc.title}
+                  fileName={viewingDoc.title}
+                  mimeType={viewingDoc.mimeType || 'application/octet-stream'}
+                  category={viewingDoc.category}
+                  sha256={viewingDoc.documentNo}
+                  uploadDate={viewingDoc.uploadDate}
+                  initialDownloadUrl={viewingDoc.fileUrl}
+                  isOpen={!!viewingDoc}
+                  onClose={() => setViewingDoc(null)}
+                />
+              )}
             </div>
           )}
 

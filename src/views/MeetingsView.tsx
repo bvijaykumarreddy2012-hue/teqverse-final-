@@ -27,11 +27,13 @@ import {
   Download,
   FolderLock,
   Radio,
-  Ban
+  Ban,
+  Eye
 } from 'lucide-react';
 import { Meeting, SchoolStoreData } from '../types';
 import { useTheme } from '../context/ThemeContext';
 import { apiClient } from '../services/apiClient';
+import { DocumentViewerModal } from '../components/DocumentViewerModal';
 
 interface MeetingsViewProps {
   store: SchoolStoreData;
@@ -85,6 +87,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
   const [isUploadingDoc, setIsUploadingDoc] = useState(false);
   const [docNotice, setDocNotice] = useState<string | null>(null);
   const [docError, setDocError] = useState<string | null>(null);
+  const [previewingDoc, setPreviewingDoc] = useState<any | null>(null);
 
   const loadCloudMeetingsAndDocs = async () => {
     try {
@@ -828,22 +831,43 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
                         <td className="p-3 font-mono text-[10px] text-slate-400" title={doc.sha256_checksum}>
                           {String(doc.sha256_checksum || '').slice(0, 16)}...
                         </td>
-                        <td className="p-3 flex items-center gap-2">
+                        <td className="p-3 flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewingDoc(doc)}
+                            className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-sky-500/15 text-sky-500 font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                            title="View Document"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>View</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setPreviewingDoc(doc)}
+                            className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-700/30 text-slate-300 font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                            title="Print Document"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>Print</span>
+                          </button>
+
                           {doc.downloadUrl && (
                             <a
                               href={doc.downloadUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="px-2.5 py-1 rounded-lg bg-sky-500/15 text-sky-500 hover:bg-sky-500/25 font-bold inline-flex items-center gap-1"
+                              download={doc.file_name || doc.title}
+                              className="px-2 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                              title="Download Document"
                             >
                               <Download className="w-3.5 h-3.5" />
-                              Download
+                              <span>Download</span>
                             </a>
                           )}
+
                           <button
                             type="button"
                             onClick={() => handleDeleteVaultDocument(doc.id)}
-                            className="p-1 text-rose-500 hover:bg-rose-500/10 rounded cursor-pointer"
+                            className="p-1.5 text-rose-400 hover:bg-rose-500/20 rounded-lg cursor-pointer transition-colors"
                             title="Delete Document"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -856,6 +880,23 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
               </table>
             </div>
           </div>
+
+          {previewingDoc && (
+            <DocumentViewerModal
+              documentId={previewingDoc.id}
+              title={previewingDoc.title}
+              fileName={previewingDoc.file_name || previewingDoc.title}
+              mimeType={previewingDoc.mime_type || 'application/octet-stream'}
+              category={previewingDoc.category}
+              sha256={previewingDoc.sha256_checksum}
+              sizeBytes={previewingDoc.size_bytes}
+              uploadDate={previewingDoc.created_at ? String(previewingDoc.created_at).split('T')[0] : undefined}
+              uploadedByName={previewingDoc.uploaded_by_name}
+              initialDownloadUrl={previewingDoc.downloadUrl}
+              isOpen={!!previewingDoc}
+              onClose={() => setPreviewingDoc(null)}
+            />
+          )}
         </div>
       )}
 
