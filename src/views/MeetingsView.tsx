@@ -427,6 +427,9 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
     const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const title = `Instant Live Video & Screen Share Session (${nowTime})`;
 
+    // Request permissions upon entry
+    await handleGrantDevicePermissions();
+
     try {
       const apiRes = await apiClient.post('/api/v1/meetings', {
         id: instantId,
@@ -462,6 +465,10 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
     setLiveErrorBanner(null);
     setLiveStatusBanner(null);
     setActiveTab('live-classroom');
+
+    // Request permissions upon entry
+    await handleGrantDevicePermissions();
+
     try {
       const res = await apiClient.post(`/api/v1/meetings/${meetingId}/join`, {});
       if (res?.data?.joinToken) {

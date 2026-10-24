@@ -651,19 +651,7 @@ export const Header: React.FC<HeaderProps> = ({
                     <span>School Branding & Custom Logo</span>
                   </button>
 
-                  <button
-                    onClick={() =>
-                      handleQuickAction(() => {
-                        if (onNavigate) onNavigate('backup-data');
-                      })
-                    }
-                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-semibold cursor-pointer transition-colors ${
-                      isDark ? 'hover:bg-slate-900 text-slate-200' : 'hover:bg-slate-100 text-slate-800'
-                    }`}
-                  >
-                    <Database className="w-4 h-4 text-emerald-500 shrink-0" />
-                    <span>Export Offline Backup</span>
-                  </button>
+                  {/* No redundant sync option here, use the main indicator */}
 
                   <button
                     onClick={() =>
