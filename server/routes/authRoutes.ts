@@ -35,8 +35,9 @@ export async function ensureDefaultInstitutionAndAdmin(force = false): Promise<v
     const instId = 'inst-teqverse-main';
     const { salt, hash } = hashPassword('Admin@1234');
 
-    if (state.institutions.length === 0) {
-      state.institutions.push({
+    let rootInst = (state.institutions || []).find((i: any) => i.id === instId || (i.code && i.code.toLowerCase() === 'teqverse-01'));
+    if (!rootInst) {
+      rootInst = {
         id: instId,
         code: 'TEQVERSE-01',
         name: 'TEQVERSE International Academy',
@@ -52,9 +53,14 @@ export async function ensureDefaultInstitutionAndAdmin(force = false): Promise<v
         logo_url: '/logo.png',
         primary_color: '#0ea5e9',
         created_at: new Date().toISOString()
-      });
+      };
+      state.institutions = state.institutions || [];
+      state.institutions.push(rootInst);
+    }
 
-      state.users.push({
+    let rootAdmin = (state.users || []).find((u: any) => u.username === 'admin' || u.id === 'usr-root-admin');
+    if (!rootAdmin) {
+      rootAdmin = {
         id: 'usr-root-admin',
         institution_id: instId,
         username: 'admin',
@@ -69,10 +75,11 @@ export async function ensureDefaultInstitutionAndAdmin(force = false): Promise<v
         is_locked: false,
         failed_attempts: 0,
         created_at: new Date().toISOString()
-      });
-
-      db.saveLocalState();
+      };
+      state.users = state.users || [];
+      state.users.push(rootAdmin);
     }
+    db.saveLocalState();
 
     // Ensure PostgreSQL schema exists and seed default institution & root admin
     if (db.engine === 'PostgreSQL') {
@@ -116,7 +123,7 @@ if (!process.env.IS_SERVERLESS && !process.env.VERCEL) {
 router.post('/login', loginLimiter, async (req: Request, res: Response): Promise<void> => {
   const rawIdentifier = String(req.body.identifier || req.body.username || req.body.email || req.body.phone || '').trim();
   const password = req.body.password;
-  const institutionCode = String(req.body.institutionCode || req.body.institution_id || req.body.institutionId || '').trim();
+  const rawInstCode = String(req.body.institutionCode || req.body.institution_id || req.body.institutionId || '').trim();
 
   if (!rawIdentifier || !password) {
     res.status(400).json({ error: 'Username/identifier and password are required', code: 'MISSING_CREDENTIALS' });
@@ -130,18 +137,32 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
     let targetUser: any = null;
     let targetInstitution: any = null;
 
+    // Standardize root institution code aliases
+    const ROOT_ALIASES = ['TV-SCH-2026', 'TEQVERSE-01', 'INST-01', 'DEFAULT', 'MAIN', 'TEQVERSE', 'INST-TEQVERSE-MAIN'];
+    let searchInstCode = rawInstCode;
+
+    if (rawInstCode && ROOT_ALIASES.includes(rawInstCode.toUpperCase())) {
+      searchInstCode = 'TEQVERSE-01';
+    }
+
     if (db.engine === 'PostgreSQL') {
       try {
         let targetInstId: string | null = null;
-        if (institutionCode) {
+        if (searchInstCode) {
           const instRows = await db.query(
-            'SELECT id, name, code, academic_year FROM institutions WHERE LOWER(code) = LOWER($1) OR id = $1 LIMIT 1',
-            [institutionCode]
+            'SELECT id, name, code, academic_year FROM institutions WHERE LOWER(code) = LOWER($1) OR LOWER(id) = LOWER($1) LIMIT 1',
+            [searchInstCode]
           );
           if (instRows.length > 0) {
             targetInstId = instRows[0].id;
-          } else if (institutionCode.toUpperCase() === 'TV-SCH-2026') {
+          } else if (ROOT_ALIASES.includes(rawInstCode.toUpperCase())) {
             targetInstId = 'inst-teqverse-main';
+          } else {
+            res.status(400).json({
+              error: 'Invalid or unrecognized School ID / Institution Code.',
+              code: 'INVALID_INSTITUTION_CODE'
+            });
+            return;
           }
         }
 
@@ -222,14 +243,26 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
 
     if (!targetUser && (db.engine !== 'PostgreSQL' || process.env.ALLOW_LOCAL_FALLBACK === 'true')) {
       let targetInstId: string | null = null;
-      if (institutionCode) {
+      if (searchInstCode) {
         const instLocal = (state.institutions || []).find(
-          (i: any) => (i.code && i.code.toLowerCase() === institutionCode.toLowerCase()) || i.id === institutionCode
+          (i: any) =>
+            (i.code && i.code.toLowerCase() === searchInstCode.toLowerCase()) ||
+            (i.id && i.id.toLowerCase() === searchInstCode.toLowerCase())
         );
-        if (instLocal) targetInstId = instLocal.id;
+        if (instLocal) {
+          targetInstId = instLocal.id;
+        } else if (rawInstCode && !ROOT_ALIASES.includes(rawInstCode.toUpperCase())) {
+          res.status(400).json({
+            error: 'Invalid or unrecognized School ID / Institution Code.',
+            code: 'INVALID_INSTITUTION_CODE'
+          });
+          return;
+        }
       }
 
       let candidateLocal: any[] = [];
+      const isRootAdminAlias = ['admin', 'admin@teqverse.in', 'admin@teqverse.edu'].includes(rawIdentifier.toLowerCase());
+
       if (parsed.type === 'mobile') {
         candidateLocal = (state.users || []).filter((u: any) => {
           if (targetInstId && (u.institution_id || u.institutionId) !== targetInstId) return false;
@@ -237,17 +270,23 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
           const norm = normalizeMobileNumber(u.phone);
           return norm === parsed.normalized || u.phone === rawIdentifier || u.phone.replace(/\D/g, '').endsWith(parsed.normalized);
         });
-      } else if (parsed.type === 'email') {
+      } else if (parsed.type === 'email' && !isRootAdminAlias) {
         candidateLocal = (state.users || []).filter((u: any) => {
           if (targetInstId && (u.institution_id || u.institutionId) !== targetInstId) return false;
           return u.email && u.email.toLowerCase() === parsed.normalized.toLowerCase();
         });
       } else {
-        const searchVal = (parsed.normalized || rawIdentifier).toLowerCase();
+        const searchVal = (isRootAdminAlias ? 'admin' : (parsed.normalized || rawIdentifier)).toLowerCase();
         candidateLocal = (state.users || []).filter((u: any) => {
           if (targetInstId && (u.institution_id || u.institutionId) !== targetInstId) return false;
           return (u.username && u.username.toLowerCase() === searchVal) || (u.email && u.email.toLowerCase() === searchVal);
         });
+      }
+
+      if (candidateLocal.length === 0 && isRootAdminAlias) {
+        await ensureDefaultInstitutionAndAdmin(true);
+        const newState = db.getLocalState();
+        candidateLocal = (newState.users || []).filter((u: any) => u.username === 'admin' || u.email === 'admin@teqverse.in');
       }
 
       if (candidateLocal.length > 1) {

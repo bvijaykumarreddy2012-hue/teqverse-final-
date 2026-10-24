@@ -123,6 +123,11 @@ body.light {
 
 /* Print Utilities for Certificates, ID Cards, Invoices, Payslips, Vouchers, Registers */
 @media print {
+  @page {
+    margin: 8mm;
+    size: auto;
+  }
+
   html, body {
     background-color: #ffffff !important;
     background: #ffffff !important;
@@ -132,6 +137,8 @@ body.light {
     height: auto !important;
     min-height: auto !important;
     overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 
   /* Unclip all parent layout wrappers so multi-page and grids print completely */
@@ -149,14 +156,32 @@ body.light {
     background: transparent !important;
   }
 
+  /* Hide navigation, headers, footers, interactive elements, and standard action buttons */
   header,
   aside,
   nav,
+  footer,
   .no-print,
   button,
+  .btn,
   .print-hidden,
   .print\:hidden {
     display: none !important;
+  }
+
+  /* Disable background colors, shadows, and filters on standard buttons and interactive inputs if visible */
+  button,
+  .btn,
+  input[type="button"],
+  input[type="submit"],
+  input[type="reset"],
+  [role="button"] {
+    background: transparent !important;
+    background-color: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    filter: none !important;
+    border-color: transparent !important;
   }
 
   .fixed,
@@ -192,6 +217,58 @@ body.light {
     box-shadow: none !important;
     color: #000000 !important;
     background-color: #ffffff !important;
+    overflow: visible !important;
+  }
+
+  /* ========================================================
+     GRID-BASED STUDENT ID CARDS & MULTI-PAGE PRINT LAYOUTS
+     Ensures ID cards grid spans multiple pages without slicing cards
+     ======================================================== */
+  #printable-idcard-grid,
+  .idcard-grid,
+  .id-card-grid,
+  .print-idcard-grid {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+    background: transparent !important;
+    page-break-inside: auto !important;
+    break-inside: auto !important;
+  }
+
+  /* Ensure CSS Grid container inside printable ID card area preserves grid columns */
+  #printable-idcard-grid > .grid,
+  #printable-idcard-grid .grid,
+  .idcard-grid > .grid,
+  .id-card-grid > .grid {
+    display: grid !important;
+    width: 100% !important;
+    page-break-inside: auto !important;
+    break-inside: auto !important;
+  }
+
+  /* Individual ID card items and cards must avoid breaking across page splits */
+  #printable-idcard-grid > .grid > *,
+  #printable-idcard-grid .grid > *,
+  #printable-idcard-grid [class*="min-h-"],
+  #printable-idcard-single,
+  .id-card-item,
+  .idcard-card,
+  .id-card,
+  .idcard-container,
+  .id-card-wrapper,
+  .break-inside-avoid,
+  .print-break-avoid {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    break-inside: avoid-page !important;
+    page-break-after: auto !important;
+    page-break-before: auto !important;
+    margin-bottom: 0.5rem !important;
+    box-shadow: none !important;
+    overflow: hidden !important;
   }
 
   /* Keep table rows intact across printed page breaks */
@@ -254,10 +331,6 @@ body.light {
     flex: 1 !important;
     text-align: left !important;
   }
-
-  @page {
-    margin: 8mm;
-    size: auto;
-  }
 }
+
 

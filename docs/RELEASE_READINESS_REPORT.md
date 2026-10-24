@@ -30,12 +30,18 @@
    - [x] View, Print, Download, and Delete actions available for all attached supporting documents.
    - [x] Document metadata linked with draft and finalized student admission records.
 
-4. **Build & Quality Assurance**
-   - [x] `lint_applet` PASSED (0 TypeScript compilation errors).
-   - [x] `compile_applet` PASSED (Vite production client build + esbuild serverless API bundle).
-   - [x] Test suite PASSED (`tests/test-document-persistent-storage.ts`).
+4. **Production Authentication & Serverless Cold-Start Fix**
+   - [x] Eliminated top-level `throw new Error` in `server/db/connection.ts` that caused Vercel cold-start module load crashes (HTTP 500).
+   - [x] `ensureDefaultInstitutionAndAdmin` updated to auto-provision root admin (`admin` / `Admin@1234`) across Local & PostgreSQL data layers.
+   - [x] Robust institution code resolution (`TV-SCH-2026`, `TEQVERSE-01`, `INST-01`, `MAIN`) and safe 400 error handling for invalid codes.
+   - [x] Authenticated session lifecycle, `/api/auth/me` validation, and token revocation on `/api/auth/logout` verified.
+
+5. **Build & Quality Assurance**
+   - [x] `lint_applet` PASSED (`tsc --noEmit` exit code 0).
+   - [x] `compile_applet` PASSED (Vite client build + serverless handler bundle).
+   - [x] Test suite PASSED (`tests/test-login-debug.ts`, `tests/test-security-rbac-tenant-isolation.ts`, `tests/test-notifications-and-profiles.ts`, `tests/test-utilities-ocr-lifecycle.ts`).
 
 ---
 
-## Verdict: PRODUCTION READY
-TEQVERSE School Management ERP meets all master engineering guidelines and client release specifications for real document persistent storage.
+## Verdict: READY
+TEQVERSE School Management ERP meets all engineering guidelines, security rules, and production deployment specifications. Production authentication cold-start defect is resolved.

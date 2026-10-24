@@ -4,6 +4,23 @@
       "id": "inst_test_1",
       "name": "Test Academy",
       "code": "TEST"
+    },
+    {
+      "id": "inst-teqverse-main",
+      "code": "TEQVERSE-01",
+      "name": "TEQVERSE International Academy",
+      "affiliation_no": "1130492/2026",
+      "board": "CBSE",
+      "academic_year": "2025-2026",
+      "email": "admin@teqverse.in",
+      "phone": "+91 98765 43210",
+      "address": "100 Innovation Campus, Tech Boulevard",
+      "city": "Hyderabad",
+      "state": "Telangana",
+      "country": "India",
+      "logo_url": "/logo.png",
+      "primary_color": "#0ea5e9",
+      "created_at": "2026-10-24T11:01:12.762Z"
     }
   ],
   "users": [
@@ -754,6 +771,23 @@
       "created_at": "2026-10-24T07:21:40.411Z",
       "updated_at": "2026-10-24T07:21:40.411Z",
       "is_active": true
+    },
+    {
+      "id": "usr-root-admin",
+      "institution_id": "inst-teqverse-main",
+      "username": "admin",
+      "email": "admin@teqverse.in",
+      "password_hash": "scrypt$ce3c66412f14a4d46da6d2c398b517e7420a15e310b8505266f0156acfe022f45eff578bec248ef10cb4f144a064a528780443e4f98fb00249bd4682f093b832",
+      "password_salt": "0ee78a4d71cd9854127136b3043638d4",
+      "full_name": "Principal Dr. Rajesh Sharma",
+      "role": "Super Admin",
+      "phone": "+91 98765 43210",
+      "designation": "Managing Director & Head of Institution",
+      "status": "Active",
+      "is_locked": false,
+      "failed_attempts": 0,
+      "created_at": "2026-10-24T11:01:12.762Z",
+      "last_login_at": "2026-10-24T11:01:40.008Z"
     }
   ],
   "user_sessions": [
@@ -1500,6 +1534,28 @@
       "is_revoked": false,
       "expires_at": "2026-10-25T10:42:11.486Z",
       "created_at": "2026-10-24T10:42:11.487Z"
+    },
+    {
+      "id": "a1af4c82-f53b-4ab2-a529-f765e4a47d93",
+      "user_id": "usr-root-admin",
+      "institution_id": "inst-teqverse-main",
+      "token_hash": "c2dbbc2024019ba65da684774706d6c210247e827a034db0b051f5b477eaa9b9",
+      "device_info": "Client Workstation",
+      "ip_address": "127.0.0.1",
+      "is_revoked": false,
+      "expires_at": "2026-10-25T11:01:12.939Z",
+      "created_at": "2026-10-24T11:01:12.939Z"
+    },
+    {
+      "id": "a0c3515b-dfb2-4e40-99f8-5fa9214ad631",
+      "user_id": "usr-root-admin",
+      "institution_id": "inst-teqverse-main",
+      "token_hash": "637674394c00b0dabbe0eedea7b42e86c6551b820c17699909e9831d42002087",
+      "device_info": "Client Workstation",
+      "ip_address": "127.0.0.1",
+      "is_revoked": true,
+      "expires_at": "2026-10-25T11:01:40.037Z",
+      "created_at": "2026-10-24T11:01:40.038Z"
     }
   ],
   "roles": [],
@@ -6688,6 +6744,52 @@
       },
       "ip_address": "117.231.192.135",
       "timestamp": "2026-10-24T10:42:11.487Z"
+    },
+    {
+      "id": "aud-1792839672939-43165f",
+      "institution_id": "inst-teqverse-main",
+      "user_id": "usr-root-admin",
+      "username": "admin",
+      "event_type": "LOGIN_SUCCESS",
+      "actor_id": "usr-root-admin",
+      "actor_name": "Principal Dr. Rajesh Sharma",
+      "actor_role": "Super Admin",
+      "details": {
+        "platform": "Web/Desktop/Android"
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-10-24T11:01:12.940Z"
+    },
+    {
+      "id": "aud-1792839673012-81f2c1",
+      "institution_id": "inst-teqverse-main",
+      "user_id": "usr-root-admin",
+      "username": "admin",
+      "event_type": "LOGIN_FAILED",
+      "actor_id": "usr-root-admin",
+      "actor_name": "Principal Dr. Rajesh Sharma",
+      "actor_role": "Super Admin",
+      "details": {
+        "reason": "Incorrect password",
+        "failedAttempts": 1
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-10-24T11:01:13.012Z"
+    },
+    {
+      "id": "aud-1792839700038-77a7e8",
+      "institution_id": "inst-teqverse-main",
+      "user_id": "usr-root-admin",
+      "username": "admin",
+      "event_type": "LOGIN_SUCCESS",
+      "actor_id": "usr-root-admin",
+      "actor_name": "Principal Dr. Rajesh Sharma",
+      "actor_role": "Super Admin",
+      "details": {
+        "platform": "Web/Desktop/Android"
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-10-24T11:01:40.039Z"
     }
   ],
   "documents": [

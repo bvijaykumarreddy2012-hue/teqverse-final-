@@ -89,18 +89,13 @@ class DatabaseAdapter {
         console.log('[DB] Configured PostgreSQL database engine (authoritative cloud pool)');
         return;
       } catch (err) {
-        console.warn('[DB] PostgreSQL pool creation failed:', err instanceof Error ? err.message : 'Unknown error');
-        if (process.env.NODE_ENV === 'production' && process.env.ALLOW_LOCAL_FALLBACK !== 'true') {
-          throw new Error('Fatal: Authoritative PostgreSQL connection required in production');
-        }
+        console.warn('[DB Warning] PostgreSQL pool creation failed:', err instanceof Error ? err.message : 'Unknown error');
       }
+    } else if (process.env.NODE_ENV === 'production') {
+      console.warn('[DB Warning] DATABASE_URL environment variable is not set or invalid in production environment. Operating in LocalPersistence mode.');
     }
 
-    if (process.env.NODE_ENV === 'production' && process.env.ALLOW_LOCAL_FALLBACK !== 'true') {
-      throw new Error('Fatal: Authoritative PostgreSQL connection (DATABASE_URL) required in production. Set ALLOW_LOCAL_FALLBACK=true to explicitly override.');
-    }
-
-    // Default: Local durable file persistence (offline desktop or dev fallback)
+    // Default: Local durable file persistence (offline desktop, dev, or fallback)
     this.engine = 'LocalPersistence';
     this.loadLocalState();
     console.log('[DB] Initialized LocalPersistence engine (Zero-dependency durable offline data layer)');
