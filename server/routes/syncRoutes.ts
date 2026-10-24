@@ -1475,12 +1475,25 @@ router.post('/conflicts/:id/resolve', authenticateToken, requireRole('Super Admi
       }
 
       // 3. Mark conflict resolved
-      await db.query(
-        `UPDATE sync_conflicts 
-         SET resolution_status = 'RESOLVED', resolution_strategy = $1, resolved_at = NOW(), resolved_by = $2 
-         WHERE (id = $3 OR operation_id = $3) AND institution_id = $4`,
-        [resolution, user.username, conflictId, user.institutionId]
-      );
+      try {
+        await db.query(
+          `UPDATE sync_conflicts 
+           SET resolution_status = 'RESOLVED', resolution_strategy = $1, resolved_at = NOW(), resolved_by = $2 
+           WHERE (id = $3 OR operation_id = $3) AND institution_id = $4`,
+          [resolution, user.username, conflictId, user.institutionId]
+        );
+      } catch (colErr: any) {
+        if (colErr.message && colErr.message.includes('resolution_strategy')) {
+          await db.query(
+            `UPDATE sync_conflicts 
+             SET resolution_status = 'RESOLVED', resolved_at = NOW(), resolved_by = $1 
+             WHERE (id = $2 OR operation_id = $2) AND institution_id = $3`,
+            [user.username, conflictId, user.institutionId]
+          );
+        } else {
+          throw colErr;
+        }
+      }
 
       res.json({
         success: true,

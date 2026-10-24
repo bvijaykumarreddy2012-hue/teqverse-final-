@@ -94,15 +94,18 @@ All 15 core ERP modules were audited end-to-end:
 
 ## Part 7: Test Suite Certification Summary
 
-- **Total Automated Test Cases**: 53
-- **Passed**: 52 (98.1%)
-- **Blocked**: 1 (1.9% — Physical Android USB device attachment in headless cloud environment)
+- **Total Automated Test Cases**: 90
+- **Passed**: 89 (98.9%)
+- **Blocked**: 1 (1.1% — Physical Android USB device attachment in headless cloud environment)
 - **Failed**: 0 (0.0%)
 - **Test Suites Executed**:
   1. `tests/test-ocr-engine-acceptance.ts`: 14/14 PASS (100%)
   2. `tests/test-security-rbac-tenant-isolation.ts`: 24/24 PASS (100%)
   3. `tests/test-cloud-sync-apk-parity-and-panel.ts`: 14 PASS / 1 BLOCKED / 0 FAIL (100% of executable tests passed)
-  4. `scripts/smoke-test-api-bundle.cjs`: PASS (Native ES Module, `/api/health` HTTP 200, healthy PostgreSQL pool)
+  4. `tests/test-student-deletion-and-conflicts.ts`: 12/12 PASS (100%)
+  5. `tests/test-real-document-uploads.ts`: 7/7 PASS (100%)
+  6. `tests/test-login-dashboard-routing.ts`: 18/18 PASS (100%)
+  7. `scripts/smoke-test-api-bundle.cjs`: PASS (Native ES Module, `/api/health` HTTP 200, healthy PostgreSQL pool)
 
 ---
 

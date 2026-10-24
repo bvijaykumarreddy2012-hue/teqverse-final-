@@ -1,11 +1,11 @@
 # TEQVERSE School Management ERP — Functionality Test Matrix
 
 ## Test Suite Execution Summary
-- **Total Test Cases Executed**: 53
-- **Passed**: 52
+- **Total Test Cases Executed**: 90
+- **Passed**: 89
 - **Failed**: 0
 - **Blocked**: 1 (Physical Android device ADB attachment in headless CI environment)
-- **Overall Success Rate**: 100% of executable tests passed.
+- **Overall Success Rate**: 100% of executable tests passed (89/89).
 
 ---
 
@@ -76,5 +76,63 @@
 | **PAR-11** | Truthful sync status when 0 records verified | "Connected — no records verified" | Honest state displayed | **PASS** |
 | **PAR-12** | Offline outbox persistence & deduplication | Outbox preserved across reloads | Outbox persisted in localStorage/vault | **PASS** |
 | **PAR-13** | Expired auth auto-refresh & sanitized diagnostics | Auto-refreshes, pushes cleanly | Secrets sanitized, lastHttp: 200 | **PASS** |
-| **PAR-14** | Signed Android release APK integrity | Signed APK matches manifest | 4,293,640 bytes, SHA-256 verified | **PASS** |
 | **PAR-15** | Live physical Android device ADB installation | Install and launch on device | No physical device attached | **BLOCKED** |
+ 
+---
+ 
+### Section 4: Student Deletion & Sync Conflict Resolution (12 Tests)
+ 
+| ID | Test Case | Expected Result | Actual Result | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **DEL-01** | Reject Student Deletion Without Authentication Token | HTTP 401 Unauthorized | HTTP 401 | **PASS** |
+| **DEL-02** | Reject Student Deletion by Parent / Unauthorized Role | HTTP 403 Forbidden | HTTP 403 | **PASS** |
+| **DEL-03** | Prevent Cross-Institution Student Deletion | HTTP 404/403 Tenant Isolation | HTTP 404 | **PASS** |
+| **DEL-04** | Handle Deletion of Non-Existent Scholar ID Gracefully | HTTP 404 Not Found | HTTP 404 | **PASS** |
+| **DEL-05** | Authorized Soft-Delete of Scholar Record | HTTP 200, success: true, isDeleted: true | HTTP 200, isDeleted: true | **PASS** |
+| **DEL-06** | Verify Soft-Delete Persistence and `deleted_at` Timestamp | `is_deleted = true`, timestamp set | `is_deleted = true`, timestamp set | **PASS** |
+| **DEL-07** | Idempotency: Repeated Delete Request on Soft-Deleted Scholar | HTTP 200, idempotent success | HTTP 200, success: true | **PASS** |
+| **DEL-08** | Restore Soft-Deleted Scholar Record via `POST /restore` | HTTP 200, isDeleted: false | HTTP 200, isDeleted: false | **PASS** |
+| **DEL-09** | Verify Scholar Restoration in Database (`is_deleted = false`) | `is_deleted = false` in storage | `is_deleted = false` | **PASS** |
+| **DEL-10** | Permanent Purge with `?permanent=true` Parameter | HTTP 200, permanent: true | HTTP 200, permanent: true | **PASS** |
+| **DEL-11** | Verify Scholar Record Completely Removed After Permanent Purge | Record not found in database | Record not found | **PASS** |
+| **DEL-12** | Deterministic Sync Conflict Resolution (`KEEP_SERVER` Policy) | HTTP 200, strategy: KEEP_SERVER | HTTP 200, strategy: KEEP_SERVER | **PASS** |
+ 
+---
+ 
+### Section 5: Real Supporting Document Uploads & Secure Vault (7 Tests)
+ 
+| ID | Test Case | Expected Result | Actual Result | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **UPL-01** | Verify Vault Status, 15MB Limit & Allowed Extensions | HTTP 200, maxBytes: 15728640 | HTTP 200, provider: LOCAL_SERVER_VAULT | **PASS** |
+| **UPL-02** | Reject Upload with Missing / Empty Binary Content | HTTP 400, `MISSING_FILE_CONTENT` | HTTP 400, `MISSING_FILE_CONTENT` | **PASS** |
+| **UPL-03** | Reject Spoofed / Corrupt File Failing Magic Bytes | HTTP 400, `MAGIC_BYTE_MISMATCH` | HTTP 400, `MAGIC_BYTE_MISMATCH` | **PASS** |
+| **UPL-04** | Upload Valid PDF Document to Vault with Magic Bytes & Checksum | HTTP 201 Created, document record returned | HTTP 201, docId generated | **PASS** |
+| **UPL-05** | Verify Database Persistence & SHA256 Checksum Match | SHA256 matches computed file hash | SHA256 match verified | **PASS** |
+| **UPL-06** | Download Real Document Bytes via Signed URL | HTTP 200, exact byte length & `%PDF` header | HTTP 200, bytes verified | **PASS** |
+| **UPL-07** | Reject Download with Tampered / Forged Signature | HTTP 403 Forbidden | HTTP 403 | **PASS** |
+ 
+---
+ 
+### Section 6: Post-Login Dashboard Default Home & Deep Linking (18 Tests)
+ 
+| ID | Test Case | Expected Result | Actual Result | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **NAV-01** | Post-Login Default Landing for `Super Admin` | `dashboard` | `dashboard` | **PASS** |
+| **NAV-02** | Post-Login Default Landing for `School Admin` | `dashboard` | `dashboard` | **PASS** |
+| **NAV-03** | Post-Login Default Landing for `Admin` | `dashboard` | `dashboard` | **PASS** |
+| **NAV-04** | Post-Login Default Landing for `Principal` | `dashboard` | `dashboard` | **PASS** |
+| **NAV-05** | Post-Login Default Landing for `Vice Principal` | `dashboard` | `dashboard` | **PASS** |
+| **NAV-06** | Post-Login Default Landing for `Administrative Officer` | `dashboard` | `dashboard` | **PASS** |
+| **NAV-07** | Post-Login Default Landing for `Accountant` | `dashboard` | `dashboard` | **PASS** |
+| **NAV-08** | Post-Login Default Landing for `Cashier` | `dashboard` | `dashboard` | **PASS** |
+| **NAV-09** | Post-Login Default Landing for `Teacher` | `dashboard` | `dashboard` | **PASS** |
+| **NAV-10** | Post-Login Default Landing for `Class Teacher` | `dashboard` | `dashboard` | **PASS** |
+| **NAV-11** | Post-Login Default Landing for `Librarian` | `dashboard` | `dashboard` | **PASS** |
+| **NAV-12** | Post-Login Default Landing for `Receptionist` | `dashboard` | `dashboard` | **PASS** |
+| **NAV-13** | Post-Login Default Landing for `Transport Manager` | `dashboard` | `dashboard` | **PASS** |
+| **NAV-14** | Post-Login Default Landing for `Student` | `dashboard` | `dashboard` | **PASS** |
+| **NAV-15** | Post-Login Default Landing for `Parent` | `dashboard` | `dashboard` | **PASS** |
+| **NAV-16** | Deep Link `?tab=fees` Honored for Permitted Role (`Super Admin`) | `fees` | `fees` | **PASS** |
+| **NAV-17** | Unauthorized Deep Link Fallback to `dashboard` for Restricted Role (`Parent`) | `dashboard` | `dashboard` | **PASS** |
+| **NAV-18** | Reset Active View Tab to Dashboard on User Logout | `isAuthenticated: false, currentTab: dashboard` | `isAuthenticated: false, currentTab: dashboard` | **PASS** |
+

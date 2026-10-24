@@ -60,6 +60,8 @@ import { AdmissionApplicationForm } from '../components/AdmissionApplicationForm
 import { ModuleIcon } from '../components/common/ModuleIcon';
 import { PrintReportButton } from '../components/PrintReportButton';
 import { PrintableStudentDemographicsReport } from '../components/reports/PrintableStudentDemographicsReport';
+import { apiClient } from '../services/apiClient';
+import { syncEngine } from '../services/syncEngine';
 import { UserRole } from '../types';
 
 interface StudentsViewProps {
@@ -118,6 +120,17 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const activeCount = countActiveStudents(store.students);
   const planLimit = license.studentLimit || 50000;
   const isLimitReached = false; // Unrestricted admissions capacity
+
+  // Safe Deletion & Restore Confirmation State
+  const [studentToDelete, setStudentToDelete] = useState<Student | null>(null);
+  const [isDeletingStudent, setIsDeletingStudent] = useState<boolean>(false);
+  const [studentToPurge, setStudentToPurge] = useState<Student | null>(null);
+  const [isPurgingStudent, setIsPurgingStudent] = useState<boolean>(false);
+  const [deleteNotification, setDeleteNotification] = useState<{
+    type: 'success' | 'error';
+    message: string;
+    undoStudentId?: string;
+  } | null>(null);
 
   const toggleSelectAll = () => {
     if (selectedStudentIds.length === filteredStudents.length) {
@@ -416,7 +429,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => handlePermanentPurgeStudent(student.id)}
+                onClick={() => setStudentToPurge(student)}
                 className="p-1.5 rounded-lg border border-rose-300 dark:border-rose-900 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 text-xs font-semibold cursor-pointer"
                 title="Permanently Purge Student"
               >
@@ -478,7 +491,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               )}
               <button
                 type="button"
-                onClick={() => handleDeleteStudent(student.id)}
+                onClick={() => setStudentToDelete(student)}
                 className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-rose-50 text-rose-600 text-xs font-semibold cursor-pointer"
                 title="Move to Trash"
               >
@@ -609,72 +622,211 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const handleDeleteStudent = (studentId: string) => {
     const student = store.students.find(s => s.id === studentId);
     if (!student) return;
+    setStudentToDelete(student);
+  };
 
-    if (window.confirm(`Move ${student.firstName} ${student.lastName} to Trash? You can restore this student record anytime.`)) {
-      onUpdateStore(prev => ({
-        ...prev,
-        students: prev.students.map(s =>
-          s.id === studentId
-            ? { ...s, isDeleted: true, deletedAt: new Date().toISOString(), deletedBy: 'Super Admin' }
-            : s
-        )
-      }));
-      recordAuditLog(
-        store,
-        onUpdateStore,
-        'usr-admin',
-        'Super Admin',
-        'Super Admin',
-        'DELETE',
-        'students',
-        student.id,
-        `${student.firstName} ${student.lastName}`,
-        student,
-        null,
-        true
-      );
-      if (selectedStudent?.id === studentId) setSelectedStudent(null);
+  const handleConfirmDeleteStudent = async () => {
+    if (!studentToDelete) return;
+    setIsDeletingStudent(true);
+    setDeleteNotification(null);
+
+    const target = studentToDelete;
+    const nowIso = new Date().toISOString();
+
+    try {
+      // 1. Authenticated server soft-delete request
+      const res = await apiClient.delete(`/api/v1/students/${target.id}`);
+      if (res.status === 200 || res.status === 204 || res.data?.success) {
+        // 2. Update local state
+        onUpdateStore(prev => ({
+          ...prev,
+          students: prev.students.map(s =>
+            s.id === target.id
+              ? {
+                  ...s,
+                  isDeleted: true,
+                  deletedAt: nowIso,
+                  deletedBy: currentRole,
+                  version: (s.version || 1) + 1
+                }
+              : s
+          )
+        }));
+
+        // 3. Enqueue sync operation into syncEngine outbox
+        syncEngine.enqueueOperation(
+          'student',
+          'DELETE',
+          target.id,
+          { isDeleted: true, deletedAt: nowIso, deletedBy: currentRole },
+          target.version || 1
+        );
+
+        // 4. Record audit log
+        recordAuditLog(
+          store,
+          onUpdateStore,
+          'usr-admin',
+          'Super Admin',
+          currentRole,
+          'DELETE',
+          'students',
+          target.id,
+          `${target.firstName} ${target.lastName}`,
+          target,
+          { ...target, isDeleted: true, deletedAt: nowIso },
+          true
+        );
+
+        if (selectedStudent?.id === target.id) setSelectedStudent(null);
+        setStudentToDelete(null);
+        setDeleteNotification({
+          type: 'success',
+          message: `${target.firstName} ${target.lastName} was moved to Trash. You can restore them anytime from the Trash tab.`,
+          undoStudentId: target.id
+        });
+      } else {
+        setDeleteNotification({
+          type: 'error',
+          message: res.error || 'Failed to soft-delete student on authoritative server. Please check your network connection.'
+        });
+      }
+    } catch (err: any) {
+      setDeleteNotification({
+        type: 'error',
+        message: err.message || 'An unexpected error occurred while moving student to Trash.'
+      });
+    } finally {
+      setIsDeletingStudent(false);
     }
   };
 
-  const handleRestoreStudent = (studentId: string) => {
+  const handleRestoreStudent = async (studentId: string) => {
     const student = store.students.find(s => s.id === studentId);
     if (!student) return;
+    setDeleteNotification(null);
 
-    onUpdateStore(prev => ({
-      ...prev,
-      students: prev.students.map(s =>
-        s.id === studentId
-          ? { ...s, isDeleted: false, deletedAt: undefined, deletedBy: undefined }
-          : s
-      )
-    }));
-    recordAuditLog(
-      store,
-      onUpdateStore,
-      'usr-admin',
-      'Super Admin',
-      'Super Admin',
-      'RESTORE',
-      'students',
-      student.id,
-      `${student.firstName} ${student.lastName}`,
-      null,
-      student,
-      false
-    );
+    try {
+      const res = await apiClient.post(`/api/v1/students/${studentId}/restore`);
+      if (res.status === 200 || res.status === 204 || res.data?.success) {
+        onUpdateStore(prev => ({
+          ...prev,
+          students: prev.students.map(s =>
+            s.id === studentId
+              ? {
+                  ...s,
+                  isDeleted: false,
+                  deletedAt: undefined,
+                  deletedBy: undefined,
+                  version: (s.version || 1) + 1
+                }
+              : s
+          )
+        }));
+
+        syncEngine.enqueueOperation(
+          'student',
+          'UPDATE',
+          student.id,
+          { isDeleted: false },
+          (student.version || 1) + 1
+        );
+
+        recordAuditLog(
+          store,
+          onUpdateStore,
+          'usr-admin',
+          'Super Admin',
+          currentRole,
+          'RESTORE',
+          'students',
+          student.id,
+          `${student.firstName} ${student.lastName}`,
+          null,
+          student,
+          false
+        );
+
+        setDeleteNotification({
+          type: 'success',
+          message: `${student.firstName} ${student.lastName} was restored successfully to active enrollment.`
+        });
+      } else {
+        setDeleteNotification({
+          type: 'error',
+          message: res.error || 'Failed to restore student from authoritative server.'
+        });
+      }
+    } catch (err: any) {
+      setDeleteNotification({
+        type: 'error',
+        message: err.message || 'Failed to restore student.'
+      });
+    }
   };
 
   const handlePermanentPurgeStudent = (studentId: string) => {
     const student = store.students.find(s => s.id === studentId);
     if (!student) return;
+    setStudentToPurge(student);
+  };
 
-    if (window.confirm(`Permanently remove ${student.firstName} ${student.lastName} from the system? This action cannot be reversed.`)) {
-      onUpdateStore(prev => ({
-        ...prev,
-        students: prev.students.filter(s => s.id !== studentId)
-      }));
-      if (selectedStudent?.id === studentId) setSelectedStudent(null);
+  const handleConfirmPurgeStudent = async () => {
+    if (!studentToPurge) return;
+    setIsPurgingStudent(true);
+    setDeleteNotification(null);
+
+    const target = studentToPurge;
+    try {
+      const res = await apiClient.delete(`/api/v1/students/${target.id}?permanent=true`);
+      if (res.status === 200 || res.status === 204 || res.data?.success) {
+        onUpdateStore(prev => ({
+          ...prev,
+          students: prev.students.filter(s => s.id !== target.id)
+        }));
+
+        syncEngine.enqueueOperation(
+          'student',
+          'DELETE',
+          target.id,
+          { permanent: true },
+          (target.version || 1) + 1
+        );
+
+        recordAuditLog(
+          store,
+          onUpdateStore,
+          'usr-admin',
+          'Super Admin',
+          currentRole,
+          'PERMANENT_PURGE',
+          'students',
+          target.id,
+          `${target.firstName} ${target.lastName}`,
+          target,
+          null,
+          true
+        );
+
+        if (selectedStudent?.id === target.id) setSelectedStudent(null);
+        setStudentToPurge(null);
+        setDeleteNotification({
+          type: 'success',
+          message: `${target.firstName} ${target.lastName} was permanently purged from the database.`
+        });
+      } else {
+        setDeleteNotification({
+          type: 'error',
+          message: res.error || 'Failed to permanently purge student.'
+        });
+      }
+    } catch (err: any) {
+      setDeleteNotification({
+        type: 'error',
+        message: err.message || 'Error occurred while permanently purging student.'
+      });
+    } finally {
+      setIsPurgingStudent(false);
     }
   };
 
@@ -1253,6 +1405,48 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           >
             <X className="w-3.5 h-3.5" />
           </button>
+        </div>
+      )}
+
+      {/* Delete / Restore Notification Toast Banner */}
+      {deleteNotification && (
+        <div
+          className={`p-3.5 rounded-xl border text-xs font-semibold flex items-center justify-between gap-3 animate-in fade-in duration-150 ${
+            deleteNotification.type === 'success'
+              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+              : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            {deleteNotification.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+            )}
+            <span>{deleteNotification.message}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            {deleteNotification.undoStudentId && (
+              <button
+                type="button"
+                onClick={() => {
+                  const id = deleteNotification.undoStudentId!;
+                  handleRestoreStudent(id);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold hover:bg-emerald-500 cursor-pointer flex items-center gap-1 shadow-xs"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Undo</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setDeleteNotification(null)}
+              className="p-1 hover:bg-slate-200 dark:hover:bg-slate-800 rounded text-slate-500 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -2095,6 +2289,151 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         initialTemplate={smsInitialTemplate}
         targetStudents={smsTargetStudents}
       />
+
+      {/* Student Soft Delete Confirmation Dialog */}
+      {studentToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md shadow-2xl p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  Move Student to Trash?
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  You are about to soft-delete this scholar. Their attendance, marks, receipts, and documents will be preserved. You can restore this student anytime from the Trash tab.
+                </p>
+              </div>
+            </div>
+
+            {/* Scholar Identity Summary Card */}
+            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs space-y-1.5">
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500 font-medium">Scholar Name:</span>
+                <span className="font-bold text-slate-900 dark:text-slate-100">
+                  {studentToDelete.firstName} {studentToDelete.lastName}
+                </span>
+              </div>
+              <div className="flex justify-between items-center font-mono text-[11px]">
+                <span className="text-slate-500">Admission No:</span>
+                <span className="font-semibold text-slate-700 dark:text-slate-300">
+                  {studentToDelete.admissionNo}
+                </span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500 font-medium">Class & Section:</span>
+                <span className="font-semibold text-sky-600 dark:text-sky-400">
+                  {studentToDelete.classGrade} ({studentToDelete.section || 'A'})
+                </span>
+              </div>
+              {studentToDelete.fatherName && (
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-500 font-medium">Parent:</span>
+                  <span className="text-slate-700 dark:text-slate-300">
+                    {studentToDelete.fatherName}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={isDeletingStudent}
+                onClick={() => setStudentToDelete(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingStudent}
+                onClick={handleConfirmDeleteStudent}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm shadow-rose-600/30 disabled:opacity-50"
+              >
+                {isDeletingStudent ? (
+                  <>
+                    <RotateCcw className="w-3.5 h-3.5 animate-spin" />
+                    <span>Moving to Trash...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Confirm Move to Trash</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Student Permanent Purge Confirmation Dialog */}
+      {studentToPurge && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-900/60 rounded-2xl w-full max-w-md shadow-2xl p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 className="text-base font-bold text-rose-600 dark:text-rose-400">
+                  Permanently Purge Student?
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  <strong>Warning:</strong> This action cannot be undone. This will permanently remove the scholar record from the database and storage.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs space-y-1.5">
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500 font-medium">Scholar Name:</span>
+                <span className="font-bold text-slate-900 dark:text-slate-100">
+                  {studentToPurge.firstName} {studentToPurge.lastName}
+                </span>
+              </div>
+              <div className="flex justify-between items-center font-mono text-[11px]">
+                <span className="text-slate-500">Admission No:</span>
+                <span className="font-semibold text-slate-700 dark:text-slate-300">
+                  {studentToPurge.admissionNo}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={isPurgingStudent}
+                onClick={() => setStudentToPurge(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isPurgingStudent}
+                onClick={handleConfirmPurgeStudent}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm shadow-rose-600/30 disabled:opacity-50"
+              >
+                {isPurgingStudent ? (
+                  <>
+                    <RotateCcw className="w-3.5 h-3.5 animate-spin" />
+                    <span>Purging Permanently...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Purge Permanently</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Standardized Printable Student Demographics & Enrollment Report */}
       <PrintableStudentDemographicsReport

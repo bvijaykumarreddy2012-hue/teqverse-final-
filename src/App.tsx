@@ -131,6 +131,7 @@ function AppContent() {
   // 15-minute Inactivity Auto-Logout Security System
   const handleAutoLogout = React.useCallback(() => {
     setIsAuthenticated(false);
+    setCurrentTab('dashboard');
     setSessionExpiredMessage(
       'Security Lockout: Your session was automatically secured and logged out after 15 minutes of inactivity to protect school administrative records.'
     );
@@ -844,10 +845,24 @@ function AppContent() {
       console.warn('[FCM] Push initialization notice:', fcmErr);
     });
 
-    // Auto navigate to first permitted view for this role
-    const candidateTabs: NavItemKey[] = ['fees', 'accounts', 'students', 'attendance', 'dashboard'];
-    const firstPermitted = candidateTabs.find(tab => hasPermission(store, role, tab, 'view')) || 'dashboard';
-    setCurrentTab(firstPermitted);
+    // Default post-login destination: prioritize Dashboard as the primary home view
+    // Respect deep link query parameter (?tab=...) if caller possesses valid view permission
+    let targetTab: NavItemKey = 'dashboard';
+    try {
+      const urlParams = new URLSearchParams(window.location.search);
+      const deepLink = urlParams.get('tab') as NavItemKey | null;
+      if (deepLink && hasPermission(store, role, deepLink, 'view')) {
+        targetTab = deepLink;
+      } else if (hasPermission(store, role, 'dashboard', 'view')) {
+        targetTab = 'dashboard';
+      } else {
+        const candidateTabs: NavItemKey[] = ['dashboard', 'students', 'fees', 'attendance', 'accounts', 'classes', 'library', 'transport'];
+        targetTab = candidateTabs.find(tab => hasPermission(store, role, tab, 'view')) || 'dashboard';
+      }
+    } catch {
+      targetTab = hasPermission(store, role, 'dashboard', 'view') ? 'dashboard' : 'students';
+    }
+    setCurrentTab(targetTab);
   };
 
   const handleLogout = async () => {
@@ -860,12 +875,13 @@ function AppContent() {
     setIsAuthenticated(false);
     setLoggedInRole('Super Admin');
     setSessionExpiredMessage(null);
+    setCurrentTab('dashboard');
   };
 
   // Automatically enforce view permissions if active role or tab changes
   useEffect(() => {
     if (isAuthenticated && !hasPermission(store, currentRole, currentTab, 'view')) {
-      const candidateTabs: NavItemKey[] = ['fees', 'accounts', 'students', 'attendance', 'dashboard'];
+      const candidateTabs: NavItemKey[] = ['dashboard', 'students', 'fees', 'attendance', 'accounts', 'classes', 'library', 'transport'];
       const firstPermitted = candidateTabs.find(tab => hasPermission(store, currentRole, tab, 'view')) || 'dashboard';
       setCurrentTab(firstPermitted);
     }

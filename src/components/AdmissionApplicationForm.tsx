@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { Student, SchoolStoreData, StudentDocument, DocumentCategory, CommuteType } from '../types';
 import { processDocumentOcr, OcrExtractionResult } from '../services/ocrIntelligenceService';
+import { apiClient } from '../services/apiClient';
 
 interface AdmissionApplicationFormProps {
   store: SchoolStoreData;
@@ -56,6 +57,9 @@ export interface UploadedDocItem {
   verified: boolean;
   notes?: string;
   fileUrl?: string;
+  mimeType?: string;
+  serverDocId?: string;
+  sha256?: string;
 }
 
 export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> = ({
@@ -123,18 +127,19 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
     hostelBlock: ''
   });
 
-  // Unlimited Documents State
-  const [documents, setDocuments] = useState<UploadedDocItem[]>([
-    {
-      id: 'doc-init-1',
-      name: 'Aadhaar_Card_Candidate.pdf',
-      category: 'Aadhaar Card',
-      fileSize: '420 KB',
-      uploadDate: new Date().toISOString().split('T')[0],
-      verified: true,
-      notes: 'Verified via UIDAI portal'
-    }
-  ]);
+  // Supporting Documents State (Clean empty state — no fake or placeholder files)
+  const [documents, setDocuments] = useState<UploadedDocItem[]>([]);
+
+  // Real Add Supporting Document Modal State
+  const [isAddDocModalOpen, setIsAddDocModalOpen] = useState(false);
+  const [selectedFileForUpload, setSelectedFileForUpload] = useState<File | null>(null);
+  const [uploadCategory, setUploadCategory] = useState<string>('Aadhaar Card');
+  const [customDocTitle, setCustomDocTitle] = useState<string>('');
+  const [uploadNotes, setUploadNotes] = useState<string>('');
+  const [isUploadingDoc, setIsUploadingDoc] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<number>(0);
+  const docFileInputRef = useRef<HTMLInputElement>(null);
 
   // OCR state
   const [isOcrProcessing, setIsOcrProcessing] = useState(false);
@@ -308,18 +313,116 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
     setShowOcrPreviewModal(false);
   };
 
-  // Add a new supporting document
-  const handleAddNewDocument = () => {
-    const newDoc: UploadedDocItem = {
-      id: `doc-${Date.now()}`,
-      name: `Certificate_Document_${documents.length + 1}.pdf`,
-      category: 'Transfer Certificate',
-      fileSize: '350 KB',
-      uploadDate: new Date().toISOString().split('T')[0],
-      verified: false,
-      notes: 'Pending verification by admissions office'
-    };
-    setDocuments(prev => [...prev, newDoc]);
+  const formatBytes = (bytes: number): string => {
+    if (!bytes || bytes <= 0) return '0 KB';
+    const k = 1024;
+    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
+  };
+
+  const fileToBase64 = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = err => reject(err);
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const handleOpenAddDocModal = () => {
+    setSelectedFileForUpload(null);
+    setCustomDocTitle('');
+    setUploadCategory('Aadhaar Card');
+    setUploadNotes('');
+    setUploadError(null);
+    setUploadProgress(0);
+    setIsAddDocModalOpen(true);
+  };
+
+  const handleFileSelectionChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.size === 0) {
+      setUploadError('Selected file is empty (0 bytes). Please choose a valid document.');
+      setSelectedFileForUpload(null);
+      return;
+    }
+
+    if (file.size > 15 * 1024 * 1024) {
+      setUploadError('Selected file exceeds maximum allowed limit of 15MB. Please compress or choose a smaller file.');
+      setSelectedFileForUpload(null);
+      return;
+    }
+
+    setUploadError(null);
+    setSelectedFileForUpload(file);
+    if (!customDocTitle.trim()) {
+      const cleanName = file.name.replace(/\.[^/.]+$/, '');
+      setCustomDocTitle(cleanName);
+    }
+  };
+
+  const handleConfirmUploadDocument = async () => {
+    if (!selectedFileForUpload) {
+      setUploadError('Please select a real document file to upload.');
+      return;
+    }
+
+    setIsUploadingDoc(true);
+    setUploadError(null);
+    setUploadProgress(15);
+
+    try {
+      const dataUrl = await fileToBase64(selectedFileForUpload);
+      setUploadProgress(45);
+
+      const title = customDocTitle.trim() || selectedFileForUpload.name;
+      const category = uploadCategory;
+
+      const res = await apiClient.post('/api/v1/documents/upload', {
+        title,
+        fileName: selectedFileForUpload.name,
+        mimeType: selectedFileForUpload.type || 'application/octet-stream',
+        contentBase64: dataUrl,
+        category,
+        entityType: 'student',
+        accessScope: 'INSTITUTION'
+      });
+
+      setUploadProgress(85);
+
+      if (res.status === 200 || res.status === 201) {
+        setUploadProgress(100);
+        const uploadedRecord = res.data?.document || {};
+        const newDoc: UploadedDocItem = {
+          id: uploadedRecord.id || `doc-${Date.now()}`,
+          name: title,
+          category,
+          fileSize: formatBytes(selectedFileForUpload.size),
+          uploadDate: new Date().toISOString().split('T')[0],
+          verified: true,
+          notes: uploadNotes.trim() || undefined,
+          fileUrl: uploadedRecord.downloadUrl,
+          mimeType: selectedFileForUpload.type || 'application/octet-stream',
+          serverDocId: uploadedRecord.id,
+          sha256: uploadedRecord.sha256_checksum
+        };
+
+        setDocuments(prev => [...prev, newDoc]);
+        setIsAddDocModalOpen(false);
+        setSelectedFileForUpload(null);
+        setCustomDocTitle('');
+        setUploadNotes('');
+      } else {
+        setUploadError(res.error || 'Failed to upload document to vault. Please verify server connectivity.');
+      }
+    } catch (err: any) {
+      setUploadError(err.message || 'An error occurred during file upload.');
+    } finally {
+      setIsUploadingDoc(false);
+    }
   };
 
   const handleUpdateDocument = (id: string, updates: Partial<UploadedDocItem>) => {
@@ -386,11 +489,12 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
         id: d.id,
         title: d.name,
         category: d.category as DocumentCategory,
-        fileType: 'application/pdf',
+        fileType: d.mimeType || 'application/pdf',
         uploadDate: d.uploadDate,
         isVerified: d.verified,
         documentNo: d.notes,
-        fileSizeBytes: 420000
+        fileSizeBytes: 420000,
+        fileUrl: d.fileUrl
       }))
     };
 
@@ -1035,7 +1139,7 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
 
                   <button
                     type="button"
-                    onClick={handleAddNewDocument}
+                    onClick={handleOpenAddDocModal}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs cursor-pointer shadow-sm shadow-sky-600/20"
                   >
                     <Plus className="w-4 h-4" />
@@ -1077,84 +1181,128 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
                   </button>
                 </div>
 
-                {/* Unlimited Document Management Table */}
+                {/* Real Document Management Table */}
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
                     <h3 className="font-bold text-xs uppercase tracking-wider text-slate-700 dark:text-slate-300">
                       Archived Supporting Documents ({documents.length})
                     </h3>
                     <span className="text-[11px] text-slate-400 font-medium">
-                      Unlimited document slots with custom renaming & categories
+                      Genuine uploaded attachments verified and stored in server vault
                     </span>
                   </div>
 
-                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden divide-y divide-slate-200 dark:divide-slate-800">
-                    {documents.map((doc, idx) => (
-                      <div
-                        key={doc.id}
-                        className="p-3.5 bg-slate-50/50 dark:bg-slate-950/50 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 text-xs"
+                  {documents.length === 0 ? (
+                    <div className="p-8 text-center bg-slate-50/50 dark:bg-slate-950/50 rounded-xl border border-dashed border-slate-300 dark:border-slate-800 space-y-3">
+                      <div className="w-12 h-12 rounded-2xl bg-sky-100 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 mx-auto flex items-center justify-center">
+                        <FileText className="w-6 h-6" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-bold text-slate-800 dark:text-slate-200">
+                          No supporting documents uploaded yet
+                        </p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto mt-1">
+                          Click &ldquo;Add Supporting Document&rdquo; above to upload Aadhaar, Birth Certificate, Transfer Certificate (TC), or Marksheets from your local device.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleOpenAddDocModal}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs cursor-pointer shadow-sm transition-all"
                       >
-                        <div className="flex items-center gap-3 w-full md:w-auto">
-                          <div className="w-8 h-8 rounded-lg bg-sky-100 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 flex items-center justify-center font-bold shrink-0">
-                            <FileText className="w-4 h-4" />
-                          </div>
-                          <div className="flex-1 md:w-64">
-                            <input
-                              type="text"
-                              value={doc.name}
-                              onChange={e => handleUpdateDocument(doc.id, { name: e.target.value })}
-                              className="font-bold text-slate-900 dark:text-slate-100 bg-transparent border-b border-transparent hover:border-slate-300 dark:hover:border-slate-700 focus:border-sky-500 outline-none w-full"
-                              title="Click to rename document"
-                            />
-                            <div className="text-[11px] text-slate-400 flex items-center gap-2 mt-0.5">
-                              <span>Size: {doc.fileSize}</span>
-                              <span>•</span>
-                              <span>Uploaded: {doc.uploadDate}</span>
+                        <Plus className="w-4 h-4" />
+                        <span>Add First Supporting Document</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden divide-y divide-slate-200 dark:divide-slate-800">
+                      {documents.map((doc) => (
+                        <div
+                          key={doc.id}
+                          className="p-3.5 bg-slate-50/50 dark:bg-slate-950/50 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 text-xs"
+                        >
+                          <div className="flex items-center gap-3 w-full md:w-auto">
+                            <div className="w-8 h-8 rounded-lg bg-sky-100 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 flex items-center justify-center font-bold shrink-0">
+                              <FileText className="w-4 h-4" />
+                            </div>
+                            <div className="flex-1 md:w-64">
+                              <input
+                                type="text"
+                                value={doc.name}
+                                onChange={e => handleUpdateDocument(doc.id, { name: e.target.value })}
+                                className="font-bold text-slate-900 dark:text-slate-100 bg-transparent border-b border-transparent hover:border-slate-300 dark:hover:border-slate-700 focus:border-sky-500 outline-none w-full"
+                                title="Click to rename document"
+                              />
+                              <div className="text-[11px] text-slate-400 flex items-center gap-2 mt-0.5">
+                                <span>Size: {doc.fileSize}</span>
+                                <span>•</span>
+                                <span>Uploaded: {doc.uploadDate}</span>
+                                {doc.sha256 && (
+                                  <>
+                                    <span>•</span>
+                                    <span className="font-mono text-[9px] text-slate-400" title={`SHA256: ${doc.sha256}`}>
+                                      {doc.sha256.slice(0, 8)}...
+                                    </span>
+                                  </>
+                                )}
+                              </div>
                             </div>
                           </div>
+
+                          <div className="flex items-center gap-2.5 w-full md:w-auto justify-between md:justify-end">
+                            <select
+                              value={doc.category}
+                              onChange={e => handleUpdateDocument(doc.id, { category: e.target.value })}
+                              className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 font-medium text-slate-800 dark:text-slate-200 outline-none cursor-pointer"
+                            >
+                              <option value="Aadhaar Card">Aadhaar Card</option>
+                              <option value="Birth Certificate">Birth Certificate</option>
+                              <option value="Transfer Certificate">Transfer Certificate (TC)</option>
+                              <option value="10th Mark Sheet">10th Mark Sheet</option>
+                              <option value="12th Mark Sheet">12th Mark Sheet</option>
+                              <option value="Caste Certificate">Caste Certificate</option>
+                              <option value="Income Certificate">Income Certificate</option>
+                              <option value="Medical Certificate">Medical Certificate</option>
+                              <option value="Other">Other Supporting Document</option>
+                            </select>
+
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateDocument(doc.id, { verified: !doc.verified })}
+                              className={`px-2.5 py-1 rounded-full font-bold text-[10px] cursor-pointer transition-colors ${
+                                doc.verified
+                                  ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-300/60 dark:border-emerald-800'
+                                  : 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-300/60 dark:border-amber-800'
+                              }`}
+                            >
+                              {doc.verified ? 'Verified ✓' : 'Pending Verification'}
+                            </button>
+
+                            {doc.fileUrl && (
+                              <a
+                                href={doc.fileUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-sky-50 dark:hover:bg-slate-800 text-sky-600 dark:text-sky-400 transition-colors cursor-pointer"
+                                title="Download / View Stored Document"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </a>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveDocument(doc.id)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer"
+                              title="Remove document"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
                         </div>
-
-                        <div className="flex items-center gap-3 w-full md:w-auto justify-between md:justify-end">
-                          <select
-                            value={doc.category}
-                            onChange={e => handleUpdateDocument(doc.id, { category: e.target.value })}
-                            className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 font-medium text-slate-800 dark:text-slate-200 outline-none cursor-pointer"
-                          >
-                            <option value="Aadhaar Card">Aadhaar Card</option>
-                            <option value="Birth Certificate">Birth Certificate</option>
-                            <option value="Transfer Certificate">Transfer Certificate (TC)</option>
-                            <option value="10th Mark Sheet">10th Mark Sheet</option>
-                            <option value="12th Mark Sheet">12th Mark Sheet</option>
-                            <option value="Caste Certificate">Caste Certificate</option>
-                            <option value="Income Certificate">Income Certificate</option>
-                            <option value="Medical Certificate">Medical Certificate</option>
-                            <option value="Other">Other Supporting Document</option>
-                          </select>
-
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateDocument(doc.id, { verified: !doc.verified })}
-                            className={`px-2.5 py-1 rounded-full font-bold text-[10px] cursor-pointer transition-colors ${
-                              doc.verified
-                                ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-300/60 dark:border-emerald-800'
-                                : 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-300/60 dark:border-amber-800'
-                            }`}
-                          >
-                            {doc.verified ? 'Verified ✓' : 'Pending Verification'}
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveDocument(doc.id)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer"
-                            title="Remove document"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -1495,6 +1643,192 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
                   </button>
                 )}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Real Add Supporting Document Modal */}
+      {isAddDocModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md animate-in fade-in duration-150">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl p-6 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-sky-100 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 flex items-center justify-center font-bold">
+                  <Upload className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    Add Supporting Document
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Upload official certificate or identity document to the server vault
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isUploadingDoc}
+                onClick={() => setIsAddDocModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {uploadError && (
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/80 text-rose-800 dark:text-rose-300 text-xs flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                <span>{uploadError}</span>
+              </div>
+            )}
+
+            <div className="space-y-3.5 text-xs">
+              {/* Document Category */}
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Document Category <span className="text-rose-500">*</span>
+                </label>
+                <select
+                  value={uploadCategory}
+                  onChange={e => setUploadCategory(e.target.value)}
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 outline-none focus:border-sky-500 cursor-pointer"
+                >
+                  <option value="Aadhaar Card">Aadhaar Card</option>
+                  <option value="Birth Certificate">Birth Certificate</option>
+                  <option value="Transfer Certificate">Transfer Certificate (TC)</option>
+                  <option value="10th Mark Sheet">10th Mark Sheet</option>
+                  <option value="12th Mark Sheet">12th Mark Sheet</option>
+                  <option value="Caste Certificate">Caste Certificate</option>
+                  <option value="Income Certificate">Income Certificate</option>
+                  <option value="Medical Certificate">Medical Certificate</option>
+                  <option value="Other">Other Supporting Document</option>
+                </select>
+              </div>
+
+              {/* Document Display Title */}
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Document Title / Label
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Candidate Aadhaar UID Card"
+                  value={customDocTitle}
+                  onChange={e => setCustomDocTitle(e.target.value)}
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 outline-none focus:border-sky-500"
+                />
+              </div>
+
+              {/* Real File Picker Dropzone */}
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Select File from Device <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="file"
+                  ref={docFileInputRef}
+                  onChange={handleFileSelectionChange}
+                  accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx,.csv,.txt"
+                  className="hidden"
+                />
+
+                {selectedFileForUpload ? (
+                  <div className="p-3.5 rounded-xl border border-sky-300 dark:border-sky-800 bg-sky-50/60 dark:bg-sky-950/30 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <FileCheck className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 dark:text-slate-100 truncate text-xs">
+                          {selectedFileForUpload.name}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {formatBytes(selectedFileForUpload.size)} • {selectedFileForUpload.type || 'Binary Document'}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isUploadingDoc}
+                      onClick={() => docFileInputRef.current?.click()}
+                      className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 font-semibold text-[11px] cursor-pointer shrink-0"
+                    >
+                      Change
+                    </button>
+                  </div>
+                ) : (
+                  <div
+                    onClick={() => docFileInputRef.current?.click()}
+                    className="p-6 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-sky-500 dark:hover:border-sky-500 bg-slate-50/50 dark:bg-slate-950/50 text-center cursor-pointer transition-colors"
+                  >
+                    <Upload className="w-6 h-6 text-slate-400 mx-auto mb-1.5" />
+                    <div className="font-bold text-slate-800 dark:text-slate-200">
+                      Click to choose document from device
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      PDF, JPG, PNG, WEBP, DOCX, XLSX (Max 15 MB)
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Notes / Document No */}
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Document No. / Verification Notes (Optional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Certificate UID: 9812-4411-9021"
+                  value={uploadNotes}
+                  onChange={e => setUploadNotes(e.target.value)}
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 outline-none focus:border-sky-500"
+                />
+              </div>
+
+              {/* Progress bar */}
+              {isUploadingDoc && (
+                <div className="space-y-1.5 pt-1">
+                  <div className="flex justify-between text-[11px] font-bold text-slate-600 dark:text-slate-400">
+                    <span>Uploading document bytes to vault...</span>
+                    <span>{uploadProgress}%</span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full bg-sky-600 transition-all duration-300 ease-out rounded-full"
+                      style={{ width: `${uploadProgress}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                disabled={isUploadingDoc}
+                onClick={() => setIsAddDocModalOpen(false)}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isUploadingDoc || !selectedFileForUpload}
+                onClick={handleConfirmUploadDocument}
+                className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-md shadow-sky-600/20"
+              >
+                {isUploadingDoc ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <span>Uploading...</span>
+                  </>
+                ) : (
+                  <>
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Upload & Attach Document</span>
+                  </>
+                )}
+              </button>
             </div>
           </div>
         </div>

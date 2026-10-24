@@ -765,14 +765,30 @@ router.put('/students/:id', authenticateToken, requirePermission('students', 'ed
 router.delete('/students/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
+  const isPermanent = req.query.permanent === 'true';
 
   if (db.engine === 'PostgreSQL') {
     try {
-      const result = await db.query('DELETE FROM students WHERE id = $1 AND institution_id = $2 RETURNING id', [id, user.institutionId]);
-      if (result.length === 0) {
-        res.status(404).json({ error: 'Student not found' });
-        return;
+      if (isPermanent) {
+        const result = await db.query('DELETE FROM students WHERE id = $1 AND institution_id = $2 RETURNING id', [id, user.institutionId]);
+        if (result.length === 0) {
+          res.status(404).json({ error: 'Student not found', code: 'STUDENT_NOT_FOUND' });
+          return;
+        }
+      } else {
+        const result = await db.query(
+          `UPDATE students 
+           SET is_deleted = TRUE, deleted_at = NOW(), version = version + 1, updated_at = NOW() 
+           WHERE id = $1 AND institution_id = $2 
+           RETURNING id, version`,
+          [id, user.institutionId]
+        );
+        if (result.length === 0) {
+          res.status(404).json({ error: 'Student not found', code: 'STUDENT_NOT_FOUND' });
+          return;
+        }
       }
+
       await db.query(
         `INSERT INTO sync_operations_log (
           operation_id, institution_id, idempotency_key, entity_type, record_id, action,
@@ -785,7 +801,7 @@ router.delete('/students/:id', authenticateToken, requireRole('Super Admin', 'Sc
           `idemp-student-${id}-DELETE-${Date.now()}`,
           id,
           user.id,
-          JSON.stringify({ id })
+          JSON.stringify({ id, isDeleted: true, permanent: isPermanent })
         ]
       );
       broadcastSyncEvent(user.institutionId, {
@@ -797,7 +813,7 @@ router.delete('/students/:id', authenticateToken, requireRole('Super Admin', 'Sc
         actorId: user.id,
         actorName: user.fullName
       });
-      res.json({ success: true, deletedId: id });
+      res.json({ success: true, deletedId: id, isDeleted: !isPermanent, permanent: isPermanent });
       return;
     } catch (err: any) {
       console.error('[ERP Routes] PostgreSQL student delete error:', err.message);
@@ -809,10 +825,20 @@ router.delete('/students/:id', authenticateToken, requireRole('Super Admin', 'Sc
   const state = db.getLocalState();
   const idx = state.students.findIndex((s: any) => s.id === id && (s.institution_id || s.institutionId) === user.institutionId);
   if (idx === -1) {
-    res.status(404).json({ error: 'Student not found' });
+    res.status(404).json({ error: 'Student not found', code: 'STUDENT_NOT_FOUND' });
     return;
   }
-  state.students.splice(idx, 1);
+
+  if (isPermanent) {
+    state.students.splice(idx, 1);
+  } else {
+    state.students[idx].is_deleted = true;
+    state.students[idx].isDeleted = true;
+    state.students[idx].deleted_at = new Date().toISOString();
+    state.students[idx].version = (state.students[idx].version || 1) + 1;
+  }
+  db.saveLocalState();
+
   state.sync_operations_log.push({
     operation_id: `op-del-${crypto.randomUUID()}`,
     institution_id: user.institutionId,
@@ -826,9 +852,8 @@ router.delete('/students/:id', authenticateToken, requireRole('Super Admin', 'Sc
     client_version: 1,
     server_version: 1,
     status: 'COMMITTED',
-    payload: { id }
+    payload: { id, isDeleted: !isPermanent }
   });
-  db.saveLocalState();
   broadcastSyncEvent(user.institutionId, {
     type: 'RECORD_COMMITTED',
     entityType: 'student',
@@ -838,7 +863,66 @@ router.delete('/students/:id', authenticateToken, requireRole('Super Admin', 'Sc
     actorId: user.id,
     actorName: user.fullName
   });
-  res.json({ success: true, deletedId: id });
+  res.json({ success: true, deletedId: id, isDeleted: !isPermanent, permanent: isPermanent });
+});
+
+router.post('/students/:id/restore', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const { id } = req.params;
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      const result = await db.query(
+        `UPDATE students 
+         SET is_deleted = FALSE, deleted_at = NULL, version = version + 1, updated_at = NOW() 
+         WHERE id = $1 AND institution_id = $2 
+         RETURNING id, version`,
+        [id, user.institutionId]
+      );
+      if (result.length === 0) {
+        res.status(404).json({ error: 'Student not found', code: 'STUDENT_NOT_FOUND' });
+        return;
+      }
+      broadcastSyncEvent(user.institutionId, {
+        type: 'RECORD_COMMITTED',
+        entityType: 'student',
+        recordId: id,
+        action: 'UPDATE',
+        version: result[0].version || 1,
+        actorId: user.id,
+        actorName: user.fullName
+      });
+      res.json({ success: true, restoredId: id, isDeleted: false });
+      return;
+    } catch (err: any) {
+      console.error('[ERP Routes] PostgreSQL student restore error:', err.message);
+      res.status(500).json({ error: 'Database restore failure', details: err.message });
+      return;
+    }
+  }
+
+  const state = db.getLocalState();
+  const idx = state.students.findIndex((s: any) => s.id === id && (s.institution_id || s.institutionId) === user.institutionId);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Student not found', code: 'STUDENT_NOT_FOUND' });
+    return;
+  }
+  state.students[idx].is_deleted = false;
+  state.students[idx].isDeleted = false;
+  delete state.students[idx].deleted_at;
+  state.students[idx].version = (state.students[idx].version || 1) + 1;
+  db.saveLocalState();
+
+  broadcastSyncEvent(user.institutionId, {
+    type: 'RECORD_COMMITTED',
+    entityType: 'student',
+    recordId: id,
+    action: 'UPDATE',
+    version: state.students[idx].version,
+    actorId: user.id,
+    actorName: user.fullName
+  });
+  res.json({ success: true, restoredId: id, isDeleted: false });
 });
 
 // ==========================================

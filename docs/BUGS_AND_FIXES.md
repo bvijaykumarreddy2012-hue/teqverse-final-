@@ -70,3 +70,48 @@
 - **Root Cause**: Default status strings did not distinguish between unverified connections and verified records.
 - **Fix Applied**: Implemented truthful messaging: when `verifiedRecordCount === 0`, the UI displays *"Connected — no records verified"* or *"Sync verification pending"*. Only displays success timestamps after an authenticated cloud exchange.
 - **Verification**: `tests/test-cloud-sync-apk-parity-and-panel.ts` Test TRUTH-01 passed.
+
+---
+
+### Bug 6: Student Directory Delete Button Inoperative in Embedded & Webview Frames
+- **Severity**: High (P1)
+- **Component**: `src/views/StudentsView.tsx`, `server/routes/erpRoutes.ts`, `server/routes/syncRoutes.ts`
+- **Symptom**: Clicking the delete/trash icon on a scholar row did not trigger deletion; dialog failed to show and record was not deleted.
+- **Root Cause**:
+  1. Reliance on native `window.confirm()`, which is blocked or non-functional inside iframes and Android/Windows webviews.
+  2. Handler was not dispatching an authenticated server `DELETE /api/v1/students/:id` or enqueuing to `syncEngine`.
+  3. Server did not have soft-delete or restore endpoints implemented.
+- **Fix Applied**:
+  1. Replaced `window.confirm` with accessible React inline confirmation modals displaying scholar name, admission number, class, and guardian info.
+  2. Implemented `DELETE /api/v1/students/:id` (soft-delete), `POST /api/v1/students/:id/restore`, and permanent purge (`?permanent=true`).
+  3. Added Undo toast notification allowing immediate one-tap restoration.
+  4. Wired syncEngine outbox operations and deterministic sync conflict resolution (`KEEP_SERVER`, `APPLY_LOCAL`).
+- **Verification**: All 12 tests in `tests/test-student-deletion-and-conflicts.ts` passed.
+
+---
+
+### Bug 7: Fake Supporting Documents Attached to Admission Dossier
+- **Severity**: Medium (P2)
+- **Component**: `src/components/AdmissionApplicationForm.tsx`, `server/routes/erpRoutes.ts`
+- **Symptom**: New admissions dossier contained hardcoded sample documents (`Aadhaar_Card_Candidate.pdf`, `Certificate_Document_2.pdf`) whose binary bytes did not exist in storage.
+- **Root Cause**: Hardcoded demo attachments in initial component state; lack of real binary file picker and upload vault integration.
+- **Fix Applied**:
+  1. Purged hardcoded documents from production initial state (clean empty array `[]`).
+  2. Implemented "No supporting documents uploaded yet" empty state.
+  3. Built multi-step upload modal with category picker, 15MB file size validation, magic byte checking, live progress bar, and server upload to `/api/v1/documents/upload`.
+  4. Server persists genuine files in storage vault with SHA-256 integrity hash and time-limited cryptographically signed URLs.
+- **Verification**: All 7 tests in `tests/test-real-document-uploads.ts` passed.
+
+---
+
+### Bug 8: Post-Login Non-Admin Roles Landed on Secondary Modules Instead of Dashboard
+- **Severity**: Medium (P2)
+- **Component**: `src/App.tsx`, `tests/test-login-dashboard-routing.ts`
+- **Symptom**: Financial and teaching roles landed on Fees or Accounts upon logging in instead of the central dashboard overview.
+- **Root Cause**: Candidate fallback tabs array in `handleLogin` placed `'fees'` before `'dashboard'`, causing roles with fee view permissions to bypass the dashboard home.
+- **Fix Applied**:
+  1. Prioritized `'dashboard'` as primary post-login landing tab for all roles having dashboard view permissions.
+  2. Added support for valid, authorized deep links (`?tab=...`), falling back to `'dashboard'` if unauthorized.
+  3. Reset active view tab to `'dashboard'` upon session logout and 15-minute inactivity auto-logout.
+- **Verification**: All 18 tests in `tests/test-login-dashboard-routing.ts` passed across all 15 system roles.
+
