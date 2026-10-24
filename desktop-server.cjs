@@ -27,15 +27,164 @@ const MIME_TYPES = {
 const server = http.createServer((req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
 
+  // Global CORS preflight support
+  if (req.method === 'OPTIONS') {
+    res.writeHead(200, {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization'
+    });
+    res.end();
+    return;
+  }
+
   if (urlPath === '/api/health') {
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Access-Control-Allow-Origin': '*'
+    });
     res.end(JSON.stringify({
       status: 'healthy',
+      server: 'running',
       product: 'TEQVERSE School Management ERP — Standalone Desktop Server',
-      version: '1.0.0',
+      version: '1.0.1',
       environment: 'desktop-offline-capable',
       timestamp: new Date().toISOString(),
-      database: { status: 'healthy', engine: 'LocalPersistence', latencyMs: 1 }
+      database: {
+        status: 'unverified_local_offline_mode',
+        engine: 'LocalOutbox/LocalStorage',
+        note: 'Authoritative PostgreSQL database status requires active cloud API connection'
+      }
+    }));
+    return;
+  }
+
+  // Truthful sync status for standalone desktop server
+  if (urlPath === '/api/sync/status' || urlPath === '/api/v1/sync/status') {
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Access-Control-Allow-Origin': '*'
+    });
+    res.end(JSON.stringify({
+      online: false,
+      cloudReachable: false,
+      mode: 'local-offline',
+      syncEngine: 'LocalOutbox',
+      status: 'OFFLINE_STANDALONE',
+      engine: 'LocalStorage/IndexedDB',
+      authoritativeCloudSyncEnabled: false,
+      totalCommittedOperations: 0,
+      pendingConflictsCount: 0,
+      note: 'Local desktop standalone server operating offline. Authoritative synchronization requires active cloud backend connection.',
+      serverTime: new Date().toISOString()
+    }));
+    return;
+  }
+
+  if (urlPath === '/api/v1/sync/push' || urlPath === '/api/sync/push') {
+    res.writeHead(503, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Access-Control-Allow-Origin': '*'
+    });
+    res.end(JSON.stringify({
+      error: 'Standalone desktop server is operating offline. Outbox mutations must remain pending until connected to authoritative cloud backend.',
+      code: 'STANDALONE_OFFLINE_MODE',
+      committed: 0,
+      rejected: 0,
+      conflicts: []
+    }));
+    return;
+  }
+
+  if (urlPath === '/api/v1/sync/pull' || urlPath === '/api/sync/pull') {
+    res.writeHead(503, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Access-Control-Allow-Origin': '*'
+    });
+    res.end(JSON.stringify({
+      error: 'Standalone desktop server cannot pull cloud deltas offline.',
+      code: 'STANDALONE_OFFLINE_MODE',
+      changes: []
+    }));
+    return;
+  }
+
+  if (urlPath === '/api/vpn/status') {
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Access-Control-Allow-Origin': '*'
+    });
+    res.end(JSON.stringify({
+      status: 'INACTIVE',
+      tunnel: 'NONE',
+      note: 'No VPN tunnel configured in local standalone mode'
+    }));
+    return;
+  }
+
+  if (urlPath === '/api/local/state') {
+    const localAppData = process.env.LOCALAPPDATA || path.join(process.env.USERPROFILE || '.', 'AppData', 'Local');
+    const teqverseDir = path.join(localAppData, 'TEQVERSE');
+    const localDbPath = path.join(teqverseDir, 'local-erp-db.json');
+
+    if (req.method === 'GET') {
+      try {
+        if (fs.existsSync(localDbPath)) {
+          const raw = fs.readFileSync(localDbPath, 'utf8');
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Access-Control-Allow-Origin': '*'
+          });
+          res.end(raw);
+          return;
+        }
+      } catch (e) {
+        // Fallback
+      }
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Access-Control-Allow-Origin': '*'
+      });
+      res.end(JSON.stringify({ initialized: false, students: [], timestamp: new Date().toISOString() }));
+      return;
+    }
+
+    if (req.method === 'POST') {
+      let body = '';
+      req.on('data', chunk => { body += chunk; });
+      req.on('end', () => {
+        try {
+          if (!fs.existsSync(teqverseDir)) {
+            fs.mkdirSync(teqverseDir, { recursive: true });
+          }
+          fs.writeFileSync(localDbPath, body, 'utf8');
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Access-Control-Allow-Origin': '*'
+          });
+          res.end(JSON.stringify({ success: true, engine: 'LocalJSON' }));
+        } catch (err) {
+          res.writeHead(500, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Access-Control-Allow-Origin': '*'
+          });
+          res.end(JSON.stringify({ error: 'Failed to write local state', code: 'DISK_WRITE_FAILED' }));
+        }
+      });
+      return;
+    }
+  }
+
+  // Intercept any unhandled /api/* routes so they do not fall back to serving index.html
+  if (urlPath.startsWith('/api/')) {
+    res.writeHead(404, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Access-Control-Allow-Origin': '*'
+    });
+    res.end(JSON.stringify({
+      error: 'Endpoint not implemented on standalone local desktop server',
+      code: 'DESKTOP_ENDPOINT_NOT_FOUND',
+      path: urlPath
     }));
     return;
   }

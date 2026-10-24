@@ -78,17 +78,35 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Outfit:wght@500;600;700;800;900&display=swap" rel="stylesheet">
-    <script type="module" crossorigin src="/assets/index-Cn_ioRzE.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-Cct-poZa.css">
-  <link rel="manifest" href="/manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="/registerSW.js"></script></head>
+    <script type="module" crossorigin src="/assets/index-BA2aksIM.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-Csl2p9LK.css">
+  <link rel="manifest" href="/manifest.webmanifest"></head>
   <body class="font-sans antialiased selection:bg-sky-500 selection:text-white">
     <div id="root"></div>
     <script>
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', () => {
-          navigator.serviceWorker.register('/sw.js').catch((err) => {
-            console.log('Service Worker registration skipped:', err);
-          });
+          const isCapacitorNative =
+            Boolean(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) ||
+            (window.location.hostname === 'localhost' && window.location.protocol === 'https:' && !window.location.port);
+          if (isCapacitorNative) {
+            navigator.serviceWorker.getRegistrations().then((registrations) => {
+              for (const reg of registrations) {
+                reg.unregister();
+              }
+            }).catch(() => {});
+            if ('caches' in window) {
+              caches.keys().then((keys) => {
+                for (const key of keys) {
+                  caches.delete(key);
+                }
+              }).catch(() => {});
+            }
+          } else {
+            navigator.serviceWorker.register('/sw.js').catch((err) => {
+              console.log('Service Worker registration skipped:', err);
+            });
+          }
         });
       }
     </script>

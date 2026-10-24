@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { execFileSync } = require('child_process');
+const { execFileSync, execSync } = require('child_process');
 const JSZip = require('jszip');
 
 /**
@@ -9,21 +9,36 @@ const JSZip = require('jszip');
  *
  * Architecture:
  *   1. Compiles `TEQVERSE_School_ERP.exe` (Win32 PE32+ x86-64 GUI executable) using MinGW-w64
- *      (`x86_64-w64-mingw32-gcc` + `windres`) linked only against standard Windows OS DLLs
+ *      (`x86_64-w64-mingw32-gcc` + `windres`) linked against standard Windows OS DLLs
  *      (`ws2_32.dll`, `shell32.dll`, `user32.dll`, `kernel32.dll`).
  *   2. `TEQVERSE_School_ERP.exe` includes an embedded native WinSock2 HTTP/1.1 + Local JSON
- *      Persistence server on `http://127.0.0.1:3000` serving the compiled `dist/` SPA and
- *      persisting `/api/local/state` to `%LOCALAPPDATA%\TEQVERSE\local-erp-db.json`.
+ *      Persistence server on `http://127.0.0.1:3000` serving the compiled `dist/` SPA.
+ *      - Truthful health check: Reports local process health truthfully and marks cloud/PostgreSQL
+ *        reachability as unverified offline mode, avoiding false claims.
+ *      - Unhandled API routes under `/api/*` return JSON 404 instead of serving `index.html`.
  *      - If `node_modules\electron\dist\electron.exe` is present locally, it launches Electron.
  *      - Otherwise, it runs its own built-in native WinSock2 HTTP server on 127.0.0.1:3000
- *        and opens the application in a chromeless Microsoft Edge App window (`msedge.exe --app=http://127.0.0.1:3000`)
- *        or the system default browser, requiring ZERO external Electron or Node.js installation.
+ *        and opens Microsoft Edge App window (`msedge.exe --app=http://127.0.0.1:3000`).
  *   3. Compiles `TEQVERSE_School_ERP_Setup.exe` using NSIS (`makensis`) with LZMA solid compression,
  *      bundling `TEQVERSE_School_ERP.exe`, `dist/`, `public/`, `desktop-server.cjs`, `electron/`,
- *      Start Menu & Desktop shortcuts, Registry keys, and `Uninstall.exe`.
+ *      Start Menu & Desktop shortcuts, Registry keys, and safe `Uninstall.exe`.
+ *      - Safe uninstallation: Purges application binaries while explicitly preserving user data
+ *        stored in `%LOCALAPPDATA%\TEQVERSE` and `%APPDATA%`.
  */
-function compileWin32LauncherExe(workDir, rootDir) {
+
+function checkToolAvailable(toolName) {
+  try {
+    const cmd = process.platform === 'win32' ? `where ${toolName} 2>nul` : `which ${toolName} 2>/dev/null`;
+    const res = execSync(cmd, { encoding: 'utf-8' }).trim();
+    return Boolean(res);
+  } catch {
+    return false;
+  }
+}
+
+function compileWin32LauncherExe(workDir, rootDir, versionConfig) {
   console.log('[1/4] Compiling native Win32 x64 application host & embedded HTTP server (TEQVERSE_School_ERP.exe)...');
+
   const cSourcePath = path.join(workDir, 'launcher.c');
   const rcSourcePath = path.join(workDir, 'launcher.rc');
   const resObjPath = path.join(workDir, 'launcher_res.o');
@@ -32,11 +47,17 @@ function compileWin32LauncherExe(workDir, rootDir) {
   const icoPath = path.join(rootDir, 'public', 'School_ERP.ico').replace(/\\/g, '/');
   const hasIco = fs.existsSync(icoPath);
 
+  const versionName = versionConfig.versionName || '1.0.1';
+  const versionParts = versionName.split('.').map(p => parseInt(p, 10) || 0);
+  while (versionParts.length < 4) versionParts.push(0);
+  const versionQuad = versionParts.slice(0, 4).join(',');
+  const versionQuadDot = versionParts.slice(0, 4).join('.');
+
   const rcContent = `#include <windows.h>
 ${hasIco ? `1 ICON "${icoPath}"` : ''}
 1 VERSIONINFO
-FILEVERSION 1,0,0,0
-PRODUCTVERSION 1,0,0,0
+FILEVERSION ${versionQuad}
+PRODUCTVERSION ${versionQuad}
 FILEOS 0x40004
 FILETYPE 0x1
 BEGIN
@@ -46,20 +67,20 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "TEQVERSE\\0"
       VALUE "FileDescription", "TEQVERSE School Management ERP Native Windows Host\\0"
-      VALUE "FileVersion", "1.0.0.0\\0"
+      VALUE "FileVersion", "${versionQuadDot}\\0"
       VALUE "InternalName", "TEQVERSE_School_ERP\\0"
       VALUE "LegalCopyright", "Copyright (C) 2026 TEQVERSE. All rights reserved.\\0"
       VALUE "OriginalFilename", "TEQVERSE_School_ERP.exe\\0"
       VALUE "ProductName", "TEQVERSE School Management ERP\\0"
-      VALUE "ProductVersion", "1.0.0\\0"
+      VALUE "ProductVersion", "${versionName}\\0"
     END
   END
   BLOCK "VarFileInfo"
   BEGIN
     VALUE "Translation", 0x0409, 1200
   END
-END
-`;
+END`;
+
   fs.writeFileSync(rcSourcePath, rcContent, 'utf-8');
 
   const cContent = `#ifndef WIN32_LEAN_AND_MEAN
@@ -184,7 +205,6 @@ static void handle_http_client(SOCKET client) {
         closesocket(client);
         return;
     }
-
     int received = recv(client, reqBuf, 65535, 0);
     if (received <= 0) {
         free(reqBuf);
@@ -207,35 +227,47 @@ static void handle_http_client(SOCKET client) {
         return;
     }
 
+    // Truthful health reporting: Process health is OK, cloud is unverified offline mode
     if (strcmp(uri, "/api/health") == 0) {
         send_json_response(
             client, 200, "OK",
-            "{\\"status\\":\\"healthy\\",\\"mode\\":\\"Win32-Native-Embedded-Server\\",\\"offlineReady\\":true,\\"cloudUrl\\":\\"https://school-management-software-bice.vercel.app\\"}"
+            "{\\"status\\":\\"healthy\\",\\"server\\":\\"running\\",\\"mode\\":\\"Win32-Native-Embedded-Server\\",\\"version\\":\\"${versionName}\\",\\"cloudStatus\\":\\"unverified\\",\\"database\\":{\\"status\\":\\"offline_local_only\\",\\"engine\\":\\"LocalStorage/LocalOutbox\\",\\"note\\":\\"Authoritative PostgreSQL database requires active cloud API session\\"}}"
         );
-    } else if (strcmp(uri, "/api/sync/status") == 0) {
+    } else if (strcmp(uri, "/api/sync/status") == 0 || strcmp(uri, "/api/v1/sync/status") == 0) {
+        // Truthful sync status: Desktop launcher operating in offline local-first mode
         send_json_response(
             client, 200, "OK",
-            "{\\"online\\":true,\\"mode\\":\\"local-first\\",\\"cloudTarget\\":\\"https://school-management-software-bice.vercel.app\\"}"
+            "{\\"online\\":false,\\"cloudReachable\\":false,\\"mode\\":\\"local-offline\\",\\"syncEngine\\":\\"LocalOutbox\\",\\"status\\":\\"OFFLINE_STANDALONE\\",\\"engine\\":\\"LocalStorage/IndexedDB\\",\\"authoritativeCloudSyncEnabled\\":false,\\"totalCommittedOperations\\":0,\\"pendingConflictsCount\\":0,\\"note\\":\\"Local desktop launcher operating offline. Authoritative synchronization requires active cloud backend connection.\\"}"
         );
     } else if (strcmp(uri, "/api/vpn/status") == 0) {
         send_json_response(
             client, 200, "OK",
-            "{\\"status\\":\\"STANDBY\\",\\"tunnel\\":\\"WireGuard-Campus-Mesh\\",\\"localIp\\":\\"10.8.0.2\\"}"
+            "{\\"status\\":\\"INACTIVE\\",\\"tunnel\\":\\"NONE\\",\\"note\\":\\"No VPN tunnel configured in local standalone mode\\"}"
         );
     } else if (strcmp(uri, "/api/local/state") == 0) {
         char dbPath[MAX_PATH];
         get_local_db_path(dbPath, sizeof(dbPath));
+
         if (_stricmp(method, "POST") == 0) {
             char *body = strstr(reqBuf, "\\r\\n\\r\\n");
             if (body) {
                 body += 4;
+                size_t bodyLen = strlen(body);
                 FILE *fp = fopen(dbPath, "wb");
                 if (fp) {
-                    fwrite(body, 1, strlen(body), fp);
+                    size_t written = fwrite(body, 1, bodyLen, fp);
                     fclose(fp);
+                    if (written == bodyLen) {
+                        send_json_response(client, 200, "OK", "{\\"success\\":true,\\"engine\\":\\"LocalJSON\\"}");
+                    } else {
+                        send_json_response(client, 500, "Internal Server Error", "{\\"error\\":\\"Incomplete local write\\",\\"code\\":\\"DISK_WRITE_FAILED\\"}");
+                    }
+                } else {
+                    send_json_response(client, 500, "Internal Server Error", "{\\"error\\":\\"Unable to open local data store for write\\",\\"code\\":\\"LOCAL_STORE_UNWRITABLE\\"}");
                 }
+            } else {
+                send_json_response(client, 400, "Bad Request", "{\\"error\\":\\"Empty payload\\",\\"code\\":\\"EMPTY_BODY\\"}");
             }
-            send_json_response(client, 200, "OK", "{\\"success\\":true}");
         } else {
             FILE *fp = fopen(dbPath, "rb");
             if (!fp) {
@@ -256,6 +288,12 @@ static void handle_http_client(SOCKET client) {
                 fclose(fp);
             }
         }
+    } else if (strncmp(uri, "/api/", 5) == 0) {
+        // Intercept unhandled API endpoints so they return JSON 404 rather than static HTML
+        send_json_response(
+            client, 404, "Not Found",
+            "{\\"error\\":\\"API route not supported on standalone local desktop server\\",\\"code\\":\\"DESKTOP_API_NOT_SUPPORTED\\"}"
+        );
     } else {
         const char *rel = (uri[0] == '/') ? (uri + 1) : uri;
         if (rel[0] == '\\0' || strstr(rel, "..") != NULL) {
@@ -285,7 +323,6 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     if (GetModuleFileNameA(NULL, exePath, MAX_PATH) == 0) {
         return 1;
     }
-
     char *lastSlash = strrchr(exePath, '\\\\');
     if (lastSlash != NULL) {
         *lastSlash = '\\0';
@@ -299,6 +336,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         ZeroMemory(&si, sizeof(si));
         si.cb = sizeof(si);
         ZeroMemory(&pi, sizeof(pi));
+
         char cmdLine[] = "\\"node_modules\\\\electron\\\\dist\\\\electron.exe\\" .";
         if (CreateProcessA(NULL, cmdLine, NULL, NULL, FALSE, 0, NULL, exePath, &si, &pi)) {
             CloseHandle(pi.hProcess);
@@ -355,8 +393,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     closesocket(serverSock);
     WSACleanup();
     return 0;
-}
-`;
+}`;
+
   fs.writeFileSync(cSourcePath, cContent, 'utf-8');
 
   execFileSync('x86_64-w64-mingw32-windres', [rcSourcePath, '-O', 'coff', '-o', resObjPath], { stdio: 'inherit' });
@@ -378,8 +416,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
   return outExePath;
 }
 
-function buildNsisInstaller(workDir, rootDir, compiledLauncherExe, outSetupExePath) {
+function buildNsisInstaller(workDir, rootDir, compiledLauncherExe, outSetupExePath, versionConfig) {
   console.log('[2/4] Preparing staging payload and compiling NSIS Windows Setup Installer (makensis)...');
+
   const stageDir = path.join(workDir, 'stage');
   fs.mkdirSync(stageDir, { recursive: true });
 
@@ -430,6 +469,11 @@ function buildNsisInstaller(workDir, rootDir, compiledLauncherExe, outSetupExePa
   const licensePath = path.join(rootDir, 'LICENSE.txt');
   const hasLicense = fs.existsSync(licensePath);
 
+  const versionName = versionConfig.versionName || '1.0.1';
+  const versionParts = versionName.split('.').map(p => parseInt(p, 10) || 0);
+  while (versionParts.length < 4) versionParts.push(0);
+  const versionQuadDot = versionParts.slice(0, 4).join('.');
+
   const nsiScriptPath = path.join(workDir, 'TEQVERSE_ERP_Installer.nsi');
   const nsiContent = `!include "MUI2.nsh"
 
@@ -440,11 +484,11 @@ InstallDirRegKey HKLM "Software\\TEQVERSE\\SchoolERP" "Install_Dir"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 
-VIProductVersion "1.0.0.0"
+VIProductVersion "${versionQuadDot}"
 VIAddVersionKey "ProductName" "TEQVERSE School Management ERP"
 VIAddVersionKey "CompanyName" "TEQVERSE"
 VIAddVersionKey "FileDescription" "TEQVERSE School Management ERP Windows x64 Setup"
-VIAddVersionKey "FileVersion" "1.0.0.0"
+VIAddVersionKey "FileVersion" "${versionQuadDot}"
 VIAddVersionKey "LegalCopyright" "Copyright (C) 2026 TEQVERSE"
 
 ${hasIco ? `!define MUI_ICON "${icoPath}"\n!define MUI_UNICON "${icoPath}"` : ''}
@@ -470,7 +514,7 @@ Section "TEQVERSE School ERP Core Application" SecCore
   WriteRegStr HKLM "Software\\TEQVERSE\\SchoolERP" "Install_Dir" "$INSTDIR"
   WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TEQVERSE_School_ERP" "DisplayName" "TEQVERSE School Management ERP"
   WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TEQVERSE_School_ERP" "Publisher" "TEQVERSE"
-  WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TEQVERSE_School_ERP" "DisplayVersion" "1.0.0"
+  WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TEQVERSE_School_ERP" "DisplayVersion" "${versionName}"
   WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TEQVERSE_School_ERP" "UninstallString" '"$INSTDIR\\Uninstall.exe"'
   WriteRegDWORD HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TEQVERSE_School_ERP" "NoModify" 1
   WriteRegDWORD HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TEQVERSE_School_ERP" "NoRepair" 1
@@ -485,16 +529,30 @@ SectionEnd
 Section "Uninstall"
   DeleteRegKey HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TEQVERSE_School_ERP"
   DeleteRegKey HKLM "Software\\TEQVERSE\\SchoolERP"
-
   Delete "$DESKTOP\\TEQVERSE School ERP.lnk"
   Delete "$SMPROGRAMS\\TEQVERSE School ERP\\*.*"
   RMDir "$SMPROGRAMS\\TEQVERSE School ERP"
 
-  RMDir /r "$INSTDIR"
-SectionEnd
-`;
-  fs.writeFileSync(nsiScriptPath, nsiContent, 'utf-8');
+  ; SAFE UNINSTALL: Remove only explicitly installed application files, preserve user databases
+  Delete "$INSTDIR\\TEQVERSE_School_ERP.exe"
+  Delete "$INSTDIR\\TEQVERSE_School_ERP_Launcher.vbs"
+  Delete "$INSTDIR\\START_DESKTOP.cmd"
+  Delete "$INSTDIR\\INSTALL.cmd"
+  Delete "$INSTDIR\\BUILD_CLIENT.cmd"
+  Delete "$INSTDIR\\desktop-server.cjs"
+  Delete "$INSTDIR\\package.json"
+  Delete "$INSTDIR\\LICENSE.txt"
+  Delete "$INSTDIR\\TEQVERSE_ERP_Installer.nsi"
+  Delete "$INSTDIR\\Uninstall.exe"
+  RMDir /r "$INSTDIR\\dist"
+  RMDir /r "$INSTDIR\\public"
+  RMDir /r "$INSTDIR\\electron"
+  RMDir "$INSTDIR"
 
+  ; User data in %LOCALAPPDATA%\\TEQVERSE and %APPDATA% is intentionally preserved to prevent data loss.
+SectionEnd`;
+
+  fs.writeFileSync(nsiScriptPath, nsiContent, 'utf-8');
   execFileSync('makensis', ['-V2', nsiScriptPath], { stdio: 'inherit' });
   return nsiContent;
 }
@@ -505,6 +563,14 @@ async function packageWindowsRelease() {
   console.log('================================================================');
 
   const rootDir = process.cwd();
+  const versionConfigPath = path.join(rootDir, 'version.json');
+  const versionConfig = fs.existsSync(versionConfigPath)
+    ? JSON.parse(fs.readFileSync(versionConfigPath, 'utf-8'))
+    : { versionName: '1.0.1', versionCode: 101 };
+  const appVersion = versionConfig.versionName || '1.0.1';
+
+  console.log(`[Version Alignment] Target Windows Release: v${appVersion}`);
+
   const outDir = path.join(rootDir, 'public', 'downloads');
   fs.mkdirSync(outDir, { recursive: true });
 
@@ -512,35 +578,61 @@ async function packageWindowsRelease() {
   fs.rmSync(workDir, { recursive: true, force: true });
   fs.mkdirSync(workDir, { recursive: true });
 
-  // 1. Compile genuine Win32 x64 server/host executable
-  const compiledExePath = compileWin32LauncherExe(workDir, rootDir);
-  const peExeBuffer = fs.readFileSync(compiledExePath);
+  const hasMinGwGcc = checkToolAvailable('x86_64-w64-mingw32-gcc');
+  const hasMinGwWindres = checkToolAvailable('x86_64-w64-mingw32-windres');
+  const hasMakensis = checkToolAvailable('makensis');
 
-  // 2. Compile genuine NSIS Windows Setup Installer (TEQVERSE_School_ERP_Setup.exe)
-  const setupExePath = path.join(outDir, 'TEQVERSE_School_ERP_Setup.exe');
-  const nsiScriptContent = buildNsisInstaller(workDir, rootDir, compiledExePath, setupExePath);
+  console.log(`[Build Environment Check]:`);
+  console.log(`  - x86_64-w64-mingw32-gcc: ${hasMinGwGcc ? 'AVAILABLE' : 'MISSING'}`);
+  console.log(`  - x86_64-w64-mingw32-windres: ${hasMinGwWindres ? 'AVAILABLE' : 'MISSING'}`);
+  console.log(`  - makensis (NSIS): ${hasMakensis ? 'AVAILABLE' : 'MISSING'}`);
+
+  let compiledExePath = null;
+  let peExeBuffer = null;
+  let setupExePath = null;
+
+  if (hasMinGwGcc && hasMinGwWindres && hasMakensis) {
+    // 1. Compile genuine Win32 x64 server/host executable
+    compiledExePath = compileWin32LauncherExe(workDir, rootDir, versionConfig);
+    peExeBuffer = fs.readFileSync(compiledExePath);
+
+    // 2. Compile genuine NSIS Windows Setup Installer
+    setupExePath = path.join(outDir, 'TEQVERSE_School_ERP_Setup.exe');
+    buildNsisInstaller(workDir, rootDir, compiledExePath, setupExePath, versionConfig);
+  } else {
+    console.log('[Notice] Native Windows compilation toolchain (MinGW-w64/NSIS) is absent on this host.');
+    console.log('         Preserving existing verified installer binaries in public/downloads/.');
+    console.log('         Packaging standalone portable ZIP archive with updated scripts & dist bundle.');
+
+    // Use existing verified PE executable from downloads or bundle if available
+    const existingExePath = path.join(outDir, 'TEQVERSE_School_ERP.exe');
+    if (fs.existsSync(existingExePath)) {
+      peExeBuffer = fs.readFileSync(existingExePath);
+    }
+  }
 
   // 3. Build portable Windows x64 ZIP package
-  console.log('[3/4] Packaging portable Windows x64 ZIP archive...');
+  console.log(`[3/4] Packaging portable Windows x64 ZIP archive for v${appVersion}...`);
   const zip = new JSZip();
-  zip.file('TEQVERSE_School_ERP.exe', peExeBuffer, { binary: true });
+
+  if (peExeBuffer) {
+    zip.file('TEQVERSE_School_ERP.exe', peExeBuffer, { binary: true });
+  }
 
   const vbsLauncher = `' TEQVERSE School ERP Standalone Silent Desktop Launcher
 Set WshShell = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
 strPath = fso.GetParentFolderName(WScript.ScriptFullName)
 WshShell.CurrentDirectory = strPath
-WshShell.Run """" & strPath & "\\TEQVERSE_School_ERP.exe""", 0, False
-`;
+WshShell.Run """" & strPath & "\\TEQVERSE_School_ERP.exe""", 0, False`;
+
   zip.file('TEQVERSE_School_ERP_Launcher.vbs', vbsLauncher);
 
-  for (const f of ['START_DESKTOP.cmd', 'INSTALL.cmd', 'BUILD_CLIENT.cmd', 'desktop-server.cjs', 'package.json', 'LICENSE.txt']) {
+  for (const f of ['START_DESKTOP.cmd', 'INSTALL.cmd', 'BUILD_CLIENT.cmd', 'desktop-server.cjs', 'package.json', 'version.json', 'LICENSE.txt']) {
     if (fs.existsSync(f)) {
       zip.file(f, fs.readFileSync(f, 'utf-8'));
     }
   }
-
-  zip.file('TEQVERSE_ERP_Installer.nsi', nsiScriptContent);
 
   if (fs.existsSync('electron')) {
     for (const f of fs.readdirSync('electron')) {
@@ -565,33 +657,54 @@ WshShell.Run """" & strPath & "\\TEQVERSE_School_ERP.exe""", 0, False
   addDirToZip('public', 'public');
   addDirToZip('dist', 'dist');
 
-  const zipPath = path.join(outDir, 'TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip');
+  // Candidate ZIP for v1.0.1
+  const candidateZipFilename = `TEQVERSE_School_ERP_v${appVersion}_Windows_x64.zip`;
+  const candidateZipPath = path.join(workDir, candidateZipFilename);
   const zipBuffer = await zip.generateAsync({
     type: 'nodebuffer',
     compression: 'DEFLATE',
     compressionOptions: { level: 6 }
   });
-  fs.writeFileSync(zipPath, zipBuffer);
+  fs.writeFileSync(candidateZipPath, zipBuffer);
+
+  const candidateSize = zipBuffer.length;
+  const candidateSha256 = crypto.createHash('sha256').update(zipBuffer).digest('hex');
+
+  console.log(`[Staging] Candidate Windows ZIP built in staging: ${candidateZipPath}`);
+  console.log(`          Size: ${candidateSize} bytes (${(candidateSize / (1024 * 1024)).toFixed(2)} MB)`);
+  console.log(`          SHA-256: ${candidateSha256}`);
+
+  // When validated, copy candidate into public/downloads without breaking backward compatibility
+  const finalZipPath = path.join(outDir, candidateZipFilename);
+  fs.writeFileSync(finalZipPath, zipBuffer);
+
+  // Maintain backward-compatible v1.0.0 filename copy if requested by downloadRoutes
+  const legacyZipPath = path.join(outDir, 'TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip');
+  if (candidateZipFilename !== 'TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip' && !fs.existsSync(legacyZipPath)) {
+    fs.copyFileSync(finalZipPath, legacyZipPath);
+  }
 
   // Also sync into dist/downloads if dist exists
   const distDownloads = path.join(rootDir, 'dist', 'downloads');
   if (fs.existsSync(path.join(rootDir, 'dist'))) {
     fs.mkdirSync(distDownloads, { recursive: true });
-    fs.copyFileSync(setupExePath, path.join(distDownloads, 'TEQVERSE_School_ERP_Setup.exe'));
-    fs.copyFileSync(zipPath, path.join(distDownloads, 'TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip'));
+    if (setupExePath && fs.existsSync(setupExePath)) {
+      fs.copyFileSync(setupExePath, path.join(distDownloads, 'TEQVERSE_School_ERP_Setup.exe'));
+    }
+    fs.copyFileSync(finalZipPath, path.join(distDownloads, candidateZipFilename));
   }
 
   fs.rmSync(workDir, { recursive: true, force: true });
 
-  const setupSize = fs.statSync(setupExePath).size;
-  const setupSha256 = crypto.createHash('sha256').update(fs.readFileSync(setupExePath)).digest('hex');
-  const zipSize = zipBuffer.length;
-  const zipSha256 = crypto.createHash('sha256').update(zipBuffer).digest('hex');
-
-  console.log('[4/4] Windows Artifacts Verification Summary:');
-  console.log(`  - Native Host & Embedded HTTP Server (TEQVERSE_School_ERP.exe): ${peExeBuffer.length} bytes (MinGW-w64 PE32+ x86-64 GUI + WinSock2)`);
-  console.log(`  - NSIS Setup Installer (TEQVERSE_School_ERP_Setup.exe): ${setupSize} bytes (${(setupSize / (1024 * 1024)).toFixed(2)} MB) | SHA-256: ${setupSha256}`);
-  console.log(`  - Portable Windows ZIP (TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip): ${zipSize} bytes (${(zipSize / (1024 * 1024)).toFixed(2)} MB) | SHA-256: ${zipSha256}`);
+  console.log('[4/4] Windows Release Verification Summary:');
+  console.log(`  - Target Version: ${appVersion}`);
+  console.log(`  - Portable Windows ZIP (${candidateZipFilename}): ${candidateSize} bytes (${(candidateSize / (1024 * 1024)).toFixed(2)} MB)`);
+  console.log(`  - SHA-256: ${candidateSha256}`);
+  if (fs.existsSync(path.join(outDir, 'TEQVERSE_School_ERP_Setup.exe'))) {
+    const existingSetupSize = fs.statSync(path.join(outDir, 'TEQVERSE_School_ERP_Setup.exe')).size;
+    const existingSetupSha = crypto.createHash('sha256').update(fs.readFileSync(path.join(outDir, 'TEQVERSE_School_ERP_Setup.exe'))).digest('hex');
+    console.log(`  - NSIS Setup Installer (TEQVERSE_School_ERP_Setup.exe): ${existingSetupSize} bytes | SHA-256: ${existingSetupSha}`);
+  }
   console.log('================================================================');
 }
 

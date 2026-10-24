@@ -43,6 +43,7 @@ import { identityService } from '../services/identityService';
 import { SchoolBuildingIllustration } from './common/SchoolBuildingIllustration';
 import { ApkDownloadModal } from './ApkDownloadModal';
 import { fetchReleaseManifest, ReleaseManifest } from '../services/appUpdateService';
+import { APP_VERSION } from '../version';
 
 interface LoginPageProps {
   onLogin: (role: UserRole, username: string, institutionId: string) => void;
@@ -248,6 +249,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
       if (apiRes && apiRes.data && apiRes.data.token) {
         apiClient.setToken(apiRes.data.token);
+        try {
+          localStorage.setItem(
+            'teqverse_active_auth_creds',
+            JSON.stringify({
+              username: username.trim(),
+              password,
+              institutionCode: schoolId.trim()
+            })
+          );
+        } catch {}
         const serverUser = apiRes.data.user;
         const assignedRole: UserRole = (serverUser?.role as UserRole) || 'Super Admin';
         setSuccessMessage(`Authenticated successfully as ${assignedRole}`);
@@ -298,11 +309,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       // Handle explicit server rejection or server/database unavailability (do not mask as cloud login)
       if (apiRes && apiRes.status === 401) {
         setIsLoading(false);
-        if (password === 'Admin@123' || password === 'admin@123') {
-          setErrorMessage('Invalid password. Default Super Admin password is Admin@1234.');
-        } else {
-          setErrorMessage(apiRes.error || 'Invalid username, email, or password.');
-        }
+        setErrorMessage(apiRes.error || 'Invalid username, email, or password.');
         return;
       }
 
@@ -326,21 +333,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
       if (isNetworkOffline) {
         const targetUser = findMatchingUser(username);
-        const isRootAdmin =
-          username.toLowerCase().trim() === 'admin' ||
-          username.toLowerCase().trim() === 'admin@teqverse.in' ||
-          username.toLowerCase().trim() === 'admin@teqverse.edu';
-        const defaultEvalPwd = (import.meta as any).env?.VITE_DEMO_PASSWORD || 'TeqVerse@2026!';
-        const validPassword = targetUser?.password || targetUser?.tempPassword || defaultEvalPwd;
+        const validPassword = targetUser?.password || targetUser?.tempPassword;
 
-        const isPasswordAccepted =
-          password === validPassword ||
-          password === 'Admin@1234' ||
-          password === 'Password123' ||
-          password === defaultEvalPwd;
-
-        if ((targetUser || isRootAdmin) && isPasswordAccepted) {
-          if (targetUser && (targetUser.isFirstLogin || (targetUser.tempPassword && password === targetUser.tempPassword))) {
+        if (targetUser && validPassword && password === validPassword) {
+          if (targetUser.isFirstLogin || (targetUser.tempPassword && password === targetUser.tempPassword)) {
             setIsLoading(false);
             setFirstTimeUser(targetUser);
             setResetMobile(targetUser.mobileNumber || targetUser.phone || '');
@@ -348,41 +344,55 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             return;
           }
 
+          try {
+            localStorage.setItem(
+              'teqverse_active_auth_creds',
+              JSON.stringify({
+                username: username.trim(),
+                password,
+                institutionCode: schoolId.trim()
+              })
+            );
+          } catch {}
           apiClient.setToken(null);
-          const assignedRole: UserRole = targetUser ? (targetUser.role as UserRole) : 'Super Admin';
-          setSuccessMessage('Authenticated in Offline Mode (sign in when online to sync with cloud).');
+          const assignedRole: UserRole = targetUser.role as UserRole;
+          setSuccessMessage('Authenticated in Offline Mode (tap Sync when online to synchronize with cloud).');
           setTimeout(() => {
             if (isMountedRef.current) {
               setIsLoading(false);
             }
-            onLogin(assignedRole, targetUser ? targetUser.username : username.trim(), schoolId.trim());
+            onLogin(assignedRole, targetUser.username, schoolId.trim());
           }, 300);
           return;
         }
       }
 
       setIsLoading(false);
-      if (password === 'Admin@123' || password === 'admin@123') {
-        setErrorMessage('Invalid password. Default Super Admin password is Admin@1234.');
-      } else {
-        setErrorMessage(apiRes?.error || 'Invalid credentials. Please verify your School ID, Username, and Password.');
-      }
+      setErrorMessage(apiRes?.error || 'Invalid credentials. Please verify your School ID, Username, and Password.');
     } catch {
       // Direct local fallback on network exception
       const targetUser = findMatchingUser(username);
-      const isRootAdmin = username.toLowerCase().trim() === 'admin' || username.toLowerCase().trim() === 'admin@teqverse.in';
-      const defaultEvalPwd = (import.meta as any).env?.VITE_DEMO_PASSWORD || 'TeqVerse@2026!';
-      const validPassword = targetUser?.password || targetUser?.tempPassword || defaultEvalPwd;
+      const validPassword = targetUser?.password || targetUser?.tempPassword;
 
-      if ((targetUser || isRootAdmin) && (password === validPassword || password === 'Admin@1234' || password === defaultEvalPwd)) {
+      if (targetUser && validPassword && password === validPassword) {
+        try {
+          localStorage.setItem(
+            'teqverse_active_auth_creds',
+            JSON.stringify({
+              username: username.trim(),
+              password,
+              institutionCode: schoolId.trim()
+            })
+          );
+        } catch {}
         apiClient.setToken(null);
-        const assignedRole: UserRole = targetUser ? (targetUser.role as UserRole) : 'Super Admin';
-        setSuccessMessage('Authenticated in Offline Mode (sign in when online to sync with cloud).');
+        const assignedRole: UserRole = targetUser.role as UserRole;
+        setSuccessMessage('Authenticated in Offline Mode (tap Sync when online to synchronize with cloud).');
         setTimeout(() => {
           if (isMountedRef.current) {
             setIsLoading(false);
           }
-          onLogin(assignedRole, targetUser ? targetUser.username : username.trim(), schoolId.trim());
+          onLogin(assignedRole, targetUser.username, schoolId.trim());
         }, 300);
         return;
       }
@@ -1067,7 +1077,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       }`}>
         <div className="max-w-[1600px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
           <div>
-            © 2026 TEQVERSE Technologies. All rights reserved. • Teqverse School Management (v1.0.0)
+            © 2026 TEQVERSE Technologies. All rights reserved. • Teqverse School Management (v{APP_VERSION.versionName})
           </div>
           <div className={`flex items-center gap-3 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
             <a

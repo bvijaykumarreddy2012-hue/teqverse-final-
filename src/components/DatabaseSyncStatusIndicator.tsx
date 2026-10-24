@@ -75,13 +75,11 @@ export const DatabaseSyncStatusIndicator: React.FC<DatabaseSyncStatusIndicatorPr
   const handleManualSync = async (e: React.MouseEvent) => {
     e.stopPropagation();
     if (status.isSyncing) return;
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('teqverse_force_cloud_sync'));
-    }
-    const res = await syncEngine.triggerSync();
+    setJustSynced(false);
+    const res = await syncEngine.triggerSync(true);
     if (res.success) {
       setJustSynced(true);
-      setTimeout(() => setJustSynced(false), 2500);
+      setTimeout(() => setJustSynced(false), 3500);
     }
   };
 
@@ -126,7 +124,34 @@ export const DatabaseSyncStatusIndicator: React.FC<DatabaseSyncStatusIndicatorPr
   };
 
   return (
-    <div className={`relative ${className}`} ref={popoverRef}>
+    <div className={`relative flex items-center gap-1 ${className}`} ref={popoverRef}>
+      {/* One-Tap Direct Manual Cloud Sync Trigger Button (Always accessible on APK & Web) */}
+      <button
+        type="button"
+        onClick={handleManualSync}
+        disabled={status.isSyncing}
+        className={`flex items-center gap-1 px-2 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-all border shadow-xs select-none ${
+          status.isSyncing
+            ? isDark
+              ? 'bg-sky-500/20 border-sky-500/40 text-sky-300'
+              : 'bg-sky-100 border-sky-300 text-sky-800'
+            : justSynced
+            ? isDark
+              ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+              : 'bg-emerald-100 border-emerald-300 text-emerald-800'
+            : isDark
+            ? 'bg-sky-500/15 hover:bg-sky-500/25 border-sky-500/30 text-sky-300'
+            : 'bg-sky-50 hover:bg-sky-100 border-sky-200 text-sky-700'
+        }`}
+        title="Manually synchronize with authoritative Cloud Backend"
+        aria-label="Manual Cloud Sync"
+      >
+        <RefreshCw className={`w-3.5 h-3.5 ${status.isSyncing ? 'animate-spin text-sky-400' : ''}`} />
+        <span className="text-[11px] font-bold">
+          {status.isSyncing ? 'Syncing' : justSynced ? 'Synced!' : 'Sync'}
+        </span>
+      </button>
+
       {/* Primary Header Indicator Pill */}
       <button
         type="button"
@@ -258,20 +283,18 @@ export const DatabaseSyncStatusIndicator: React.FC<DatabaseSyncStatusIndicatorPr
             <button
               type="button"
               onClick={handleManualSync}
-              disabled={status.isSyncing || !status.isOnline}
-              className={`p-1.5 rounded-lg border text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+              disabled={status.isSyncing}
+              className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors ${
                 status.isSyncing
                   ? 'bg-sky-500/20 text-sky-400 border-sky-500/30 opacity-70 cursor-not-allowed'
-                  : status.isOnline
-                  ? isDark
-                    ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
-                    : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200'
-                  : 'bg-slate-800 text-slate-500 border-slate-800 cursor-not-allowed opacity-50'
+                  : isDark
+                  ? 'bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border-sky-500/40'
+                  : 'bg-sky-50 hover:bg-sky-100 text-sky-700 border-sky-200'
               }`}
-              title="Trigger sync now"
+              title="Trigger backend cloud sync now"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${status.isSyncing ? 'animate-spin text-sky-400' : ''}`} />
-              <span className="text-[10px] hidden sm:inline">Sync</span>
+              <span className="text-[10px]">Sync Now</span>
             </button>
           </div>
 
@@ -405,10 +428,12 @@ export const DatabaseSyncStatusIndicator: React.FC<DatabaseSyncStatusIndicatorPr
           )}
 
           {/* Sync Success Feedback Toast */}
-          {justSynced && (
+          {(justSynced || status.lastSyncMessage) && !status.lastError && (
             <div className="mb-3 p-2 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs flex items-center gap-2 animate-in fade-in">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span className="text-[11px] font-bold">Database delta synchronized successfully!</span>
+              <span className="text-[11px] font-bold">
+                {status.lastSyncMessage || 'Database delta synchronized successfully!'}
+              </span>
             </div>
           )}
 

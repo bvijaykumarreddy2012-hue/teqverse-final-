@@ -149,6 +149,22 @@ router.post(
       return;
     }
 
+    // Strict Privilege Escalation Guards
+    if (role === 'Super Admin' && actor.role !== 'Super Admin') {
+      res.status(403).json({
+        error: 'Privilege Escalation Forbidden: Only an existing Super Admin can create or provision Super Admin accounts.',
+        code: 'FORBIDDEN_ROLE_ESCALATION'
+      });
+      return;
+    }
+    if (actor.role === 'Principal' && (role === 'Super Admin' || role === 'School Admin')) {
+      res.status(403).json({
+        error: 'Privilege Escalation Forbidden: Principals cannot provision administrative accounts (Super Admin or School Admin).',
+        code: 'FORBIDDEN_ROLE_ESCALATION'
+      });
+      return;
+    }
+
     const username = customUsername?.trim() || generateUniqueUsername(actor.institutionId, role, fullName);
     const state = db.getLocalState();
 
@@ -358,6 +374,9 @@ router.post(
       const fullName = (row.fullName || row.name || '').trim();
       if (!fullName) continue;
       const role = (row.role || 'Student').trim();
+      // Privilege escalation filter
+      if (role === 'Super Admin' && actor.role !== 'Super Admin') continue;
+      if (actor.role === 'Principal' && (role === 'Super Admin' || role === 'School Admin')) continue;
       const username = (row.username || generateUniqueUsername(actor.institutionId, role, fullName)).trim();
       const tempPassword = `Teq@${Math.floor(100000 + Math.random() * 900000)}`;
       const { salt, hash } = hashPassword(tempPassword);
@@ -456,6 +475,53 @@ router.put(
     const actor = req.user!;
     const { userId } = req.params;
     const { role, permissions, designation } = req.body || {};
+
+    // 1. Prevent self-role elevation: users cannot elevate or tamper with their own role
+    if (userId === actor.id && role && role !== actor.role) {
+      res.status(403).json({
+        error: 'Privilege Escalation Forbidden: Users cannot modify or elevate their own role.',
+        code: 'FORBIDDEN_SELF_ELEVATION'
+      });
+      return;
+    }
+
+    // 2. Only existing Super Admin can grant Super Admin role
+    if (role === 'Super Admin' && actor.role !== 'Super Admin') {
+      res.status(403).json({
+        error: 'Privilege Escalation Forbidden: Only Super Admins can grant the Super Admin role.',
+        code: 'FORBIDDEN_ROLE_ESCALATION'
+      });
+      return;
+    }
+
+    // 3. Principal cannot assign administrative roles (School Admin or Super Admin)
+    if (actor.role === 'Principal' && (role === 'Super Admin' || role === 'School Admin')) {
+      res.status(403).json({
+        error: 'Privilege Escalation Forbidden: Principals cannot assign administrative roles.',
+        code: 'FORBIDDEN_ROLE_ESCALATION'
+      });
+      return;
+    }
+
+    // 4. Verify target user is not Super Admin unless actor is Super Admin
+    if (actor.role !== 'Super Admin') {
+      let targetCurrentRole: string | null = null;
+      if (db.engine === 'PostgreSQL') {
+        const uCheck = await db.query('SELECT role FROM users WHERE id = $1 AND institution_id = $2', [userId, actor.institutionId]);
+        if (uCheck.length > 0) targetCurrentRole = uCheck[0].role;
+      } else {
+        const state = db.getLocalState();
+        const uCheck = (state.users || []).find((u: any) => u.id === userId && (u.institution_id || u.institutionId) === actor.institutionId);
+        if (uCheck) targetCurrentRole = uCheck.role;
+      }
+      if (targetCurrentRole === 'Super Admin') {
+        res.status(403).json({
+          error: 'Privilege Violation: Only a Super Admin can modify a Super Admin user account.',
+          code: 'FORBIDDEN_TARGET_ROLE'
+        });
+        return;
+      }
+    }
 
     if (db.engine === 'PostgreSQL') {
       const updated = await db.query(

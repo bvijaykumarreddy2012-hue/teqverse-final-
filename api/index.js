@@ -55148,6 +55148,34 @@ router2.post("/push", authenticateToken, async (req, res) => {
     res.status(500).json({ error: "Sync operation failure", message: err.message });
   }
 });
+function mapDeltaStudent(raw) {
+  if (!raw) return raw;
+  return {
+    ...raw,
+    id: raw.id,
+    studentId: raw.student_id || raw.studentId || raw.id,
+    firstName: raw.first_name || raw.firstName || "",
+    middleName: raw.middle_name || raw.middleName || "",
+    lastName: raw.last_name || raw.lastName || "",
+    admissionNo: raw.admission_no || raw.admissionNo || "",
+    classGrade: raw.class_grade || raw.classGrade || "Grade 1",
+    section: raw.section || "A",
+    rollNo: raw.roll_no || raw.rollNo || "",
+    parentPhone: raw.parent_phone || raw.parentPhone || raw.father_phone || raw.fatherPhone || "",
+    parentEmail: raw.parent_email || raw.parentEmail || "",
+    parentName: raw.parent_name || raw.parentName || raw.father_name || raw.fatherName || "",
+    dob: raw.dob ? String(raw.dob).split("T")[0] : "",
+    status: raw.status || "Active",
+    gender: raw.gender || "Male",
+    commuteType: raw.commute_type || raw.commuteType || "Day Scholar",
+    bloodGroup: raw.blood_group || raw.bloodGroup || "",
+    address: raw.address || "",
+    photoUrl: raw.photo_url || raw.photoUrl || "",
+    feeBalance: raw.fee_balance !== void 0 ? Number(raw.fee_balance) : raw.feeBalance !== void 0 ? Number(raw.feeBalance) : 0,
+    createdAt: raw.created_at || raw.createdAt || (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
+    institutionId: raw.institution_id || raw.institutionId || ""
+  };
+}
 router2.get("/pull", authenticateToken, async (req, res) => {
   const sinceTimestamp = req.query.since || (/* @__PURE__ */ new Date(0)).toISOString();
   const user = req.user;
@@ -55167,7 +55195,7 @@ router2.get("/pull", authenticateToken, async (req, res) => {
         serverTimestamp: (/* @__PURE__ */ new Date()).toISOString(),
         institutionId: user.institutionId,
         delta: {
-          students,
+          students: students.map(mapDeltaStudent),
           staff,
           attendance,
           feePayments,
@@ -55192,7 +55220,7 @@ router2.get("/pull", authenticateToken, async (req, res) => {
     serverTimestamp: (/* @__PURE__ */ new Date()).toISOString(),
     institutionId: user.institutionId,
     delta: {
-      students: filterSince(state.students),
+      students: filterSince(state.students).map(mapDeltaStudent),
       staff: filterSince(state.staff),
       attendance: filterSince(state.student_attendance),
       feePayments: filterSince(state.fee_payments),
@@ -55915,8 +55943,8 @@ var identityRoutes_default = router3;
 var version_default = {
   appName: "TEQVERSE School Management ERP",
   appId: "in.teqverse.erp",
-  versionName: "1.0.0",
-  versionCode: 100,
+  versionName: "1.0.1",
+  versionCode: 101,
   apiCompatVersion: "v1",
   minSupportedVersionCode: 90,
   schemaVersion: 5,
@@ -57674,11 +57702,23 @@ var router5 = (0, import_express5.Router)();
 var ALLOWED_ARTIFACTS = /* @__PURE__ */ new Set([
   "teqverse-school-erp-release.apk",
   "TEQVERSE_School_ERP_Setup.exe",
-  "TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip"
+  "TEQVERSE_School_ERP.exe",
+  "TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip",
+  "TEQVERSE_School_ERP_v1.0.1_Windows_x64.zip",
+  `TEQVERSE_School_ERP_v${APP_VERSION.versionName}_Windows_x64.zip`
 ]);
+function isAllowedArtifactFilename(filename) {
+  if (!filename || typeof filename !== "string") return false;
+  const safeName = path2.basename(filename);
+  if (safeName !== filename.trim()) return false;
+  const ext = path2.extname(safeName).toLowerCase();
+  if (ext !== ".apk" && ext !== ".exe" && ext !== ".zip") return false;
+  const lower2 = safeName.toLowerCase();
+  return lower2.startsWith("teqverse-school-erp") || lower2.startsWith("teqverse_school_erp");
+}
 var getFilePath = (filename) => {
   const safeName = path2.basename(filename);
-  if (!ALLOWED_ARTIFACTS.has(safeName)) {
+  if (!ALLOWED_ARTIFACTS.has(safeName) && !isAllowedArtifactFilename(safeName)) {
     throw new Error("Invalid artifact filename");
   }
   const publicPath = path2.join(process.cwd(), "public", "downloads", safeName);
@@ -57723,7 +57763,19 @@ function verifyBinarySignature(filename, buf) {
   return true;
 }
 function getArtifactStats(filename) {
-  const filePath = getFilePath(filename);
+  let filePath;
+  try {
+    filePath = getFilePath(filename);
+  } catch {
+    return {
+      available: false,
+      validSignature: false,
+      filename,
+      sizeBytes: 0,
+      sizeMb: "0.0 MB",
+      sha256: ""
+    };
+  }
   const staticManifest = readStaticManifest();
   if (!fs3.existsSync(filePath)) {
     if (staticManifest) {
@@ -57747,7 +57799,7 @@ function getArtifactStats(filename) {
           sha256: staticManifest.windowsSetupSha256
         };
       }
-      if (filename === "TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip" && staticManifest.windowsZipSizeBytes) {
+      if ((filename === "TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip" || filename === "TEQVERSE_School_ERP_v1.0.1_Windows_x64.zip") && staticManifest.windowsZipSizeBytes) {
         return {
           available: true,
           validSignature: true,
@@ -57784,7 +57836,12 @@ function getArtifactStats(filename) {
 router5.get("/health", (req, res) => {
   const apkStats = getArtifactStats("teqverse-school-erp-release.apk");
   const winSetupStats = getArtifactStats("TEQVERSE_School_ERP_Setup.exe");
-  const winZipStats = getArtifactStats("TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip");
+  let winZipFilename = `TEQVERSE_School_ERP_v${APP_VERSION.versionName}_Windows_x64.zip`;
+  let winZipStats = getArtifactStats(winZipFilename);
+  if (!winZipStats.available) {
+    winZipFilename = "TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip";
+    winZipStats = getArtifactStats(winZipFilename);
+  }
   const staticManifest = readStaticManifest();
   const releaseState = readReleaseState();
   res.json({
@@ -57814,7 +57871,7 @@ router5.get("/health", (req, res) => {
     },
     windowsZipPackage: {
       ...winZipStats,
-      downloadUrl: "/downloads/TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip"
+      downloadUrl: `/downloads/${winZipFilename}`
     },
     timestamp: (/* @__PURE__ */ new Date()).toISOString()
   });
@@ -57822,7 +57879,12 @@ router5.get("/health", (req, res) => {
 router5.get("/manifest", (req, res) => {
   const apkStats = getArtifactStats("teqverse-school-erp-release.apk");
   const winSetupStats = getArtifactStats("TEQVERSE_School_ERP_Setup.exe");
-  const winZipStats = getArtifactStats("TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip");
+  let winZipFilename = `TEQVERSE_School_ERP_v${APP_VERSION.versionName}_Windows_x64.zip`;
+  let winZipStats = getArtifactStats(winZipFilename);
+  if (!winZipStats.available) {
+    winZipFilename = "TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip";
+    winZipStats = getArtifactStats(winZipFilename);
+  }
   const staticManifest = readStaticManifest();
   const releaseState = readReleaseState();
   res.json({
@@ -57858,7 +57920,7 @@ router5.get("/manifest", (req, res) => {
     windowsSetupSizeBytes: winSetupStats.sizeBytes,
     windowsSetupSizeMb: winSetupStats.sizeMb,
     windowsSetupSha256: winSetupStats.sha256,
-    windowsZipUrl: "/downloads/TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip",
+    windowsZipUrl: `/downloads/${winZipFilename}`,
     windowsZipSizeBytes: winZipStats.sizeBytes,
     windowsZipSizeMb: winZipStats.sizeMb,
     windowsZipSha256: winZipStats.sha256,
@@ -57902,13 +57964,18 @@ router5.get("/windows", (req, res) => {
   res.sendFile(exePath);
 });
 router5.get("/windows-zip", (req, res) => {
-  const zipPath = getFilePath("TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip");
+  let zipFilename = `TEQVERSE_School_ERP_v${APP_VERSION.versionName}_Windows_x64.zip`;
+  let zipPath = getFilePath(zipFilename);
+  if (!fs3.existsSync(zipPath)) {
+    zipFilename = "TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip";
+    zipPath = getFilePath(zipFilename);
+  }
   if (!fs3.existsSync(zipPath)) {
     res.status(404).json({ error: "Windows ZIP artifact not found on server" });
     return;
   }
   res.setHeader("Content-Type", "application/zip");
-  res.setHeader("Content-Disposition", 'attachment; filename="TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip"');
+  res.setHeader("Content-Disposition", `attachment; filename="${zipFilename}"`);
   res.sendFile(zipPath);
 });
 var downloadRoutes_default = router5;
@@ -58488,39 +58555,46 @@ app.use("/api/whatsapp", whatsappRoutes_default);
 app.use("/api/v1", erpRoutes_default);
 app.use("/api/downloads", downloadRoutes_default);
 async function startServer() {
-  if (db.engine === "PostgreSQL") {
-    runMigrations(false).catch((err) => {
-      console.warn("[Startup Migration Warning]:", err.message);
-    });
-  }
   if (!isProduction) {
-    const vitePkg = "vite";
-    const { createServer: createViteServer } = await import(vitePkg);
     const hmrEnabled = process.env.DISABLE_HMR !== "true" && !process.env.K_SERVICE;
-    const vite = await createViteServer({
-      server: {
-        middlewareMode: true,
-        hmr: hmrEnabled ? { server: httpServer } : false
-      },
-      appType: "spa"
+    const vitePkg = "vite";
+    const viteReadyPromise = import(vitePkg).then(
+      ({ createServer: createViteServer }) => createViteServer({
+        server: {
+          middlewareMode: true,
+          hmr: hmrEnabled ? { server: httpServer } : false
+        },
+        appType: "spa"
+      })
+    );
+    viteReadyPromise.then(() => {
+      console.log(`[Server] Vite middleware mounted (HMR: ${hmrEnabled ? "Enabled" : "Disabled for cloud proxy compatibility"})`);
+    }).catch((err) => {
+      console.error("[Server] Vite initialization error:", err);
     });
-    app.use(vite.middlewares);
-    app.use("*", async (req, res, next) => {
-      const url = req.originalUrl;
-      if (url.startsWith("/api")) {
+    app.use(async (req, res, next) => {
+      if (req.originalUrl.startsWith("/api")) {
         return next();
       }
       try {
-        const indexPath = path3.resolve(process.cwd(), "index.html");
-        let template = fs4.readFileSync(indexPath, "utf-8");
-        template = await vite.transformIndexHtml(url, template);
-        res.status(200).set({ "Content-Type": "text/html" }).end(template);
+        const vite = await viteReadyPromise;
+        vite.middlewares(req, res, async (err) => {
+          if (err) return next(err);
+          try {
+            const url = req.originalUrl;
+            const indexPath = path3.resolve(process.cwd(), "index.html");
+            let template = fs4.readFileSync(indexPath, "utf-8");
+            template = await vite.transformIndexHtml(url, template);
+            res.status(200).set({ "Content-Type": "text/html" }).end(template);
+          } catch (e2) {
+            vite.ssrFixStacktrace(e2);
+            next(e2);
+          }
+        });
       } catch (e2) {
-        vite.ssrFixStacktrace(e2);
         next(e2);
       }
     });
-    console.log(`[Server] Vite middleware mounted (HMR: ${hmrEnabled ? "Enabled" : "Disabled for cloud proxy compatibility"})`);
   } else {
     const distPath = path3.join(process.cwd(), "dist");
     if (fs4.existsSync(distPath)) {
@@ -58543,6 +58617,11 @@ async function startServer() {
     console.log(`  Database:    ${db.engine}`);
     console.log(`  Environment: ${process.env.NODE_ENV || "development"}`);
     console.log("================================================================");
+    if (db.engine === "PostgreSQL") {
+      runMigrations(false).catch((err) => {
+        console.warn("[Startup Migration Warning]:", err.message);
+      });
+    }
   });
   const gracefulShutdown = async (signal) => {
     console.log(`[Server] Received ${signal}. Starting graceful shutdown...`);

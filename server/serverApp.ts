@@ -145,41 +145,51 @@ app.use('/api/downloads', downloadRoutes);
 // 3. FULL-STACK FRONTEND MOUNTING
 // ==========================================
 async function startServer() {
-  if (db.engine === 'PostgreSQL') {
-    runMigrations(false).catch((err: any) => {
-      console.warn('[Startup Migration Warning]:', err.message);
-    });
-  }
-
   if (!isProduction) {
-    // Development mode: Mount Vite middleware attached to HTTP server for HMR
-    const vitePkg = 'vite';
-    const { createServer: createViteServer } = await import(vitePkg);
+    // Development mode: Initialize Vite middleware asynchronously so port 3000 binds immediately
     const hmrEnabled = process.env.DISABLE_HMR !== 'true' && !process.env.K_SERVICE;
-    const vite = await createViteServer({
-      server: {
-        middlewareMode: true,
-        hmr: hmrEnabled ? { server: httpServer } : false
-      },
-      appType: 'spa'
-    });
-    app.use(vite.middlewares);
-    app.use('*', async (req: Request, res: Response, next: express.NextFunction) => {
-      const url = req.originalUrl;
-      if (url.startsWith('/api')) {
+    const vitePkg = 'vite';
+    const viteReadyPromise = import(vitePkg).then(({ createServer: createViteServer }) =>
+      createViteServer({
+        server: {
+          middlewareMode: true,
+          hmr: hmrEnabled ? { server: httpServer } : false
+        },
+        appType: 'spa'
+      })
+    );
+
+    viteReadyPromise
+      .then(() => {
+        console.log(`[Server] Vite middleware mounted (HMR: ${hmrEnabled ? 'Enabled' : 'Disabled for cloud proxy compatibility'})`);
+      })
+      .catch((err: any) => {
+        console.error('[Server] Vite initialization error:', err);
+      });
+
+    app.use(async (req: Request, res: Response, next: express.NextFunction) => {
+      if (req.originalUrl.startsWith('/api')) {
         return next();
       }
       try {
-        const indexPath = path.resolve(process.cwd(), 'index.html');
-        let template = fs.readFileSync(indexPath, 'utf-8');
-        template = await vite.transformIndexHtml(url, template);
-        res.status(200).set({ 'Content-Type': 'text/html' }).end(template);
-      } catch (e: any) {
-        vite.ssrFixStacktrace(e);
+        const vite = await viteReadyPromise;
+        vite.middlewares(req, res, async (err?: any) => {
+          if (err) return next(err);
+          try {
+            const url = req.originalUrl;
+            const indexPath = path.resolve(process.cwd(), 'index.html');
+            let template = fs.readFileSync(indexPath, 'utf-8');
+            template = await vite.transformIndexHtml(url, template);
+            res.status(200).set({ 'Content-Type': 'text/html' }).end(template);
+          } catch (e: any) {
+            vite.ssrFixStacktrace(e);
+            next(e);
+          }
+        });
+      } catch (e) {
         next(e);
       }
     });
-    console.log(`[Server] Vite middleware mounted (HMR: ${hmrEnabled ? 'Enabled' : 'Disabled for cloud proxy compatibility'})`);
   } else {
     // Production mode: Serve pre-built static bundle
     const distPath = path.join(process.cwd(), 'dist');
@@ -204,6 +214,12 @@ async function startServer() {
     console.log(`  Database:    ${db.engine}`);
     console.log(`  Environment: ${process.env.NODE_ENV || 'development'}`);
     console.log('================================================================');
+
+    if (db.engine === 'PostgreSQL') {
+      runMigrations(false).catch((err: any) => {
+        console.warn('[Startup Migration Warning]:', err.message);
+      });
+    }
   });
 
   const gracefulShutdown = async (signal: string) => {

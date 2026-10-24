@@ -271,7 +271,9 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
         else if (op.entityType === 'class') localCollection = state.classes;
         else if (op.entityType === 'exam') localCollection = state.exams;
         else if (op.entityType === 'exam_mark') localCollection = state.exam_marks;
-        existingRecord = localCollection.find((item: any) => item.id === op.recordId);
+        existingRecord = localCollection.find(
+          (item: any) => item.id === op.recordId && (!item.institution_id || item.institution_id === user.institutionId)
+        );
       }
 
       // Conflict Policy: Financial records are IMMUTABLE events
@@ -360,6 +362,7 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
                 fee_balance = EXCLUDED.fee_balance,
                 version = students.version + 1,
                 updated_at = NOW()
+              WHERE students.institution_id = EXCLUDED.institution_id
             `, [
               op.recordId, user.institutionId,
               s.admission_no || s.admissionNo || s.studentId || `TV-${op.recordId.slice(-6)}`,
@@ -390,6 +393,7 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
                 salary_basic = EXCLUDED.salary_basic,
                 version = staff.version + 1,
                 updated_at = NOW()
+              WHERE staff.institution_id = EXCLUDED.institution_id
             `, [
               op.recordId, user.institutionId,
               st.emp_id || st.employeeCode || st.empId || `EMP-${op.recordId.slice(-6)}`,
@@ -422,6 +426,7 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
                 sections = EXCLUDED.sections,
                 class_teacher_id = EXCLUDED.class_teacher_id,
                 updated_at = NOW()
+              WHERE classes.institution_id = EXCLUDED.institution_id
             `, [
               op.recordId, user.institutionId,
               c.name || c.classGrade || 'Class',
@@ -445,6 +450,7 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
                 status = EXCLUDED.status,
                 applicable_classes = EXCLUDED.applicable_classes,
                 updated_at = NOW()
+              WHERE exams.institution_id = EXCLUDED.institution_id
             `, [
               op.recordId, user.institutionId,
               ex.name || 'Terminal Examination',
@@ -651,6 +657,35 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
 // =========================================================================
 // 2. PULL CLOUD CHANGES SINCE CLIENT TIMESTAMP
 // =========================================================================
+function mapDeltaStudent(raw: any): any {
+  if (!raw) return raw;
+  return {
+    ...raw,
+    id: raw.id,
+    studentId: raw.student_id || raw.studentId || raw.id,
+    firstName: raw.first_name || raw.firstName || '',
+    middleName: raw.middle_name || raw.middleName || '',
+    lastName: raw.last_name || raw.lastName || '',
+    admissionNo: raw.admission_no || raw.admissionNo || '',
+    classGrade: raw.class_grade || raw.classGrade || 'Grade 1',
+    section: raw.section || 'A',
+    rollNo: raw.roll_no || raw.rollNo || '',
+    parentPhone: raw.parent_phone || raw.parentPhone || raw.father_phone || raw.fatherPhone || '',
+    parentEmail: raw.parent_email || raw.parentEmail || '',
+    parentName: raw.parent_name || raw.parentName || raw.father_name || raw.fatherName || '',
+    dob: raw.dob ? String(raw.dob).split('T')[0] : '',
+    status: raw.status || 'Active',
+    gender: raw.gender || 'Male',
+    commuteType: raw.commute_type || raw.commuteType || 'Day Scholar',
+    bloodGroup: raw.blood_group || raw.bloodGroup || '',
+    address: raw.address || '',
+    photoUrl: raw.photo_url || raw.photoUrl || '',
+    feeBalance: raw.fee_balance !== undefined ? Number(raw.fee_balance) : (raw.feeBalance !== undefined ? Number(raw.feeBalance) : 0),
+    createdAt: raw.created_at || raw.createdAt || new Date().toISOString().split('T')[0],
+    institutionId: raw.institution_id || raw.institutionId || ''
+  };
+}
+
 router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const sinceTimestamp = (req.query.since as string) || new Date(0).toISOString();
   const user = req.user!;
@@ -672,7 +707,7 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
         serverTimestamp: new Date().toISOString(),
         institutionId: user.institutionId,
         delta: {
-          students,
+          students: students.map(mapDeltaStudent),
           staff,
           attendance,
           feePayments,
@@ -693,7 +728,7 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
   const filterSince = (list: any[]) =>
     (list || []).filter(
       item =>
-        (!item.institution_id || item.institution_id === user.institutionId) &&
+        item.institution_id === user.institutionId &&
         (item.updated_at ? item.updated_at > sinceTimestamp : true)
     );
 
@@ -702,7 +737,7 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
     serverTimestamp: new Date().toISOString(),
     institutionId: user.institutionId,
     delta: {
-      students: filterSince(state.students),
+      students: filterSince(state.students).map(mapDeltaStudent),
       staff: filterSince(state.staff),
       attendance: filterSince(state.student_attendance),
       feePayments: filterSince(state.fee_payments),
@@ -741,8 +776,8 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res: 
     }
   } else {
     const state = db.getLocalState();
-    const ops = state.sync_operations_log.filter((op: any) => !op.institution_id || op.institution_id === user.institutionId);
-    const conflicts = state.sync_conflicts.filter((c: any) => (!c.institution_id || c.institution_id === user.institutionId) && c.resolution_status === 'PENDING');
+    const ops = state.sync_operations_log.filter((op: any) => op.institution_id === user.institutionId);
+    const conflicts = state.sync_conflicts.filter((c: any) => c.institution_id === user.institutionId && c.resolution_status === 'PENDING');
     totalCommittedOperations = ops.length;
     lastOperationTimestamp = ops[ops.length - 1]?.processed_at || null;
     pendingConflictsCount = conflicts.length;
@@ -782,7 +817,7 @@ router.get('/conflicts', authenticateToken, requireRole('Super Admin', 'Admin', 
 
   const state = db.getLocalState();
   const conflicts = state.sync_conflicts.filter(
-    (c: any) => (!c.institution_id || c.institution_id === user.institutionId)
+    (c: any) => c.institution_id === user.institutionId
   );
   res.json({ conflicts });
 });

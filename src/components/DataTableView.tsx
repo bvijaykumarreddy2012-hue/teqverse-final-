@@ -305,14 +305,17 @@ export function DataTableView<T extends Record<string, any>>({
   const filteredData = useMemo(() => {
     return data.filter(item => {
       // Search matching
-      if (searchTerm.trim()) {
-        const q = searchTerm.toLowerCase().trim();
+      const cleanSearch = (typeof searchTerm === 'string' ? searchTerm : String(searchTerm || '')).trim();
+      if (cleanSearch) {
+        const q = cleanSearch.toLowerCase();
         let matches = false;
 
         if (searchableFields && searchableFields.length > 0) {
           matches = searchableFields.some(field => {
             if (typeof field === 'function') {
-              return field(item).toLowerCase().includes(q);
+              const res = field(item);
+              if (res === null || res === undefined) return false;
+              return String(res).toLowerCase().includes(q);
             }
             const val = item[field];
             if (val === null || val === undefined) return false;

@@ -11,12 +11,16 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
-  Menu
+  Menu,
+  RefreshCw,
+  CheckCircle2,
+  AlertTriangle
 } from 'lucide-react';
 import { PlanType, UserRole, SchoolStoreData, CanonicalPlan } from '../types';
 import { useTheme } from '../context/ThemeContext';
 import { hasPermission } from '../services/permissionService';
 import { getActiveEvaluatedPlan, PLAN_RANKS, FeatureKey } from '../services/licenseService';
+import { syncEngine, SyncEngineStatus } from '../services/syncEngine';
 import { LockBadge } from './common/LockBadge';
 import { ModuleIcon, ModuleIconColor } from './common/ModuleIcon';
 import { TeqverseLogo } from './TeqverseLogo';
@@ -222,6 +226,34 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const [openSection, setOpenSection] = useState<string | null>(() => getSectionForTab(currentTab));
+  const [syncStatus, setSyncStatus] = useState<SyncEngineStatus>(() => syncEngine.getStatus());
+  const [syncFeedback, setSyncFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    const handleSyncUpdate = (e: any) => {
+      setSyncStatus(e.detail || syncEngine.getStatus());
+    };
+    window.addEventListener('teqverse_sync_updated', handleSyncUpdate);
+    return () => window.removeEventListener('teqverse_sync_updated', handleSyncUpdate);
+  }, []);
+
+  const handleManualCloudSync = async () => {
+    if (syncStatus.isSyncing) return;
+    setSyncFeedback(null);
+    const res = await syncEngine.triggerSync(true);
+    if (res.success) {
+      const msg =
+        res.message ||
+        `Synced with Cloud (${res.pushed} pushed, ${res.pulled} pulled)`;
+      setSyncFeedback({ type: 'success', text: msg });
+      setTimeout(() => setSyncFeedback(null), 5000);
+    } else {
+      setSyncFeedback({
+        type: 'error',
+        text: res.error || res.message || 'Cloud sync failed. Check connection.'
+      });
+    }
+  };
 
   useEffect(() => {
     const parentSection = sections.find(sec => sec.items.some(it => it.key === currentTab));
@@ -668,6 +700,49 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </button>
             </div>
 
+            <button
+              type="button"
+              onClick={handleManualCloudSync}
+              disabled={syncStatus.isSyncing}
+              className={`w-full py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer border ${
+                syncStatus.isSyncing
+                  ? 'bg-sky-500/20 text-sky-300 border-sky-500/40 opacity-80 cursor-wait'
+                  : isDark
+                  ? 'bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border-sky-500/30 shadow-xs'
+                  : 'bg-sky-50 hover:bg-sky-100 text-sky-700 border-sky-200 shadow-2xs'
+              }`}
+              title="Manually trigger cloud backend sync and outbox flush"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncStatus.isSyncing ? 'animate-spin text-sky-400' : ''}`} />
+              <span>{syncStatus.isSyncing ? 'Syncing with Cloud DB...' : 'Manual Cloud Sync'}</span>
+              {syncStatus.pendingCount > 0 && !syncStatus.isSyncing && (
+                <span className="ml-1 px-1.5 py-0.2 rounded-full text-[9px] font-black bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                  {syncStatus.pendingCount}
+                </span>
+              )}
+            </button>
+
+            {syncFeedback && (
+              <div
+                className={`p-2 rounded-lg text-[10px] font-semibold flex items-start gap-1.5 border ${
+                  syncFeedback.type === 'success'
+                    ? isDark
+                      ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : isDark
+                    ? 'bg-rose-500/15 border-rose-500/30 text-rose-300'
+                    : 'bg-rose-50 border-rose-200 text-rose-800'
+                }`}
+              >
+                {syncFeedback.type === 'success' ? (
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                ) : (
+                  <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
+                )}
+                <span className="leading-tight">{syncFeedback.text}</span>
+              </div>
+            )}
+
             {onLogout && (
               <button
                 type="button"
@@ -685,16 +760,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
             )}
           </div>
         )}
-        {isCollapsed && onLogout && (
-          <div className="p-2 border-t border-slate-800 text-center">
+        {isCollapsed && (
+          <div className="p-2 border-t border-slate-800 text-center space-y-2">
             <button
               type="button"
-              onClick={onLogout}
-              className="w-9 h-9 mx-auto rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 flex items-center justify-center cursor-pointer transition-colors"
-              title="Logout"
+              onClick={handleManualCloudSync}
+              disabled={syncStatus.isSyncing}
+              className="w-9 h-9 mx-auto rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 flex items-center justify-center cursor-pointer transition-colors"
+              title={syncStatus.isSyncing ? 'Syncing with Cloud DB...' : 'Manual Cloud Sync'}
             >
-              <LogOut className="w-4 h-4" />
+              <RefreshCw className={`w-4 h-4 ${syncStatus.isSyncing ? 'animate-spin' : ''}`} />
             </button>
+            {onLogout && (
+              <button
+                type="button"
+                onClick={onLogout}
+                className="w-9 h-9 mx-auto rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 flex items-center justify-center cursor-pointer transition-colors"
+                title="Logout"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            )}
           </div>
         )}
       </aside>

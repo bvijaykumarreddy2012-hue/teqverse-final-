@@ -86,9 +86,9 @@ async function generateAndroidBranding() {
     roundIcon.composite(logoRound, rndX, rndY);
     await roundIcon.write(path.join(targetDir, 'ic_launcher_round.png'));
 
-    // C. Adaptive Icon Foreground (fgSize x fgSize with transparent background)
+    // C. Adaptive Icon Foreground (fgSize x fgSize with brand dark navy background for guaranteed contrast)
     // Safe zone is inner 66% (72dp of 108dp)
-    const fgIcon = new Jimp({ width: fgSize, height: fgSize, color: 0x00000000 });
+    const fgIcon = new Jimp({ width: fgSize, height: fgSize, color: BRAND_BG });
     const logoFg = logoWhite.clone();
     logoFg.resize({ w: Math.round(fgSize * 0.65) });
     const fgX = Math.round((fgSize - logoFg.bitmap.width) / 2);

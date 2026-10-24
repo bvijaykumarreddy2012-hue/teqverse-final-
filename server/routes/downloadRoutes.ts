@@ -9,12 +9,25 @@ const router = Router();
 const ALLOWED_ARTIFACTS = new Set([
   'teqverse-school-erp-release.apk',
   'TEQVERSE_School_ERP_Setup.exe',
-  'TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip'
+  'TEQVERSE_School_ERP.exe',
+  'TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip',
+  'TEQVERSE_School_ERP_v1.0.1_Windows_x64.zip',
+  `TEQVERSE_School_ERP_v${APP_VERSION.versionName}_Windows_x64.zip`
 ]);
+
+function isAllowedArtifactFilename(filename: string): boolean {
+  if (!filename || typeof filename !== 'string') return false;
+  const safeName = path.basename(filename);
+  if (safeName !== filename.trim()) return false;
+  const ext = path.extname(safeName).toLowerCase();
+  if (ext !== '.apk' && ext !== '.exe' && ext !== '.zip') return false;
+  const lower = safeName.toLowerCase();
+  return lower.startsWith('teqverse-school-erp') || lower.startsWith('teqverse_school_erp');
+}
 
 const getFilePath = (filename: string): string => {
   const safeName = path.basename(filename);
-  if (!ALLOWED_ARTIFACTS.has(safeName)) {
+  if (!ALLOWED_ARTIFACTS.has(safeName) && !isAllowedArtifactFilename(safeName)) {
     throw new Error('Invalid artifact filename');
   }
   const publicPath = path.join(process.cwd(), 'public', 'downloads', safeName);
@@ -65,7 +78,19 @@ function verifyBinarySignature(filename: string, buf: Buffer): boolean {
 }
 
 function getArtifactStats(filename: string) {
-  const filePath = getFilePath(filename);
+  let filePath: string;
+  try {
+    filePath = getFilePath(filename);
+  } catch {
+    return {
+      available: false,
+      validSignature: false,
+      filename,
+      sizeBytes: 0,
+      sizeMb: '0.0 MB',
+      sha256: ''
+    };
+  }
   const staticManifest = readStaticManifest();
 
   if (!fs.existsSync(filePath)) {
@@ -92,7 +117,7 @@ function getArtifactStats(filename: string) {
           sha256: staticManifest.windowsSetupSha256
         };
       }
-      if (filename === 'TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip' && staticManifest.windowsZipSizeBytes) {
+      if ((filename === 'TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip' || filename === 'TEQVERSE_School_ERP_v1.0.1_Windows_x64.zip') && staticManifest.windowsZipSizeBytes) {
         return {
           available: true,
           validSignature: true,
@@ -133,7 +158,12 @@ function getArtifactStats(filename: string) {
 router.get('/health', (req: Request, res: Response): void => {
   const apkStats = getArtifactStats('teqverse-school-erp-release.apk');
   const winSetupStats = getArtifactStats('TEQVERSE_School_ERP_Setup.exe');
-  const winZipStats = getArtifactStats('TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip');
+  let winZipFilename = `TEQVERSE_School_ERP_v${APP_VERSION.versionName}_Windows_x64.zip`;
+  let winZipStats = getArtifactStats(winZipFilename);
+  if (!winZipStats.available) {
+    winZipFilename = 'TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip';
+    winZipStats = getArtifactStats(winZipFilename);
+  }
   const staticManifest = readStaticManifest();
   const releaseState = readReleaseState();
 
@@ -164,7 +194,7 @@ router.get('/health', (req: Request, res: Response): void => {
     },
     windowsZipPackage: {
       ...winZipStats,
-      downloadUrl: '/downloads/TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip'
+      downloadUrl: `/downloads/${winZipFilename}`
     },
     timestamp: new Date().toISOString()
   });
@@ -173,7 +203,12 @@ router.get('/health', (req: Request, res: Response): void => {
 router.get('/manifest', (req: Request, res: Response): void => {
   const apkStats = getArtifactStats('teqverse-school-erp-release.apk');
   const winSetupStats = getArtifactStats('TEQVERSE_School_ERP_Setup.exe');
-  const winZipStats = getArtifactStats('TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip');
+  let winZipFilename = `TEQVERSE_School_ERP_v${APP_VERSION.versionName}_Windows_x64.zip`;
+  let winZipStats = getArtifactStats(winZipFilename);
+  if (!winZipStats.available) {
+    winZipFilename = 'TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip';
+    winZipStats = getArtifactStats(winZipFilename);
+  }
   const staticManifest = readStaticManifest();
   const releaseState = readReleaseState();
 
@@ -210,7 +245,7 @@ router.get('/manifest', (req: Request, res: Response): void => {
     windowsSetupSizeBytes: winSetupStats.sizeBytes,
     windowsSetupSizeMb: winSetupStats.sizeMb,
     windowsSetupSha256: winSetupStats.sha256,
-    windowsZipUrl: '/downloads/TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip',
+    windowsZipUrl: `/downloads/${winZipFilename}`,
     windowsZipSizeBytes: winZipStats.sizeBytes,
     windowsZipSizeMb: winZipStats.sizeMb,
     windowsZipSha256: winZipStats.sha256,
@@ -258,13 +293,18 @@ router.get('/windows', (req: Request, res: Response): void => {
 });
 
 router.get('/windows-zip', (req: Request, res: Response): void => {
-  const zipPath = getFilePath('TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip');
+  let zipFilename = `TEQVERSE_School_ERP_v${APP_VERSION.versionName}_Windows_x64.zip`;
+  let zipPath = getFilePath(zipFilename);
+  if (!fs.existsSync(zipPath)) {
+    zipFilename = 'TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip';
+    zipPath = getFilePath(zipFilename);
+  }
   if (!fs.existsSync(zipPath)) {
     res.status(404).json({ error: 'Windows ZIP artifact not found on server' });
     return;
   }
   res.setHeader('Content-Type', 'application/zip');
-  res.setHeader('Content-Disposition', 'attachment; filename="TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip"');
+  res.setHeader('Content-Disposition', `attachment; filename="${zipFilename}"`);
   res.sendFile(zipPath);
 });
 

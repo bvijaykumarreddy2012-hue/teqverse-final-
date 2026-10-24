@@ -416,7 +416,74 @@ function AppContent() {
   // Prevent echo loops when applying incoming cloud delta updates
   const isApplyingCloudDelta = React.useRef(false);
 
-  // Automatic Cloud Delta Listener (triggered via Real-Time SSE or polling)
+  const normalizeCloudStudent = React.useCallback((raw: any, existing?: any) => {
+    if (!raw) return raw;
+    const base = existing || {};
+    return {
+      ...base,
+      ...raw,
+      id: raw.id,
+      studentId: raw.student_id || raw.studentId || base.studentId || raw.id,
+      firstName: raw.first_name ?? raw.firstName ?? base.firstName ?? '',
+      middleName: raw.middle_name ?? raw.middleName ?? base.middleName ?? '',
+      lastName: raw.last_name ?? raw.lastName ?? base.lastName ?? '',
+      admissionNo: raw.admission_no ?? raw.admissionNo ?? base.admissionNo ?? '',
+      classGrade: raw.class_grade ?? raw.classGrade ?? base.classGrade ?? 'Nursery',
+      section: raw.section ?? base.section ?? 'A',
+      rollNo: raw.roll_no ?? raw.rollNo ?? base.rollNo ?? '',
+      parentPhone: raw.parent_phone ?? raw.parentPhone ?? raw.father_phone ?? raw.fatherPhone ?? base.parentPhone ?? '',
+      parentEmail: raw.parent_email ?? raw.parentEmail ?? base.parentEmail ?? '',
+      parentName: raw.parent_name ?? raw.parentName ?? raw.father_name ?? raw.fatherName ?? base.parentName ?? '',
+      fatherName: raw.father_name ?? raw.fatherName ?? base.fatherName ?? '',
+      fatherPhone: raw.father_phone ?? raw.fatherPhone ?? base.fatherPhone ?? '',
+      motherName: raw.mother_name ?? raw.motherName ?? base.motherName ?? '',
+      motherPhone: raw.mother_phone ?? raw.motherPhone ?? base.motherPhone ?? '',
+      emergencyContact: raw.emergency_contact ?? raw.emergencyContact ?? base.emergencyContact ?? '',
+      aadhaarNo: raw.aadhaar_no ?? raw.aadhaarNo ?? base.aadhaarNo ?? '',
+      dob: raw.dob ? String(raw.dob).split('T')[0] : (raw.date_of_birth ? String(raw.date_of_birth).split('T')[0] : (base.dob || '')),
+      city: raw.city ?? base.city ?? '',
+      state: raw.state ?? base.state ?? '',
+      pincode: raw.pincode ?? base.pincode ?? '',
+      status: raw.status ?? base.status ?? 'Active',
+      gender: raw.gender ?? base.gender ?? 'Male',
+      commuteType: raw.commute_type ?? raw.commuteType ?? base.commuteType ?? 'Day Scholar',
+      busRoute: raw.bus_route ?? raw.busRoute ?? base.busRoute ?? '',
+      busRouteNo: raw.bus_route_no ?? raw.busRouteNo ?? base.busRouteNo ?? '',
+      busStop: raw.bus_stop ?? raw.busStop ?? base.busStop ?? '',
+      bloodGroup: raw.blood_group ?? raw.bloodGroup ?? base.bloodGroup ?? '',
+      address: raw.address ?? base.address ?? '',
+      medicalAlerts: raw.medical_alerts ?? raw.medicalAlerts ?? base.medicalAlerts ?? '',
+      photoUrl: raw.photo_url ?? raw.photoUrl ?? base.photoUrl ?? '',
+      feeBalance: raw.fee_balance !== undefined ? Number(raw.fee_balance) : (raw.feeBalance !== undefined ? Number(raw.feeBalance) : (base.feeBalance || 0)),
+      isDeleted: Boolean(raw.is_deleted ?? raw.isDeleted ?? false),
+      createdAt: raw.created_at ? String(raw.created_at).split('T')[0] : (raw.createdAt || base.createdAt || new Date().toISOString().split('T')[0]),
+      institutionId: raw.institution_id ?? raw.institutionId ?? base.institutionId ?? ''
+    };
+  }, []);
+
+  const normalizeCloudStaff = React.useCallback((raw: any, existing?: any) => {
+    if (!raw) return raw;
+    const base = existing || {};
+    return {
+      ...base,
+      ...raw,
+      id: raw.id,
+      empId: raw.emp_id ?? raw.empId ?? raw.employeeCode ?? base.empId ?? raw.id,
+      name: raw.name ?? raw.fullName ?? base.name ?? 'Staff Member',
+      role: raw.role ?? base.role ?? 'Teacher',
+      designation: raw.designation ?? base.designation ?? 'Staff',
+      department: raw.department ?? base.department ?? 'General',
+      phone: raw.phone ?? base.phone ?? '',
+      email: raw.email ?? base.email ?? '',
+      qualification: raw.qualification ?? base.qualification ?? '',
+      joiningDate: raw.joining_date ? String(raw.joining_date).split('T')[0] : (raw.joiningDate || base.joiningDate || ''),
+      salaryBasic: raw.salary_basic !== undefined ? Number(raw.salary_basic) : (raw.salaryBasic !== undefined ? Number(raw.salaryBasic) : (base.salaryBasic || 35000)),
+      status: raw.status ?? base.status ?? 'Active',
+      photoUrl: raw.photo_url ?? raw.photoUrl ?? base.photoUrl ?? ''
+    };
+  }, []);
+
+  // Automatic Cloud Delta Listener (triggered via Real-Time SSE, manual sync, or polling)
   useEffect(() => {
     const handleCloudDelta = (e: Event) => {
       const delta = (e as CustomEvent).detail;
@@ -430,14 +497,33 @@ function AppContent() {
         let nextAttendance = [...(prev.attendanceRecords || [])];
         let nextPayments = [...(prev.payments || [])];
 
-        // 1. Merge Students from Cloud
-        if (Array.isArray(delta.students) && delta.students.length > 0) {
-          for (const s of delta.students) {
-            const idx = nextStudents.findIndex(item => item.id === s.id);
+        // 0. If full authoritative students list was fetched during sync, reconcile cleanly
+        if (Array.isArray(delta.authoritativeStudents)) {
+          const pendingStudentOpIds = new Set(
+            syncEngine
+              .getOutbox()
+              .filter(op => op.entityType === 'student' && (op.status === 'PENDING' || op.status === 'FAILED'))
+              .map(op => op.recordId)
+          );
+          const existingMap = new Map(prev.students.map(s => [s.id, s]));
+          const cloudMapped = delta.authoritativeStudents.map((s: any) =>
+            normalizeCloudStudent(s, existingMap.get(s.id))
+          );
+          const cloudIds = new Set(cloudMapped.map((s: any) => s.id));
+          // Preserve any local student records still queued in outbox
+          const unsyncedLocal = prev.students.filter(
+            s => pendingStudentOpIds.has(s.id) && !cloudIds.has(s.id)
+          );
+          nextStudents = [...unsyncedLocal, ...cloudMapped];
+          changed = true;
+        } else if (Array.isArray(delta.students) && delta.students.length > 0) {
+          // 1. Merge Delta Students from Cloud
+          for (const rawStu of delta.students) {
+            const idx = nextStudents.findIndex(item => item.id === rawStu.id);
             if (idx !== -1) {
-              nextStudents[idx] = { ...nextStudents[idx], ...s };
+              nextStudents[idx] = normalizeCloudStudent(rawStu, nextStudents[idx]);
             } else {
-              nextStudents.unshift(s);
+              nextStudents.unshift(normalizeCloudStudent(rawStu));
             }
             changed = true;
           }
@@ -445,12 +531,12 @@ function AppContent() {
 
         // 2. Merge Staff from Cloud
         if (Array.isArray(delta.staff) && delta.staff.length > 0) {
-          for (const st of delta.staff) {
-            const idx = nextStaff.findIndex(item => item.id === st.id);
+          for (const rawSt of delta.staff) {
+            const idx = nextStaff.findIndex(item => item.id === rawSt.id);
             if (idx !== -1) {
-              nextStaff[idx] = { ...nextStaff[idx], ...st };
+              nextStaff[idx] = normalizeCloudStaff(rawSt, nextStaff[idx]);
             } else {
-              nextStaff.unshift(st);
+              nextStaff.unshift(normalizeCloudStaff(rawSt));
             }
             changed = true;
           }
@@ -461,15 +547,15 @@ function AppContent() {
           for (const a of delta.attendance) {
             const record = {
               id: a.id,
-              date: a.date,
-              studentId: a.student_id,
-              studentName: a.student_name,
-              rollNo: a.student_id,
-              classGrade: a.class_grade,
+              date: a.date ? String(a.date).split('T')[0] : new Date().toISOString().split('T')[0],
+              studentId: a.student_id || a.studentId,
+              studentName: a.student_name || a.studentName,
+              rollNo: a.roll_no || a.student_id || a.studentId,
+              classGrade: a.class_grade || a.classGrade,
               section: a.section,
               status: a.status,
-              punchTime: a.punch_time,
-              verificationMode: a.verification_mode
+              punchTime: a.punch_time || a.punchTime,
+              verificationMode: a.verification_mode || a.verificationMode
             };
             const idx = nextAttendance.findIndex(item => item.id === a.id);
             if (idx !== -1) {
@@ -492,7 +578,7 @@ function AppContent() {
               admissionNo: p.admission_no || p.admissionNo || '',
               classGrade: p.class_grade || p.classGrade || '',
               section: p.section || '',
-              date: p.created_at ? p.created_at.split('T')[0] : new Date().toISOString().split('T')[0],
+              date: p.created_at ? String(p.created_at).split('T')[0] : new Date().toISOString().split('T')[0],
               feeHead: p.fee_head || p.feeHead || 'Tuition Fee',
               totalAmount: Number(p.amount_paid || p.totalAmount || 0),
               discount: 0,
@@ -534,29 +620,14 @@ function AppContent() {
     return () => {
       window.removeEventListener('teqverse_cloud_delta_received', handleCloudDelta);
     };
-  }, []);
+  }, [normalizeCloudStudent, normalizeCloudStaff]);
 
-  // Fetch authoritative cloud student records to enforce cross-platform data consistency
+  // Execute full bidirectional cloud sync (pushes pending outbox first, then pulls authoritative cloud records)
   const syncAuthoritativeStudents = React.useCallback(async () => {
     try {
-      const res = await apiClient.fetchStudents();
-      if (res.status === 200 && res.data && Array.isArray(res.data.students)) {
-        const fetchedStudents = res.data.students;
-        isApplyingCloudDelta.current = true;
-        setStore(prev => {
-          const updated = {
-            ...prev,
-            students: fetchedStudents
-          };
-          saveSchoolStore(updated);
-          return updated;
-        });
-        setTimeout(() => {
-          isApplyingCloudDelta.current = false;
-        }, 100);
-      }
+      await syncEngine.triggerSync(true);
     } catch (e) {
-      console.warn('[App] Authoritative student sync notice:', e);
+      console.warn('[App] Authoritative cloud sync notice:', e);
     }
   }, []);
 
@@ -564,7 +635,9 @@ function AppContent() {
     if (isAuthenticated) {
       syncAuthoritativeStudents();
     }
-    const handleForceSync = () => syncAuthoritativeStudents();
+    const handleForceSync = () => {
+      syncAuthoritativeStudents();
+    };
     window.addEventListener('teqverse_force_cloud_sync', handleForceSync);
     return () => {
       window.removeEventListener('teqverse_force_cloud_sync', handleForceSync);

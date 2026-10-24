@@ -123,8 +123,7 @@ router.get('/diagnostics', authenticateToken, async (req: AuthenticatedRequest, 
         engine: db.engine,
         status: dbHealth.status,
         latencyMs: dbHealth.latencyMs,
-        fingerprint: safeDbFingerprint,
-        connectionString: user.role === 'Super Admin' ? process.env.DATABASE_URL : undefined
+        fingerprint: safeDbFingerprint
       },
       userContext: {
         id: user.id,
@@ -330,6 +329,12 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
   // 1. Commit to PostgreSQL
   if (db.engine === 'PostgreSQL') {
     try {
+      const existingCheck = await db.query('SELECT institution_id FROM students WHERE id = $1', [id]);
+      if (existingCheck.length > 0 && existingCheck[0].institution_id !== user.institutionId) {
+        res.status(403).json({ error: 'Tenant Security Violation: Cross-institution record collision', code: 'TENANT_VIOLATION' });
+        return;
+      }
+
       await db.query(`
         INSERT INTO students (
           id, institution_id, admission_no, roll_no, first_name, last_name,
@@ -347,6 +352,7 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
           section = EXCLUDED.section,
           fee_balance = EXCLUDED.fee_balance,
           updated_at = NOW()
+        WHERE students.institution_id = EXCLUDED.institution_id
       `, [
         id, user.institutionId, admissionNo, rollNo, firstName, lastName,
         classGrade, section, gender, dob, bloodGroup, parentName,
@@ -649,6 +655,12 @@ router.post('/staff', authenticateToken, requirePermission('staff', 'create'), a
 
   if (db.engine === 'PostgreSQL') {
     try {
+      const existingCheck = await db.query('SELECT institution_id FROM staff WHERE id = $1', [id]);
+      if (existingCheck.length > 0 && existingCheck[0].institution_id !== user.institutionId) {
+        res.status(403).json({ error: 'Tenant Security Violation: Cross-institution record collision', code: 'TENANT_VIOLATION' });
+        return;
+      }
+
       await db.query(`
         INSERT INTO staff (
           id, institution_id, emp_id, name, role, designation, department,
@@ -664,6 +676,7 @@ router.post('/staff', authenticateToken, requirePermission('staff', 'create'), a
           salary_basic = EXCLUDED.salary_basic,
           status = EXCLUDED.status,
           updated_at = NOW()
+        WHERE staff.institution_id = EXCLUDED.institution_id
       `, [
         id, user.institutionId, empId, name, role, designation, department,
         phone, email, qualification, joiningDate, salaryBasic, status,
@@ -819,10 +832,43 @@ router.get('/attendance', authenticateToken, async (req: AuthenticatedRequest, r
 
 router.post('/attendance/mark', authenticateToken, requireRole('Super Admin', 'Admin', 'Principal', 'Teacher'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
-  const { records } = req.body;
+  let records = req.body.records;
 
   if (!Array.isArray(records)) {
     res.status(400).json({ error: 'Array of records expected' });
+    return;
+  }
+
+  // Tenant Security Validation: verify students belong to user's institution
+  const studentIds = records.map((r: any) => r.studentId || r.student_id).filter(Boolean);
+  if (studentIds.length > 0) {
+    if (db.engine === 'PostgreSQL') {
+      try {
+        const validStudents = await db.query(
+          'SELECT id FROM students WHERE institution_id = $1 AND id = ANY($2::text[])',
+          [user.institutionId, studentIds]
+        );
+        const validSet = new Set(validStudents.map((s: any) => s.id));
+        records = records.filter((r: any) => validSet.has(r.studentId || r.student_id));
+      } catch (checkErr: any) {
+        console.warn('[Attendance Ownership Check Warning]:', checkErr.message);
+      }
+    } else {
+      const state = db.getLocalState();
+      const validSet = new Set(
+        (state.students || [])
+          .filter((s: any) => (s.institution_id || s.institutionId) === user.institutionId)
+          .map((s: any) => s.id)
+      );
+      records = records.filter((r: any) => validSet.has(r.studentId || r.student_id));
+    }
+  }
+
+  if (records.length === 0) {
+    res.status(400).json({
+      error: 'No authorized student records found in this institution for attendance logging',
+      code: 'INVALID_ATTENDANCE_STUDENTS'
+    });
     return;
   }
 
@@ -1012,6 +1058,11 @@ router.post('/fees/collect', authenticateToken, requireRole('Super Admin', 'Admi
         ]);
 
         if (studentId) {
+          const studentCheck = await client.query('SELECT id FROM students WHERE id = $1 AND institution_id = $2', [studentId, user.institutionId]);
+          if (studentCheck.length === 0) {
+            throw new Error(`Student '${studentId}' does not belong to institution '${user.institutionId}'`);
+          }
+
           await client.query(`
             UPDATE students
             SET fee_balance = GREATEST(0, fee_balance - $1), updated_at = NOW()
@@ -1039,7 +1090,7 @@ router.post('/fees/collect', authenticateToken, requireRole('Super Admin', 'Admi
   const state = db.getLocalState();
   state.fee_payments.push(newPayment);
 
-  const student = state.students.find((s: any) => s.id === studentId);
+  const student = state.students.find((s: any) => s.id === studentId && (s.institution_id || s.institutionId) === user.institutionId);
   if (student && student.fee_balance !== undefined) {
     student.fee_balance = Math.max(0, Number(student.fee_balance) - amountPaid);
   }
@@ -1127,6 +1178,12 @@ router.post('/classes', authenticateToken, requireRole('Super Admin', 'Admin', '
 
   if (db.engine === 'PostgreSQL') {
     try {
+      const existingCheck = await db.query('SELECT institution_id FROM classes WHERE id = $1', [id]);
+      if (existingCheck.length > 0 && existingCheck[0].institution_id !== user.institutionId) {
+        res.status(403).json({ error: 'Tenant Security Violation: Cross-institution record collision', code: 'TENANT_VIOLATION' });
+        return;
+      }
+
       await db.query(`
         INSERT INTO classes (
           id, institution_id, name, grade_level, room_number, sections, class_teacher_id, created_at, updated_at
@@ -1138,6 +1195,7 @@ router.post('/classes', authenticateToken, requireRole('Super Admin', 'Admin', '
           sections = EXCLUDED.sections,
           class_teacher_id = EXCLUDED.class_teacher_id,
           updated_at = NOW()
+        WHERE classes.institution_id = EXCLUDED.institution_id
       `, [
         id, user.institutionId, name, gradeLevel, roomNumber, JSON.stringify(sections), classTeacherId
       ]);
@@ -1321,6 +1379,12 @@ router.post('/exams', authenticateToken, requireRole('Super Admin', 'Admin', 'Pr
 
   if (db.engine === 'PostgreSQL') {
     try {
+      const existingCheck = await db.query('SELECT institution_id FROM exams WHERE id = $1', [id]);
+      if (existingCheck.length > 0 && existingCheck[0].institution_id !== user.institutionId) {
+        res.status(403).json({ error: 'Tenant Security Violation: Cross-institution record collision', code: 'TENANT_VIOLATION' });
+        return;
+      }
+
       await db.query(`
         INSERT INTO exams (
           id, institution_id, name, academic_year, start_date, end_date, status, applicable_classes, created_at, updated_at
@@ -1333,6 +1397,7 @@ router.post('/exams', authenticateToken, requireRole('Super Admin', 'Admin', 'Pr
           status = EXCLUDED.status,
           applicable_classes = EXCLUDED.applicable_classes,
           updated_at = NOW()
+        WHERE exams.institution_id = EXCLUDED.institution_id
       `, [
         id, user.institutionId, name, academicYear, startDate, endDate, status, JSON.stringify(applicableClasses)
       ]);

@@ -30,7 +30,7 @@ export const SyncStatusWidget: React.FC<SyncStatusWidgetProps> = ({ onOpenConfli
 
   const handleManualSync = (e: React.MouseEvent) => {
     e.stopPropagation();
-    syncEngine.triggerSync();
+    syncEngine.triggerSync(true);
   };
 
   if (compact) {

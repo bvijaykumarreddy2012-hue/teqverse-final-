@@ -85,9 +85,27 @@
     <script>
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', () => {
-          navigator.serviceWorker.register('/sw.js').catch((err) => {
-            console.log('Service Worker registration skipped:', err);
-          });
+          const isCapacitorNative =
+            Boolean(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) ||
+            (window.location.hostname === 'localhost' && window.location.protocol === 'https:' && !window.location.port);
+          if (isCapacitorNative) {
+            navigator.serviceWorker.getRegistrations().then((registrations) => {
+              for (const reg of registrations) {
+                reg.unregister();
+              }
+            }).catch(() => {});
+            if ('caches' in window) {
+              caches.keys().then((keys) => {
+                for (const key of keys) {
+                  caches.delete(key);
+                }
+              }).catch(() => {});
+            }
+          } else {
+            navigator.serviceWorker.register('/sw.js').catch((err) => {
+              console.log('Service Worker registration skipped:', err);
+            });
+          }
         });
       }
     </script>

@@ -7,45 +7,28 @@ import {
   HardDrive,
   RefreshCw,
   ChevronDown,
-  Save
+  Save,
+  Cloud,
+  AlertTriangle
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
-import { getLastSaveTime } from '../services/schoolStore';
+import { syncEngine, SyncEngineStatus } from '../services/syncEngine';
 
 export const ConnectionStatusIndicator: React.FC = () => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
-  const [isOnline, setIsOnline] = useState<boolean>(() => {
-    return typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean'
-      ? navigator.onLine
-      : true;
-  });
+  const [status, setStatus] = useState<SyncEngineStatus>(() => syncEngine.getStatus());
   const [isOpen, setIsOpen] = useState(false);
-  const [lastSaveTime, setLastSaveTime] = useState<string>(() => getLastSaveTime());
+  const [justSynced, setJustSynced] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const handleOnline = () => {
-      setIsOnline(true);
-      setLastSaveTime(getLastSaveTime());
+    const handleSyncUpdate = (e: any) => {
+      const newStatus = e.detail || syncEngine.getStatus();
+      setStatus(newStatus);
     };
 
-    const handleOffline = () => {
-      setIsOnline(false);
-    };
-
-    const handleStoreSaved = (e: any) => {
-      if (e?.detail?.timestamp) {
-        const d = new Date(e.detail.timestamp);
-        setLastSaveTime(d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-      } else {
-        setLastSaveTime(getLastSaveTime());
-      }
-    };
-
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    window.addEventListener('teqverse_store_saved', handleStoreSaved);
+    window.addEventListener('teqverse_sync_updated', handleSyncUpdate);
 
     // Close popover when clicking outside
     const handleClickOutside = (e: MouseEvent) => {
@@ -56,14 +39,24 @@ export const ConnectionStatusIndicator: React.FC = () => {
     document.addEventListener('mousedown', handleClickOutside);
 
     return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-      window.removeEventListener('teqverse_store_saved', handleStoreSaved);
+      window.removeEventListener('teqverse_sync_updated', handleSyncUpdate);
       document.removeEventListener('mousedown', handleClickOutside);
     };
   }, []);
 
-  const tooltipText = `Sync Status: ${isOnline ? 'Online' : 'Offline'} • Last saved to local store: ${lastSaveTime}`;
+  const handleManualSync = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (status.isSyncing) return;
+    setJustSynced(false);
+    const res = await syncEngine.triggerSync(true);
+    if (res.success) {
+      setJustSynced(true);
+      setTimeout(() => setJustSynced(false), 3500);
+    }
+  };
+
+  const isOnline = status.isOnline;
+  const tooltipText = `Cloud Sync: ${isOnline ? 'Online & Reachable' : 'Offline / Backend Unreachable'} • Pending: ${status.pendingCount}`;
 
   return (
     <div className="relative" ref={popoverRef}>
@@ -92,13 +85,13 @@ export const ConnectionStatusIndicator: React.FC = () => {
           <>
             <Wifi className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
             <span className="hidden xl:inline text-[11px] font-bold">Online</span>
-            <span className="hidden 2xl:inline text-[10px] opacity-80">• Synced</span>
+            <span className="hidden 2xl:inline text-[10px] opacity-80">• Cloud DB</span>
           </>
         ) : (
           <>
             <WifiOff className="w-3.5 h-3.5 text-amber-500 shrink-0" />
             <span className="text-[11px] font-bold">Offline</span>
-            <span className="hidden sm:inline text-[10px] opacity-85">• Local DB</span>
+            <span className="hidden sm:inline text-[10px] opacity-85">• Local Outbox</span>
           </>
         )}
         <ChevronDown className="w-3 h-3 opacity-60 ml-0.5" />
@@ -127,7 +120,7 @@ export const ConnectionStatusIndicator: React.FC = () => {
               </div>
               <div>
                 <div className="font-bold text-xs flex items-center gap-1.5">
-                  <span>{isOnline ? 'Online Enclave Mode' : 'Standalone Offline Mode'}</span>
+                  <span>{isOnline ? 'Cloud Enclave Connected' : 'Offline Local Storage'}</span>
                   <span
                     className={`text-[9px] font-mono font-bold px-1.5 py-0.2 rounded-full ${
                       isOnline
@@ -140,11 +133,25 @@ export const ConnectionStatusIndicator: React.FC = () => {
                 </div>
                 <div className="text-[10px] text-slate-500 dark:text-slate-400">
                   {isOnline
-                    ? 'Cloud & Local store synchronized'
-                    : 'Operating on local encrypted storage'}
+                    ? 'Connected to authoritative cloud backend'
+                    : 'Queuing mutations in local outbox'}
                 </div>
               </div>
             </div>
+
+            <button
+              type="button"
+              onClick={handleManualSync}
+              disabled={status.isSyncing}
+              className={`px-2.5 py-1 rounded-lg border text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                status.isSyncing
+                  ? 'bg-sky-500/20 text-sky-400 border-sky-500/30'
+                  : 'bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border-sky-500/30'
+              }`}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${status.isSyncing ? 'animate-spin' : ''}`} />
+              <span>{status.isSyncing ? 'Syncing' : justSynced ? 'Synced!' : 'Sync Now'}</span>
+            </button>
           </div>
 
           {/* Details List */}
@@ -152,27 +159,34 @@ export const ConnectionStatusIndicator: React.FC = () => {
             <div className="flex items-center justify-between p-2 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800/80">
               <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1.5 text-[11px]">
                 <Database className="w-3.5 h-3.5 text-sky-500" />
-                Local Desktop Store:
+                Backend Sync Engine:
               </span>
               <span className="font-bold text-emerald-600 dark:text-emerald-400 text-[11px] flex items-center gap-1">
                 <CheckCircle2 className="w-3 h-3" />
-                Active & Encrypted
+                {status.isRealtimeConnected ? 'Live SSE Active' : 'Polling Ready'}
               </span>
             </div>
 
             <div className="flex items-center justify-between p-2 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800/80">
               <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1.5 text-[11px]">
-                <Save className="w-3.5 h-3.5 text-amber-500" />
-                Last Saved to Local Store:
+                <HardDrive className="w-3.5 h-3.5 text-amber-500" />
+                Pending Outbox:
               </span>
               <span className="font-mono font-bold text-slate-800 dark:text-slate-200 text-[11px]">
-                {lastSaveTime}
+                {status.pendingCount} record{status.pendingCount === 1 ? '' : 's'}
               </span>
             </div>
 
+            {status.lastError && (
+              <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[11px] flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400" />
+                <span className="leading-tight">{status.lastError}</span>
+              </div>
+            )}
+
             <div className="p-2.5 rounded-xl bg-sky-50 dark:bg-sky-500/10 border border-sky-200 dark:border-sky-500/20 text-[11px] leading-relaxed text-sky-800 dark:text-sky-300">
-              <strong className="block font-bold mb-0.5">Zero Data-Loss Architecture:</strong>
-              All records, admissions, fee payments, and roll calls are instantly preserved to local persistent storage.
+              <strong className="block font-bold mb-0.5">Bidirectional Synchronization:</strong>
+              When online, web app and Android APK synchronize instantly with the shared authoritative database.
             </div>
           </div>
 

@@ -225,7 +225,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       (s.lastName || '').toLowerCase().includes(qLower) ||
       (s.admissionNo || '').toLowerCase().includes(qLower) ||
       (s.studentId || '').toLowerCase().includes(qLower) ||
-      (s.rollNo ? s.rollNo.toLowerCase().includes(qLower) : false);
+      (s.rollNo !== undefined && s.rollNo !== null ? String(s.rollNo).toLowerCase().includes(qLower) : false);
 
     const matchesClass = classFilter === 'All' || s.classGrade === classFilter;
     const matchesSection = sectionFilter === 'All' || s.section === sectionFilter;
@@ -290,7 +290,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       key: 'name',
       header: 'STUDENT NAME',
       sortable: true,
-      sortValue: s => `${s.firstName} ${s.lastName}`,
+      sortValue: s => `${s.firstName || ''} ${s.lastName || ''}`.trim(),
       render: (student) => (
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-sky-500 to-blue-600 text-white font-bold flex items-center justify-center text-xs shrink-0 overflow-hidden">
@@ -319,7 +319,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       key: 'admissionNo',
       header: 'ADM / STUDENT ID',
       sortable: true,
-      sortValue: s => s.admissionNo,
+      sortValue: s => s.admissionNo || s.studentId || '',
       render: (student) => (
         <div>
           <div className="font-mono text-slate-800 dark:text-slate-200">{student.admissionNo}</div>
@@ -331,7 +331,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       key: 'classGrade',
       header: 'CLASS & SECTION',
       sortable: true,
-      sortValue: s => `${s.classGrade} ${s.section}`,
+      sortValue: s => `${s.classGrade || ''} ${s.section || ''}`.trim(),
       render: (student) => (
         <div>
           <div className="font-semibold text-slate-800 dark:text-slate-200">{student.classGrade}</div>
@@ -343,7 +343,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       key: 'parentName',
       header: 'PARENT & CONTACT',
       sortable: true,
-      sortValue: s => s.fatherName,
+      sortValue: s => s.fatherName || s.parentPhone || '',
       render: (student) => (
         <div>
           <div className="text-slate-800 dark:text-slate-200 font-medium">{student.fatherName}</div>
@@ -358,7 +358,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       key: 'commuteType',
       header: 'DAY SCHOLAR / HOSTEL',
       sortable: true,
-      sortValue: s => s.commuteType,
+      sortValue: s => s.commuteType || '',
       render: (student) => {
         const isHosteler = student.commuteType === 'Hosteler';
         return isHosteler ? (
@@ -382,7 +382,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       key: 'status',
       header: 'STATUS',
       sortable: true,
-      sortValue: s => s.status,
+      sortValue: s => s.status || '',
       render: (student) => (
         <span
           className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
@@ -1454,13 +1454,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         columns={studentColumns}
         searchPlaceholder="Search scholars by name, adm no, roll no, parent..."
         searchableFields={[
-          s => `${s.firstName} ${s.lastName}`,
-          s => s.admissionNo,
-          s => s.studentId,
-          s => s.rollNo,
-          s => s.fatherName,
-          s => s.parentPhone,
-          s => s.classGrade
+          s => `${s.firstName || ''} ${s.lastName || ''}`.trim(),
+          s => s.admissionNo || '',
+          s => s.studentId || '',
+          s => (s.rollNo !== undefined && s.rollNo !== null ? String(s.rollNo) : ''),
+          s => s.fatherName || '',
+          s => s.parentPhone || '',
+          s => s.classGrade || ''
         ]}
         filters={[
           {

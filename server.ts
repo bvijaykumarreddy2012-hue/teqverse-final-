@@ -8,16 +8,22 @@ process.env.VITE_CONFIG_NATIVE_IGNORE_WARNING = 'true';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const isTsxRunning = process.execArgv.some(a => a.includes('tsx')) || process.env.__BOOTSTRAPPED_WITH_TSX === '1';
-const bundledPath = path.join(__dirname, 'dist-server', 'server.mjs');
+const isTsxRunning =
+  process.execArgv.some(a => a.includes('tsx')) ||
+  process.env.__BOOTSTRAPPED_WITH_TSX === '1' ||
+  process.env.npm_lifecycle_event === 'dev';
+const bundledMjsPath = path.join(__dirname, 'dist-server', 'server.mjs');
+const bundledJsPath = path.join(__dirname, 'dist-server', 'server.js');
 
 async function startServer() {
   if (isTsxRunning) {
     // Running in tsx (e.g. `npm run dev`) -> run live TypeScript app directly
     await import('./server/serverApp.ts');
-  } else if (fs.existsSync(bundledPath)) {
+  } else if (fs.existsSync(bundledMjsPath)) {
     // Running in production Node.js (`npm start`) -> run pre-bundled production server
-    await import(pathToFileURL(bundledPath).href);
+    await import(pathToFileURL(bundledMjsPath).href);
+  } else if (fs.existsSync(bundledJsPath)) {
+    await import(pathToFileURL(bundledJsPath).href);
   } else {
     // Fallback: bootstrap using tsx loader
     process.env.__BOOTSTRAPPED_WITH_TSX = '1';

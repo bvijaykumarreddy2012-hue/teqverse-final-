@@ -306,12 +306,16 @@ export const BulkStudentPromotionModal: React.FC<BulkStudentPromotionModalProps>
   }, [drafts]);
 
   const filteredDrafts = useMemo(() => {
+    const q = (searchFilter || '').toLowerCase().trim();
     return candidateList.filter(d => {
       const matchesSearch =
-        d.student.firstName.toLowerCase().includes(searchFilter.toLowerCase()) ||
-        d.student.lastName.toLowerCase().includes(searchFilter.toLowerCase()) ||
-        d.student.admissionNo.toLowerCase().includes(searchFilter.toLowerCase()) ||
-        (d.student.rollNo && d.student.rollNo.toLowerCase().includes(searchFilter.toLowerCase()));
+        !q ||
+        (d.student?.firstName || '').toLowerCase().includes(q) ||
+        (d.student?.lastName || '').toLowerCase().includes(q) ||
+        (d.student?.admissionNo || '').toLowerCase().includes(q) ||
+        (d.student?.rollNo !== undefined && d.student?.rollNo !== null
+          ? String(d.student.rollNo).toLowerCase().includes(q)
+          : false);
 
       const matchesStatus =
         statusFilter === 'All'

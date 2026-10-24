@@ -24,18 +24,21 @@ function isValidBackendOrigin(url: string | undefined | null): boolean {
 
 function resolveApiBaseUrl(): string {
   if (typeof window !== 'undefined') {
+    // 1. Prioritize user-configured server URL if valid
+    const customUrl = localStorage.getItem('teqverse_server_url');
+    if (isValidBackendOrigin(customUrl)) {
+      return customUrl!.trim().replace(/\/$/, '');
+    }
+
     const isFileProtocol = window.location.protocol === 'file:';
     const isCapacitorLocal = Boolean(
       (window as any).Capacitor?.isNativePlatform() ||
       (window.location.hostname === 'localhost' && window.location.protocol === 'https:' && !window.location.port)
     );
+    const isElectron = Boolean((window as any).teqverseDesktop?.isElectron);
 
-    // 1. Native standalone builds (Windows Electron / Android Capacitor APK)
-    if (isFileProtocol || isCapacitorLocal) {
-      const customUrl = localStorage.getItem('teqverse_server_url');
-      if (isValidBackendOrigin(customUrl)) {
-        return customUrl!.trim().replace(/\/$/, '');
-      }
+    // 2. Native standalone builds (Windows Electron / Android Capacitor APK)
+    if (isFileProtocol || isCapacitorLocal || isElectron) {
       const envUrl = import.meta.env.VITE_API_BASE_URL;
       if (isValidBackendOrigin(envUrl)) {
         return envUrl.trim().replace(/\/$/, '');
@@ -43,7 +46,7 @@ function resolveApiBaseUrl(): string {
       return APP_VERSION.productionOrigin;
     }
 
-    // 2. Standard web browser (Vercel, AI Studio preview, localhost) uses same-origin /api
+    // 3. Standard web browser (Vercel, AI Studio preview, localhost) uses same-origin /api
     return '';
   }
 
@@ -116,11 +119,17 @@ class ApiClient {
       headers['Authorization'] = `Bearer ${token}`;
     }
 
+    const controller = new AbortController();
+    const timeoutMs = (options as any).timeoutMs || 8000;
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
     try {
       const response = await fetch(url, {
         ...options,
-        headers
+        headers,
+        signal: options.signal || controller.signal
       });
+      clearTimeout(timeoutId);
 
       const contentType = response.headers.get('content-type');
       let data: any = null;
@@ -195,6 +204,38 @@ class ApiClient {
       return res.status === 200 && res.data?.status === 'healthy';
     } catch {
       return false;
+    }
+  }
+
+  /**
+   * Verified cloud database reachability check with bounded timeout.
+   * Explicitly distinguishes live PostgreSQL cloud database from local offline standalone servers.
+   */
+  public async checkCloudHealth(): Promise<{ isOnline: boolean; isLocalStandalone: boolean; engine?: string; error?: string }> {
+    try {
+      const res = await this.request('/api/health', { timeoutMs: 6000 } as any);
+      if (res.status !== 200 || !res.data || res.data.status !== 'healthy') {
+        return { isOnline: false, isLocalStandalone: false, error: res.error || 'Backend unreachable' };
+      }
+
+      const isLocalStandalone =
+        res.data.database?.status === 'unverified_local_offline_mode' ||
+        res.data.database?.status === 'offline_local_only' ||
+        res.data.cloudStatus === 'unverified' ||
+        res.data.mode === 'Win32-Native-Embedded-Server';
+
+      const isPostgresHealthy =
+        res.data.database?.status === 'healthy' &&
+        (res.data.database?.engine === 'PostgreSQL' || !res.data.database?.engine);
+
+      return {
+        isOnline: !isLocalStandalone && isPostgresHealthy,
+        isLocalStandalone,
+        engine: res.data.database?.engine || (isLocalStandalone ? 'LocalPersistence' : 'Unknown'),
+        error: isLocalStandalone ? 'Local standalone server active (Authoritative cloud DB unverified)' : undefined
+      };
+    } catch (err: any) {
+      return { isOnline: false, isLocalStandalone: false, error: err.message };
     }
   }
 
