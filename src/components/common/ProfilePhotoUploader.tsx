@@ -14,6 +14,7 @@ export const ProfilePhotoUploader: React.FC<ProfilePhotoUploaderProps> = ({ onUp
   const [showCropper, setShowCropper] = useState(false);
   const [imageToCrop, setImageToCrop] = useState<string>('');
   const [permissionModal, setPermissionModal] = useState<{ isOpen: boolean; type: HardwarePermissionType | null }>({ isOpen: false, type: null });
+  const [selectedSource, setSelectedSource] = useState<CameraSource>(CameraSource.Camera);
 
   const executeAction = async (source: CameraSource) => {
     try {
@@ -34,6 +35,7 @@ export const ProfilePhotoUploader: React.FC<ProfilePhotoUploaderProps> = ({ onUp
   };
 
   const handleAction = async (source: CameraSource) => {
+    setSelectedSource(source);
     const permType: HardwarePermissionType = 'camera';
     const res = await androidPermissionService.checkPermission(permType);
     
@@ -76,9 +78,7 @@ export const ProfilePhotoUploader: React.FC<ProfilePhotoUploaderProps> = ({ onUp
           onGranted={() => {
             setPermissionModal({ isOpen: false, type: null });
             // Re-trigger action after permission granted
-            // Note: This needs to know which source was originally requested
-            // Keeping it simple as CameraSource.Camera for now as per requirement.
-            executeAction(CameraSource.Camera);
+            executeAction(selectedSource);
           }}
         />
       )}

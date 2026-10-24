@@ -42,7 +42,10 @@ export class AndroidPermissionService {
           if (cameraState === 'granted') {
             return { permission: 'camera', state: 'granted', canAskAgain: true };
           } else if (cameraState === 'denied') {
+            // In Capacitor 6, 'denied' usually means permanently denied (user clicked "Don't ask again")
             return { permission: 'camera', state: 'permanently_denied', canAskAgain: false };
+          } else if (cameraState === 'prompt-with-rationale') {
+            return { permission: 'camera', state: 'prompt', canAskAgain: true };
           } else {
             return { permission: 'camera', state: 'prompt', canAskAgain: true };
           }
@@ -149,8 +152,8 @@ export class AndroidPermissionService {
     try {
       if (type === 'camera') {
         if (isNative) {
-          const res = await Camera.requestPermissions({ permissions: ['camera'] });
-          const state = res.camera === 'granted' ? 'granted' : 'permanently_denied';
+          const res = await Camera.requestPermissions({ permissions: ['camera', 'photos'] });
+          const state = (res.camera === 'granted' || res.photos === 'granted') ? 'granted' : 'permanently_denied';
           return { permission: 'camera', state, canAskAgain: state === 'granted' };
         } else if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
           try {

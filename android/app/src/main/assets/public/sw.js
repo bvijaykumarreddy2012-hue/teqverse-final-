@@ -102,7 +102,7 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
     "revision": "bf40e9f73afeb9449c6a03c1224bc3fe"
   }, {
     "url": "index.html",
-    "revision": "97cfa9e33eab004ffd6cce7691200ce1"
+    "revision": "b8a06517d24deda9f471ecb03e5b48e0"
   }, {
     "url": "favicon.ico",
     "revision": "8092317d29f8c2dddb2acb06afd3bd18"
@@ -116,19 +116,19 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
     "url": "School_ERP.ico",
     "revision": "8092317d29f8c2dddb2acb06afd3bd18"
   }, {
-    "url": "assets/web-CUe7YM31.js",
+    "url": "assets/web-DQ1ba_Lv.js",
     "revision": null
   }, {
-    "url": "assets/web-B2u36u0d.js",
+    "url": "assets/web-BrBEp8L8.js",
     "revision": null
   }, {
     "url": "assets/purify.es-Bvo9QlJ8.js",
     "revision": null
   }, {
-    "url": "assets/index.es-C2zH2Rqm.js",
+    "url": "assets/index.es-plTJtw_n.js",
     "revision": null
   }, {
-    "url": "assets/index-DGxw-Sli.js",
+    "url": "assets/index-UnmNOG0V.js",
     "revision": null
   }, {
     "url": "assets/index-Bpva2wI-.css",
