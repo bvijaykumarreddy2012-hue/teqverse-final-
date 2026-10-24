@@ -136,3 +136,18 @@ if (typeof globalThis.Path2D === 'undefined') {
   }
   (globalThis as any).Path2D = Path2DPolyfill;
 }
+
+/**
+ * 🛠️ Suppress PDF.js / pdfjs-dist native acceleration warnings
+ * Since we provide pure-JS polyfills for DOMMatrix/ImageData/Path2D above, 
+ * the warning about missing @napi-rs/canvas is purely cosmetic noise in 
+ * serverless or restricted environments.
+ */
+const originalWarn = console.warn;
+console.warn = (...args: any[]) => {
+  const msg = typeof args[0] === 'string' ? args[0] : '';
+  if (msg.includes('Cannot load "@napi-rs/canvas" package')) {
+    return;
+  }
+  originalWarn(...args);
+};

@@ -33,7 +33,7 @@ import { Student, SchoolStoreData, StudentDocument, DocumentCategory, CommuteTyp
 import { processDocumentOcr, OcrExtractionResult } from '../services/ocrIntelligenceService';
 import { apiClient } from '../services/apiClient';
 import { DocumentViewerModal } from './DocumentViewerModal';
-import { ProfilePhotoCropperModal } from './ProfilePhotoCropperModal';
+import { ProfilePhotoUploader } from './common/ProfilePhotoUploader';
 
 interface AdmissionApplicationFormProps {
   store: SchoolStoreData;
@@ -174,8 +174,6 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
   // Existing student inspect drawer/modal
   const [inspectStudentModal, setInspectStudentModal] = useState<Student | null>(null);
   const [submissionSuccess, setSubmissionSuccess] = useState(false);
-  const [showCropper, setShowCropper] = useState(false);
-  const [imageToCrop, setImageToCrop] = useState<string>('');
 
   // Helper function to normalize values for duplicate checking
   const cleanAadhaar = (val: string) => (val || '').replace(/[^0-9]/g, '');
@@ -275,16 +273,22 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
       setShowOcrPreviewModal(true);
 
       // Also automatically add to document management list
+      const detectedCat = res.detectedDocType.includes('Identity')
+        ? 'Aadhaar Card'
+        : res.detectedDocType.includes('Academic')
+        ? '10th Mark Sheet'
+        : res.detectedDocType.includes('Transfer')
+        ? 'Transfer Certificate'
+        : 'Birth Certificate';
+      
+      const studentName = `${formData.firstName} ${formData.lastName}`.trim() || 'Student';
+      const className = formData.appliedClassGrade || 'General';
+      const automaticName = `${studentName} ${className} ${detectedCat}`.trim();
+
       const newDoc: UploadedDocItem = {
         id: `doc-${Date.now()}`,
-        name: file.name,
-        category: res.detectedDocType.includes('Identity')
-          ? 'Aadhaar Card'
-          : res.detectedDocType.includes('Academic')
-          ? '10th Mark Sheet'
-          : res.detectedDocType.includes('Transfer')
-          ? 'Transfer Certificate'
-          : 'Birth Certificate',
+        name: automaticName,
+        category: detectedCat,
         fileSize: `${Math.round(file.size / 1024)} KB`,
         uploadDate: new Date().toISOString().split('T')[0],
         verified: true,
@@ -406,8 +410,10 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
       const dataUrl = await fileToBase64(selectedFileForUpload);
       setUploadProgress(45);
 
-      const title = customDocTitle.trim() || selectedFileForUpload.name;
+      const studentName = `${formData.firstName} ${formData.lastName}`.trim() || 'Student';
+      const className = formData.appliedClassGrade || 'General';
       const category = uploadCategory;
+      const title = `${studentName} ${className} ${category}`.trim();
 
       const res = await apiClient.post('/api/v1/documents/upload', {
         title,
@@ -713,23 +719,10 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
             {activeSection === 'personal' && (
               <div className="space-y-5 animate-in fade-in duration-150">
                 <div className="flex items-center gap-4 mb-6">
-                  <div className="w-24 h-24 rounded-2xl bg-slate-100 dark:bg-slate-800 border-2 border-slate-200 dark:border-slate-700 overflow-hidden relative group">
-                    <img src={formData.photoUrl} alt="Candidate" className="w-full h-full object-cover" />
-                    <label className="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 cursor-pointer transition-opacity">
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) {
-                          const reader = new FileReader();
-                          reader.onload = (e) => {
-                            setImageToCrop(e.target?.result as string);
-                            setShowCropper(true);
-                          };
-                          reader.readAsDataURL(file);
-                        }
-                      }} />
-                      <span className="text-white text-xs font-bold">Edit</span>
-                    </label>
-                  </div>
+                  <ProfilePhotoUploader
+                    currentPhoto={formData.photoUrl}
+                    onUpload={(photoUrl) => setFormData(prev => ({ ...prev, photoUrl }))}
+                  />
                   <div>
                     <h2 className="text-base font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
                       <User className="w-5 h-5 text-sky-600 dark:text-sky-400" />
@@ -2009,6 +2002,12 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
           initialDownloadUrl={viewingDocTarget.fileUrl}
           isOpen={!!viewingDocTarget}
           onClose={() => setViewingDocTarget(null)}
+          student={{
+            firstName: formData.firstName,
+            lastName: formData.lastName,
+            classGrade: formData.appliedClassGrade,
+            section: formData.section
+          }}
         />
       )}
 
@@ -2039,16 +2038,6 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
             </button>
           </div>
         </div>
-      )}
-      {showCropper && (
-        <ProfilePhotoCropperModal
-          isOpen={showCropper}
-          onClose={() => setShowCropper(false)}
-          imageSrc={imageToCrop}
-          onCropComplete={(croppedImage) => {
-            setFormData(prev => ({ ...prev, photoUrl: croppedImage }));
-          }}
-        />
       )}
     </div>
   );

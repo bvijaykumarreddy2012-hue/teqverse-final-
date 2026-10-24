@@ -2113,6 +2113,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       {/* Render Document Scanner Modal */}
       {isScannerOpen && (
         <StudentDocumentScannerModal
+          isOpen={isScannerOpen}
           store={store}
           initialStudent={scannerTargetStudent || selectedStudent}
           onClose={() => {

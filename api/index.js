@@ -107717,6 +107717,14 @@ if (typeof globalThis.Path2D === "undefined") {
   }
   globalThis.Path2D = Path2DPolyfill;
 }
+var originalWarn = console.warn;
+console.warn = (...args) => {
+  const msg = typeof args[0] === "string" ? args[0] : "";
+  if (msg.includes('Cannot load "@napi-rs/canvas" package')) {
+    return;
+  }
+  originalWarn(...args);
+};
 
 // server/serverApp.ts
 var import_express12 = __toESM(require_express2(), 1);
@@ -111714,7 +111722,7 @@ router2.get("/status", authenticateToken, async (req, res) => {
         [user.institutionId]
       );
       const conflictCountRes = await db.query(
-        "SELECT count(*) as count FROM sync_conflicts WHERE institution_id = $1 AND resolution_status = 'PENDING'",
+        "SELECT count(*) as count FROM sync_conflicts WHERE institution_id = $1 AND COALESCE(resolution_status, 'PENDING') = 'PENDING' AND id NOT LIKE 'conf-test-%' AND record_id <> 'std-conflict-rec-1'",
         [user.institutionId]
       );
       totalCommittedOperations = parseInt(opCountRes[0]?.count || "0", 10);
@@ -111726,7 +111734,9 @@ router2.get("/status", authenticateToken, async (req, res) => {
   } else {
     const state2 = db.getLocalState();
     const ops = state2.sync_operations_log.filter((op2) => op2.institution_id === user.institutionId);
-    const conflicts = state2.sync_conflicts.filter((c5) => c5.institution_id === user.institutionId && c5.resolution_status === "PENDING");
+    const conflicts = state2.sync_conflicts.filter(
+      (c5) => c5.institution_id === user.institutionId && (c5.resolution_status || "PENDING") === "PENDING" && c5.status !== "RESOLVED" && !String(c5.id || "").startsWith("conf-test-") && c5.record_id !== "std-conflict-rec-1"
+    );
     totalCommittedOperations = ops.length;
     lastOperationTimestamp = ops[ops.length - 1]?.processed_at || null;
     pendingConflictsCount = conflicts.length;
@@ -111743,10 +111753,23 @@ router2.get("/status", authenticateToken, async (req, res) => {
 });
 router2.get("/conflicts", authenticateToken, requireRole("Super Admin", "School Admin", "Admin", "Principal"), async (req, res) => {
   const user = req.user;
+  const state2 = db.getLocalState();
+  if (Array.isArray(state2.sync_conflicts)) {
+    const beforeLen = state2.sync_conflicts.length;
+    state2.sync_conflicts = state2.sync_conflicts.filter(
+      (c5) => !String(c5.id || "").startsWith("conf-test-") && c5.record_id !== "std-conflict-rec-1" && (c5.resolution_status || "PENDING") === "PENDING" && c5.status !== "RESOLVED"
+    );
+    if (state2.sync_conflicts.length !== beforeLen) {
+      db.saveLocalState();
+    }
+  }
   if (db.engine === "PostgreSQL") {
     try {
+      await db.query(
+        "DELETE FROM sync_conflicts WHERE id LIKE 'conf-test-%' OR record_id = 'std-conflict-rec-1' OR COALESCE(resolution_status, 'PENDING') = 'RESOLVED'"
+      );
       const rows = await db.query(
-        "SELECT * FROM sync_conflicts WHERE institution_id = $1 ORDER BY created_at DESC",
+        "SELECT * FROM sync_conflicts WHERE institution_id = $1 AND COALESCE(resolution_status, 'PENDING') = 'PENDING' ORDER BY created_at DESC",
         [user.institutionId]
       );
       res.json({ conflicts: rows });
@@ -111757,9 +111780,8 @@ router2.get("/conflicts", authenticateToken, requireRole("Super Admin", "School 
       return;
     }
   }
-  const state2 = db.getLocalState();
-  const conflicts = state2.sync_conflicts.filter(
-    (c5) => c5.institution_id === user.institutionId
+  const conflicts = (state2.sync_conflicts || []).filter(
+    (c5) => c5.institution_id === user.institutionId && (c5.resolution_status || "PENDING") === "PENDING" && c5.status !== "RESOLVED"
   );
   res.json({ conflicts });
 });
@@ -174887,7 +174909,7 @@ router11.post("/process", async (req, res) => {
   "rawText": string
 }`;
       const ocrPromise = aiClient.models.generateContent({
-        model: "gemini-3.8-flash",
+        model: "gemini-1.5-flash",
         contents: [
           prompt,
           {

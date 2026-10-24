@@ -195,7 +195,7 @@ router.post('/process', async (req: AuthenticatedRequest, res: Response): Promis
 }`;
 
       const ocrPromise = aiClient.models.generateContent({
-        model: 'gemini-3.8-flash',
+        model: 'gemini-1.5-flash',
         contents: [
           prompt,
           {

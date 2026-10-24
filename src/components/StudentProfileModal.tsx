@@ -28,7 +28,7 @@ import {
 import { Student, SchoolStoreData, UserRole, StudentDocument } from '../types';
 import { apiClient } from '../services/apiClient';
 import { DocumentViewerModal } from './DocumentViewerModal';
-import { ProfilePhotoCropperModal } from './ProfilePhotoCropperModal';
+import { ProfilePhotoUploader } from './common/ProfilePhotoUploader';
 
 interface StudentProfileModalProps {
   student: Student;
@@ -52,8 +52,6 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
   const [activeTab, setActiveTab] = useState<TabType>('overview');
   const [showSensitiveAadhaar, setShowSensitiveAadhaar] = useState(false);
   const [viewingDoc, setViewingDoc] = useState<StudentDocument | null>(null);
-  const [showCropper, setShowCropper] = useState(false);
-  const [imageToCrop, setImageToCrop] = useState<string>('');
 
   // Date Range Filters for Fees, Attendance, and Timeline
   const [startDate, setStartDate] = useState<string>('2026-01-01');
@@ -103,6 +101,13 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
   }, [isOpen, student?.id, startDate, endDate]);
 
   if (!isOpen || !student) return null;
+  
+  const getDocDownloadName = (doc: StudentDocument) => {
+    const studentName = `${student.firstName} ${student.lastName}`.trim();
+    const className = student.classGrade || 'General';
+    const category = doc.category || 'Document';
+    return `${studentName} ${className} ${category}`.trim();
+  };
 
   // Mask sensitive Aadhaar Number (P11 Protection)
   const formatAadhaar = (raw?: string) => {
@@ -133,27 +138,19 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
           </button>
 
           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
-            <div className="w-16 h-16 rounded-2xl bg-white/10 border-2 border-white/20 overflow-hidden flex items-center justify-center font-bold text-xl text-sky-300 shrink-0 relative group">
-              {student.photoUrl ? (
-                <img src={student.photoUrl} alt={student.firstName} className="w-full h-full object-cover" />
-              ) : (
-                <span>{student.firstName?.[0] || 'S'}{student.lastName?.[0] || ''}</span>
-              )}
-              <label className="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 cursor-pointer transition-opacity">
-                <input type="file" accept="image/*" className="hidden" onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) {
-                    const reader = new FileReader();
-                    reader.onload = (e) => {
-                      setImageToCrop(e.target?.result as string);
-                      setShowCropper(true);
-                    };
-                    reader.readAsDataURL(file);
-                  }
-                }} />
-                <span className="text-white text-xs font-bold">Edit</span>
-              </label>
-            </div>
+            <ProfilePhotoUploader
+              currentPhoto={student.photoUrl}
+              onUpload={(photoUrl) => {
+                if (onUpdateStore) {
+                  onUpdateStore((prev) => ({
+                    ...prev,
+                    students: prev.students.map((s) =>
+                      s.id === student.id ? { ...s, photoUrl } : s
+                    ),
+                  }));
+                }
+              }}
+            />
 
             <div className="space-y-1 flex-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -351,7 +348,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
 
                           <a
                             href={doc.fileUrl || `/api/v1/documents/${doc.id}/download`}
-                            download={doc.title}
+                            download={getDocDownloadName(doc)}
                             className="p-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-[10px] flex items-center gap-1 cursor-pointer transition-colors"
                             title="Download Document"
                           >
@@ -376,6 +373,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                   initialDownloadUrl={viewingDoc.fileUrl}
                   isOpen={!!viewingDoc}
                   onClose={() => setViewingDoc(null)}
+                  student={student}
                 />
               )}
             </div>
@@ -575,23 +573,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
           )}
 
         </div>
-        {showCropper && (
-          <ProfilePhotoCropperModal
-            isOpen={showCropper}
-            onClose={() => setShowCropper(false)}
-            imageSrc={imageToCrop}
-            onCropComplete={(croppedImage) => {
-              if (onUpdateStore) {
-                onUpdateStore((prev) => ({
-                  ...prev,
-                  students: prev.students.map((s) =>
-                    s.id === student.id ? { ...s, photoUrl: croppedImage } : s
-                  ),
-                }));
-              }
-            }}
-          />
-        )}
+        {/* No ProfilePhotoCropperModal needed here as it's inside ProfilePhotoUploader */}
       </div>
     </div>
   );

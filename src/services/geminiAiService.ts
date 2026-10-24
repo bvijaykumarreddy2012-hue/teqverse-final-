@@ -195,7 +195,7 @@ User Question: "${query}"
 Provide an accurate, data-backed answer based on the context.`;
 
       const response = await client.models.generateContent({
-        model: 'gemini-3.8-flash',
+        model: 'gemini-1.5-flash',
         contents: prompt,
         config: {
           systemInstruction,
@@ -447,7 +447,7 @@ Return JSON with this schema:
 }`;
 
       const ocrCall = client.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: 'gemini-1.5-flash',
         contents: [
           prompt,
           {

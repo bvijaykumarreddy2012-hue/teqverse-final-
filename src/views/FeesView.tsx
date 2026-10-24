@@ -42,7 +42,8 @@ import {
   Lock,
   Upload,
   MessageSquare,
-  Send
+  Send,
+  Bell
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { FeePayment, FeePaymentItem, SchoolStoreData, Student, FeeHead } from '../types';
@@ -54,9 +55,11 @@ import { exportToCsv } from '../services/schoolStore';
 import { FeesCsvImportModal } from '../components/FeesCsvImportModal';
 import { PlanGate } from '../components/PlanGate';
 import { getActiveEvaluatedPlan, PLAN_RANKS, CanonicalPlan } from '../services/licenseService';
-import { WhatsAppDispatchModal, WhatsAppRecipient } from '../components/WhatsAppDispatchModal';
+import { WhatsAppDispatchModal } from '../components/WhatsAppDispatchModal';
+import { WhatsAppRecipient } from '../services/whatsappService';
 import { PrintReportButton } from '../components/PrintReportButton';
 import { PrintableFeeSummaryReport } from '../components/reports/PrintableFeeSummaryReport';
+import { AutomatedFeeReminderModal } from '../components/AutomatedFeeReminderModal';
 
 interface FeesViewProps {
   store: SchoolStoreData;
@@ -129,6 +132,8 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
 
   // WhatsApp Messaging Modal State
   const [isWhatsAppModalOpen, setIsWhatsAppModalOpen] = useState(false);
+  const [isAutomatedReminderOpen, setIsAutomatedReminderOpen] = useState(false);
+  const [showDuesOnly, setShowDuesOnly] = useState(true);
   const [whatsAppModalRecipients, setWhatsAppModalRecipients] = useState<WhatsAppRecipient[]>([]);
   const [whatsAppModalTemplate, setWhatsAppModalTemplate] = useState<'fee_reminder' | 'fee_receipt'>('fee_reminder');
 
@@ -334,6 +339,12 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
         } else if (paymentStatusFilter === 'Overdue') {
           matchesPaymentStatus = fin.status === 'Overdue' || fin.isOverdue;
         }
+      }
+
+      // Filter for scholars with dues only if toggle is active
+      if (showDuesOnly) {
+        const fin = getStudentFinancials(s);
+        if (fin.balanceDue <= 0) return false;
       }
 
       return matchesSearch && matchesSession && matchesGrade && matchesSection && matchesStatus && matchesStudentCategory && matchesResidency && matchesRoute && matchesVehicle && matchesFeeCategory && matchesPaymentStatus;
@@ -1077,6 +1088,58 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
     setIsWhatsAppModalOpen(true);
   };
 
+  const handleOpenAutomatedReminders = () => {
+    const recipients: WhatsAppRecipient[] = filteredStudents
+      .map(s => {
+        const fin = getStudentFinancials(s);
+        if (fin.balanceDue <= 0) return null;
+        return {
+          name: `${s.firstName} ${s.lastName}`,
+          phone: s.parentPhone || '',
+          role: 'Parent',
+          studentId: s.id,
+          admissionNo: s.admissionNo,
+          classGrade: s.classGrade,
+          section: s.section,
+          extraVars: {
+            FEE_DUE: fin.balanceDue.toLocaleString(),
+            DUE_DATE: new Date(Date.now() + 7 * 86400000).toLocaleDateString()
+          }
+        };
+      })
+      .filter(Boolean) as WhatsAppRecipient[];
+
+    if (recipients.length === 0) {
+      alert('No scholars with outstanding dues in the current filtered view.');
+      return;
+    }
+
+    setWhatsAppModalRecipients(recipients);
+    setIsAutomatedReminderOpen(true);
+  };
+
+  const handleSendReminderForStudent = (student: Student) => {
+    const fin = getStudentFinancials(student);
+    if (fin.balanceDue <= 0) return;
+
+    const recipient: WhatsAppRecipient = {
+      name: `${student.firstName} ${student.lastName}`,
+      phone: student.parentPhone || '',
+      role: 'Parent',
+      studentId: student.id,
+      admissionNo: student.admissionNo,
+      classGrade: student.classGrade,
+      section: student.section,
+      extraVars: {
+        FEE_DUE: fin.balanceDue.toLocaleString(),
+        DUE_DATE: new Date(Date.now() + 7 * 86400000).toLocaleDateString()
+      }
+    };
+
+    setWhatsAppModalRecipients([recipient]);
+    setIsAutomatedReminderOpen(true);
+  };
+
   const handleClearAllFilters = () => {
     setGradeFilter('All');
     setSectionFilter('All');
@@ -1094,6 +1157,7 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
     setDateFilterPreset('all');
     setCustomStartDate('');
     setCustomEndDate('');
+    setShowDuesOnly(false);
   };
 
   const hasActiveFilters =
@@ -1104,13 +1168,13 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
     statusFilter !== 'All' ||
     academicSessionFilter !== 'All' ||
     feeCategoryFilter !== 'All' ||
-    feeHeadFilter !== 'All' ||
     paymentStatusFilter !== 'All' ||
     paymentModeFilter !== 'All' ||
     studentCategoryFilter !== 'All' ||
     transportRouteFilter !== 'All' ||
     transportVehicleFilter !== 'All' ||
-    dateFilterPreset !== 'all';
+    dateFilterPreset !== 'all' ||
+    showDuesOnly;
 
   return (
     <div className="space-y-5">
@@ -1543,6 +1607,15 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
               <span>WhatsApp Reminders</span>
             </button>
 
+            <button
+              onClick={handleOpenAutomatedReminders}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer"
+              title="Automated Fee Reminder Workflow (WhatsApp, Push, Inbox)"
+            >
+              <Bell className="w-3.5 h-3.5" />
+              <span>Automated Workflow</span>
+            </button>
+
             {hasActiveFilters && (
               <button
                 onClick={handleClearAllFilters}
@@ -1707,6 +1780,21 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
               </option>
             ))}
           </select>
+        </div>
+
+        {/* Dues Only Toggle */}
+        <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-900/20 w-fit">
+          <input
+            type="checkbox"
+            id="duesOnly"
+            checked={showDuesOnly}
+            onChange={e => setShowDuesOnly(e.target.checked)}
+            className="w-4 h-4 rounded text-amber-600 focus:ring-amber-500 cursor-pointer"
+          />
+          <label htmlFor="duesOnly" className="text-xs font-bold text-amber-800 dark:text-amber-200 cursor-pointer flex items-center gap-1.5">
+            <AlertCircle className="w-3.5 h-3.5" />
+            Show Scholars with Outstanding Dues Only
+          </label>
         </div>
 
         {/* DATE RANGE FILTER CONTROLS (Day, Week, Month, Year, Custom Range) */}
@@ -2205,6 +2293,16 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
                               >
                                 <Receipt className="w-3 h-3" />
                                 Receipt
+                              </button>
+                            )}
+                             {fin.balanceDue > 0 && (
+                              <button
+                                onClick={() => handleSendReminderForStudent(student)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-50 hover:bg-amber-100 dark:bg-amber-950 dark:hover:bg-amber-900 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-[11px] font-bold cursor-pointer transition-colors"
+                                title="Send Fee Reminder (WhatsApp & App Notification)"
+                              >
+                                <Send className="w-3 h-3" />
+                                Reminder
                               </button>
                             )}
                             <button
@@ -2957,6 +3055,14 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
         onClose={() => setIsWhatsAppModalOpen(false)}
         title="Send WhatsApp Fee Reminder / Receipt"
         templateType={whatsAppModalTemplate}
+        recipients={whatsAppModalRecipients}
+        store={store}
+        onUpdateStore={onUpdateStore}
+      />
+
+      <AutomatedFeeReminderModal
+        isOpen={isAutomatedReminderOpen}
+        onClose={() => setIsAutomatedReminderOpen(false)}
         recipients={whatsAppModalRecipients}
         store={store}
         onUpdateStore={onUpdateStore}

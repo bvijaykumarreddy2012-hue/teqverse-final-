@@ -38,7 +38,8 @@ import { Meeting, SchoolStoreData } from '../types';
 import { useTheme } from '../context/ThemeContext';
 import { apiClient } from '../services/apiClient';
 import { DocumentViewerModal } from '../components/DocumentViewerModal';
-import { requestAllAppPermissions } from '../utils/androidPermissions';
+import { PermissionExplanationModal } from '../components/common/PermissionExplanationModal';
+import { HardwarePermissionType } from '../services/androidPermissionService';
 
 interface MeetingsViewProps {
   store: SchoolStoreData;
@@ -262,25 +263,10 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
     }
   };
 
+  const [permissionModal, setPermissionModal] = useState<{ isOpen: boolean; type: any }>({ isOpen: false, type: null });
+
   const handleGrantDevicePermissions = async () => {
-    setLiveErrorBanner(null);
-    setDocError(null);
-    const status = await requestAllAppPermissions({
-      camera: true,
-      microphone: true,
-      notifications: true
-    });
-    if (status.camera === 'granted' || status.microphone === 'granted') {
-      const msg =
-        'Device permissions granted for Camera, Microphone, Photos, Videos, and Document Uploads.';
-      setLiveStatusBanner(msg);
-      setDocNotice(msg);
-    } else {
-      const msg =
-        'File & Document upload permissions are ready. Allow Camera/Microphone in your device prompt when starting a live video session.';
-      setLiveStatusBanner(msg);
-      setDocNotice(msg);
-    }
+    setPermissionModal({ isOpen: true, type: 'camera' });
   };
 
   const loadCloudMeetingsAndDocs = async () => {
@@ -1383,6 +1369,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
               initialDownloadUrl={previewingDoc.downloadUrl}
               isOpen={!!previewingDoc}
               onClose={() => setPreviewingDoc(null)}
+              student={previewingDoc.entity_type === 'student' ? store.students.find(s => s.id === previewingDoc.entity_id) : undefined}
             />
           )}
         </div>
@@ -2036,6 +2023,17 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
           </div>
         </div>
       )}
+      <PermissionExplanationModal
+        isOpen={permissionModal.isOpen}
+        permissionType={permissionModal.type}
+        onClose={() => setPermissionModal({ isOpen: false, type: null })}
+        onGranted={() => {
+          setPermissionModal({ isOpen: false, type: null });
+          if (activeTab === 'live-classroom') {
+            startLocalCameraAndMic(true, true);
+          }
+        }}
+      />
     </div>
   );
 };

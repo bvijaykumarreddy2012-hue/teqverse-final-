@@ -29,20 +29,10 @@ import {
   generateDirectWhatsAppUrl,
   substituteTemplate,
   validatePhoneNumber,
-  WhatsAppServiceConfig
+  WhatsAppServiceConfig,
+  WhatsAppRecipient
 } from '../services/whatsappService';
 import { WhatsAppMessage, SchoolStoreData } from '../types';
-
-export interface WhatsAppRecipient {
-  name: string;
-  phone: string;
-  role?: string;
-  studentId?: string;
-  admissionNo?: string;
-  classGrade?: string;
-  section?: string;
-  extraVars?: Record<string, string | number | undefined>;
-}
 
 interface WhatsAppDispatchModalProps {
   isOpen: boolean;

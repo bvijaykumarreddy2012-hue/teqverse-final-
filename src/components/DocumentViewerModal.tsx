@@ -12,7 +12,9 @@ import {
   ExternalLink,
   Shield
 } from 'lucide-react';
+import { Student } from '../types';
 import { apiClient } from '../services/apiClient';
+import { getFormattedFilename, downloadFile as downloadFileUtil } from '../utils/documentUtils';
 
 export interface DocumentViewerModalProps {
   documentId: string;
@@ -27,6 +29,7 @@ export interface DocumentViewerModalProps {
   initialDownloadUrl?: string;
   isOpen: boolean;
   onClose: () => void;
+  student?: Partial<Student>;
 }
 
 export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
@@ -41,7 +44,8 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
   uploadedByName,
   initialDownloadUrl,
   isOpen,
-  onClose
+  onClose,
+  student
 }) => {
   const [activeUrl, setActiveUrl] = useState<string>(initialDownloadUrl || '');
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -103,13 +107,19 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
 
   const handleDownload = async () => {
     try {
-      const link = document.createElement('a');
-      link.href = activeUrl || `${apiClient.getBaseUrl()}/api/v1/documents/${documentId}/download`;
-      link.download = fileName || 'document.bin';
-      link.target = '_blank';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      const url = activeUrl || `${apiClient.getBaseUrl()}/api/v1/documents/${documentId}/download`;
+      
+      let finalFilename = fileName || 'document.bin';
+      if (student) {
+        finalFilename = getFormattedFilename(student, {
+          id: documentId,
+          title: title,
+          category: category as any,
+          url: activeUrl
+        });
+      }
+
+      downloadFileUtil(url, finalFilename);
     } catch {
       window.open(activeUrl || `${apiClient.getBaseUrl()}/api/v1/documents/${documentId}/download`, '_blank');
     }

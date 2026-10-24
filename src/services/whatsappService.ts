@@ -1,5 +1,16 @@
 import { WhatsAppMessage } from '../types';
 
+export interface WhatsAppRecipient {
+  name: string;
+  phone: string;
+  role?: string;
+  studentId?: string;
+  admissionNo?: string;
+  classGrade?: string;
+  section?: string;
+  extraVars?: Record<string, string | number | undefined>;
+}
+
 export interface WhatsAppServiceConfig {
   phoneNumberId?: string;
   businessAccountId?: string;
