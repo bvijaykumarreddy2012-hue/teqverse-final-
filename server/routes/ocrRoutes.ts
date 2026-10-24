@@ -194,8 +194,11 @@ router.post('/process', async (req: AuthenticatedRequest, res: Response): Promis
   "rawText": string
 }`;
 
+      // Force use of gemini-1.5-flash as the authoritative OCR model
+      const modelId = 'gemini-1.5-flash';
+
       const ocrPromise = aiClient.models.generateContent({
-        model: 'gemini-1.5-flash',
+        model: modelId,
         contents: [
           prompt,
           {
@@ -234,7 +237,20 @@ router.post('/process', async (req: AuthenticatedRequest, res: Response): Promis
         return;
       }
     } catch (aiErr: any) {
-      console.warn('[OCR Engine] Online Gemini processing error, utilizing local engine fallback:', aiErr.message);
+      const status = aiErr.status || (aiErr.message?.includes('403') ? 403 : 500);
+      console.error(`[OCR Engine] Gemini API Error [Status: ${status}]:`, aiErr.message);
+      
+      // If permission denied (403), report it clearly so the frontend can advise the user
+      if (status === 403 || aiErr.message?.includes('permission') || aiErr.message?.includes('API_KEY_INVALID')) {
+        res.status(403).json({
+          error: 'Gemini AI Permission Denied: The caller does not have permission. Please verify your API key and project settings.',
+          code: 'GEMINI_PERMISSION_DENIED',
+          details: aiErr.message
+        });
+        return;
+      }
+      
+      console.warn('[OCR Engine] Online Gemini processing failed, utilizing local engine fallback.');
     }
   }
 

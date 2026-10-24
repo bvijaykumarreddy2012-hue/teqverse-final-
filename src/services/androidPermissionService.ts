@@ -38,14 +38,18 @@ export class AndroidPermissionService {
       if (type === 'camera') {
         if (isNative) {
           const res = await Camera.checkPermissions();
+          console.log('[Permissions] Camera.checkPermissions status:', JSON.stringify(res));
+          
           const cameraState = res.camera;
+          // Capacitor 6+ mapping:
+          // 'granted' -> OK
+          // 'denied' -> User permanently blocked (open settings)
+          // 'prompt' / 'prompt-with-rationale' -> Ask again
+          
           if (cameraState === 'granted') {
             return { permission: 'camera', state: 'granted', canAskAgain: true };
           } else if (cameraState === 'denied') {
-            // In Capacitor 6, 'denied' usually means permanently denied (user clicked "Don't ask again")
             return { permission: 'camera', state: 'permanently_denied', canAskAgain: false };
-          } else if (cameraState === 'prompt-with-rationale') {
-            return { permission: 'camera', state: 'prompt', canAskAgain: true };
           } else {
             return { permission: 'camera', state: 'prompt', canAskAgain: true };
           }
@@ -148,19 +152,33 @@ export class AndroidPermissionService {
    */
   public async requestPermission(type: HardwarePermissionType): Promise<PermissionCheckResult> {
     const isNative = isNativeAndroidPlatform();
+    console.log(`[Permissions] Requesting ${type} permission (Native: ${isNative})`);
 
     try {
       if (type === 'camera') {
         if (isNative) {
+          // Explicitly request both camera and photos for OCR workflows
           const res = await Camera.requestPermissions({ permissions: ['camera', 'photos'] });
-          const state = (res.camera === 'granted' || res.photos === 'granted') ? 'granted' : 'permanently_denied';
-          return { permission: 'camera', state, canAskAgain: state === 'granted' };
+          console.log('[Permissions] Camera.requestPermissions result:', JSON.stringify(res));
+          
+          const isCameraGranted = res.camera === 'granted';
+          const isPhotosGranted = res.photos === 'granted';
+          
+          if (isCameraGranted) {
+            return { permission: 'camera', state: 'granted', canAskAgain: true };
+          } else if (res.camera === 'denied' || res.camera === 'prompt-with-rationale') {
+            // If it's denied, check if we can still ask (prompt-with-rationale) or if it's fixed
+            const state = res.camera === 'denied' ? 'permanently_denied' : 'denied';
+            return { permission: 'camera', state, canAskAgain: res.camera !== 'denied' };
+          }
+          return { permission: 'camera', state: 'denied', canAskAgain: true };
         } else if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
           try {
             const stream = await navigator.mediaDevices.getUserMedia({ video: true });
             stream.getTracks().forEach(track => track.stop());
             return { permission: 'camera', state: 'granted', canAskAgain: true };
           } catch (err: any) {
+            console.warn('[Permissions] Web Camera request failed:', err.name, err.message);
             const state = err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError' ? 'denied' : 'unsupported';
             return { permission: 'camera', state, canAskAgain: false, message: err.message };
           }

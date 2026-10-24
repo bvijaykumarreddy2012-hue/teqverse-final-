@@ -487,6 +487,14 @@ Return JSON with this schema:
       if (err.name === 'AbortError' || options?.signal?.aborted) {
         throw new DOMException('OCR request was cancelled by the user.', 'AbortError');
       }
+      
+      const status = err.status || (err.message?.includes('403') ? 403 : 500);
+      console.error(`[OCR Engine] Browser Gemini API Error [Status: ${status}]:`, err.message);
+
+      if (status === 403 || err.message?.includes('permission')) {
+        throw new Error('Gemini AI Permission Denied: The caller does not have permission. Please verify your API key.');
+      }
+      
       console.warn('[OCR Engine] Browser Gemini fallback to local pattern extraction:', err.message);
     }
   }
