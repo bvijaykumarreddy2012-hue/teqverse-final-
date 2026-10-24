@@ -496,6 +496,8 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
       }
     }
 
+    res.setHeader('Set-Cookie', `teqverse_auth_token=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400`);
+
     res.json({
       success: true,
       token,

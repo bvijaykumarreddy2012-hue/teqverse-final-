@@ -92,6 +92,12 @@ export function parseToken(token: string): any | null {
   }
 }
 
+function getCookieValue(cookieHeader: string | undefined, name: string): string | null {
+  if (!cookieHeader) return null;
+  const match = cookieHeader.match(new RegExp('(?:^|; )' + name.replace(/([\.$?*|{}\(\)\[\]\\\/\+^])/g, '\\$1') + '=([^;]*)'));
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
 // 3. Authentication Middleware
 export async function authenticateToken(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
   const authHeader = (req.headers.authorization || req.headers.Authorization) as string | undefined;
@@ -102,10 +108,8 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
     token = authHeader.trim().replace(/^Bearer\s+/i, '').trim();
   } else if (typeof req.headers['x-access-token'] === 'string') {
     token = req.headers['x-access-token'].trim();
-  } else if (typeof req.query.token === 'string') {
-    token = req.query.token.trim();
-  } else if ((req as any).cookies?.teqverse_auth_token) {
-    token = (req as any).cookies.teqverse_auth_token;
+  } else {
+    token = getCookieValue(req.headers.cookie, 'teqverse_auth_token') || (req as any).cookies?.teqverse_auth_token || null;
   }
 
   const tokenPresent = Boolean(token && token.length > 0);

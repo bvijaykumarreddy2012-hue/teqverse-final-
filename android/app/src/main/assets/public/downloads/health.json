@@ -10,10 +10,10 @@
     "available": true,
     "filename": "teqverse-school-erp-release.apk",
     "version": "1.0.1",
-    "sizeBytes": 4293640,
-    "sizeMb": "4.09 MB",
+    "sizeBytes": 4498440,
+    "sizeMb": "4.29 MB",
     "downloadUrl": "/downloads/teqverse-school-erp-release.apk",
-    "sha256": "bfb3078a0b9dbb42ae0aba041fc0c328813187dfa799d61f7d33d3901f0e860b",
+    "sha256": "e61af7c68ed723bf5c998c895d6bbc76faf8d1c0cf6219447fec8cdc446ebdcf",
     "appId": "in.teqverse.erp",
     "versionCode": 101
   },
@@ -37,6 +37,6 @@
   "apiCompatVersion": "v1",
   "schemaVersion": 5,
   "sourceCommit": "workspace-he",
-  "buildTimestamp": "2026-10-24T11:11:24.013Z",
+  "buildTimestamp": "2026-10-24T11:44:36.996Z",
   "releaseState": "RELEASED"
 }

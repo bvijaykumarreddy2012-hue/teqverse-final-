@@ -109164,6 +109164,11 @@ function parseToken(token) {
     return null;
   }
 }
+function getCookieValue(cookieHeader, name) {
+  if (!cookieHeader) return null;
+  const match2 = cookieHeader.match(new RegExp("(?:^|; )" + name.replace(/([\.$?*|{}\(\)\[\]\\\/\+^])/g, "\\$1") + "=([^;]*)"));
+  return match2 ? decodeURIComponent(match2[1]) : null;
+}
 async function authenticateToken(req, res, next) {
   const authHeader = req.headers.authorization || req.headers.Authorization;
   const authorizationHeaderPresent = Boolean(authHeader && authHeader.trim().length > 0);
@@ -109172,10 +109177,8 @@ async function authenticateToken(req, res, next) {
     token = authHeader.trim().replace(/^Bearer\s+/i, "").trim();
   } else if (typeof req.headers["x-access-token"] === "string") {
     token = req.headers["x-access-token"].trim();
-  } else if (typeof req.query.token === "string") {
-    token = req.query.token.trim();
-  } else if (req.cookies?.teqverse_auth_token) {
-    token = req.cookies.teqverse_auth_token;
+  } else {
+    token = getCookieValue(req.headers.cookie, "teqverse_auth_token") || req.cookies?.teqverse_auth_token || null;
   }
   const tokenPresent = Boolean(token && token.length > 0);
   if (!token) {
@@ -109960,6 +109963,7 @@ router.post("/login", loginLimiter, async (req, res) => {
         console.warn("[PostgreSQL Session Logging Warning]:", pgLogErr.message);
       }
     }
+    res.setHeader("Set-Cookie", `teqverse_auth_token=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400`);
     res.json({
       success: true,
       token,

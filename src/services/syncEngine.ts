@@ -274,10 +274,10 @@ class SyncEngine {
     }
 
     const baseUrl = apiClient.getBaseUrl();
-    const url = `${baseUrl}/api/v1/sync/events?token=${encodeURIComponent(token)}`;
+    const url = `${baseUrl}/api/v1/sync/events`;
 
     try {
-      this.eventSource = new EventSource(url);
+      this.eventSource = new EventSource(url, { withCredentials: true });
 
       this.eventSource.addEventListener('connected', () => {
         this.isRealtimeConnected = true;
