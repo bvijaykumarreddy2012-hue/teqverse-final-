@@ -255,7 +255,7 @@ async function assembleAndSignContainerApk(rootDir, finalApkPath, versionConfig)
   function collectAssets(dir, prefix) {
     const items = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
     for (const item of items) {
-      if (item.name === 'downloads') continue;
+      if (item.name === 'downloads' || item.name === 'aistudio') continue;
       const fullPath = path.join(dir, item.name);
       const zipPath = `${prefix}/${item.name}`;
       if (item.isDirectory()) {
@@ -496,8 +496,23 @@ async function buildGenuineAndroidApk() {
   fs.mkdirSync(downloadsDir, { recursive: true });
   const finalApkPath = path.join(downloadsDir, 'teqverse-school-erp-release.apk');
 
+  let apkAssetsUpToDate = false;
   if (fs.existsSync(finalApkPath) && fs.statSync(finalApkPath).size > 100000 && process.env.FORCE_REBUILD_APK !== 'true') {
-    console.log('[2/7] Preserving existing signed Android APK artifact at', finalApkPath);
+    try {
+      const existingZip = await JSZip.loadAsync(fs.readFileSync(finalApkPath));
+      const apkHtmlEntry = existingZip.files['assets/public/index.html'];
+      if (apkHtmlEntry && fs.existsSync(capIndexHtmlPath)) {
+        const apkHtml = await apkHtmlEntry.async('string');
+        const capHtml = fs.readFileSync(capIndexHtmlPath, 'utf-8');
+        apkAssetsUpToDate = apkHtml === capHtml;
+      }
+    } catch {
+      apkAssetsUpToDate = false;
+    }
+  }
+
+  if (apkAssetsUpToDate) {
+    console.log('[2/7] Preserving existing signed Android APK artifact (web assets match current build) at', finalApkPath);
   } else if (hasFullGradleSdk36()) {
     console.log('[2/7] Full Android SDK Platform 36 detected. Running Gradle assembleRelease...');
     execSync('node scripts/generate-android-branding.cjs', { stdio: 'inherit', cwd: rootDir });

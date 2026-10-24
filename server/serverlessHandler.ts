@@ -1,3 +1,5 @@
+import './utils/serverlessPolyfills';
+
 process.env.IS_SERVERLESS = 'true';
 process.env.VERCEL = '1';
 

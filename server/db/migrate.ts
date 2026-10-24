@@ -1018,10 +1018,14 @@ const COLUMN_PATCH_STATEMENTS = [
 ];
 
 async function applyColumnPatches(): Promise<void> {
-  for (const stmt of [...COLUMN_PATCH_STATEMENTS, ...NEW_TABLE_DDLS]) {
-    try {
-      await db.query(stmt);
-    } catch {}
+  try {
+    await db.query(COLUMN_PATCH_STATEMENTS.join(';\n'));
+  } catch {
+    for (const stmt of COLUMN_PATCH_STATEMENTS) {
+      try {
+        await db.query(stmt);
+      } catch {}
+    }
   }
 }
 
@@ -1040,8 +1044,23 @@ export async function runMigrations(force = false): Promise<void> {
     try {
       if (!force) {
         const existing = await db.query(
-          "SELECT to_regclass('public.users') AS users_tbl, to_regclass('public.service_requests') AS reqs_tbl"
+          `SELECT
+             to_regclass('public.users') AS users_tbl,
+             to_regclass('public.service_requests') AS reqs_tbl,
+             to_regclass('public.staff_employment_history') AS emp_hist_tbl,
+             EXISTS (
+               SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public' AND table_name = 'documents' AND column_name = 'file_data_base64'
+             ) AS has_doc_base64`
         );
+        if (
+          existing[0]?.users_tbl &&
+          existing[0]?.reqs_tbl &&
+          existing[0]?.emp_hist_tbl &&
+          existing[0]?.has_doc_base64
+        ) {
+          return;
+        }
         if (existing[0]?.users_tbl && existing[0]?.reqs_tbl) {
           await applyColumnPatches();
           return;

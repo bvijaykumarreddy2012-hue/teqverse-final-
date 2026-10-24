@@ -1,3 +1,4 @@
+import '../utils/serverlessPolyfills';
 import { Router, Response } from 'express';
 import crypto from 'crypto';
 import { GoogleGenAI } from '@google/genai';

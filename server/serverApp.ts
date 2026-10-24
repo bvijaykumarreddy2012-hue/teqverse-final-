@@ -1,3 +1,4 @@
+import './utils/serverlessPolyfills';
 import express, { Request, Response } from 'express';
 import http from 'http';
 import path from 'path';

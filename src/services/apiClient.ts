@@ -120,14 +120,30 @@ class ApiClient {
     }
 
     const controller = new AbortController();
-    const timeoutMs = (options as any).timeoutMs || 8000;
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    const timeoutMs = (options as any).timeoutMs || 20000;
+    let didTimeout = false;
+    const timeoutId = setTimeout(() => {
+      didTimeout = true;
+      controller.abort();
+    }, timeoutMs);
+
+    if (options.signal) {
+      if (options.signal.aborted) {
+        clearTimeout(timeoutId);
+        return {
+          error: 'Request was cancelled. Please try again.',
+          code: 'REQUEST_ABORTED',
+          status: 0
+        };
+      }
+      options.signal.addEventListener('abort', () => controller.abort(), { once: true });
+    }
 
     try {
       const response = await fetch(url, {
         ...options,
         headers,
-        signal: options.signal || controller.signal
+        signal: controller.signal
       });
       clearTimeout(timeoutId);
 
@@ -152,12 +168,15 @@ class ApiClient {
       }
 
       if (!response.ok) {
-        const fallbackStatusMsg = response.statusText
-          ? `HTTP ${response.status} (${response.statusText})`
-          : `Server returned HTTP ${response.status}`;
+        const fallbackStatusMsg =
+          response.status >= 500
+            ? 'Server temporarily unavailable. Please try again shortly.'
+            : response.statusText
+              ? `HTTP ${response.status} (${response.statusText})`
+              : `Server returned HTTP ${response.status}`;
         return {
           error: (typeof data === 'object' && data?.error) ? data.error : fallbackStatusMsg,
-          code: typeof data === 'object' ? data?.code : undefined,
+          code: typeof data === 'object' ? data?.code : `HTTP_${response.status}`,
           status: response.status,
           data
         };
@@ -168,8 +187,27 @@ class ApiClient {
         status: response.status
       };
     } catch (err: any) {
+      clearTimeout(timeoutId);
+      const rawMsg = String(err?.message || err || '');
+      const isAbortOrTimeout =
+        didTimeout ||
+        controller.signal.aborted ||
+        err?.name === 'AbortError' ||
+        err?.name === 'TimeoutError' ||
+        /aborted|abort|timed?\s*out/i.test(rawMsg);
+
+      if (isAbortOrTimeout) {
+        return {
+          error: didTimeout
+            ? 'Request timed out. The server may be waking up—please try again.'
+            : 'Request was interrupted. Please try again.',
+          code: didTimeout ? 'TIMEOUT_ERROR' : 'REQUEST_ABORTED',
+          status: 0
+        };
+      }
+
       return {
-        error: err.message || 'Network connection offline or unreachable',
+        error: 'Cannot connect to the server. Please check your internet connection.',
         code: 'NETWORK_ERROR',
         status: 0
       };

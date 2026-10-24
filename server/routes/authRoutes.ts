@@ -33,8 +33,15 @@ export async function ensureDefaultInstitutionAndAdmin(force = false): Promise<v
   defaultSeedPromise = (async () => {
     const state = db.getLocalState();
     const instId = 'inst-teqverse-main';
-    const { salt, hash } = hashPassword('Admin@1234');
+    let credentialsCache: { salt: string; hash: string } | null = null;
+    const getSeedCredentials = () => {
+      if (!credentialsCache) {
+        credentialsCache = hashPassword('Admin@1234');
+      }
+      return credentialsCache;
+    };
 
+    let localModified = false;
     let rootInst = (state.institutions || []).find((i: any) => i.id === instId || (i.code && i.code.toLowerCase() === 'teqverse-01'));
     if (!rootInst) {
       rootInst = {
@@ -56,10 +63,12 @@ export async function ensureDefaultInstitutionAndAdmin(force = false): Promise<v
       };
       state.institutions = state.institutions || [];
       state.institutions.push(rootInst);
+      localModified = true;
     }
 
     let rootAdmin = (state.users || []).find((u: any) => u.username === 'admin' || u.id === 'usr-root-admin');
     if (!rootAdmin) {
+      const { salt, hash } = getSeedCredentials();
       rootAdmin = {
         id: 'usr-root-admin',
         institution_id: instId,
@@ -78,13 +87,27 @@ export async function ensureDefaultInstitutionAndAdmin(force = false): Promise<v
       };
       state.users = state.users || [];
       state.users.push(rootAdmin);
+      localModified = true;
     }
-    db.saveLocalState();
+    if (localModified) {
+      db.saveLocalState();
+    }
 
     // Ensure PostgreSQL schema exists and seed default institution & root admin
     if (db.engine === 'PostgreSQL') {
       try {
         await runMigrations(force);
+
+        if (!force) {
+          const existingAdmin = await db.query(
+            `SELECT id FROM users WHERE id = 'usr-root-admin' OR LOWER(username) = 'admin' LIMIT 1`
+          );
+          if (existingAdmin.length > 0) {
+            return;
+          }
+        }
+
+        const { salt, hash } = getSeedCredentials();
 
         await db.query(`
           INSERT INTO institutions (id, code, name, affiliation_no, board, academic_year, email, phone, address, city, state, country, logo_url, primary_color)

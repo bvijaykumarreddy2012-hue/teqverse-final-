@@ -234,16 +234,32 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
     setIsLoading(true);
 
+    const sanitizeLoginError = (msg?: string | null): string => {
+      if (!msg) return 'Invalid username or password.';
+      if (/signal is aborted|aborted without reason|AbortError/i.test(msg)) {
+        return 'Request timed out. Please check your connection and try again.';
+      }
+      if (/failed to fetch|networkerror|load failed/i.test(msg)) {
+        return 'Cannot connect to the server. Please check your internet connection.';
+      }
+      return msg;
+    };
+
     try {
-      // 1. Authoritative Backend Authentication Call
+      // 1. Authoritative Backend Authentication Call (with 1 automatic retry on cold-start timeout)
       let apiRes: any = null;
+      const loginPayload = {
+        identifier: username.trim(),
+        username: username.trim(),
+        password,
+        institutionCode: schoolId.trim()
+      };
+
       try {
-        apiRes = await apiClient.post('/api/auth/login', {
-          identifier: username.trim(),
-          username: username.trim(),
-          password,
-          institutionCode: schoolId.trim()
-        });
+        apiRes = await apiClient.post('/api/auth/login', loginPayload);
+        if (apiRes && (apiRes.code === 'TIMEOUT_ERROR' || apiRes.code === 'REQUEST_ABORTED')) {
+          apiRes = await apiClient.post('/api/auth/login', loginPayload);
+        }
       } catch (err: any) {
         console.warn('Backend login API call error, trying local authentication:', err);
       }
@@ -277,7 +293,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       if (apiRes?.code === 'AMBIGUOUS_IDENTITY' || apiRes?.status === 409) {
         setIsLoading(false);
         setErrorMessage(
-          apiRes.error ||
+          sanitizeLoginError(apiRes.error) ||
             'Multiple accounts share this mobile number or email. Please sign in using your unique Username instead.'
         );
         return;
@@ -319,16 +335,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       // Handle explicit server rejection or server/database unavailability (do not mask as cloud login)
       if (apiRes && (apiRes.status === 401 || apiRes.status === 400)) {
         setIsLoading(false);
-        setErrorMessage(apiRes.error || 'Invalid username, email, mobile number, or password.');
+        setErrorMessage(sanitizeLoginError(apiRes.error) || 'Invalid username, email, mobile number, or password.');
         return;
       }
 
       if (apiRes && apiRes.status >= 500) {
         setIsLoading(false);
         setErrorMessage(
-          apiRes.error
-            ? `Cloud authentication error (HTTP ${apiRes.status}): ${apiRes.error}`
-            : `Cloud authentication service is temporarily unavailable (HTTP ${apiRes.status}). Please retry.`
+          apiRes.error && typeof apiRes.error === 'string' && !apiRes.error.includes('FUNCTION_INVOCATION_FAILED')
+            ? sanitizeLoginError(apiRes.error)
+            : 'Server temporarily unavailable. Please try again in a moment.'
         );
         return;
       }
@@ -338,6 +354,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         !apiRes ||
         apiRes.status === 0 ||
         apiRes.code === 'NETWORK_ERROR' ||
+        apiRes.code === 'TIMEOUT_ERROR' ||
+        apiRes.code === 'REQUEST_ABORTED' ||
         (typeof navigator !== 'undefined' && !navigator.onLine) ||
         (typeof window !== 'undefined' && window.location.protocol === 'file:');
 
@@ -378,7 +396,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       }
 
       setIsLoading(false);
-      setErrorMessage(apiRes?.error || 'Invalid credentials. Please verify your School ID, Username, and Password.');
+      setErrorMessage(
+        sanitizeLoginError(apiRes?.error) ||
+          'Invalid credentials. Please verify your School ID, Username, and Password.'
+      );
     } catch {
       // Direct local fallback on network exception
       const targetUser = findMatchingUser(username);
@@ -408,7 +429,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       }
 
       setIsLoading(false);
-      setErrorMessage('Invalid credentials. Please verify your School ID, Username, and Password.');
+      setErrorMessage('Cannot connect to the server. Please check your internet connection and try again.');
     }
   };
 

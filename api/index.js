@@ -107559,6 +107559,165 @@ var require_src14 = __commonJS({
   }
 });
 
+// server/utils/serverlessPolyfills.ts
+if (typeof globalThis.DOMMatrix === "undefined") {
+  class DOMMatrixPolyfill {
+    constructor(init) {
+      this.a = 1;
+      this.b = 0;
+      this.c = 0;
+      this.d = 1;
+      this.e = 0;
+      this.f = 0;
+      this.m11 = 1;
+      this.m12 = 0;
+      this.m13 = 0;
+      this.m14 = 0;
+      this.m21 = 0;
+      this.m22 = 1;
+      this.m23 = 0;
+      this.m24 = 0;
+      this.m31 = 0;
+      this.m32 = 0;
+      this.m33 = 1;
+      this.m34 = 0;
+      this.m41 = 0;
+      this.m42 = 0;
+      this.m43 = 0;
+      this.m44 = 1;
+      this.is2D = true;
+      this.isIdentity = true;
+      if (Array.isArray(init) || ArrayBuffer.isView(init)) {
+        const arr = Array.from(init);
+        if (arr.length >= 6) {
+          this.a = this.m11 = arr[0];
+          this.b = this.m12 = arr[1];
+          this.c = this.m21 = arr[2];
+          this.d = this.m22 = arr[3];
+          this.e = this.m41 = arr[4];
+          this.f = this.m42 = arr[5];
+        }
+      }
+    }
+    scaleSelf() {
+      return this;
+    }
+    translateSelf() {
+      return this;
+    }
+    rotateSelf() {
+      return this;
+    }
+    multiplySelf() {
+      return this;
+    }
+    preMultiplySelf() {
+      return this;
+    }
+    invertSelf() {
+      return this;
+    }
+    scale() {
+      return new DOMMatrixPolyfill();
+    }
+    translate() {
+      return new DOMMatrixPolyfill();
+    }
+    multiply() {
+      return new DOMMatrixPolyfill();
+    }
+    inverse() {
+      return new DOMMatrixPolyfill();
+    }
+    transformPoint(pt) {
+      return { x: pt?.x ?? 0, y: pt?.y ?? 0, z: pt?.z ?? 0, w: pt?.w ?? 1 };
+    }
+    toFloat32Array() {
+      return new Float32Array([
+        this.m11,
+        this.m12,
+        this.m13,
+        this.m14,
+        this.m21,
+        this.m22,
+        this.m23,
+        this.m24,
+        this.m31,
+        this.m32,
+        this.m33,
+        this.m34,
+        this.m41,
+        this.m42,
+        this.m43,
+        this.m44
+      ]);
+    }
+    toFloat64Array() {
+      return new Float64Array([
+        this.m11,
+        this.m12,
+        this.m13,
+        this.m14,
+        this.m21,
+        this.m22,
+        this.m23,
+        this.m24,
+        this.m31,
+        this.m32,
+        this.m33,
+        this.m34,
+        this.m41,
+        this.m42,
+        this.m43,
+        this.m44
+      ]);
+    }
+  }
+  globalThis.DOMMatrix = DOMMatrixPolyfill;
+}
+if (typeof globalThis.ImageData === "undefined") {
+  class ImageDataPolyfill {
+    constructor(swOrData, sh, settingsOrHeight) {
+      this.colorSpace = "srgb";
+      if (typeof swOrData === "number") {
+        this.width = swOrData;
+        this.height = sh;
+        this.data = new Uint8ClampedArray(swOrData * sh * 4);
+      } else {
+        this.data = swOrData;
+        this.width = sh;
+        this.height = typeof settingsOrHeight === "number" ? settingsOrHeight : Math.floor(swOrData.length / (4 * sh));
+      }
+    }
+  }
+  globalThis.ImageData = ImageDataPolyfill;
+}
+if (typeof globalThis.Path2D === "undefined") {
+  class Path2DPolyfill {
+    addPath() {
+    }
+    closePath() {
+    }
+    moveTo() {
+    }
+    lineTo() {
+    }
+    bezierCurveTo() {
+    }
+    quadraticCurveTo() {
+    }
+    arc() {
+    }
+    arcTo() {
+    }
+    ellipse() {
+    }
+    rect() {
+    }
+  }
+  globalThis.Path2D = Path2DPolyfill;
+}
+
 // server/serverApp.ts
 var import_express12 = __toESM(require_express2(), 1);
 var import_dotenv2 = __toESM(require_main(), 1);
@@ -108834,10 +108993,14 @@ var COLUMN_PATCH_STATEMENTS = [
   ...NEW_TABLE_DDLS
 ];
 async function applyColumnPatches() {
-  for (const stmt of [...COLUMN_PATCH_STATEMENTS, ...NEW_TABLE_DDLS]) {
-    try {
-      await db.query(stmt);
-    } catch {
+  try {
+    await db.query(COLUMN_PATCH_STATEMENTS.join(";\n"));
+  } catch {
+    for (const stmt of COLUMN_PATCH_STATEMENTS) {
+      try {
+        await db.query(stmt);
+      } catch {
+      }
     }
   }
 }
@@ -108853,8 +109016,18 @@ async function runMigrations(force = false) {
     try {
       if (!force) {
         const existing = await db.query(
-          "SELECT to_regclass('public.users') AS users_tbl, to_regclass('public.service_requests') AS reqs_tbl"
+          `SELECT
+             to_regclass('public.users') AS users_tbl,
+             to_regclass('public.service_requests') AS reqs_tbl,
+             to_regclass('public.staff_employment_history') AS emp_hist_tbl,
+             EXISTS (
+               SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public' AND table_name = 'documents' AND column_name = 'file_data_base64'
+             ) AS has_doc_base64`
         );
+        if (existing[0]?.users_tbl && existing[0]?.reqs_tbl && existing[0]?.emp_hist_tbl && existing[0]?.has_doc_base64) {
+          return;
+        }
         if (existing[0]?.users_tbl && existing[0]?.reqs_tbl) {
           await applyColumnPatches();
           return;
@@ -109560,7 +109733,14 @@ async function ensureDefaultInstitutionAndAdmin(force = false) {
   defaultSeedPromise = (async () => {
     const state2 = db.getLocalState();
     const instId = "inst-teqverse-main";
-    const { salt, hash } = hashPassword("Admin@1234");
+    let credentialsCache = null;
+    const getSeedCredentials = () => {
+      if (!credentialsCache) {
+        credentialsCache = hashPassword("Admin@1234");
+      }
+      return credentialsCache;
+    };
+    let localModified = false;
     let rootInst = (state2.institutions || []).find((i6) => i6.id === instId || i6.code && i6.code.toLowerCase() === "teqverse-01");
     if (!rootInst) {
       rootInst = {
@@ -109582,9 +109762,11 @@ async function ensureDefaultInstitutionAndAdmin(force = false) {
       };
       state2.institutions = state2.institutions || [];
       state2.institutions.push(rootInst);
+      localModified = true;
     }
     let rootAdmin = (state2.users || []).find((u) => u.username === "admin" || u.id === "usr-root-admin");
     if (!rootAdmin) {
+      const { salt, hash } = getSeedCredentials();
       rootAdmin = {
         id: "usr-root-admin",
         institution_id: instId,
@@ -109603,11 +109785,23 @@ async function ensureDefaultInstitutionAndAdmin(force = false) {
       };
       state2.users = state2.users || [];
       state2.users.push(rootAdmin);
+      localModified = true;
     }
-    db.saveLocalState();
+    if (localModified) {
+      db.saveLocalState();
+    }
     if (db.engine === "PostgreSQL") {
       try {
         await runMigrations(force);
+        if (!force) {
+          const existingAdmin = await db.query(
+            `SELECT id FROM users WHERE id = 'usr-root-admin' OR LOWER(username) = 'admin' LIMIT 1`
+          );
+          if (existingAdmin.length > 0) {
+            return;
+          }
+        }
+        const { salt, hash } = getSeedCredentials();
         await db.query(`
           INSERT INTO institutions (id, code, name, affiliation_no, board, academic_year, email, phone, address, city, state, country, logo_url, primary_color)
           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
