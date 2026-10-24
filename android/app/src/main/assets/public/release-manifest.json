@@ -10,7 +10,7 @@
   "minSdkVersion": 23,
   "minAndroidVersion": "6.0 (Marshmallow)+",
   "targetSdkVersion": 34,
-  "sha256Checksum": "7482636ff52aff4262b7df32ba1708ad570549c8f22bf988685f294687c8d0e3",
+  "sha256Checksum": "69b46af24d99a3a8e88412bfeb0715c10c305b579d22f9069d3bc214eb83f9f2",
   "signingKeyType": "Android SDK apksigner RSA-2048 (v1 JAR + v2 + v3 Signed)",
   "windowsSetupUrl": "/downloads/TEQVERSE_School_ERP_Setup.exe",
   "windowsSetupSizeBytes": 2787620,
@@ -33,6 +33,6 @@
   "minSupportedVersionCode": 90,
   "schemaVersion": 5,
   "sourceCommit": "workspace-he",
-  "buildTimestamp": "2026-10-24T12:52:49.711Z",
+  "buildTimestamp": "2026-10-24T13:16:01.607Z",
   "releaseState": "RELEASED"
 }

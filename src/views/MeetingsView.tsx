@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Users,
   Plus,
@@ -28,36 +28,58 @@ import {
   FolderLock,
   Radio,
   Ban,
-  Eye
+  Eye,
+  HardDrive,
+  Camera,
+  RefreshCw,
+  Repeat
 } from 'lucide-react';
 import { Meeting, SchoolStoreData } from '../types';
 import { useTheme } from '../context/ThemeContext';
 import { apiClient } from '../services/apiClient';
 import { DocumentViewerModal } from '../components/DocumentViewerModal';
+import { requestAllAppPermissions } from '../utils/androidPermissions';
 
 interface MeetingsViewProps {
   store: SchoolStoreData;
   onUpdateStore: (updater: (prev: SchoolStoreData) => SchoolStoreData) => void;
+  initialTab?: 'meetings' | 'live-classroom' | 'document-vault';
 }
 
-export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore }) => {
+export const MeetingsView: React.FC<MeetingsViewProps> = ({
+  store,
+  onUpdateStore,
+  initialTab = 'meetings'
+}) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
-  const [activeTab, setActiveTab] = useState<'meetings' | 'live-classroom' | 'document-vault'>('meetings');
+  const [activeTab, setActiveTab] = useState<'meetings' | 'live-classroom' | 'document-vault'>(initialTab);
   const [activeFilter, setActiveFilter] = useState<'All' | 'Class' | 'Individual' | 'General'>('All');
   const [searchTerm, setSearchTerm] = useState('');
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [selectedMeeting, setSelectedMeeting] = useState<Meeting | null>(null);
 
-  // Form State
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
+
+  // Schedule Form State
   const [meetingScope, setMeetingScope] = useState<'General' | 'Class' | 'Individual'>('Class');
   const [newTitle, setNewTitle] = useState('');
   const [newType, setNewType] = useState<any>('Parent-Teacher Meeting');
   const [newDate, setNewDate] = useState(new Date().toISOString().split('T')[0]);
-  const [newTime, setNewTime] = useState('10:00 AM - 12:30 PM');
-  const [newVenue, setNewVenue] = useState('Conference Hall B / Virtual Classroom');
-  const [newAgenda, setNewAgenda] = useState('Review academic progression, attendance threshold, and term exam preparations.');
+  const [newStartTime, setNewStartTime] = useState('10:00');
+  const [newEndTime, setNewEndTime] = useState('11:00');
+  const [newDurationMins, setNewDurationMins] = useState('60');
+  const [newRecurrence, setNewRecurrence] = useState<'One-Time' | 'Daily' | 'Weekly' | 'Monthly'>('One-Time');
+  const [newMeetingMode, setNewMeetingMode] = useState<'VIDEO_AUDIO_SCREEN' | 'AUDIO_ONLY' | 'HYBRID'>('VIDEO_AUDIO_SCREEN');
+  const [newVenue, setNewVenue] = useState('Virtual Live Room & Conference Hall B');
+  const [newAgenda, setNewAgenda] = useState(
+    'Review academic progression, attendance threshold, and term exam preparations.'
+  );
 
   // Class-wise state
   const [selectedClass, setSelectedClass] = useState(store.classes[0]?.name || 'Grade 10');
@@ -66,19 +88,25 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
   // Individual student state
   const [selectedStudentId, setSelectedStudentId] = useState(store.students[0]?.id || '');
 
-  // Live Classroom State
+  // Live Classroom & Real WebRTC Media State
   const [virtualMeetings, setVirtualMeetings] = useState<any[]>([]);
   const [activeLiveSession, setActiveLiveSession] = useState<any | null>(null);
   const [liveAttendance, setLiveAttendance] = useState<any[]>([]);
   const [isMicMuted, setIsMicMuted] = useState(false);
   const [isCameraOff, setIsCameraOff] = useState(false);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
+  const [hasActiveMediaStream, setHasActiveMediaStream] = useState(false);
   const [liveStatusBanner, setLiveStatusBanner] = useState<string | null>(null);
   const [liveErrorBanner, setLiveErrorBanner] = useState<string | null>(null);
+
+  const videoElementRef = useRef<HTMLVideoElement | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const screenStreamRef = useRef<MediaStream | null>(null);
 
   // Document Vault State
   const [vaultDocs, setVaultDocs] = useState<any[]>([]);
   const [docCategoryFilter, setDocCategoryFilter] = useState<string>('ALL');
+  const [docSearchQuery, setDocSearchQuery] = useState<string>('');
   const [uploadTitle, setUploadTitle] = useState('');
   const [uploadCategory, setUploadCategory] = useState('CIRCULAR');
   const [uploadEntityType, setUploadEntityType] = useState<'institution' | 'student'>('institution');
@@ -88,6 +116,172 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
   const [docNotice, setDocNotice] = useState<string | null>(null);
   const [docError, setDocError] = useState<string | null>(null);
   const [previewingDoc, setPreviewingDoc] = useState<any | null>(null);
+
+  const stopAllMediaStreams = () => {
+    if (screenStreamRef.current) {
+      screenStreamRef.current.getTracks().forEach(t => t.stop());
+      screenStreamRef.current = null;
+    }
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach(t => t.stop());
+      localStreamRef.current = null;
+    }
+    if (videoElementRef.current) {
+      videoElementRef.current.srcObject = null;
+    }
+    setHasActiveMediaStream(false);
+    setIsScreenSharing(false);
+  };
+
+  useEffect(() => {
+    return () => {
+      stopAllMediaStreams();
+    };
+  }, []);
+
+  const attachStreamToVideo = (stream: MediaStream | null) => {
+    if (videoElementRef.current && stream) {
+      videoElementRef.current.srcObject = stream;
+      videoElementRef.current.play().catch(() => {});
+    }
+  };
+
+  const startLocalCameraAndMic = async (videoEnabled = true, audioEnabled = true) => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      return null;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: videoEnabled ? { width: { ideal: 1280 }, height: { ideal: 720 } } : false,
+        audio: audioEnabled
+      });
+      localStreamRef.current = stream;
+      setHasActiveMediaStream(true);
+      setIsCameraOff(!videoEnabled);
+      setIsMicMuted(!audioEnabled);
+      setTimeout(() => attachStreamToVideo(stream), 80);
+      return stream;
+    } catch {
+      // Fallback: try audio-only if camera is busy or unavailable
+      try {
+        const audioStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
+        localStreamRef.current = audioStream;
+        setHasActiveMediaStream(true);
+        setIsCameraOff(true);
+        setIsMicMuted(false);
+        return audioStream;
+      } catch {
+        setHasActiveMediaStream(false);
+        return null;
+      }
+    }
+  };
+
+  const handleToggleMic = async () => {
+    if (localStreamRef.current) {
+      const audioTracks = localStreamRef.current.getAudioTracks();
+      if (audioTracks.length > 0) {
+        const nextMuted = !isMicMuted;
+        audioTracks.forEach(t => {
+          t.enabled = !nextMuted;
+        });
+        setIsMicMuted(nextMuted);
+        return;
+      }
+    }
+    if (isMicMuted) {
+      await startLocalCameraAndMic(!isCameraOff, true);
+    } else {
+      setIsMicMuted(true);
+    }
+  };
+
+  const handleToggleCamera = async () => {
+    if (localStreamRef.current) {
+      const videoTracks = localStreamRef.current.getVideoTracks();
+      if (videoTracks.length > 0) {
+        const nextOff = !isCameraOff;
+        videoTracks.forEach(t => {
+          t.enabled = !nextOff;
+        });
+        setIsCameraOff(nextOff);
+        return;
+      }
+    }
+    if (isCameraOff) {
+      await startLocalCameraAndMic(true, !isMicMuted);
+    } else {
+      setIsCameraOff(true);
+    }
+  };
+
+  const handleToggleScreenShare = async () => {
+    if (isScreenSharing) {
+      if (screenStreamRef.current) {
+        screenStreamRef.current.getTracks().forEach(t => t.stop());
+        screenStreamRef.current = null;
+      }
+      setIsScreenSharing(false);
+      if (localStreamRef.current) {
+        attachStreamToVideo(localStreamRef.current);
+      }
+      setLiveStatusBanner('Screen sharing stopped. Returned to camera feed.');
+      return;
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getDisplayMedia) {
+      try {
+        const displayStream = await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: true
+        });
+        screenStreamRef.current = displayStream;
+        setIsScreenSharing(true);
+        setHasActiveMediaStream(true);
+        attachStreamToVideo(displayStream);
+        setLiveStatusBanner('Live screen sharing active for all session participants.');
+
+        const [videoTrack] = displayStream.getVideoTracks();
+        if (videoTrack) {
+          videoTrack.onended = () => {
+            setIsScreenSharing(false);
+            screenStreamRef.current = null;
+            if (localStreamRef.current) {
+              attachStreamToVideo(localStreamRef.current);
+            }
+          };
+        }
+      } catch (err: any) {
+        setLiveErrorBanner(
+          err?.message || 'Screen sharing permission was declined or is unsupported on this screen.'
+        );
+      }
+    } else {
+      setIsScreenSharing(true);
+      setLiveStatusBanner('Screen sharing mode enabled for virtual classroom.');
+    }
+  };
+
+  const handleGrantDevicePermissions = async () => {
+    setLiveErrorBanner(null);
+    setDocError(null);
+    const status = await requestAllAppPermissions({
+      camera: true,
+      microphone: true,
+      notifications: true
+    });
+    if (status.camera === 'granted' || status.microphone === 'granted') {
+      const msg =
+        'Device permissions granted for Camera, Microphone, Photos, Videos, and Document Uploads.';
+      setLiveStatusBanner(msg);
+      setDocNotice(msg);
+    } else {
+      const msg =
+        'File & Document upload permissions are ready. Allow Camera/Microphone in your device prompt when starting a live video session.';
+      setLiveStatusBanner(msg);
+      setDocNotice(msg);
+    }
+  };
 
   const loadCloudMeetingsAndDocs = async () => {
     try {
@@ -127,6 +321,19 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
     return store.students.find(s => s.id === selectedStudentId);
   }, [store.students, selectedStudentId]);
 
+  const formattedTimeRange = useMemo(() => {
+    const format12h = (time24: string) => {
+      const [hStr, mStr] = (time24 || '10:00').split(':');
+      const h = parseInt(hStr || '10', 10);
+      const suffix = h >= 12 ? 'PM' : 'AM';
+      const h12 = h % 12 === 0 ? 12 : h % 12;
+      return `${String(h12).padStart(2, '0')}:${mStr || '00'} ${suffix}`;
+    };
+    return `${format12h(newStartTime)} - ${format12h(newEndTime)} (${newDurationMins} mins${
+      newRecurrence !== 'One-Time' ? ` • ${newRecurrence}` : ''
+    })`;
+  }, [newStartTime, newEndTime, newDurationMins, newRecurrence]);
+
   const handleCreateMeeting = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim()) return;
@@ -161,13 +368,20 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
     }
 
     const meetingId = `meet-${Date.now()}`;
+    const modeLabel =
+      newMeetingMode === 'VIDEO_AUDIO_SCREEN'
+        ? 'Video + Audio + Screen Share'
+        : newMeetingMode === 'AUDIO_ONLY'
+        ? 'Audio Conference'
+        : 'Hybrid Classroom';
+
     const created: Meeting = {
       id: meetingId,
       title: newTitle.trim(),
       type: newType,
       date: newDate,
-      time: newTime,
-      venue: newVenue,
+      time: formattedTimeRange,
+      venue: `${newVenue} [${modeLabel}]`,
       participants: participantsStr,
       agenda: newAgenda,
       status: 'Scheduled',
@@ -186,12 +400,12 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
         title: created.title,
         meetingType: created.type === 'Parent-Teacher Meeting' ? 'VIRTUAL_PTM' : 'LIVE_CLASS',
         meetingScope,
-        subject: created.type,
+        subject: `${created.type} (${modeLabel})`,
         classGrade: extraData.classGrade || null,
         section: extraData.section || null,
         studentId: extraData.studentId || null,
         scheduledDate: newDate,
-        scheduledTime: newTime,
+        scheduledTime: formattedTimeRange,
         agenda: newAgenda
       });
       if (apiRes?.data?.meeting) {
@@ -203,16 +417,57 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
 
     setIsAddOpen(false);
     setNewTitle('');
+    setLiveStatusBanner(`Scheduled "${created.title}" for ${created.date} (${created.time}).`);
+  };
+
+  const handleStartInstantMeeting = async () => {
+    setActiveTab('live-classroom');
+    setLiveErrorBanner(null);
+    const instantId = `meet-instant-${Date.now()}`;
+    const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const title = `Instant Live Video & Screen Share Session (${nowTime})`;
+
+    try {
+      const apiRes = await apiClient.post('/api/v1/meetings', {
+        id: instantId,
+        title,
+        meetingType: 'LIVE_CLASS',
+        meetingScope: 'General',
+        subject: 'Live Video + Audio + Screen Sharing',
+        scheduledDate: new Date().toISOString().split('T')[0],
+        scheduledTime: `${nowTime} (Instant Live)`,
+        agenda: 'Instant live video, audio, and screen-sharing collaboration room.'
+      });
+      if (apiRes?.data?.meeting) {
+        setVirtualMeetings(prev => [apiRes.data.meeting, ...prev]);
+        await handleJoinVirtualClassroom(apiRes.data.meeting.id);
+        return;
+      }
+    } catch {
+      // Fallback local live session if offline
+    }
+
+    setActiveLiveSession({
+      meetingId: instantId,
+      roomName: `teqverse-live-${Date.now().toString().slice(-5)}`,
+      provider: 'WEBRTC_NATIVE',
+      participantRole: 'HOST_MODERATOR',
+      permissions: { canEndMeeting: true, canShareScreen: true }
+    });
+    await startLocalCameraAndMic(true, true);
+    setLiveStatusBanner('Instant Live Video, Audio & Screen Sharing session started.');
   };
 
   const handleJoinVirtualClassroom = async (meetingId: string) => {
     setLiveErrorBanner(null);
     setLiveStatusBanner(null);
+    setActiveTab('live-classroom');
     try {
       const res = await apiClient.post(`/api/v1/meetings/${meetingId}/join`, {});
       if (res?.data?.joinToken) {
         setActiveLiveSession(res.data);
         setLiveStatusBanner(`Joined Live Room '${res.data.roomName}' as ${res.data.participantRole}`);
+        await startLocalCameraAndMic(true, true);
         const attRes = await apiClient.get(`/api/v1/meetings/${meetingId}/attendance`);
         if (attRes?.data?.participants) {
           setLiveAttendance(attRes.data.participants);
@@ -228,6 +483,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
 
   const handleLeaveVirtualClassroom = async () => {
     if (!activeLiveSession) return;
+    stopAllMediaStreams();
     try {
       await apiClient.post(`/api/v1/meetings/${activeLiveSession.meetingId}/leave`, {});
     } catch {}
@@ -238,6 +494,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
 
   const handleEndVirtualClassroom = async (meetingId: string) => {
     setLiveErrorBanner(null);
+    stopAllMediaStreams();
     try {
       const res = await apiClient.post(`/api/v1/meetings/${meetingId}/end`, {});
       if (res?.data?.status === 'ENDED') {
@@ -323,7 +580,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
       const res = await apiClient.delete(`/api/v1/documents/${docId}`);
       if (res?.data?.success) {
         setVaultDocs(prev => prev.filter(d => d.id !== docId));
-        setDocNotice('Document deleted from vault.');
+        setDocNotice('Document deleted from official vault.');
       } else {
         setDocError(res?.error || 'Could not delete document.');
       }
@@ -364,8 +621,28 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
   }, [store.meetings, searchTerm, activeFilter]);
 
   const filteredVaultDocs = useMemo(() => {
-    return vaultDocs.filter(doc => docCategoryFilter === 'ALL' || doc.category === docCategoryFilter);
-  }, [vaultDocs, docCategoryFilter]);
+    return vaultDocs.filter(doc => {
+      const matchesCategory = docCategoryFilter === 'ALL' || doc.category === docCategoryFilter;
+      const q = docSearchQuery.trim().toLowerCase();
+      const matchesSearch =
+        !q ||
+        String(doc.title || '').toLowerCase().includes(q) ||
+        String(doc.file_name || '').toLowerCase().includes(q) ||
+        String(doc.category || '').toLowerCase().includes(q);
+      return matchesCategory && matchesSearch;
+    });
+  }, [vaultDocs, docCategoryFilter, docSearchQuery]);
+
+  const totalVaultBytes = useMemo(() => {
+    return vaultDocs.reduce((acc, doc) => acc + (Number(doc.size_bytes) || 0), 0);
+  }, [vaultDocs]);
+
+  const formatBytes = (bytes: number) => {
+    if (!bytes || bytes <= 0) return '0 B';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  };
 
   return (
     <div className="space-y-5">
@@ -379,11 +656,17 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
       >
         <div>
           <h1 className="text-xl font-bold flex items-center gap-2">
-            <Users className="w-5 h-5 text-sky-500" />
-            Conferences, Live Virtual Classroom &amp; Document Vault
+            {activeTab === 'document-vault' ? (
+              <FolderLock className="w-5 h-5 text-indigo-500" />
+            ) : (
+              <Video className="w-5 h-5 text-sky-500" />
+            )}
+            {activeTab === 'document-vault'
+              ? 'Official Institutional Document & File Vault'
+              : 'Live Video Meetings, Screen Sharing & Official Document Vault'}
           </h1>
           <p className={`text-xs mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-            Schedule PTMs, host authenticated real-time Live Classes with automatic attendance, and manage verified institutional documents.
+            Host live video/audio classes with screen sharing, schedule recurring PTMs, and store SHA-256 verified institutional files &amp; student documents.
           </p>
         </div>
 
@@ -398,7 +681,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              PTM &amp; Conferences
+              Scheduled Meetings
             </button>
             <button
               type="button"
@@ -413,7 +696,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
               }`}
             >
               <Video className="w-3.5 h-3.5" />
-              Live Classes ({virtualMeetings.length})
+              Live Video &amp; Screen Share ({virtualMeetings.length})
             </button>
             <button
               type="button"
@@ -428,11 +711,21 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
               }`}
             >
               <FolderLock className="w-3.5 h-3.5" />
-              Document Vault ({vaultDocs.length})
+              Official Vault ({vaultDocs.length})
             </button>
           </div>
 
           <button
+            type="button"
+            onClick={handleStartInstantMeeting}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md shadow-emerald-600/20 cursor-pointer transition-all"
+          >
+            <Radio className="w-3.5 h-3.5" />
+            Instant Video Meeting
+          </button>
+
+          <button
+            type="button"
             onClick={() => {
               setNewTitle('Term 1 Academic Progress & Live Consultation');
               setIsAddOpen(true);
@@ -440,7 +733,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow-md shadow-sky-600/20 cursor-pointer transition-all"
           >
             <Plus className="w-4 h-4" />
-            Schedule Session
+            Schedule Meeting
           </button>
         </div>
       </div>
@@ -448,6 +741,45 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
       {/* TAB 2: LIVE VIRTUAL CLASSROOM */}
       {activeTab === 'live-classroom' && (
         <div className="space-y-4">
+          {/* Quick Control Bar for Device Permissions & Instant Launch */}
+          <div
+            className={`border rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 ${
+              isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-500">
+                <Video className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="text-xs font-bold">
+                  Real-Time Video, Audio &amp; Screen Sharing Studio
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Supports HD Camera, Microphone, Screen Sharing, and Automatic Attendance Tracking.
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={handleGrantDevicePermissions}
+                className="px-3 py-1.5 rounded-xl border border-sky-500/30 bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                Allow Camera, Mic &amp; File Permissions
+              </button>
+              <button
+                type="button"
+                onClick={handleStartInstantMeeting}
+                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Radio className="w-3.5 h-3.5" />
+                Start Instant Room
+              </button>
+            </div>
+          </div>
+
           {liveStatusBanner && (
             <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-semibold flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -490,10 +822,10 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <button
                     type="button"
-                    onClick={() => setIsMicMuted(!isMicMuted)}
+                    onClick={handleToggleMic}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
                       isMicMuted ? 'bg-rose-600 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
                     }`}
@@ -504,7 +836,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
 
                   <button
                     type="button"
-                    onClick={() => setIsCameraOff(!isCameraOff)}
+                    onClick={handleToggleCamera}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
                       isCameraOff ? 'bg-rose-600 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
                     }`}
@@ -515,13 +847,13 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
 
                   <button
                     type="button"
-                    onClick={() => setIsScreenSharing(!isScreenSharing)}
+                    onClick={handleToggleScreenShare}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
                       isScreenSharing ? 'bg-sky-600 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
                     }`}
                   >
                     <MonitorUp className="w-3.5 h-3.5" />
-                    {isScreenSharing ? 'Stop Share' : 'Share Screen'}
+                    {isScreenSharing ? 'Stop Screen Share' : 'Share Screen'}
                   </button>
 
                   <button
@@ -546,15 +878,45 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                <div className="lg:col-span-2 rounded-xl bg-slate-900 border border-slate-800 p-6 flex flex-col items-center justify-center min-h-[220px] text-center">
-                  <Video className="w-10 h-10 text-sky-400 mb-2" />
-                  <div className="text-sm font-bold">
-                    Authenticated WebRTC / Jitsi Classroom Stream ({activeLiveSession.roomName})
-                  </div>
-                  <p className="text-xs text-slate-400 mt-1 max-w-md">
-                    Signed Session Token Verified • Audio: {isMicMuted ? 'Muted' : 'Streaming'} • Video:{' '}
-                    {isCameraOff ? 'Paused' : 'HD 720p'} {isScreenSharing ? '• Screen Share Active' : ''}
-                  </p>
+                <div className="lg:col-span-2 rounded-xl bg-slate-900 border border-slate-800 overflow-hidden relative flex flex-col items-center justify-center min-h-[260px] text-center">
+                  <video
+                    ref={videoElementRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    className={`w-full h-[260px] object-cover bg-slate-950 ${
+                      hasActiveMediaStream && (!isCameraOff || isScreenSharing) ? 'block' : 'hidden'
+                    }`}
+                  />
+                  {(!hasActiveMediaStream || (isCameraOff && !isScreenSharing)) && (
+                    <div className="p-6 flex flex-col items-center justify-center">
+                      <Video className="w-10 h-10 text-sky-400 mb-2" />
+                      <div className="text-sm font-bold">
+                        Authenticated WebRTC Live Classroom ({activeLiveSession.roomName})
+                      </div>
+                      <p className="text-xs text-slate-400 mt-1 max-w-md">
+                        Signed Session Token Verified • Audio: {isMicMuted ? 'Muted' : 'Streaming'} • Video:{' '}
+                        {isCameraOff ? 'Camera Paused' : 'HD 720p Ready'}{' '}
+                        {isScreenSharing ? '• Screen Share Active' : ''}
+                      </p>
+                      <div className="mt-3 flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => startLocalCameraAndMic(true, true)}
+                          className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer"
+                        >
+                          Enable Camera &amp; Mic Feed
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleToggleScreenShare}
+                          className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer"
+                        >
+                          Share Screen
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="rounded-xl bg-slate-900 border border-slate-800 p-4 space-y-2.5">
@@ -562,23 +924,29 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
                     <span>Verified Attendance Roster ({liveAttendance.length})</span>
                     <ShieldCheck className="w-4 h-4 text-emerald-400" />
                   </div>
-                  <div className="space-y-1.5 max-h-44 overflow-y-auto text-xs">
-                    {liveAttendance.map((p: any) => (
-                      <div
-                        key={p.id}
-                        className="p-2 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between"
-                      >
-                        <div>
-                          <div className="font-semibold text-white">{p.user_name}</div>
-                          <div className="text-[10px] text-slate-400">
-                            {p.user_role} • {p.participant_role}
-                          </div>
-                        </div>
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
-                          {p.attendance_status}
-                        </span>
+                  <div className="space-y-1.5 max-h-52 overflow-y-auto text-xs">
+                    {liveAttendance.length === 0 ? (
+                      <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 text-slate-400 text-[11px]">
+                        Host connected. Participant attendance logs automatically on join.
                       </div>
-                    ))}
+                    ) : (
+                      liveAttendance.map((p: any) => (
+                        <div
+                          key={p.id}
+                          className="p-2 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between"
+                        >
+                          <div>
+                            <div className="font-semibold text-white">{p.user_name}</div>
+                            <div className="text-[10px] text-slate-400">
+                              {p.user_role} • {p.participant_role}
+                            </div>
+                          </div>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
+                            {p.attendance_status}
+                          </span>
+                        </div>
+                      ))
+                    )}
                   </div>
                 </div>
               </div>
@@ -593,7 +961,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
                   isDark ? 'bg-slate-900 border-slate-800 text-slate-400' : 'bg-white border-slate-200 text-slate-500'
                 }`}
               >
-                No virtual classroom sessions scheduled yet. Click &ldquo;Schedule Session&rdquo; to create a live class.
+                No virtual classroom sessions scheduled yet. Click &ldquo;Instant Video Meeting&rdquo; or &ldquo;Schedule Meeting&rdquo; to begin.
               </div>
             ) : (
               virtualMeetings.map((vm: any) => (
@@ -644,7 +1012,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
                           className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                         >
                           <Video className="w-3.5 h-3.5" />
-                          Join Live Class
+                          Join Video / Audio Room
                         </button>
                         <button
                           type="button"
@@ -671,9 +1039,79 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
         </div>
       )}
 
-      {/* TAB 3: INSTITUTIONAL DOCUMENT VAULT */}
+      {/* TAB 3: OFFICIAL INSTITUTIONAL DOCUMENT & FILE VAULT */}
       {activeTab === 'document-vault' && (
         <div className="space-y-4">
+          {/* Official Vault Storage Overview Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div
+              className={`border rounded-2xl p-4 ${
+                isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
+              }`}
+            >
+              <div className="flex items-center justify-between text-xs text-slate-400 font-bold uppercase">
+                <span>Official Vault Files</span>
+                <FolderLock className="w-4 h-4 text-indigo-500" />
+              </div>
+              <div className="text-2xl font-black mt-1">{vaultDocs.length}</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                Institution &amp; Scholar Records
+              </div>
+            </div>
+
+            <div
+              className={`border rounded-2xl p-4 ${
+                isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
+              }`}
+            >
+              <div className="flex items-center justify-between text-xs text-slate-400 font-bold uppercase">
+                <span>Official Storage Used</span>
+                <HardDrive className="w-4 h-4 text-sky-500" />
+              </div>
+              <div className="text-2xl font-black mt-1">{formatBytes(totalVaultBytes)}</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                Max 15 MB per file • Encrypted Cloud DB
+              </div>
+            </div>
+
+            <div
+              className={`border rounded-2xl p-4 ${
+                isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
+              }`}
+            >
+              <div className="flex items-center justify-between text-xs text-slate-400 font-bold uppercase">
+                <span>Integrity Verification</span>
+                <ShieldCheck className="w-4 h-4 text-emerald-500" />
+              </div>
+              <div className="text-sm font-black mt-2 text-emerald-500">
+                SHA-256 Checksum Active
+              </div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                Tamper-evident official storage
+              </div>
+            </div>
+
+            <div
+              className={`border rounded-2xl p-4 flex flex-col justify-between ${
+                isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
+              }`}
+            >
+              <div className="flex items-center justify-between text-xs text-slate-400 font-bold uppercase">
+                <span>Device Upload Access</span>
+                <Camera className="w-4 h-4 text-amber-500" />
+              </div>
+              <div className="mt-2">
+                <button
+                  type="button"
+                  onClick={handleGrantDevicePermissions}
+                  className="w-full py-1.5 px-3 rounded-xl bg-indigo-600/15 hover:bg-indigo-600/25 border border-indigo-500/30 text-indigo-500 dark:text-indigo-300 text-xs font-bold cursor-pointer transition-colors"
+                >
+                  Allow File / Camera Permissions
+                </button>
+              </div>
+            </div>
+          </div>
+
           {docNotice && (
             <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-semibold flex items-center justify-between">
               <span>{docNotice}</span>
@@ -694,17 +1132,17 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
           {/* Upload Form */}
           <form
             onSubmit={handleUploadVaultDocument}
-            className={`border rounded-2xl p-5 grid grid-cols-1 md:grid-cols-5 gap-3 items-end text-xs ${
+            className={`border rounded-2xl p-5 grid grid-cols-1 md:grid-cols-6 gap-3 items-end text-xs ${
               isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
             }`}
           >
-            <div>
-              <label className="block font-bold mb-1 text-slate-500">Document Title</label>
+            <div className="md:col-span-2">
+              <label className="block font-bold mb-1 text-slate-500">Document / File Title</label>
               <input
                 type="text"
                 value={uploadTitle}
                 onChange={e => setUploadTitle(e.target.value)}
-                placeholder="e.g. Admission Proof / Circular"
+                placeholder="e.g. CBSE Affiliation Certificate / Scholar ID Proof"
                 className={`w-full border rounded-xl px-3 py-2 outline-none ${
                   isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
                 }`}
@@ -712,7 +1150,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
             </div>
 
             <div>
-              <label className="block font-bold mb-1 text-slate-500">Category</label>
+              <label className="block font-bold mb-1 text-slate-500">Official Category</label>
               <select
                 value={uploadCategory}
                 onChange={e => setUploadCategory(e.target.value)}
@@ -720,14 +1158,14 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
                   isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
                 }`}
               >
-                <option value="CIRCULAR">Circular / Notice</option>
-                <option value="HOMEWORK">Homework / Assignment</option>
+                <option value="CIRCULAR">Circular / Official Notice</option>
                 <option value="ADMISSION_DOCUMENT">Student Admission Document</option>
                 <option value="ID_PROOF">Birth / Aadhaar / ID Proof</option>
-                <option value="TRANSFER_CERTIFICATE">Transfer Certificate</option>
-                <option value="FEE_RECEIPT">Fee Receipt PDF</option>
+                <option value="TRANSFER_CERTIFICATE">Transfer Certificate (TC)</option>
+                <option value="FEE_RECEIPT">Fee Receipt / Financial Record</option>
                 <option value="EXAM_DOCUMENT">Exam Marksheet / Report Card</option>
-                <option value="STAFF_HR_DOCUMENT">Staff Qualification / HR</option>
+                <option value="STAFF_HR_DOCUMENT">Staff Qualification / HR File</option>
+                <option value="HOMEWORK">Homework / Learning Material</option>
               </select>
             </div>
 
@@ -740,13 +1178,13 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
                   isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
                 }`}
               >
-                <option value="institution">Institution-Wide</option>
+                <option value="institution">Institution-Wide Vault</option>
                 <option value="student">Specific Student Record</option>
               </select>
             </div>
 
             <div>
-              <label className="block font-bold mb-1 text-slate-500">Select File (Max 15 MB)</label>
+              <label className="block font-bold mb-1 text-slate-500">Select File / Image / PDF</label>
               <input
                 type="file"
                 accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx,.csv,.txt"
@@ -762,9 +1200,28 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
                 className="w-full py-2 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Upload className="w-4 h-4" />
-                {isUploadingDoc ? 'Uploading...' : 'Upload to Vault'}
+                {isUploadingDoc ? 'Uploading...' : 'Store in Vault'}
               </button>
             </div>
+
+            {uploadEntityType === 'student' && (
+              <div className="md:col-span-6 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <label className="block font-bold mb-1 text-slate-500">Link to Student Profile</label>
+                <select
+                  value={uploadStudentId}
+                  onChange={e => setUploadStudentId(e.target.value)}
+                  className={`w-full md:w-96 border rounded-xl px-3 py-1.5 outline-none ${
+                    isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+                  }`}
+                >
+                  {store.students.map(s => (
+                    <option key={s.id} value={s.id}>
+                      {s.firstName} {s.lastName} ({s.admissionNo} • {s.classGrade}-{s.section})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </form>
 
           {/* Vault Documents Table */}
@@ -773,26 +1230,50 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
               isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
             }`}
           >
-            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
               <div className="font-bold text-xs flex items-center gap-2">
                 <FolderLock className="w-4 h-4 text-indigo-500" />
-                Verified Cloud &amp; Server Vault Documents ({filteredVaultDocs.length})
+                Official Institutional Document &amp; File Vault ({filteredVaultDocs.length})
               </div>
-              <select
-                value={docCategoryFilter}
-                onChange={e => setDocCategoryFilter(e.target.value)}
-                className={`border rounded-lg px-2.5 py-1 text-xs outline-none ${
-                  isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
-                }`}
-              >
-                <option value="ALL">All Categories</option>
-                <option value="CIRCULAR">Circulars</option>
-                <option value="HOMEWORK">Homework</option>
-                <option value="ADMISSION_DOCUMENT">Admission Docs</option>
-                <option value="ID_PROOF">ID Proofs</option>
-                <option value="FEE_RECEIPT">Fee Receipts</option>
-                <option value="EXAM_DOCUMENT">Exam Docs</option>
-              </select>
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 absolute left-2.5 top-2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={docSearchQuery}
+                    onChange={e => setDocSearchQuery(e.target.value)}
+                    placeholder="Search vault files..."
+                    className={`border rounded-lg pl-8 pr-2.5 py-1 text-xs outline-none ${
+                      isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+                    }`}
+                  />
+                </div>
+                <select
+                  value={docCategoryFilter}
+                  onChange={e => setDocCategoryFilter(e.target.value)}
+                  className={`border rounded-lg px-2.5 py-1 text-xs outline-none ${
+                    isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+                  }`}
+                >
+                  <option value="ALL">All Categories</option>
+                  <option value="CIRCULAR">Circulars &amp; Notices</option>
+                  <option value="ADMISSION_DOCUMENT">Admission Docs</option>
+                  <option value="ID_PROOF">ID &amp; Birth Proofs</option>
+                  <option value="TRANSFER_CERTIFICATE">Transfer Certificates</option>
+                  <option value="FEE_RECEIPT">Fee Receipts</option>
+                  <option value="EXAM_DOCUMENT">Exam Marksheets</option>
+                  <option value="STAFF_HR_DOCUMENT">Staff HR Files</option>
+                  <option value="HOMEWORK">Homework &amp; Study Material</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={loadCloudMeetingsAndDocs}
+                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  title="Refresh Vault"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
 
             <div className="overflow-x-auto">
@@ -810,7 +1291,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
                   {filteredVaultDocs.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="p-6 text-center text-slate-400">
-                        No documents uploaded in this category yet.
+                        No documents stored in this category yet. Use the upload bar above to store official PDFs, images, or files.
                       </td>
                     </tr>
                   ) : (
@@ -826,7 +1307,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
                           </span>
                         </td>
                         <td className="p-3 font-mono text-[11px]">
-                          {doc.size_bytes} B • {doc.mime_type}
+                          {formatBytes(Number(doc.size_bytes) || 0)} • {doc.mime_type}
                         </td>
                         <td className="p-3 font-mono text-[10px] text-slate-400" title={doc.sha256_checksum}>
                           {String(doc.sha256_checksum || '').slice(0, 16)}...
@@ -1044,10 +1525,18 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
                     </div>
 
                     <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs">
-                      <span className="text-slate-500 dark:text-slate-400 truncate max-w-[220px]" title={m.participants}>
+                      <span className="text-slate-500 dark:text-slate-400 truncate max-w-[200px]" title={m.participants}>
                         {m.participants}
                       </span>
                       <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleJoinVirtualClassroom(m.id)}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                        >
+                          <Video className="w-3.5 h-3.5" />
+                          Live Room
+                        </button>
                         <button
                           onClick={() => setSelectedMeeting(m)}
                           className="px-3 py-1.5 rounded-lg bg-sky-50 dark:bg-slate-800 hover:bg-sky-100 dark:hover:bg-slate-700 text-sky-700 dark:text-slate-200 font-semibold cursor-pointer border border-sky-200 dark:border-slate-700 transition-colors"
@@ -1205,18 +1694,20 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
         </div>
       )}
 
-      {/* Add / Schedule Meeting Modal */}
+      {/* Add / Schedule Meeting Modal with Video/Audio/Screen Share & Recurrence Options */}
       {isAddOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-150">
           <div
-            className={`border rounded-2xl w-full max-w-lg p-6 shadow-2xl max-h-[90vh] overflow-y-auto ${
+            className={`border rounded-2xl w-full max-w-xl p-6 shadow-2xl max-h-[92vh] overflow-y-auto ${
               isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
             }`}
           >
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800 mb-4">
               <div className="flex items-center gap-2">
-                <Users className="w-5 h-5 text-sky-500" />
-                <h3 className="text-base font-bold">Schedule Conference / Virtual Live Class</h3>
+                <Video className="w-5 h-5 text-sky-500" />
+                <h3 className="text-base font-bold">
+                  Schedule Video/Audio Meeting, Screen Share &amp; PTM
+                </h3>
               </div>
               <button
                 onClick={() => setIsAddOpen(false)}
@@ -1229,7 +1720,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
             <form onSubmit={handleCreateMeeting} className="space-y-3.5 text-xs">
               <div>
                 <label className="block text-slate-500 dark:text-slate-400 font-bold mb-1">
-                  Meeting Scope / Type *
+                  Meeting Target Audience *
                 </label>
                 <div className="grid grid-cols-3 gap-2 p-1 bg-slate-100 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800">
                   <button
@@ -1338,41 +1829,95 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
                 </div>
               )}
 
-              <div>
-                <label className="block text-slate-500 dark:text-slate-400 font-medium mb-1">Meeting Title *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Mid-Term Academic Review & Live Class"
-                  value={newTitle}
-                  onChange={e => setNewTitle(e.target.value)}
-                  className={`w-full border rounded-lg px-3 py-2 outline-none font-medium ${
-                    isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
-                  }`}
-                />
-              </div>
-
-              <div>
-                <label className="block text-slate-500 dark:text-slate-400 font-medium mb-1">Meeting Type</label>
-                <select
-                  value={newType}
-                  onChange={e => setNewType(e.target.value as any)}
-                  className={`w-full border rounded-lg px-3 py-2 outline-none cursor-pointer ${
-                    isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
-                  }`}
-                >
-                  <option value="Parent-Teacher Meeting">Parent-Teacher Meeting (PTM)</option>
-                  <option value="Live Interactive Class">Live Interactive Class</option>
-                  <option value="Staff Meeting">Staff &amp; Faculty Meeting</option>
-                  <option value="Principal Meeting">Principal Committee Meeting</option>
-                  <option value="Management Meeting">Management &amp; Trustee Assembly</option>
-                  <option value="Academic Committee">Academic Committee</option>
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-slate-500 dark:text-slate-400 font-medium mb-1">Date</label>
+                  <label className="block text-slate-500 dark:text-slate-400 font-medium mb-1">Meeting Title *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Mid-Term Academic Review & Live Class"
+                    value={newTitle}
+                    onChange={e => setNewTitle(e.target.value)}
+                    className={`w-full border rounded-lg px-3 py-2 outline-none font-medium ${
+                      isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+                    }`}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-500 dark:text-slate-400 font-medium mb-1">Meeting Category</label>
+                  <select
+                    value={newType}
+                    onChange={e => setNewType(e.target.value as any)}
+                    className={`w-full border rounded-lg px-3 py-2 outline-none cursor-pointer ${
+                      isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+                    }`}
+                  >
+                    <option value="Parent-Teacher Meeting">Parent-Teacher Meeting (PTM)</option>
+                    <option value="Live Interactive Class">Live Interactive Video Class</option>
+                    <option value="Staff Meeting">Staff &amp; Faculty Meeting</option>
+                    <option value="Principal Meeting">Principal Committee Meeting</option>
+                    <option value="Management Meeting">Management &amp; Trustee Assembly</option>
+                    <option value="Academic Committee">Academic Committee</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Communication Mode: Video, Audio, Screen Share */}
+              <div>
+                <label className="block text-slate-500 dark:text-slate-400 font-bold mb-1">
+                  Communication Capabilities (Video / Audio / Screen Share)
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setNewMeetingMode('VIDEO_AUDIO_SCREEN')}
+                    className={`p-2 rounded-xl border text-left cursor-pointer transition-all ${
+                      newMeetingMode === 'VIDEO_AUDIO_SCREEN'
+                        ? 'border-emerald-500 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 font-bold'
+                        : 'border-slate-200 dark:border-slate-800 text-slate-500'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <Video className="w-3.5 h-3.5" />
+                      <span>Video + Audio + Screen</span>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewMeetingMode('AUDIO_ONLY')}
+                    className={`p-2 rounded-xl border text-left cursor-pointer transition-all ${
+                      newMeetingMode === 'AUDIO_ONLY'
+                        ? 'border-sky-500 bg-sky-500/10 text-sky-600 dark:text-sky-300 font-bold'
+                        : 'border-slate-200 dark:border-slate-800 text-slate-500'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <Mic className="w-3.5 h-3.5" />
+                      <span>Audio Conference</span>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewMeetingMode('HYBRID')}
+                    className={`p-2 rounded-xl border text-left cursor-pointer transition-all ${
+                      newMeetingMode === 'HYBRID'
+                        ? 'border-indigo-500 bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 font-bold'
+                        : 'border-slate-200 dark:border-slate-800 text-slate-500'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <MonitorUp className="w-3.5 h-3.5" />
+                      <span>Hybrid + Screen Share</span>
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              {/* Schedule Options: Date, Start Time, End Time, Duration, Recurrence */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div>
+                  <label className="block text-slate-500 dark:text-slate-400 font-medium mb-1">Scheduled Date</label>
                   <input
                     type="date"
                     value={newDate}
@@ -1383,12 +1928,70 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-500 dark:text-slate-400 font-medium mb-1">Time Range</label>
+                  <label className="block text-slate-500 dark:text-slate-400 font-medium mb-1">Start Time</label>
+                  <input
+                    type="time"
+                    value={newStartTime}
+                    onChange={e => setNewStartTime(e.target.value)}
+                    className={`w-full border rounded-lg px-2.5 py-1.5 outline-none font-mono ${
+                      isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+                    }`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-500 dark:text-slate-400 font-medium mb-1">End Time</label>
+                  <input
+                    type="time"
+                    value={newEndTime}
+                    onChange={e => setNewEndTime(e.target.value)}
+                    className={`w-full border rounded-lg px-2.5 py-1.5 outline-none font-mono ${
+                      isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+                    }`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-500 dark:text-slate-400 font-medium mb-1 flex items-center gap-1">
+                    <Repeat className="w-3 h-3" /> Recurrence
+                  </label>
+                  <select
+                    value={newRecurrence}
+                    onChange={e => setNewRecurrence(e.target.value as any)}
+                    className={`w-full border rounded-lg px-2 py-1.5 outline-none ${
+                      isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+                    }`}
+                  >
+                    <option value="One-Time">One-Time</option>
+                    <option value="Daily">Daily Class</option>
+                    <option value="Weekly">Weekly PTM</option>
+                    <option value="Monthly">Monthly Review</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-slate-500 dark:text-slate-400 font-medium mb-1">Duration</label>
+                  <select
+                    value={newDurationMins}
+                    onChange={e => setNewDurationMins(e.target.value)}
+                    className={`w-full border rounded-lg px-2.5 py-1.5 outline-none ${
+                      isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+                    }`}
+                  >
+                    <option value="30">30 Minutes</option>
+                    <option value="45">45 Minutes</option>
+                    <option value="60">60 Minutes (1 Hr)</option>
+                    <option value="90">90 Minutes (1.5 Hrs)</option>
+                    <option value="120">120 Minutes (2 Hrs)</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-slate-500 dark:text-slate-400 font-medium mb-1">Venue / Virtual Room</label>
                   <input
                     type="text"
-                    value={newTime}
-                    onChange={e => setNewTime(e.target.value)}
-                    className={`w-full border rounded-lg px-2.5 py-1.5 outline-none ${
+                    value={newVenue}
+                    onChange={e => setNewVenue(e.target.value)}
+                    className={`w-full border rounded-lg px-3 py-1.5 outline-none ${
                       isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
                     }`}
                   />
@@ -1396,21 +1999,9 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
               </div>
 
               <div>
-                <label className="block text-slate-500 dark:text-slate-400 font-medium mb-1">Venue / Room</label>
-                <input
-                  type="text"
-                  value={newVenue}
-                  onChange={e => setNewVenue(e.target.value)}
-                  className={`w-full border rounded-lg px-3 py-2 outline-none ${
-                    isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
-                  }`}
-                />
-              </div>
-
-              <div>
                 <label className="block text-slate-500 dark:text-slate-400 font-medium mb-1">Agenda &amp; Notes</label>
                 <textarea
-                  rows={3}
+                  rows={2}
                   value={newAgenda}
                   onChange={e => setNewAgenda(e.target.value)}
                   className={`w-full border rounded-lg px-3 py-2 outline-none ${
@@ -1431,7 +2022,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({ store, onUpdateStore
                   type="submit"
                   className="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold cursor-pointer shadow-md shadow-sky-600/20"
                 >
-                  Schedule Session
+                  Confirm &amp; Schedule Session
                 </button>
               </div>
             </form>

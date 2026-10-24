@@ -39,6 +39,7 @@ interface AdmissionApplicationFormProps {
   onBack: () => void;
   onSaveStudent: (student: Student) => void;
   onViewStudent?: (student: Student) => void;
+  initialStudent?: Student | null;
 }
 
 type FormSection =
@@ -67,69 +68,89 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
   store,
   onBack,
   onSaveStudent,
-  onViewStudent
+  onViewStudent,
+  initialStudent
 }) => {
+  const isEditMode = Boolean(initialStudent);
   const [activeSection, setActiveSection] = useState<FormSection>('personal');
 
-  // Form State
-  const [formData, setFormData] = useState({
+  // Form State (initialized from initialStudent when editing an existing scholar)
+  const [formData, setFormData] = useState(() => ({
     // Personal Information
-    firstName: '',
-    middleName: '',
-    lastName: '',
-    dob: '2012-05-15',
-    gender: 'Male' as 'Male' | 'Female' | 'Other',
-    bloodGroup: 'B+',
-    aadhaarNo: '',
-    candidateEmail: '',
-    candidateMobile: '',
-    emergencyContact: '',
-    emergencyRelation: 'Father',
-    photoUrl: 'https://images.unsplash.com/photo-1544717305-2782549b5136?auto=format&fit=crop&q=80&w=250',
+    firstName: initialStudent?.firstName || '',
+    middleName: initialStudent?.middleName || '',
+    lastName: initialStudent?.lastName || '',
+    dob: initialStudent?.dob || '2012-05-15',
+    gender: (initialStudent?.gender || 'Male') as 'Male' | 'Female' | 'Other',
+    bloodGroup: initialStudent?.bloodGroup || 'B+',
+    aadhaarNo: initialStudent?.aadhaarNo || '',
+    candidateEmail: initialStudent?.parentEmail || '',
+    candidateMobile: initialStudent?.parentPhone || '',
+    emergencyContact: initialStudent?.emergencyContact || initialStudent?.parentPhone || '',
+    emergencyRelation: initialStudent?.emergencyContactRelation || 'Father',
+    photoUrl:
+      initialStudent?.photoUrl ||
+      'https://images.unsplash.com/photo-1544717305-2782549b5136?auto=format&fit=crop&q=80&w=250',
 
     // Parent / Guardian
-    fatherName: '',
-    fatherOccupation: '',
-    fatherPhone: '',
-    fatherEmail: '',
-    fatherAadhaar: '',
-    motherName: '',
-    motherOccupation: '',
-    motherPhone: '',
-    motherEmail: '',
-    motherAadhaar: '',
-    guardianName: '',
-    guardianRelation: '',
-    guardianPhone: '',
-    annualFamilyIncome: '₹5,00,000 - ₹10,00,000',
+    fatherName: initialStudent?.fatherName || (initialStudent as any)?.parentName || '',
+    fatherOccupation: (initialStudent as any)?.fatherOccupation || '',
+    fatherPhone: initialStudent?.fatherPhone || initialStudent?.parentPhone || '',
+    fatherEmail: initialStudent?.parentEmail || '',
+    fatherAadhaar: (initialStudent as any)?.fatherAadhaar || '',
+    motherName: initialStudent?.motherName || '',
+    motherOccupation: (initialStudent as any)?.motherOccupation || '',
+    motherPhone: initialStudent?.motherPhone || '',
+    motherEmail: (initialStudent as any)?.motherEmail || '',
+    motherAadhaar: (initialStudent as any)?.motherAadhaar || '',
+    guardianName: (initialStudent as any)?.guardianName || '',
+    guardianRelation: (initialStudent as any)?.guardianRelation || '',
+    guardianPhone: (initialStudent as any)?.guardianPhone || '',
+    annualFamilyIncome: (initialStudent as any)?.annualFamilyIncome || '₹5,00,000 - ₹10,00,000',
 
     // Address
-    permanentAddress: '',
+    permanentAddress: initialStudent?.address || '',
     sameAsPermanent: true,
-    communicationAddress: '',
-    city: store.profile.city || 'Bengaluru',
-    state: store.profile.state || 'Karnataka',
-    pincode: store.profile.pincode || '560100',
+    communicationAddress: (initialStudent as any)?.communicationAddress || initialStudent?.address || '',
+    city: initialStudent?.city || store.profile.city || 'Bengaluru',
+    state: initialStudent?.state || store.profile.state || 'Karnataka',
+    pincode: initialStudent?.pincode || store.profile.pincode || '560100',
 
-    // Academic Qualifications
-    previousSchool: '',
-    previousBoard: 'CBSE',
-    previousClass: 'Grade 9',
-    passingYear: '2026',
-    percentage: '88.5%',
-    tcNumber: '',
-    tcDate: '2026-03-31',
-    appliedClassGrade: store.classes[0]?.name || 'Grade 10',
-    section: 'A',
-    scholarRollNo: `TV-2026-${String(store.students.length + 101).padStart(4, '0')}`,
-    commuteType: 'Day Scholar (Own Transport)' as CommuteType,
-    transportOpted: false,
-    busRoute: '',
-    hostelBlock: ''
-  });
+    // Academic Qualifications & Enrollment
+    previousSchool: initialStudent?.previousSchool || '',
+    previousBoard: (initialStudent as any)?.previousBoard || 'CBSE',
+    previousClass: (initialStudent as any)?.previousClass || 'Grade 9',
+    passingYear: (initialStudent as any)?.passingYear || '2026',
+    percentage: (initialStudent as any)?.percentage || '88.5%',
+    tcNumber: (initialStudent as any)?.tcNumber || '',
+    tcDate: (initialStudent as any)?.tcDate || '2026-03-31',
+    appliedClassGrade: initialStudent?.classGrade || store.classes[0]?.name || 'Grade 10',
+    section: initialStudent?.section || 'A',
+    rollNo: initialStudent?.rollNo || '',
+    status: initialStudent?.status || 'Active',
+    scholarRollNo:
+      initialStudent?.admissionNo ||
+      `TV-2026-${String(store.students.length + 101).padStart(4, '0')}`,
+    commuteType: (initialStudent?.commuteType || 'Day Scholar (Own Transport)') as CommuteType,
+    transportOpted: Boolean(initialStudent?.transportOpted || initialStudent?.commuteType?.includes('Bus')),
+    busRoute: initialStudent?.busRoute || initialStudent?.busRouteNo || '',
+    hostelBlock: initialStudent?.hostelBlock || initialStudent?.hostelRoomNo || ''
+  }));
 
-  // Supporting Documents State (Clean empty state — no fake or placeholder files)
-  const [documents, setDocuments] = useState<UploadedDocItem[]>([]);
+  // Supporting Documents State (populated with existing student documents in edit mode)
+  const [documents, setDocuments] = useState<UploadedDocItem[]>(() =>
+    (initialStudent?.documents || []).map(d => ({
+      id: d.id,
+      name: d.title,
+      category: d.category,
+      fileSize: d.fileSizeBytes ? `${Math.round(d.fileSizeBytes / 1024)} KB` : '120 KB',
+      uploadDate: d.uploadDate || new Date().toISOString().split('T')[0],
+      verified: Boolean(d.isVerified),
+      notes: d.documentNo,
+      fileUrl: d.fileUrl,
+      mimeType: d.fileType
+    }))
+  );
 
   // Real Add Supporting Document Modal State
   const [isAddDocModalOpen, setIsAddDocModalOpen] = useState(false);
@@ -163,8 +184,9 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
   };
   const cleanEmail = (val: string) => (val || '').trim().toLowerCase();
 
-  // 🛡️ Automatic Duplicate Admission Restriction Check
+  // 🛡️ Automatic Duplicate Admission Restriction Check (excludes self when editing an existing student)
   const duplicateMatch = useMemo(() => {
+    if (isEditMode) return null;
     const inputAadhaar = cleanAadhaar(formData.aadhaarNo);
     const inputMobile = cleanPhone(formData.candidateMobile || formData.fatherPhone || formData.motherPhone);
     const inputEmail = cleanEmail(formData.candidateEmail || formData.fatherEmail || formData.motherEmail);
@@ -174,6 +196,7 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
     }
 
     for (const student of store.students) {
+      if (initialStudent && student.id === initialStudent.id) continue;
       // 1. Aadhaar match
       if (inputAadhaar && inputAadhaar.length >= 12) {
         const studentAadhaar = cleanAadhaar(student.aadhaarNo || '');
@@ -435,31 +458,31 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
     setDocuments(prev => prev.filter(d => d.id !== id));
   };
 
-  // Handle Form Submission
-  const handleSubmitApplication = (e: React.FormEvent) => {
-    e.preventDefault();
-
-    // 🛡️ Enforce Duplicate Admission Restriction
-    if (duplicateMatch) {
-      alert(
-        `Duplicate Admission Restricted!\nStudent already exists in college roll (${duplicateMatch.student.firstName} ${duplicateMatch.student.lastName} - ${duplicateMatch.student.admissionNo}).\nSubmission blocked.`
-      );
+  // Handle Form Submission (supports both New Admission and Full Student Edit)
+  const commitStudentSave = () => {
+    if (!isEditMode && duplicateMatch) {
       return;
     }
 
     if (!formData.firstName.trim() || !formData.lastName.trim()) {
-      alert('Candidate first name and last name are required.');
       return;
     }
 
-    const newStudentId = `STU${store.students.length + 1001}`;
-    const newAdmissionNo = `TV-2026-${String(store.students.length + 101).padStart(4, '0')}`;
+    const newStudentId = initialStudent?.studentId || `STU${store.students.length + 1001}`;
+    const newAdmissionNo =
+      formData.scholarRollNo ||
+      initialStudent?.admissionNo ||
+      `TV-2026-${String(store.students.length + 101).padStart(4, '0')}`;
 
-    const createdStudent: Student = {
-      id: `std-${Date.now()}`,
+    const savedStudent: Student = {
+      ...(initialStudent || {}),
+      id: initialStudent?.id || `std-${Date.now()}`,
       admissionNo: newAdmissionNo,
       studentId: newStudentId,
-      rollNo: `${formData.appliedClassGrade.replace(/\D/g, '') || '10'}${formData.section}-${String(store.students.length + 1).padStart(2, '0')}`,
+      rollNo:
+        formData.rollNo ||
+        initialStudent?.rollNo ||
+        `${formData.appliedClassGrade.replace(/\D/g, '') || '10'}${formData.section}-${String(store.students.length + 1).padStart(2, '0')}`,
       firstName: formData.firstName.trim(),
       middleName: formData.middleName.trim() || undefined,
       lastName: formData.lastName.trim(),
@@ -467,26 +490,32 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
       gender: formData.gender,
       bloodGroup: formData.bloodGroup,
       aadhaarNo: formData.aadhaarNo.trim() || undefined,
-      address: formData.permanentAddress || 'Bengaluru',
+      address: formData.permanentAddress || initialStudent?.address || 'Bengaluru',
       city: formData.city,
       state: formData.state,
       pincode: formData.pincode,
-      fatherName: formData.fatherName || 'Parent Guardian',
-      motherName: formData.motherName || '',
-      parentPhone: formData.fatherPhone || formData.candidateMobile || '+91 98401 11223',
-      parentEmail: formData.fatherEmail || formData.candidateEmail || 'parent@teqverse.edu',
-      emergencyContact: formData.emergencyContact || formData.fatherPhone || '+91 98401 11223',
+      fatherName: formData.fatherName || initialStudent?.fatherName || 'Parent Guardian',
+      fatherPhone: formData.fatherPhone || initialStudent?.parentPhone || '',
+      motherName: formData.motherName || initialStudent?.motherName || '',
+      motherPhone: formData.motherPhone || initialStudent?.motherPhone || '',
+      parentPhone: formData.fatherPhone || formData.candidateMobile || initialStudent?.parentPhone || '+91 98401 11223',
+      parentEmail: formData.fatherEmail || formData.candidateEmail || initialStudent?.parentEmail || 'parent@teqverse.edu',
+      emergencyContact: formData.emergencyContact || formData.fatherPhone || initialStudent?.emergencyContact || '+91 98401 11223',
       emergencyContactRelation: formData.emergencyRelation,
       previousSchool: formData.previousSchool || undefined,
-      admissionDate: new Date().toISOString().split('T')[0],
-      academicYear: '2026-2027',
+      admissionDate: initialStudent?.admissionDate || new Date().toISOString().split('T')[0],
+      academicYear: initialStudent?.academicYear || '2026-2027',
       classGrade: formData.appliedClassGrade,
       section: formData.section,
       commuteType: formData.commuteType,
       transportOpted: formData.transportOpted,
       busRoute: formData.busRoute || undefined,
+      busRouteNo: formData.busRoute || undefined,
       hostelBlock: formData.hostelBlock || undefined,
-      status: 'Active',
+      hostelRoomNo: formData.hostelBlock || undefined,
+      photoUrl: formData.photoUrl,
+      status: (formData.status as any) || initialStudent?.status || 'Active',
+      version: isEditMode ? ((initialStudent as any)?.version || 1) + 1 : 1,
       documents: documents.map(d => ({
         id: d.id,
         title: d.name,
@@ -500,17 +529,24 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
       }))
     };
 
-    onSaveStudent(createdStudent);
-    setSubmissionSuccess(true);
+    onSaveStudent(savedStudent);
+    if (!isEditMode) {
+      setSubmissionSuccess(true);
+    }
+  };
+
+  const handleSubmitApplication = (e: React.FormEvent) => {
+    e.preventDefault();
+    commitStudentSave();
   };
 
   const sections: { key: FormSection; label: string; icon: any }[] = [
     { key: 'personal', label: '1. Personal Info', icon: User },
     { key: 'parent', label: '2. Parent / Guardian', icon: Users },
     { key: 'address', label: '3. Address Details', icon: MapPin },
-    { key: 'academic', label: '4. Academic Qualifications', icon: GraduationCap },
+    { key: 'academic', label: '4. Academic & Enrollment', icon: GraduationCap },
     { key: 'documents', label: '5. Documents & OCR', icon: Sparkles },
-    { key: 'review', label: '6. Review & Submit', icon: CheckCircle2 }
+    { key: 'review', label: isEditMode ? '6. Review & Save' : '6. Review & Submit', icon: CheckCircle2 }
   ];
 
   return (
@@ -530,18 +566,34 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
             <div className="h-5 w-px bg-slate-300 dark:bg-slate-700 hidden sm:block" />
             <div>
               <h1 className="text-base sm:text-lg font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
-                <span>Admission Application Dossier</span>
+                <span>
+                  {isEditMode
+                    ? `Edit Scholar Dossier — ${initialStudent?.firstName} ${initialStudent?.lastName}`
+                    : 'Admission Application Dossier'}
+                </span>
                 <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950/80 text-sky-700 dark:text-sky-300 border border-sky-300/40 dark:border-sky-800">
-                  Academic Year 2026-27
+                  {isEditMode ? `ADM: ${initialStudent?.admissionNo}` : 'Academic Year 2026-27'}
                 </span>
               </h1>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:block">
-                Comprehensive multi-section student onboarding, smart Aadhaar OCR auto-fill & strict duplicate restriction engine
+                {isEditMode
+                  ? 'Full registration & admission profile editor: Personal, Parent/Guardian, Address, Academic, Transport/Hostel & Documents'
+                  : 'Comprehensive multi-section student onboarding, smart Aadhaar OCR auto-fill & strict duplicate restriction engine'}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
+            {isEditMode && (
+              <button
+                type="button"
+                onClick={commitStudentSave}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition-colors cursor-pointer shadow-sm shadow-emerald-600/20"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>Save All Changes</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -1068,14 +1120,14 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
                   </div>
                 </div>
 
-                {/* Applied Grade and Commute */}
+                {/* Applied Grade, Roll, Status, and Commute */}
                 <div className="p-4 rounded-xl bg-sky-500/5 border border-sky-500/20 space-y-4">
                   <h3 className="font-bold text-xs text-sky-800 dark:text-sky-300 uppercase tracking-wider">
-                    Program & Enrollment Details
+                    Program, Roll Number, Status &amp; Residency Details
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                     <div>
-                      <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Class Applying For *</label>
+                      <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Class / Grade *</label>
                       <select
                         value={formData.appliedClassGrade}
                         onChange={e => setFormData({ ...formData, appliedClassGrade: e.target.value })}
@@ -1119,6 +1171,58 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
                         <option value="Day Scholar (Bus)">Day Scholar (Institutional Bus Fleet)</option>
                         <option value="Hosteler">Hosteler (On-Campus Boarding)</option>
                       </select>
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Admission No</label>
+                      <input
+                        type="text"
+                        value={formData.scholarRollNo}
+                        onChange={e => setFormData({ ...formData, scholarRollNo: e.target.value })}
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-mono focus:border-sky-500 outline-none font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Roll Number</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 10A-01"
+                        value={formData.rollNo}
+                        onChange={e => setFormData({ ...formData, rollNo: e.target.value })}
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-mono focus:border-sky-500 outline-none font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Enrollment Status</label>
+                      <select
+                        value={formData.status}
+                        onChange={e => setFormData({ ...formData, status: e.target.value as any })}
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:border-sky-500 outline-none font-bold cursor-pointer"
+                      >
+                        <option value="Active">Active</option>
+                        <option value="Inactive">Inactive</option>
+                        <option value="TC Issued">TC Issued</option>
+                        <option value="Graduated">Graduated</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Bus Route (if Bus Opted)</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Route 4 - Indiranagar"
+                        value={formData.busRoute}
+                        onChange={e => setFormData({ ...formData, busRoute: e.target.value })}
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:border-sky-500 outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Hostel Block / Room (if Hosteler)</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Aryabhatta Block - Room 204"
+                        value={formData.hostelBlock}
+                        onChange={e => setFormData({ ...formData, hostelBlock: e.target.value })}
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:border-sky-500 outline-none"
+                      />
                     </div>
                   </div>
                 </div>
@@ -1453,6 +1557,16 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
               </div>
 
               <div className="flex items-center gap-3">
+                {isEditMode && activeSection !== 'review' && (
+                  <button
+                    type="button"
+                    onClick={commitStudentSave}
+                    className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer shadow-md shadow-emerald-600/20 transition-all flex items-center gap-1.5"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Save All Changes</span>
+                  </button>
+                )}
                 {activeSection !== 'review' ? (
                   <button
                     type="button"
@@ -1479,7 +1593,11 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
                     ) : (
                       <>
                         <CheckCircle2 className="w-4 h-4" />
-                        <span>Submit Application & Enroll Scholar</span>
+                        <span>
+                          {isEditMode
+                            ? 'Save Updated Scholar Profile'
+                            : 'Submit Application & Enroll Scholar'}
+                        </span>
                       </>
                     )}
                   </button>

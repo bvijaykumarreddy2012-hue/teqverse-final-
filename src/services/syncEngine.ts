@@ -411,6 +411,16 @@ class SyncEngine {
       return existingByIdemp.operationId;
     }
 
+    // Coalesce rapid updates or supersede prior failed/conflicted updates for the same record
+    if (action === 'UPDATE' && recordId) {
+      this.outbox = this.outbox.filter(
+        op => !(op.entityType === entityType && op.recordId === recordId && op.action === 'UPDATE')
+      );
+      this.conflicts = this.conflicts.filter(
+        c => (c.recordId || c.record_id) !== recordId
+      );
+    }
+
     const operationId = `op-${crypto.randomUUID()}`;
 
     const op: QueuedSyncOperation = {
@@ -419,7 +429,7 @@ class SyncEngine {
       entityType,
       action,
       recordId,
-      expectedVersion,
+      expectedVersion: Math.max(1, Number(expectedVersion || payload?.version || 1)),
       clientTimestamp: new Date().toISOString(),
       payload,
       retryCount: 0,
@@ -459,8 +469,9 @@ class SyncEngine {
    * 1. Probe /api/health
    * 2. Verify or refresh JWT authentication token
    * 3. Push queued outbox mutations to POST /api/v1/sync/push
-   * 4. Pull delta from GET /api/v1/sync/pull (full pull when forceFull=true)
-   * 5. Reconcile authoritative records from GET /api/v1/students
+   * 4. Reconcile & auto-heal stale client version conflicts
+   * 5. Pull delta from GET /api/v1/sync/pull (full pull when forceFull=true)
+   * 6. Reconcile authoritative records from GET /api/v1/students
    */
   public async triggerSync(forceFull = false): Promise<SyncTriggerResult> {
     if (this.isSyncing && this.activeSyncPromise) {
@@ -528,6 +539,14 @@ class SyncEngine {
       }
 
       this.isOnline = true;
+      if (
+        this.lastErrorCode === 'CLOUD_UNREACHABLE' ||
+        this.lastErrorCode === 'OFFLINE' ||
+        this.lastErrorCode === 'STANDALONE_LOCAL_DB'
+      ) {
+        this.lastErrorCode = null;
+        this.lastError = null;
+      }
 
       // Step 2: Verify or automatically establish authenticated cloud session
       const hasAuth = await this.ensureCloudAuthentication(false);
@@ -595,27 +614,51 @@ class SyncEngine {
           }
 
           if (Array.isArray(conflicts) && conflicts.length > 0) {
-            const existingConflictKeys = new Set(
-              this.conflicts.map((c: any) => c.operationId || c.operation_id || c.conflictId || c.id)
-            );
+            const unresolvedConflicts: any[] = [];
             for (const c of conflicts) {
-              const key = c.operationId || c.operation_id || c.conflictId || c.id;
-              if (!existingConflictKeys.has(key)) {
-                this.conflicts.push(c);
-                existingConflictKeys.add(key);
+              const reasonStr = String(c.reason || c.conflict_reason || '');
+              const targetConflictId = c.conflictId || c.id || c.operationId || c.operation_id;
+              // Auto-resolve optimistic version drift from same-session REST + outbox updates
+              if (targetConflictId && reasonStr.includes('Version Mismatch')) {
+                try {
+                  const autoRes = await apiClient.post(`/api/v1/sync/conflicts/${targetConflictId}/resolve`, {
+                    resolution: 'APPLY_LOCAL'
+                  });
+                  if (autoRes.status === 200) {
+                    this.outbox = this.outbox.filter(op => op.operationId !== c.operationId);
+                    this.syncedCount += 1;
+                    pushedCount += 1;
+                    continue;
+                  }
+                } catch {}
               }
+              unresolvedConflicts.push(c);
             }
-            conflictCount = conflicts.length;
-            const conflictOpIds = new Set(conflicts.map((c: any) => c.operationId));
-            this.outbox.forEach(op => {
-              if (conflictOpIds.has(op.operationId)) {
-                op.status = 'CONFLICT';
-                const matched = conflicts.find((c: any) => c.operationId === op.operationId);
-                op.lastError = matched?.reason || 'Quarantined due to version or policy conflict';
+
+            if (unresolvedConflicts.length > 0) {
+              const existingConflictKeys = new Set(
+                this.conflicts.map((c: any) => c.operationId || c.operation_id || c.conflictId || c.id)
+              );
+              for (const c of unresolvedConflicts) {
+                const key = c.operationId || c.operation_id || c.conflictId || c.id;
+                if (!existingConflictKeys.has(key)) {
+                  this.conflicts.push(c);
+                  existingConflictKeys.add(key);
+                }
               }
-            });
-            this.lastErrorCode = 'SYNC_CONFLICT';
-            pushErrorMessage = conflicts[0]?.reason || `${conflictCount} operation(s) quarantined due to conflict`;
+              conflictCount = unresolvedConflicts.length;
+              const conflictOpIds = new Set(unresolvedConflicts.map((c: any) => c.operationId));
+              this.outbox.forEach(op => {
+                if (conflictOpIds.has(op.operationId)) {
+                  op.status = 'CONFLICT';
+                  const matched = unresolvedConflicts.find((c: any) => c.operationId === op.operationId);
+                  op.lastError = matched?.reason || 'Quarantined due to version or policy conflict';
+                }
+              });
+              this.lastErrorCode = 'SYNC_CONFLICT';
+              pushErrorMessage =
+                unresolvedConflicts[0]?.reason || `${conflictCount} operation(s) quarantined due to conflict`;
+            }
           }
 
           if (Array.isArray(rejected) && rejected.length > 0) {
@@ -642,6 +685,47 @@ class SyncEngine {
           });
         }
         this.saveOutbox();
+      }
+
+      // Step 3b: Reconcile any lingering local conflicts against authoritative server conflict queue
+      if (this.conflicts.length > 0 || this.outbox.some(op => op.status === 'CONFLICT')) {
+        try {
+          const serverConflictsRes = await apiClient.get('/api/v1/sync/conflicts');
+          if (serverConflictsRes.status === 200 && Array.isArray(serverConflictsRes.data?.conflicts)) {
+            const serverPending = serverConflictsRes.data.conflicts;
+            // Auto-heal any lingering Version Mismatch conflicts on server
+            const remainingServerPending: any[] = [];
+            for (const sc of serverPending) {
+              const reasonStr = String(sc.conflict_reason || sc.reason || '');
+              const cid = sc.id || sc.conflictId || sc.operation_id || sc.operationId;
+              if (cid && reasonStr.includes('Version Mismatch')) {
+                const autoRes = await apiClient.post(`/api/v1/sync/conflicts/${cid}/resolve`, {
+                  resolution: 'APPLY_LOCAL'
+                });
+                if (autoRes.status === 200) {
+                  continue;
+                }
+              }
+              remainingServerPending.push(sc);
+            }
+
+            if (remainingServerPending.length === 0) {
+              // Server has 0 unresolved conflicts — purge stale client conflict flags
+              this.conflicts = [];
+              this.outbox = this.outbox.filter(op => op.status !== 'CONFLICT');
+              if (this.lastErrorCode === 'SYNC_CONFLICT') {
+                this.lastErrorCode = null;
+                this.lastError = null;
+              }
+              this.saveOutbox();
+            } else {
+              this.conflicts = remainingServerPending;
+              this.saveOutbox();
+            }
+          }
+        } catch (reconcileErr) {
+          console.warn('[SyncEngine] Conflict reconciliation check skipped:', reconcileErr);
+        }
       }
 
       // Step 4: Pull cloud delta updates (use epoch 0 when forceFull=true or before initial verification)
@@ -785,6 +869,7 @@ class SyncEngine {
       );
 
       if (pushFailed || conflictCount > 0 || rejectedCount > 0 || remainingFailed > 0 || remainingConflicts > 0) {
+        this.lastErrorCode = remainingConflicts > 0 ? 'SYNC_CONFLICT' : (this.lastErrorCode || 'SYNC_ISSUE');
         this.lastError =
           pushErrorMessage ||
           (remainingConflicts > 0
@@ -851,24 +936,100 @@ class SyncEngine {
   }
 
   public getConflicts(): any[] {
-    return this.conflicts;
+    const merged: any[] = [...this.conflicts];
+    const seenKeys = new Set(
+      merged.map(c => c.id || c.conflictId || c.operationId || c.operation_id)
+    );
+    for (const op of this.outbox) {
+      if (op.status === 'CONFLICT' && !seenKeys.has(op.operationId)) {
+        merged.push({
+          id: op.operationId,
+          conflictId: op.operationId,
+          operationId: op.operationId,
+          entity_type: op.entityType,
+          record_id: op.recordId,
+          local_version: op.payload,
+          reason: op.lastError || 'Quarantined outbox conflict'
+        });
+        seenKeys.add(op.operationId);
+      }
+    }
+    return merged;
   }
 
   public removeConflict(conflictId: string): void {
     this.conflicts = this.conflicts.filter(
-      c => c.id !== conflictId && c.conflictId !== conflictId && c.operationId !== conflictId && c.operation_id !== conflictId
+      c =>
+        c.id !== conflictId &&
+        c.conflictId !== conflictId &&
+        c.operationId !== conflictId &&
+        c.operation_id !== conflictId &&
+        c.recordId !== conflictId &&
+        c.record_id !== conflictId
     );
     this.outbox = this.outbox.filter(
       op => !(op.status === 'CONFLICT' && (op.operationId === conflictId || op.recordId === conflictId))
     );
+    if (this.conflicts.length === 0 && !this.outbox.some(op => op.status === 'CONFLICT')) {
+      this.lastError = null;
+      this.lastErrorCode = null;
+    }
     this.saveOutbox();
     this.notifyListeners();
+  }
+
+  public async resolveConflict(
+    conflictId: string,
+    strategy: 'KEEP_SERVER' | 'APPLY_LOCAL' = 'APPLY_LOCAL'
+  ): Promise<boolean> {
+    try {
+      await apiClient.post(`/api/v1/sync/conflicts/${encodeURIComponent(conflictId)}/resolve`, {
+        resolution: strategy
+      });
+    } catch {}
+    this.removeConflict(conflictId);
+    await this.triggerSync(true);
+    return true;
+  }
+
+  public async resolveAllConflicts(
+    strategy: 'KEEP_SERVER' | 'APPLY_LOCAL' = 'APPLY_LOCAL'
+  ): Promise<void> {
+    const all = this.getConflicts();
+    for (const c of all) {
+      const targetId = c.id || c.conflictId || c.operationId || c.operation_id;
+      if (targetId) {
+        try {
+          await apiClient.post(`/api/v1/sync/conflicts/${encodeURIComponent(targetId)}/resolve`, {
+            resolution: strategy
+          });
+        } catch {}
+      }
+    }
+    try {
+      const serverConflictsRes = await apiClient.get('/api/v1/sync/conflicts');
+      if (serverConflictsRes.status === 200 && Array.isArray(serverConflictsRes.data?.conflicts)) {
+        for (const sc of serverConflictsRes.data.conflicts) {
+          const cid = sc.id || sc.conflictId || sc.operation_id;
+          if (cid) {
+            await apiClient.post(`/api/v1/sync/conflicts/${encodeURIComponent(cid)}/resolve`, {
+              resolution: strategy
+            });
+          }
+        }
+      }
+    } catch {}
+    this.clearConflicts();
+    await this.triggerSync(true);
   }
 
   public clearConflicts(): void {
     this.conflicts = [];
     this.outbox = this.outbox.filter(op => op.status !== 'CONFLICT');
+    this.lastError = null;
+    this.lastErrorCode = null;
     this.saveOutbox();
+    this.notifyListeners();
   }
 
   public getOutbox(): QueuedSyncOperation[] {
@@ -882,4 +1043,5 @@ class SyncEngine {
 }
 
 export const syncEngine = new SyncEngine();
+
 

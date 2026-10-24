@@ -463,61 +463,74 @@ export const DatabaseSyncStatusIndicator: React.FC<DatabaseSyncStatusIndicatorPr
         </div>
       </div>
 
-      {/* Sync Engine Actionable Error Alert */}
-      {(status.lastError || status.failedCount > 0) && !justSynced && (
-        <div className="mb-3 p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-            <span className="text-[11px] leading-tight font-semibold">
-              {status.lastError || `${status.failedCount} outbox operation(s) failed`}
-            </span>
+      {/* Sync Engine Actionable Error Alert (suppressed when conflict banner below handles it) */}
+      {((status.lastError && !(status.conflictCount > 0 && status.lastError.toLowerCase().includes('conflict'))) ||
+        status.failedCount > 0) &&
+        !justSynced && (
+          <div className="mb-3 p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+              <span className="text-[11px] leading-tight font-semibold">
+                {status.lastError || `${status.failedCount} outbox operation(s) failed`}
+              </span>
+            </div>
+            {status.lastError &&
+            (status.lastError.toLowerCase().includes('authentication') ||
+              status.lastError.toLowerCase().includes('session expired')) ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsOpen(false);
+                  window.dispatchEvent(new CustomEvent('teqverse_reauth_requested'));
+                }}
+                className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[10px] shrink-0 cursor-pointer transition-colors"
+              >
+                Sign In
+              </button>
+            ) : status.failedCount > 0 ? (
+              <button
+                type="button"
+                onClick={handleRetryFailed}
+                className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[10px] shrink-0 cursor-pointer transition-colors"
+              >
+                Retry
+              </button>
+            ) : null}
           </div>
-          {status.lastError &&
-          (status.lastError.toLowerCase().includes('authentication') ||
-            status.lastError.toLowerCase().includes('session expired')) ? (
-            <button
-              type="button"
-              onClick={() => {
-                setIsOpen(false);
-                window.dispatchEvent(new CustomEvent('teqverse_reauth_requested'));
-              }}
-              className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[10px] shrink-0 cursor-pointer transition-colors"
-            >
-              Sign In
-            </button>
-          ) : status.failedCount > 0 ? (
-            <button
-              type="button"
-              onClick={handleRetryFailed}
-              className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[10px] shrink-0 cursor-pointer transition-colors"
-            >
-              Retry
-            </button>
-          ) : null}
-        </div>
-      )}
+        )}
 
       {/* Conflict Quarantine Alert if applicable */}
       {status.conflictCount > 0 && (
-        <div className="mb-3 p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs flex items-center justify-between">
-          <div className="flex items-center gap-2">
+        <div className="mb-3 p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
-            <span className="text-[11px] font-bold">
+            <span className="text-[11px] font-bold leading-tight">
               {status.conflictCount} sync conflict{status.conflictCount === 1 ? '' : 's'} quarantined
             </span>
           </div>
-          {onOpenConflictModal && (
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => {
-                setIsOpen(false);
-                onOpenConflictModal();
+              onClick={async () => {
+                await syncEngine.resolveAllConflicts('APPLY_LOCAL');
               }}
-              className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white font-bold text-[10px] cursor-pointer"
+              className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px] cursor-pointer transition-colors"
             >
-              Resolve
+              Resolve Now
             </button>
-          )}
+            {onOpenConflictModal && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsOpen(false);
+                  onOpenConflictModal();
+                }}
+                className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-[10px] cursor-pointer transition-colors"
+              >
+                Review
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -570,34 +583,7 @@ export const DatabaseSyncStatusIndicator: React.FC<DatabaseSyncStatusIndicatorPr
 
   return (
     <div className={`relative flex items-center gap-1 ${className}`} ref={triggerContainerRef}>
-      {/* One-Tap Direct Manual Cloud Sync Trigger Button (Always accessible on APK & Web) */}
-      <button
-        type="button"
-        onClick={handleManualSync}
-        disabled={status.isSyncing}
-        className={`flex items-center gap-1 px-2 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-all border shadow-xs select-none ${
-          status.isSyncing
-            ? isDark
-              ? 'bg-sky-500/20 border-sky-500/40 text-sky-300'
-              : 'bg-sky-100 border-sky-300 text-sky-800'
-            : justSynced && !hasIssues && !hasPending
-            ? isDark
-              ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
-              : 'bg-emerald-100 border-emerald-300 text-emerald-800'
-            : isDark
-            ? 'bg-sky-500/15 hover:bg-sky-500/25 border-sky-500/30 text-sky-300'
-            : 'bg-sky-50 hover:bg-sky-100 border-sky-200 text-sky-700'
-        }`}
-        title="Manually synchronize with authoritative Cloud Backend"
-        aria-label="Manual Cloud Sync"
-      >
-        <RefreshCw className={`w-3.5 h-3.5 ${status.isSyncing ? 'animate-spin text-sky-400' : ''}`} />
-        <span className="text-[11px] font-bold">
-          {status.isSyncing ? 'Syncing' : justSynced && isVerified ? 'Synced!' : 'Sync'}
-        </span>
-      </button>
-
-      {/* Primary Header Indicator Pill */}
+      {/* Single Unified Header Sync Status & Control Pill */}
       <button
         type="button"
         onClick={() => setIsOpen(prev => !prev)}

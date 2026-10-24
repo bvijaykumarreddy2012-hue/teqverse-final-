@@ -1245,7 +1245,10 @@ function AppContent() {
         return <FeedbackRequestsView store={store} currentRole={currentRole} />;
 
       case 'meetings':
-        return <MeetingsView store={store} onUpdateStore={handleUpdateStore} />;
+        return <MeetingsView store={store} onUpdateStore={handleUpdateStore} initialTab="live-classroom" />;
+
+      case 'document-vault':
+        return <MeetingsView store={store} onUpdateStore={handleUpdateStore} initialTab="document-vault" />;
 
       case 'events':
         return <EventsInvitationsView store={store} />;

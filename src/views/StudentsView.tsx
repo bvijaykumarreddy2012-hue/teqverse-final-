@@ -1057,20 +1057,86 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     }
   };
 
-  if (isFullScreenApplicationOpen) {
+  if (isFullScreenApplicationOpen || editingStudent) {
+    const targetEditStudent = editingStudent;
     return (
       <AdmissionApplicationForm
         store={store}
-        onBack={() => setIsFullScreenApplicationOpen(false)}
-        onSaveStudent={(newStudent) => {
-          onUpdateStore((prev: SchoolStoreData) => ({
-            ...prev,
-            students: [newStudent, ...prev.students]
-          }));
+        initialStudent={targetEditStudent}
+        onBack={() => {
           setIsFullScreenApplicationOpen(false);
+          setEditingStudent(null);
+        }}
+        onSaveStudent={async (savedStudent) => {
+          if (targetEditStudent) {
+            const oldStudent = store.students.find(s => s.id === savedStudent.id);
+            let finalStudent = {
+              ...savedStudent,
+              version: ((oldStudent as any)?.version || 1) + 1
+            };
+            try {
+              const res = await apiClient.put(`/api/v1/students/${savedStudent.id}`, finalStudent);
+              if (res.status === 200 && res.data?.student) {
+                finalStudent = {
+                  ...finalStudent,
+                  ...res.data.student,
+                  version: res.data.student.version || finalStudent.version
+                };
+              }
+            } catch (e) {
+              console.warn('[StudentsView] Direct PUT update notice:', e);
+            }
+
+            onUpdateStore((prev: SchoolStoreData) => ({
+              ...prev,
+              students: prev.students.map(s => (s.id === finalStudent.id ? finalStudent : s))
+            }));
+
+            recordAuditLog(
+              store,
+              onUpdateStore,
+              'usr-admin',
+              'Super Admin',
+              currentRole,
+              'UPDATE',
+              'students',
+              finalStudent.id,
+              `${finalStudent.firstName} ${finalStudent.lastName}`,
+              oldStudent,
+              finalStudent,
+              false
+            );
+
+            setEditingStudent(null);
+            setExportBanner({
+              msg: `Scholar dossier for ${finalStudent.firstName} ${finalStudent.lastName} (${finalStudent.admissionNo}) updated across all sections.`,
+              type: 'success'
+            });
+            setTimeout(() => setExportBanner(null), 4000);
+          } else {
+            let finalCreated = { ...savedStudent, version: 1 };
+            try {
+              const res = await apiClient.post('/api/v1/students', finalCreated);
+              if ((res.status === 200 || res.status === 201) && res.data?.student) {
+                finalCreated = {
+                  ...finalCreated,
+                  ...res.data.student,
+                  version: res.data.student.version || 1
+                };
+              }
+            } catch (e) {
+              console.warn('[StudentsView] Direct POST create notice:', e);
+            }
+            onUpdateStore((prev: SchoolStoreData) => ({
+              ...prev,
+              students: [finalCreated, ...prev.students]
+            }));
+            setIsFullScreenApplicationOpen(false);
+          }
         }}
         onViewStudent={(student) => {
           setIsFullScreenApplicationOpen(false);
+          setEditingStudent(null);
           setSelectedStudent(student);
         }}
       />
@@ -1918,141 +1984,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         </div>
       )}
 
-      {/* Modal: Edit / Modify Student */}
-      {editingStudent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md animate-in fade-in duration-150">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl p-6 custom-scrollbar">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800 mb-4">
-              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <Edit3 className="w-5 h-5 text-sky-600" />
-                Modify Scholar Details ({editingStudent.firstName} {editingStudent.lastName})
-              </h3>
-              <button onClick={() => setEditingStudent(null)} className="p-1 text-slate-400">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleUpdateStudent} className="space-y-4 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">First Name *</label>
-                  <input
-                    type="text"
-                    required
-                    value={editingStudent.firstName}
-                    onChange={e => setEditingStudent({ ...editingStudent, firstName: e.target.value })}
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Last Name *</label>
-                  <input
-                    type="text"
-                    required
-                    value={editingStudent.lastName}
-                    onChange={e => setEditingStudent({ ...editingStudent, lastName: e.target.value })}
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Class Grade *</label>
-                  <select
-                    value={editingStudent.classGrade}
-                    onChange={e => setEditingStudent({ ...editingStudent, classGrade: e.target.value })}
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 outline-none font-bold"
-                  >
-                    {store.classes.map(c => (
-                      <option key={c.id} value={c.name}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Section *</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. A, B, C"
-                    value={editingStudent.section}
-                    onChange={e => setEditingStudent({ ...editingStudent, section: e.target.value.toUpperCase() })}
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 outline-none font-bold font-mono"
-                  />
-                </div>
-
-                {/* Day Scholar / Hostel Toggle */}
-                <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Day Scholar / Hostel *
-                  </label>
-                  <select
-                    value={editingStudent.commuteType === 'Hosteler' ? 'Hosteler' : 'Day Scholar'}
-                    onChange={e => {
-                      const isHos = e.target.value === 'Hosteler';
-                      setEditingStudent({
-                        ...editingStudent,
-                        commuteType: isHos ? 'Hosteler' : 'Day Scholar (Own Transport)',
-                        transportOpted: !isHos && editingStudent.transportOpted
-                      });
-                    }}
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 outline-none font-bold text-sky-700 dark:text-sky-300"
-                  >
-                    <option value="Day Scholar">Day Scholar</option>
-                    <option value="Hosteler">Hosteler</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Parent Phone</label>
-                  <input
-                    type="text"
-                    value={editingStudent.parentPhone}
-                    onChange={e => setEditingStudent({ ...editingStudent, parentPhone: e.target.value })}
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Status</label>
-                  <select
-                    value={editingStudent.status}
-                    onChange={e => setEditingStudent({ ...editingStudent, status: e.target.value as any })}
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 outline-none"
-                  >
-                    <option value="Active">Active</option>
-                    <option value="Inactive">Inactive</option>
-                    <option value="TC Issued">TC Issued</option>
-                    <option value="Graduated">Graduated</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Address</label>
-                <input
-                  type="text"
-                  value={editingStudent.address}
-                  onChange={e => setEditingStudent({ ...editingStudent, address: e.target.value })}
-                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 outline-none"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t">
-                <button
-                  type="button"
-                  onClick={() => setEditingStudent(null)}
-                  className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold"
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="px-5 py-2 rounded-xl bg-sky-600 text-white font-bold">
-                  Save Changes
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* Full-screen AdmissionApplicationForm handles both New Admission and Edit Scholar Dossier */}
 
       {/* Student Profile & Complete Lifecycle History Modal */}
       {selectedStudent && (

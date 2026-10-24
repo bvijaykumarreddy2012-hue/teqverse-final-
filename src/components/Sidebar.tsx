@@ -54,6 +54,7 @@ export type NavItemKey =
   | 'id-cards'
   | 'certificates'
   | 'meetings'
+  | 'document-vault'
   | 'events'
   | 'invitations'
   | 'library'
@@ -192,10 +193,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ]
     },
     {
-      title: 'COMMUNICATION & NOTICES',
+      title: 'COMMUNICATION, MEETINGS & VAULT',
       items: [
+        { key: 'meetings', label: 'Live Video Meetings & PTM', iconName: 'meetings', color: 'pink', badge: 'Video/Share' },
+        { key: 'document-vault', label: 'Official Document & File Vault', iconName: 'inventory', color: 'indigo', badge: 'Vault' },
         { key: 'requests', label: 'Feedback & Service Requests', iconName: 'meetings', color: 'cyan', badge: 'Helpdesk' },
-        { key: 'meetings', label: 'Official Circulars & Notices', iconName: 'meetings', color: 'pink', badge: 'Notices' },
         { key: 'events', label: 'Events & Calendar', iconName: 'events', color: 'blue' },
         { key: 'sms', label: 'SMS Gateway', iconName: 'sms', color: 'blue', requiredPlan: 'PRO', featureKey: 'sms' },
         { key: 'whatsapp', label: 'WhatsApp Dispatcher', iconName: 'whatsapp', color: 'green', requiredPlan: 'PRO', featureKey: 'whatsapp' },
@@ -704,49 +706,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={handleManualCloudSync}
-              disabled={syncStatus.isSyncing}
-              className={`w-full py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer border ${
-                syncStatus.isSyncing
-                  ? 'bg-sky-500/20 text-sky-300 border-sky-500/40 opacity-80 cursor-wait'
-                  : isDark
-                  ? 'bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border-sky-500/30 shadow-xs'
-                  : 'bg-sky-50 hover:bg-sky-100 text-sky-700 border-sky-200 shadow-2xs'
-              }`}
-              title="Manually trigger cloud backend sync and outbox flush"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${syncStatus.isSyncing ? 'animate-spin text-sky-400' : ''}`} />
-              <span>{syncStatus.isSyncing ? 'Syncing with Cloud DB...' : 'Manual Cloud Sync'}</span>
-              {syncStatus.pendingCount > 0 && !syncStatus.isSyncing && (
-                <span className="ml-1 px-1.5 py-0.2 rounded-full text-[9px] font-black bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                  {syncStatus.pendingCount}
-                </span>
-              )}
-            </button>
-
-            {syncFeedback && (
-              <div
-                className={`p-2 rounded-lg text-[10px] font-semibold flex items-start gap-1.5 border ${
-                  syncFeedback.type === 'success'
-                    ? isDark
-                      ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
-                      : 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                    : isDark
-                    ? 'bg-rose-500/15 border-rose-500/30 text-rose-300'
-                    : 'bg-rose-50 border-rose-200 text-rose-800'
-                }`}
-              >
-                {syncFeedback.type === 'success' ? (
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                ) : (
-                  <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
-                )}
-                <span className="leading-tight">{syncFeedback.text}</span>
-              </div>
-            )}
-
             {onLogout && (
               <button
                 type="button"
@@ -766,15 +725,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
         {isCollapsed && (
           <div className="p-2 border-t border-slate-800 text-center space-y-2">
-            <button
-              type="button"
-              onClick={handleManualCloudSync}
-              disabled={syncStatus.isSyncing}
-              className="w-9 h-9 mx-auto rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 flex items-center justify-center cursor-pointer transition-colors"
-              title={syncStatus.isSyncing ? 'Syncing with Cloud DB...' : 'Manual Cloud Sync'}
-            >
-              <RefreshCw className={`w-4 h-4 ${syncStatus.isSyncing ? 'animate-spin' : ''}`} />
-            </button>
             {onLogout && (
               <button
                 type="button"

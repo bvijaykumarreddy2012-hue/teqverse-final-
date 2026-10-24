@@ -698,9 +698,16 @@ router.put('/students/:id', authenticateToken, requirePermission('students', 'ed
           status = COALESCE($8, status),
           fee_balance = COALESCE($9, fee_balance),
           is_deleted = COALESCE($10, is_deleted),
+          gender = COALESCE($11, gender),
+          dob = COALESCE($12, dob),
+          blood_group = COALESCE($13, blood_group),
+          parent_name = COALESCE($14, parent_name),
+          address = COALESCE($15, address),
+          commute_type = COALESCE($16, commute_type),
+          photo_url = COALESCE($17, photo_url),
           version = version + 1,
           updated_at = NOW()
-        WHERE id = $11 AND institution_id = $12
+        WHERE id = $18 AND institution_id = $19
       `, [
         updateData.firstName || updateData.first_name || null,
         updateData.lastName || updateData.last_name || null,
@@ -712,6 +719,13 @@ router.put('/students/:id', authenticateToken, requirePermission('students', 'ed
         updateData.status || null,
         updateData.feeBalance !== undefined ? Number(updateData.feeBalance) : (updateData.fee_balance !== undefined ? Number(updateData.fee_balance) : null),
         isDeletedParam,
+        updateData.gender || null,
+        updateData.dob || null,
+        updateData.bloodGroup || updateData.blood_group || null,
+        updateData.fatherName || updateData.parentName || updateData.parent_name || null,
+        updateData.address || null,
+        updateData.commuteType || updateData.commute_type || null,
+        updateData.photoUrl || updateData.photo_url || null,
         id,
         user.institutionId
       ]);
@@ -726,7 +740,13 @@ router.put('/students/:id', authenticateToken, requirePermission('students', 'ed
         actorId: user.id,
         actorName: user.fullName
       });
-      res.json({ success: true, student: mapPgStudentToClient(updated[0]) });
+      res.json({
+        success: true,
+        student: {
+          ...updateData,
+          ...mapPgStudentToClient(updated[0])
+        }
+      });
       return;
     } catch (err: any) {
       console.error('[ERP Routes] PostgreSQL student update error:', err.message);
