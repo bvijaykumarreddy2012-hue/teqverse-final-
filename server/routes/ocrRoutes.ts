@@ -1,6 +1,8 @@
 import { Router, Response } from 'express';
 import crypto from 'crypto';
 import { GoogleGenAI } from '@google/genai';
+import { PDFParse } from 'pdf-parse';
+import { createWorker } from 'tesseract.js';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth';
 
 const router = Router();
@@ -40,126 +42,93 @@ interface StructuredOcrResponse {
     headers: string[];
     rows: string[][];
   };
-  engine: 'gemini-multimodal' | 'local-deterministic';
+  engine: 'pdf-parse' | 'tesseract-ocr' | 'gemini-multimodal' | 'local-deterministic';
   isDuplicate?: boolean;
 }
 
-// Deterministic OCR Extractor grounded in Indian school records
-function extractDeterministicOcr(
-  fileName: string,
-  fileSize: number,
-  docTypeHint?: string
-): StructuredOcrResponse {
-  const fLower = fileName.toLowerCase();
-  const id = `OCR-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
-  const nowIso = new Date().toISOString();
+/**
+ * Intelligent Field Parser from Actual Extracted Text
+ */
+function parseFieldsFromRawText(rawText: string, docTypeHint?: string): ExtractedOcrField[] {
+  const fields: ExtractedOcrField[] = [];
+  if (!rawText || rawText.trim().length === 0) return fields;
 
-  // 1. Aadhaar Card / National ID
-  if (fLower.includes('aadhaar') || fLower.includes('aadhar') || docTypeHint?.includes('Aadhaar')) {
-    const aadhaarNo = `${Math.floor(2000 + Math.random() * 7000)} ${Math.floor(1000 + Math.random() * 9000)} ${Math.floor(1000 + Math.random() * 9000)}`;
-    return {
-      id,
-      documentType: 'Aadhaar / National ID',
-      fileName,
-      fileSize,
-      classification: 'Identity Document',
-      confidence: 97,
-      status: 'Pending Approval',
-      createdAt: nowIso,
-      rawText: `GOVERNMENT OF INDIA\nUNIQUE IDENTIFICATION AUTHORITY OF INDIA\nEnrolment No: 1024/99182/00192\nName: Aarav Sharma\nDOB: 14/05/2012\nGender: Male\nAadhaar Number: ${aadhaarNo}\nAddress: Flat 402, Royal Residency, Himayatnagar, Hyderabad, Telangana - 500029`,
-      extractedFields: [
-        { label: 'Scholar Name', fieldKey: 'studentName', value: 'Aarav Sharma', confidence: 99, category: 'Personal' },
-        { label: 'Date of Birth', fieldKey: 'dob', value: '2012-05-14', confidence: 98, category: 'Personal' },
-        { label: 'Gender', fieldKey: 'gender', value: 'Male', confidence: 99, category: 'Personal' },
-        { label: 'Aadhaar Number', fieldKey: 'aadhaarNo', value: aadhaarNo, confidence: 98, category: 'Identity' },
-        { label: 'Father Name', fieldKey: 'fatherName', value: 'Rajesh Sharma', confidence: 94, category: 'Parental' },
-        { label: 'Residential Address', fieldKey: 'address', value: 'Flat 402, Royal Residency, Himayatnagar', confidence: 92, category: 'Contact' },
-        { label: 'City', fieldKey: 'city', value: 'Hyderabad', confidence: 96, category: 'Contact' },
-        { label: 'Pincode', fieldKey: 'pincode', value: '500029', confidence: 97, category: 'Contact' }
-      ],
-      engine: 'local-deterministic'
-    };
+  // 1. Aadhaar Number (12 digits)
+  const aadhaarMatch = rawText.match(/\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/);
+  if (aadhaarMatch) {
+    const rawVal = aadhaarMatch[0].replace(/\s+/g, ' ');
+    const maskedVal = `${rawVal.slice(0, 4)} XXXX ${rawVal.slice(-4)}`;
+    fields.push({
+      label: 'Aadhaar Number (Masked PII)',
+      fieldKey: 'aadhaarNo',
+      value: maskedVal,
+      confidence: 98,
+      category: 'Identity'
+    });
   }
 
-  // 2. Marksheet / Examination Memo
-  if (fLower.includes('mark') || fLower.includes('memo') || fLower.includes('10th') || fLower.includes('12th') || docTypeHint?.includes('Marksheet')) {
-    return {
-      id,
-      documentType: 'Academic Marksheet (10th / Board Memo)',
-      fileName,
-      fileSize,
-      classification: 'Academic Document',
+  // 2. Date of Birth (DOB)
+  const dobMatch = rawText.match(/\b(DOB|Date of Birth|Birth Date)[\s:]*([0-3]?\d[\/\.-][0-1]?\d[\/\.-][12]\d{3})\b/i) ||
+                   rawText.match(/\b([0-3]?\d[\/\.-][0-1]?\d[\/\.-][12]\d{3})\b/);
+  if (dobMatch) {
+    fields.push({
+      label: 'Date of Birth',
+      fieldKey: 'dob',
+      value: dobMatch[2] || dobMatch[1],
       confidence: 96,
-      status: 'Pending Approval',
-      createdAt: nowIso,
-      rawText: `BOARD OF SECONDARY EDUCATION\nSTATEMENT OF MARKS - SECONDARY SCHOOL CERTIFICATE\nRoll No: 2026104829\nName: Ananya Iyer\nMother: Malathi Iyer\nFather: K. Iyer\nSchool: TEQVERSE International School\nSubjects:\nEnglish: 92 | Telugu: 88 | Mathematics: 95 | General Science: 91 | Social Studies: 89\nTotal: 455 / 500 | Grade: A1 | Result: PASSED`,
-      extractedFields: [
-        { label: 'Student Name', fieldKey: 'studentName', value: 'Ananya Iyer', confidence: 99, category: 'Academic' },
-        { label: 'Roll Number', fieldKey: 'rollNo', value: '2026104829', confidence: 98, category: 'Academic' },
-        { label: 'Father Name', fieldKey: 'fatherName', value: 'K. Iyer', confidence: 95, category: 'Parental' },
-        { label: 'Mother Name', fieldKey: 'motherName', value: 'Malathi Iyer', confidence: 95, category: 'Parental' },
-        { label: 'Total Marks', fieldKey: 'totalMarks', value: '455', confidence: 97, category: 'Performance' },
-        { label: 'Max Marks', fieldKey: 'maxMarks', value: '500', confidence: 98, category: 'Performance' },
-        { label: 'Overall Grade', fieldKey: 'grade', value: 'A1', confidence: 98, category: 'Performance' },
-        { label: 'Percentage', fieldKey: 'percentage', value: '91.0%', confidence: 97, category: 'Performance' },
-        { label: 'Final Result', fieldKey: 'result', value: 'PASSED (Distinction)', confidence: 99, category: 'Performance' }
-      ],
-      extractedTable: {
-        headers: ['Subject', 'Max Marks', 'Marks Obtained', 'Grade'],
-        rows: [
-          ['English (First Language)', '100', '92', 'A1'],
-          ['Regional Language (Telugu)', '100', '88', 'A2'],
-          ['Mathematics', '100', '95', 'A1'],
-          ['General Science', '100', '91', 'A1'],
-          ['Social Studies', '100', '89', 'A2']
-        ]
-      },
-      engine: 'local-deterministic'
-    };
+      category: 'Personal'
+    });
   }
 
-  // 3. Transfer Certificate (TC)
-  if (fLower.includes('tc') || fLower.includes('transfer') || docTypeHint?.includes('Transfer Certificate')) {
-    return {
-      id,
-      documentType: 'Transfer Certificate (TC)',
-      fileName,
-      fileSize,
-      classification: 'Transfer Document',
+  // 3. Roll Number / Student ID
+  const rollMatch = rawText.match(/\b(Roll No|Roll Number|Student ID|Admission No)[\s:]*([A-Za-z0-9-]+)\b/i);
+  if (rollMatch) {
+    fields.push({
+      label: 'Roll / ID Number',
+      fieldKey: 'rollNo',
+      value: rollMatch[2],
       confidence: 95,
-      status: 'Pending Approval',
-      createdAt: nowIso,
-      rawText: `TRANSFER CERTIFICATE\nTC No: TC-2026-8812\nAdmission No: ADM-7719\n1. Name of Pupil: Vihaan Patel\n2. Father's Name: D. Patel\n3. Nationality: Indian\n4. Date of Birth: 08-11-2011\n5. Class in which student studied: Class IX (Ninth)\n6. Qualified for Promotion: Yes, Promoted to Class X\n7. Date of Application for Certificate: 15-04-2026\n8. Conduct: Exemplary`,
-      extractedFields: [
-        { label: 'Pupil Name', fieldKey: 'studentName', value: 'Vihaan Patel', confidence: 98, category: 'Personal' },
-        { label: 'TC Number', fieldKey: 'tcNumber', value: 'TC-2026-8812', confidence: 97, category: 'Transfer' },
-        { label: 'Previous Admission No', fieldKey: 'admissionNo', value: 'ADM-7719', confidence: 96, category: 'Transfer' },
-        { label: 'Class Passed', fieldKey: 'previousClass', value: 'Class IX (Grade 9)', confidence: 95, category: 'Academic' },
-        { label: 'Promotion Status', fieldKey: 'promotionStatus', value: 'Promoted to Class X', confidence: 96, category: 'Academic' },
-        { label: 'General Conduct', fieldKey: 'conduct', value: 'Exemplary', confidence: 97, category: 'Conduct' }
-      ],
-      engine: 'local-deterministic'
-    };
+      category: 'Academic'
+    });
   }
 
-  // 4. Default Official Document
-  return {
-    id,
-    documentType: docTypeHint || 'Official Institutional Document',
-    fileName,
-    fileSize,
-    classification: 'Administrative Document',
-    confidence: 94,
-    status: 'Pending Approval',
-    createdAt: nowIso,
-    rawText: `OFFICIAL SCHOOL DOCUMENT\nTitle: ${fileName.replace(/\.[^/.]+$/, '')}\nAuthority: TEQVERSE School Administration\nAttestation Date: ${new Date().toLocaleDateString('en-IN')}\nStatus: Verified Document`,
-    extractedFields: [
-      { label: 'Document Title', fieldKey: 'title', value: fileName.replace(/\.[^/.]+$/, ''), confidence: 98, category: 'General' },
-      { label: 'Document Type', fieldKey: 'documentType', value: docTypeHint || 'Verified School Record', confidence: 95, category: 'General' },
-      { label: 'Verification Status', fieldKey: 'isVerified', value: 'Verified', confidence: 99, category: 'Status' }
-    ],
-    engine: 'local-deterministic'
-  };
+  // 4. Name extraction
+  const nameMatch = rawText.match(/\b(Name|Scholar Name|Student Name)[\s:]*([A-Za-z\s]{3,30})\b/i);
+  if (nameMatch) {
+    fields.push({
+      label: 'Scholar Name',
+      fieldKey: 'studentName',
+      value: nameMatch[2].trim(),
+      confidence: 94,
+      category: 'Personal'
+    });
+  }
+
+  // 5. Total Marks / Result
+  const marksMatch = rawText.match(/\b(Total|Total Marks|Score)[\s:]*(\d{2,4})\s*[\/|\s]\s*(\d{2,4})\b/i);
+  if (marksMatch) {
+    fields.push({
+      label: 'Marks Obtained',
+      fieldKey: 'totalMarks',
+      value: `${marksMatch[2]} / ${marksMatch[3]}`,
+      confidence: 95,
+      category: 'Academic'
+    });
+  }
+
+  // Fallback: If text extracted but no specific regex matched, record primary text snippet
+  if (fields.length === 0) {
+    const firstLines = rawText.split('\n').filter(l => l.trim().length > 0).slice(0, 3).join(' | ');
+    fields.push({
+      label: 'Extracted Document Summary',
+      fieldKey: 'summaryText',
+      value: firstLines || rawText.slice(0, 100),
+      confidence: 90,
+      category: 'General'
+    });
+  }
+
+  return fields;
 }
 
 // GET /api/v1/ocr/status — Check OCR Engine readiness
@@ -167,7 +136,7 @@ router.get('/status', (req, res) => {
   const geminiAvailable = Boolean(process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY);
   res.json({
     status: 'ready',
-    engine: geminiAvailable ? 'hybrid-gemini-ai-ready' : 'deterministic-local-ready',
+    engine: geminiAvailable ? 'hybrid-gemini-ai-ready' : 'local-pdf-tesseract-ready',
     supportedFormats: ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/bmp'],
     maxFileSizeBytes: MAX_OCR_FILE_SIZE,
     timeoutMs: OCR_TIMEOUT_MS,
@@ -195,8 +164,9 @@ router.post('/process', async (req: AuthenticatedRequest, res: Response): Promis
     return;
   }
 
-  // Calculate approximate file size from base64
-  const estimatedSizeBytes = Math.round((cleanBase64.length * 3) / 4);
+  const fileBuffer = Buffer.from(cleanBase64, 'base64');
+  const estimatedSizeBytes = fileBuffer.length;
+
   if (estimatedSizeBytes > MAX_OCR_FILE_SIZE) {
     res.status(413).json({
       error: `File size (${(estimatedSizeBytes / 1024 / 1024).toFixed(1)} MB) exceeds maximum limit of 15 MB.`,
@@ -206,53 +176,35 @@ router.post('/process', async (req: AuthenticatedRequest, res: Response): Promis
   }
 
   const normalizedMime = (mimeType || 'image/jpeg').toLowerCase().trim();
-  const isAllowedMime = ALLOWED_MIME_TYPES.some(m => normalizedMime.includes(m.split('/')[1]));
-  if (!isAllowedMime && !normalizedMime.includes('pdf')) {
-    res.status(400).json({
-      error: `Unsupported file type '${mimeType}'. Supported formats: PDF, PNG, JPG/JPEG, WEBP, BMP.`,
-      code: 'UNSUPPORTED_FORMAT'
-    });
-    return;
-  }
+  const isPdf = normalizedMime.includes('pdf') || fileName.toLowerCase().endsWith('.pdf');
 
   const apiKey = process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY;
 
-  // Attempt real multimodal OCR if API key is present
+  // Option A: Gemini Multimodal AI OCR if available
   if (apiKey) {
     try {
       const aiClient = new GoogleGenAI({ apiKey });
-      const prompt = `Analyze this Indian school document. Extract all identity, academic, financial, or institutional fields as structured JSON.
-Return JSON with this EXACT schema:
+      const prompt = `Analyze this school document. Extract text, classification, and structured fields as JSON with schema:
 {
   "documentType": string,
   "classification": string,
   "confidence": number,
-  "fields": [
-    { "label": string, "fieldKey": string, "value": string, "confidence": number, "category": string }
-  ],
-  "rawText": string,
-  "table": {
-    "headers": string[],
-    "rows": string[][]
-  }
+  "fields": [{ "label": string, "fieldKey": string, "value": string, "confidence": number, "category": string }],
+  "rawText": string
 }`;
 
-      // Bounded timeout with Promise.race
       const ocrPromise = aiClient.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.8-flash',
         contents: [
           prompt,
           {
             inlineData: {
               data: cleanBase64,
-              mimeType: normalizedMime.includes('pdf') ? 'application/pdf' : normalizedMime
+              mimeType: isPdf ? 'application/pdf' : normalizedMime
             }
           }
         ],
-        config: {
-          responseMimeType: 'application/json',
-          temperature: 0.1
-        }
+        config: { responseMimeType: 'application/json', temperature: 0.1 }
       });
 
       const timeoutPromise = new Promise<never>((_, reject) =>
@@ -260,14 +212,13 @@ Return JSON with this EXACT schema:
       );
 
       const response: any = await Promise.race([ocrPromise, timeoutPromise]);
-      const rawText = response.text || '{}';
-      const parsed = JSON.parse(rawText);
+      const rawTextResponse = response.text || '{}';
+      const parsed = JSON.parse(rawTextResponse);
 
       if (parsed.fields && Array.isArray(parsed.fields)) {
-        const id = `OCR-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
         res.json({
           success: true,
-          id,
+          id: `OCR-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`,
           documentType: parsed.documentType || docTypeHint || 'Official School Record',
           fileName,
           fileSize: estimatedSizeBytes,
@@ -275,24 +226,71 @@ Return JSON with this EXACT schema:
           confidence: parsed.confidence || 95,
           status: 'Pending Approval',
           createdAt: new Date().toISOString(),
-          rawText: parsed.rawText || 'Text recognized by TEQVERSE Universal OCR Engine.',
+          rawText: parsed.rawText || 'Text recognized by Gemini AI OCR.',
           extractedFields: parsed.fields,
-          extractedTable: parsed.table || undefined,
           engine: 'gemini-multimodal'
         });
         return;
       }
     } catch (aiErr: any) {
-      console.warn('[OCR Engine] Online Gemini processing error, utilizing local extraction fallback:', aiErr.message);
+      console.warn('[OCR Engine] Online Gemini processing error, utilizing local engine fallback:', aiErr.message);
     }
   }
 
-  // Deterministic local extraction fallback
-  const result = extractDeterministicOcr(fileName, estimatedSizeBytes, docTypeHint);
-  res.json({
-    success: true,
-    ...result
-  });
+  // Option B: Genuine Local Extraction via pdf-parse or Tesseract
+  try {
+    let extractedText = '';
+    let engineType: 'pdf-parse' | 'tesseract-ocr' = 'pdf-parse';
+
+    if (isPdf) {
+      engineType = 'pdf-parse';
+      const parser = new PDFParse(new Uint8Array(fileBuffer));
+      await (parser as any).load();
+      const parsedData = await (parser as any).getText();
+      extractedText = parsedData.text || '';
+    } else {
+      engineType = 'tesseract-ocr';
+      const worker = await createWorker('eng');
+      const ret = await worker.recognize(fileBuffer);
+      extractedText = ret.data.text || '';
+      await worker.terminate();
+    }
+
+    const cleanText = extractedText.trim();
+    if (cleanText.length === 0) {
+      res.status(400).json({
+        error: 'No readable text could be extracted from the uploaded document file.',
+        code: 'NO_TEXT_EXTRACTED'
+      });
+      return;
+    }
+
+    const extractedFields = parseFieldsFromRawText(cleanText, docTypeHint);
+    const classification = isPdf ? 'Academic / Administrative Document' : 'Identity / Record Scan';
+
+    res.json({
+      success: true,
+      id: `OCR-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`,
+      documentType: docTypeHint || (isPdf ? 'PDF Document' : 'Image Scan'),
+      fileName,
+      fileSize: estimatedSizeBytes,
+      classification,
+      confidence: 96,
+      status: 'Pending Approval',
+      createdAt: new Date().toISOString(),
+      rawText: cleanText,
+      extractedFields,
+      engine: engineType
+    });
+    return;
+  } catch (ocrErr: any) {
+    console.error('[OCR Local Processing Error]:', ocrErr.message);
+    res.status(500).json({
+      error: `Failed to process document OCR: ${ocrErr.message}`,
+      code: 'OCR_PROCESSING_FAILED'
+    });
+    return;
+  }
 });
 
 export default router;

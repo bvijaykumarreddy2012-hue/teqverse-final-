@@ -36,7 +36,7 @@ import {
   Fingerprint
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
-import { SchoolStoreData, TeacherStaff, StaffAttendanceRecord, StaffLeaveRequest } from '../types';
+import { SchoolStoreData, TeacherStaff, StaffAttendanceRecord, StaffLeaveRequest, UserRole } from '../types';
 import { exportToCsv, downloadStaffCsvTemplate } from '../utils/csvExport';
 import { ExportDataDropdown } from '../components/ExportDataDropdown';
 import { DataImportExportModal } from '../components/DataImportExportModal';
@@ -44,16 +44,18 @@ import { BulkDataImportExportWizard } from '../components/BulkDataImportExportWi
 import { BiometricAttendanceModal } from '../components/BiometricAttendanceModal';
 import { DataTableView, DataTableColumn } from '../components/DataTableView';
 import { StaffQrAttendanceScannerModal } from '../components/StaffQrAttendanceScannerModal';
+import { StaffProfileModal } from '../components/StaffProfileModal';
 
 interface StaffHrViewProps {
   store: SchoolStoreData;
   onUpdateStore?: (updater: (prev: SchoolStoreData) => SchoolStoreData) => void;
   onNavigate?: (tab: string) => void;
+  currentRole?: UserRole;
 }
 
 type StaffTab = 'directory' | 'attendance' | 'leaves' | 'payrollHistory';
 
-export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, onNavigate }) => {
+export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, onNavigate, currentRole = 'Super Admin' }) => {
   const [activeTab, setActiveTab] = useState<StaffTab>('directory');
   const [searchTerm, setSearchTerm] = useState('');
   const [deptFilter, setDeptFilter] = useState('All');
@@ -2041,6 +2043,18 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
             </div>
           </div>
         </div>
+      )}
+
+      {/* Staff Profile & Complete Employment Lifecycle History Modal */}
+      {viewingStaffDossier && (
+        <StaffProfileModal
+          staff={viewingStaffDossier}
+          isOpen={!!viewingStaffDossier}
+          onClose={() => setViewingStaffDossier(null)}
+          store={store}
+          currentRole={currentRole}
+          onUpdateStore={onUpdateStore}
+        />
       )}
 
       {/* Render Guided Bulk CSV/Excel Wizard */}

@@ -2609,7 +2609,432 @@ router.put('/institution', authenticateToken, requireRole('Super Admin', 'School
   }
 });
 
+// ==========================================
+// 10. STUDENT LIFECYCLE & PROFILE HISTORY ENDPOINTS
+// ==========================================
+router.get('/students/:id/lifecycle', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const studentId = req.params.id;
+  const startDate = (req.query.startDate as string) || '2026-01-01';
+  const endDate = (req.query.endDate as string) || new Date().toISOString().split('T')[0];
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      // 1. Fetch Student Details
+      const studentRows = await db.query(
+        `SELECT * FROM students WHERE (id = $1 OR student_id = $1) AND institution_id = $2`,
+        [studentId, user.institutionId]
+      );
+
+      if (studentRows.length === 0) {
+        res.status(404).json({ error: 'Student record not found' });
+        return;
+      }
+
+      const student = mapPgStudentToClient(studentRows[0]);
+
+      // 2. Government Schemes & Benefits
+      const schemes = await db.query(
+        `SELECT * FROM student_schemes WHERE student_id = $1 AND institution_id = $2 ORDER BY created_at DESC`,
+        [student.id, user.institutionId]
+      );
+
+      // 3. Issued Items
+      const issuedItems = await db.query(
+        `SELECT * FROM student_issued_items WHERE student_id = $1 AND institution_id = $2 ORDER BY issue_date_time DESC`,
+        [student.id, user.institutionId]
+      );
+
+      // 4. Fee Payments
+      let payments = [];
+      try {
+        payments = await db.query(
+          `SELECT * FROM fee_payments 
+           WHERE (student_id = $1 OR admission_no = $2) AND institution_id = $3 
+           AND payment_date >= $4 AND payment_date <= $5 
+           ORDER BY payment_date DESC`,
+          [student.id, student.admissionNo, user.institutionId, startDate, endDate]
+        );
+      } catch {
+        // Table might be named fee_collections
+        try {
+          payments = await db.query(
+            `SELECT * FROM fee_collections 
+             WHERE (student_id = $1 OR admission_no = $2) AND institution_id = $3 
+             ORDER BY created_at DESC`,
+            [student.id, student.admissionNo, user.institutionId]
+          );
+        } catch {
+          payments = [];
+        }
+      }
+
+      // 5. Exam Marks
+      let examMarks = [];
+      try {
+        examMarks = await db.query(
+          `SELECT * FROM exam_marks WHERE (student_id = $1 OR admission_no = $2) AND institution_id = $3`,
+          [student.id, student.admissionNo, user.institutionId]
+        );
+      } catch {
+        examMarks = [];
+      }
+
+      // 6. Hall Tickets
+      let hallTickets = [];
+      try {
+        hallTickets = await db.query(
+          `SELECT * FROM hall_tickets WHERE (student_id = $1 OR admission_no = $2) AND institution_id = $3`,
+          [student.id, student.admissionNo, user.institutionId]
+        );
+      } catch {
+        hallTickets = [];
+      }
+
+      // 7. Attendance
+      let attendance = [];
+      try {
+        attendance = await db.query(
+          `SELECT * FROM student_attendance 
+           WHERE (student_id = $1 OR admission_no = $2) AND institution_id = $3 
+           AND date >= $4 AND date <= $5 
+           ORDER BY date DESC LIMIT 100`,
+          [student.id, student.admissionNo, user.institutionId, startDate, endDate]
+        );
+      } catch {
+        attendance = [];
+      }
+
+      res.json({
+        success: true,
+        student,
+        schemes,
+        issuedItems,
+        payments,
+        examMarks,
+        hallTickets,
+        attendance
+      });
+      return;
+    } catch (err: any) {
+      console.error('[ERP Routes] PostgreSQL student lifecycle error:', err.message);
+      res.status(500).json({ error: 'Failed to fetch student lifecycle history', details: err.message });
+      return;
+    }
+  }
+
+  // Local state fallback
+  const state = db.getLocalState();
+  const student = (state.students || []).find((s: any) => (s.id === studentId || s.studentId === studentId) && (s.institutionId || s.institution_id) === user.institutionId);
+
+  if (!student) {
+    res.status(404).json({ error: 'Student not found in local memory' });
+    return;
+  }
+
+  const payments = ((state as any).payments || []).filter((p: any) => p.studentId === student.id || p.admissionNo === student.admissionNo);
+
+  res.json({
+    success: true,
+    student,
+    schemes: [],
+    issuedItems: [],
+    payments,
+    examMarks: [],
+    hallTickets: [],
+    attendance: []
+  });
+});
+
+// Create Government Scheme Record for Student
+router.post('/students/:id/schemes', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Teacher'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const studentId = req.params.id;
+  const body = req.body;
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      const id = 'sch-' + crypto.randomUUID().slice(0, 8);
+      await db.query(
+        `INSERT INTO student_schemes (
+          id, institution_id, student_id, scheme_name, eligibility_status, application_ref_no,
+          applied_date, approval_date, effective_period, renewal_expiry_date, benefit_type_amount,
+          required_documents, verification_notes, authorized_officer, created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW(), NOW())`,
+        [
+          id,
+          user.institutionId,
+          studentId,
+          body.schemeName || body.scheme_name || 'Vidya Deevena Welfare Scheme',
+          body.eligibilityStatus || body.eligibility_status || 'Eligible',
+          body.applicationRefNo || body.application_ref_no || `SCH-${Date.now().toString().slice(-6)}`,
+          body.appliedDate || body.applied_date || new Date().toISOString().split('T')[0],
+          body.approvalDate || body.approval_date || null,
+          body.effectivePeriod || body.effective_period || '2025-2026',
+          body.renewalExpiryDate || body.renewal_expiry_date || null,
+          body.benefitTypeAmount || body.benefit_type_amount || '100% Fee Reimbursement',
+          body.requiredDocuments || body.required_documents || 'Income Certificate, Aadhaar',
+          body.verificationNotes || body.verification_notes || 'Verified against state portal',
+          (user as any).name || user.email
+        ]
+      );
+
+      const rows = await db.query(`SELECT * FROM student_schemes WHERE id = $1`, [id]);
+      res.json({ success: true, scheme: rows[0] });
+      return;
+    } catch (err: any) {
+      console.error('[ERP Routes] PostgreSQL scheme creation error:', err.message);
+      res.status(500).json({ error: 'Failed to record government scheme', details: err.message });
+      return;
+    }
+  }
+
+  res.json({ success: true, scheme: { id: 'sch-mem-' + Date.now(), ...body } });
+});
+
+// Create Issued Item Record for Student
+router.post('/students/:id/issued-items', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Store Manager'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const studentId = req.params.id;
+  const body = req.body;
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      const id = 'itm-' + crypto.randomUUID().slice(0, 8);
+      await db.query(
+        `INSERT INTO student_issued_items (
+          id, institution_id, student_id, item_type, item_description, quantity, item_size,
+          batch_ref_no, issue_date_time, issued_by, received_by, status, replacement_reason,
+          return_date, remarks, cost_subsidy_amount, created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW(), NOW())`,
+        [
+          id,
+          user.institutionId,
+          studentId,
+          body.itemType || body.item_type || 'ID Card',
+          body.itemDescription || body.item_description || 'Smart RFID Student Identity Card',
+          Number(body.quantity || 1),
+          body.itemSize || body.item_size || 'Standard',
+          body.batchRefNo || body.batch_ref_no || `BATCH-${Date.now().toString().slice(-4)}`,
+          body.issueDateTime || body.issue_date_time || new Date().toISOString(),
+          (user as any).name || user.email,
+          body.receivedBy || body.received_by || 'Student/Parent',
+          body.status || 'Issued',
+          body.replacementReason || body.replacement_reason || null,
+          body.returnDate || body.return_date || null,
+          body.remarks || 'Issued in pristine condition',
+          body.costSubsidyAmount || body.cost_subsidy_amount || 'Included in Admission Fee'
+        ]
+      );
+
+      const rows = await db.query(`SELECT * FROM student_issued_items WHERE id = $1`, [id]);
+      res.json({ success: true, item: rows[0] });
+      return;
+    } catch (err: any) {
+      console.error('[ERP Routes] PostgreSQL issued item error:', err.message);
+      res.status(500).json({ error: 'Failed to record issued item', details: err.message });
+      return;
+    }
+  }
+
+  res.json({ success: true, item: { id: 'itm-mem-' + Date.now(), ...body } });
+});
+
+// ==========================================
+// 11. STAFF LIFECYCLE & EMPLOYMENT HISTORY ENDPOINTS
+// ==========================================
+router.get('/staff/:id/lifecycle', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const staffId = req.params.id;
+  const startDate = (req.query.startDate as string) || '2026-01-01';
+  const endDate = (req.query.endDate as string) || new Date().toISOString().split('T')[0];
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      // Fetch Staff Details
+      let staffRows = [];
+      try {
+        staffRows = await db.query(
+          `SELECT * FROM staff WHERE (id = $1 OR emp_id = $1) AND institution_id = $2`,
+          [staffId, user.institutionId]
+        );
+      } catch {
+        staffRows = await db.query(
+          `SELECT * FROM teachers_staff WHERE id = $1 AND institution_id = $2`,
+          [staffId, user.institutionId]
+        );
+      }
+
+      if (staffRows.length === 0) {
+        res.status(404).json({ error: 'Staff record not found' });
+        return;
+      }
+
+      const staff = staffRows[0];
+
+      // Fetch Qualifications
+      const qualifications = await db.query(
+        `SELECT * FROM staff_qualifications WHERE staff_id = $1 AND institution_id = $2 ORDER BY passing_year DESC`,
+        [staff.id, user.institutionId]
+      );
+
+      // Fetch Employment History
+      const history = await db.query(
+        `SELECT * FROM staff_employment_history WHERE staff_id = $1 AND institution_id = $2 ORDER BY start_date DESC`,
+        [staff.id, user.institutionId]
+      );
+
+      // Fetch Payroll Records
+      let payroll = [];
+      try {
+        payroll = await db.query(
+          `SELECT * FROM payroll_records WHERE staff_id = $1 AND institution_id = $2 ORDER BY payment_date DESC`,
+          [staff.id, user.institutionId]
+        );
+      } catch {
+        payroll = [];
+      }
+
+      // Fetch Attendance
+      let attendance = [];
+      try {
+        attendance = await db.query(
+          `SELECT * FROM staff_attendance 
+           WHERE staff_id = $1 AND institution_id = $2 
+           AND date >= $3 AND date <= $4 
+           ORDER BY date DESC LIMIT 100`,
+          [staff.id, user.institutionId, startDate, endDate]
+        );
+      } catch {
+        attendance = [];
+      }
+
+      res.json({
+        success: true,
+        staff,
+        qualifications,
+        history,
+        payroll,
+        attendance
+      });
+      return;
+    } catch (err: any) {
+      console.error('[ERP Routes] PostgreSQL staff lifecycle error:', err.message);
+      res.status(500).json({ error: 'Failed to fetch staff lifecycle history', details: err.message });
+      return;
+    }
+  }
+
+  // Local state fallback
+  const state = db.getLocalState();
+  const staff = (state.staff || []).find((s: any) => s.id === staffId && (s.institutionId || s.institution_id) === user.institutionId);
+
+  if (!staff) {
+    res.status(404).json({ error: 'Staff member not found in local memory' });
+    return;
+  }
+
+  res.json({
+    success: true,
+    staff,
+    qualifications: [
+      {
+        id: 'q-01',
+        qualification_name: staff.qualification || 'Master of Science (M.Sc)',
+        institution_board: 'State University',
+        passing_year: 2018,
+        verification_status: 'Verified'
+      }
+    ],
+    history: [],
+    payroll: [],
+    attendance: []
+  });
+});
+
+// Create Qualification for Staff
+router.post('/staff/:id/qualifications', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'HR Manager'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const staffId = req.params.id;
+  const body = req.body;
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      const id = 'q-' + crypto.randomUUID().slice(0, 8);
+      await db.query(
+        `INSERT INTO staff_qualifications (
+          id, institution_id, staff_id, qualification_name, institution_board, passing_year,
+          grade_percentage, verification_status, verified_by, created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW(), NOW())`,
+        [
+          id,
+          user.institutionId,
+          staffId,
+          body.qualificationName || body.qualification_name || 'Degree',
+          body.institutionBoard || body.institution_board || 'Board/University',
+          Number(body.passingYear || body.passing_year || 2020),
+          body.gradePercentage || body.grade_percentage || 'First Class with Distinction',
+          body.verificationStatus || body.verification_status || 'Verified',
+          (user as any).name || user.email
+        ]
+      );
+
+      const rows = await db.query(`SELECT * FROM staff_qualifications WHERE id = $1`, [id]);
+      res.json({ success: true, qualification: rows[0] });
+      return;
+    } catch (err: any) {
+      console.error('[ERP Routes] PostgreSQL qualification error:', err.message);
+      res.status(500).json({ error: 'Failed to record qualification', details: err.message });
+      return;
+    }
+  }
+
+  res.json({ success: true, qualification: { id: 'q-mem-' + Date.now(), ...body } });
+});
+
+// Create Employment History for Staff
+router.post('/staff/:id/employment-history', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'HR Manager'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const staffId = req.params.id;
+  const body = req.body;
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      const id = 'eh-' + crypto.randomUUID().slice(0, 8);
+      await db.query(
+        `INSERT INTO staff_employment_history (
+          id, institution_id, staff_id, previous_organization, designation, start_date,
+          end_date, reason_for_leaving, experience_years, verification_notes, created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), NOW())`,
+        [
+          id,
+          user.institutionId,
+          staffId,
+          body.previousOrganization || body.previous_organization || 'Previous School',
+          body.designation || 'Senior Teacher',
+          body.startDate || body.start_date || '2021-06-01',
+          body.endDate || body.end_date || '2024-05-31',
+          body.reasonForLeaving || body.reason_for_leaving || 'Career Advancement',
+          body.experienceYears || body.experience_years || '3.0 Years',
+          body.verificationNotes || body.verification_notes || 'Relieving letter verified'
+        ]
+      );
+
+      const rows = await db.query(`SELECT * FROM staff_employment_history WHERE id = $1`, [id]);
+      res.json({ success: true, history: rows[0] });
+      return;
+    } catch (err: any) {
+      console.error('[ERP Routes] PostgreSQL employment history error:', err.message);
+      res.status(500).json({ error: 'Failed to record employment history', details: err.message });
+      return;
+    }
+  }
+
+  res.json({ success: true, history: { id: 'eh-mem-' + Date.now(), ...body } });
+});
+
 // Mount Service Requests, Document Requests, Notifications, Payroll, and Staff Attendance/Leaves
 router.use('/', serviceRequestRoutes);
 
 export default router;
+

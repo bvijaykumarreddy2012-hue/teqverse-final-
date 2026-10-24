@@ -427,6 +427,9 @@ export const Header: React.FC<HeaderProps> = ({
             }}
           />
 
+          {/* Real In-App & Push Notification Center Bell */}
+          <NotificationBellPopover store={store} onNavigate={onNavigate} />
+
           {/* Persistent Keyboard Shortcuts Hover Tooltip & Hotkey Matrix */}
           <KeyboardShortcutsTooltip
             onNavigate={onNavigate}

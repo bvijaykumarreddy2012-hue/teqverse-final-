@@ -899,6 +899,81 @@ const NEW_TABLE_DDLS = [
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
   )`,
+  `CREATE TABLE IF NOT EXISTS student_schemes (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    student_id VARCHAR(64) NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    scheme_name VARCHAR(256) NOT NULL,
+    category VARCHAR(128) DEFAULT 'State Welfare',
+    status VARCHAR(64) NOT NULL DEFAULT 'Not Assessed',
+    application_no VARCHAR(128),
+    applied_date DATE,
+    approval_date DATE,
+    effective_period VARCHAR(64),
+    renewal_date DATE,
+    benefit_type VARCHAR(128),
+    benefit_amount NUMERIC DEFAULT 0.00,
+    required_documents JSONB DEFAULT '[]'::jsonb,
+    verification_notes TEXT,
+    authorized_by VARCHAR(128),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_student_scheme UNIQUE (institution_id, student_id, scheme_name)
+  )`,
+  `CREATE TABLE IF NOT EXISTS student_issued_items (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    student_id VARCHAR(64) NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    item_type VARCHAR(64) NOT NULL,
+    item_name VARCHAR(256) NOT NULL,
+    description TEXT,
+    quantity INTEGER DEFAULT 1,
+    size VARCHAR(32),
+    batch_no VARCHAR(128),
+    status VARCHAR(32) NOT NULL DEFAULT 'Issued',
+    issued_date TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    issued_by VARCHAR(128) NOT NULL,
+    acknowledged_by VARCHAR(128),
+    acknowledged_at TIMESTAMP WITH TIME ZONE,
+    replacement_reason TEXT,
+    return_date DATE,
+    remarks TEXT,
+    cost NUMERIC DEFAULT 0.00,
+    payment_ref VARCHAR(128),
+    receipt_doc_id VARCHAR(64),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS staff_qualifications (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    staff_id VARCHAR(64) NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+    qualification_name VARCHAR(256) NOT NULL,
+    institution_board VARCHAR(256) NOT NULL,
+    specialization VARCHAR(128),
+    passing_year INTEGER,
+    percentage_grade VARCHAR(32),
+    verification_status VARCHAR(32) DEFAULT 'Verified',
+    document_vault_id VARCHAR(64),
+    verification_notes TEXT,
+    verified_by VARCHAR(128),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS staff_employment_history (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    staff_id VARCHAR(64) NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+    event_type VARCHAR(64) NOT NULL,
+    previous_organization VARCHAR(256),
+    designation VARCHAR(128) NOT NULL,
+    department VARCHAR(128),
+    effective_date DATE NOT NULL,
+    end_date DATE,
+    remarks TEXT,
+    document_vault_id VARCHAR(64),
+    recorded_by VARCHAR(128) NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+  )`,
   "CREATE INDEX IF NOT EXISTS idx_requests_inst_requester ON service_requests(institution_id, requester_user_id)",
   "CREATE INDEX IF NOT EXISTS idx_requests_inst_status ON service_requests(institution_id, status)",
   "CREATE INDEX IF NOT EXISTS idx_requests_inst_student ON service_requests(institution_id, student_id)",
@@ -906,7 +981,11 @@ const NEW_TABLE_DDLS = [
   "CREATE INDEX IF NOT EXISTS idx_notifications_recipient ON in_app_notifications(institution_id, recipient_user_id, is_read)",
   "CREATE INDEX IF NOT EXISTS idx_payroll_inst_staff ON payroll_records(institution_id, staff_id, payroll_month)",
   "CREATE INDEX IF NOT EXISTS idx_staff_att_date ON staff_attendance(institution_id, staff_id, date)",
-  "CREATE INDEX IF NOT EXISTS idx_staff_leaves_date ON staff_leaves(institution_id, staff_id, start_date, end_date)"
+  "CREATE INDEX IF NOT EXISTS idx_staff_leaves_date ON staff_leaves(institution_id, staff_id, start_date, end_date)",
+  "CREATE INDEX IF NOT EXISTS idx_student_schemes ON student_schemes(institution_id, student_id)",
+  "CREATE INDEX IF NOT EXISTS idx_student_issued_items ON student_issued_items(institution_id, student_id)",
+  "CREATE INDEX IF NOT EXISTS idx_staff_qualifications ON staff_qualifications(institution_id, staff_id)",
+  "CREATE INDEX IF NOT EXISTS idx_staff_employment_hist ON staff_employment_history(institution_id, staff_id)"
 ];
 
 const COLUMN_PATCH_STATEMENTS = [
@@ -929,12 +1008,13 @@ const COLUMN_PATCH_STATEMENTS = [
   "ALTER TABLE meeting_participants ADD COLUMN IF NOT EXISTS participant_role VARCHAR(64) DEFAULT 'PARTICIPANT'",
   "ALTER TABLE meeting_participants ADD COLUMN IF NOT EXISTS attendance_status VARCHAR(64) DEFAULT 'PRESENT'",
   "ALTER TABLE meeting_participants ADD COLUMN IF NOT EXISTS created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP",
+  "ALTER TABLE in_app_notifications ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(128)",
   "CREATE UNIQUE INDEX IF NOT EXISTS uk_meeting_user ON meeting_participants (meeting_id, user_id)",
   ...NEW_TABLE_DDLS
 ];
 
 async function applyColumnPatches(): Promise<void> {
-  for (const stmt of COLUMN_PATCH_STATEMENTS) {
+  for (const stmt of [...COLUMN_PATCH_STATEMENTS, ...NEW_TABLE_DDLS]) {
     try {
       await db.query(stmt);
     } catch {}

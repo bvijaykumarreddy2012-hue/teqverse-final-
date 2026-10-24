@@ -52,6 +52,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     'teqverse-ai': ['view'],
     'ai-intelligence': ['view'],
     'ai-document-intelligence': ['view'],
+    utilities: ['view'],
     'school-branding': ['view'],
     'subscription-license': ['view'],
     'lan-offline': ['view']

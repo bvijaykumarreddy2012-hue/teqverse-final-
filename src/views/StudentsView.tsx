@@ -57,6 +57,7 @@ import { DataTableView, DataTableColumn } from '../components/DataTableView';
 import { exportToCsv } from '../services/schoolStore';
 import { downloadStudentCsvTemplate } from '../utils/csvExport';
 import { AdmissionApplicationForm } from '../components/AdmissionApplicationForm';
+import { StudentProfileModal } from '../components/StudentProfileModal';
 import { ModuleIcon } from '../components/common/ModuleIcon';
 import { PrintReportButton } from '../components/PrintReportButton';
 import { PrintableStudentDemographicsReport } from '../components/reports/PrintableStudentDemographicsReport';
@@ -2051,6 +2052,18 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             </form>
           </div>
         </div>
+      )}
+
+      {/* Student Profile & Complete Lifecycle History Modal */}
+      {selectedStudent && (
+        <StudentProfileModal
+          student={selectedStudent}
+          isOpen={!!selectedStudent}
+          onClose={() => setSelectedStudent(null)}
+          store={store}
+          currentRole={currentRole}
+          onUpdateStore={onUpdateStore}
+        />
       )}
 
       {/* PRINT PREVIEW: Student Official Dossier */}

@@ -69,7 +69,8 @@ export type NavItemKey =
   | 'multi-campus'
   | 'api-access'
   | 'subscription-license'
-  | 'requests';
+  | 'requests'
+  | 'utilities';
 
 interface SidebarProps {
   currentTab: NavItemKey;
@@ -202,10 +203,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ]
     },
     {
-      title: 'AI & DOCUMENT INTELLIGENCE',
+      title: 'UTILITIES & INTELLIGENCE',
       items: [
+        { key: 'utilities', label: 'Utilities & System Tools', iconName: 'utilities', color: 'teal', badge: 'Tools' },
         { key: 'teqverse-ai', label: 'TEQVERSE AI Copilot', iconName: 'teqverse-ai', color: 'purple', badge: 'AI Copilot', requiredPlan: 'PREMIUM', featureKey: 'teqverseAI' },
-        { key: 'ai-intelligence', label: 'Universal OCR & Auto-Fill', iconName: 'ai-intelligence', color: 'cyan', badge: 'OCR Engine', requiredPlan: 'PREMIUM', featureKey: 'advancedDocumentProcessing' }
+        { key: 'ai-intelligence', label: 'Document OCR & Intelligence', iconName: 'ai-intelligence', color: 'cyan', badge: 'OCR Engine', requiredPlan: 'PREMIUM', featureKey: 'advancedDocumentProcessing' }
       ]
     },
     {

@@ -82,6 +82,7 @@ import { DisclaimerModal } from './components/DisclaimerModal';
 import { TamperLockScreen } from './components/TamperLockScreen';
 import { performStartupIntegrityCheck } from './services/cryptoLicenseEngine';
 import { useVoiceControl } from './hooks/useVoiceControl';
+import { UtilitiesView } from './views/UtilitiesView';
 import { ShieldAlert } from 'lucide-react';
 import { hasPermission } from './services/permissionService';
 import { loadGoogleFont } from './utils/fontLoader';
@@ -966,6 +967,16 @@ function AppContent() {
           />
         );
 
+      case 'utilities':
+        return (
+          <UtilitiesView
+            store={store}
+            onUpdateStore={handleUpdateStore}
+            currentRole={currentRole}
+            onNavigate={tab => setCurrentTab(tab)}
+          />
+        );
+
       case 'ai-intelligence':
       case 'ai-document-intelligence':
       case 'teqverse-ai':
@@ -1295,7 +1306,7 @@ function AppContent() {
         return <InventoryView store={store} onUpdateStore={handleUpdateStore} />;
 
       case 'staff':
-        return <StaffHrView store={store} onUpdateStore={handleUpdateStore} onNavigate={(tab) => setCurrentTab(tab as any)} />;
+        return <StaffHrView store={store} onUpdateStore={handleUpdateStore} onNavigate={(tab) => setCurrentTab(tab as any)} currentRole={currentRole} />;
 
       case 'payroll':
         if (!canAccess('PREMIUM')) {
