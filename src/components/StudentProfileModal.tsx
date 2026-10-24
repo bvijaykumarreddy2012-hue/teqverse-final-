@@ -28,6 +28,7 @@ import {
 import { Student, SchoolStoreData, UserRole, StudentDocument } from '../types';
 import { apiClient } from '../services/apiClient';
 import { DocumentViewerModal } from './DocumentViewerModal';
+import { ProfilePhotoCropperModal } from './ProfilePhotoCropperModal';
 
 interface StudentProfileModalProps {
   student: Student;
@@ -51,6 +52,8 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
   const [activeTab, setActiveTab] = useState<TabType>('overview');
   const [showSensitiveAadhaar, setShowSensitiveAadhaar] = useState(false);
   const [viewingDoc, setViewingDoc] = useState<StudentDocument | null>(null);
+  const [showCropper, setShowCropper] = useState(false);
+  const [imageToCrop, setImageToCrop] = useState<string>('');
 
   // Date Range Filters for Fees, Attendance, and Timeline
   const [startDate, setStartDate] = useState<string>('2026-01-01');
@@ -130,12 +133,26 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
           </button>
 
           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
-            <div className="w-16 h-16 rounded-2xl bg-white/10 border-2 border-white/20 overflow-hidden flex items-center justify-center font-bold text-xl text-sky-300 shrink-0">
+            <div className="w-16 h-16 rounded-2xl bg-white/10 border-2 border-white/20 overflow-hidden flex items-center justify-center font-bold text-xl text-sky-300 shrink-0 relative group">
               {student.photoUrl ? (
                 <img src={student.photoUrl} alt={student.firstName} className="w-full h-full object-cover" />
               ) : (
                 <span>{student.firstName?.[0] || 'S'}{student.lastName?.[0] || ''}</span>
               )}
+              <label className="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 cursor-pointer transition-opacity">
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) {
+                    const reader = new FileReader();
+                    reader.onload = (e) => {
+                      setImageToCrop(e.target?.result as string);
+                      setShowCropper(true);
+                    };
+                    reader.readAsDataURL(file);
+                  }
+                }} />
+                <span className="text-white text-xs font-bold">Edit</span>
+              </label>
             </div>
 
             <div className="space-y-1 flex-1">
@@ -558,6 +575,23 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
           )}
 
         </div>
+        {showCropper && (
+          <ProfilePhotoCropperModal
+            isOpen={showCropper}
+            onClose={() => setShowCropper(false)}
+            imageSrc={imageToCrop}
+            onCropComplete={(croppedImage) => {
+              if (onUpdateStore) {
+                onUpdateStore((prev) => ({
+                  ...prev,
+                  students: prev.students.map((s) =>
+                    s.id === student.id ? { ...s, photoUrl: croppedImage } : s
+                  ),
+                }));
+              }
+            }}
+          />
+        )}
       </div>
     </div>
   );

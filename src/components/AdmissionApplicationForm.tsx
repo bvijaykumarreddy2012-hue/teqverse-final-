@@ -33,6 +33,7 @@ import { Student, SchoolStoreData, StudentDocument, DocumentCategory, CommuteTyp
 import { processDocumentOcr, OcrExtractionResult } from '../services/ocrIntelligenceService';
 import { apiClient } from '../services/apiClient';
 import { DocumentViewerModal } from './DocumentViewerModal';
+import { ProfilePhotoCropperModal } from './ProfilePhotoCropperModal';
 
 interface AdmissionApplicationFormProps {
   store: SchoolStoreData;
@@ -173,6 +174,8 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
   // Existing student inspect drawer/modal
   const [inspectStudentModal, setInspectStudentModal] = useState<Student | null>(null);
   const [submissionSuccess, setSubmissionSuccess] = useState(false);
+  const [showCropper, setShowCropper] = useState(false);
+  const [imageToCrop, setImageToCrop] = useState<string>('');
 
   // Helper function to normalize values for duplicate checking
   const cleanAadhaar = (val: string) => (val || '').replace(/[^0-9]/g, '');
@@ -709,14 +712,33 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
             {/* 1. PERSONAL INFORMATION */}
             {activeSection === 'personal' && (
               <div className="space-y-5 animate-in fade-in duration-150">
-                <div className="border-b border-slate-200 dark:border-slate-800 pb-3">
-                  <h2 className="text-base font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                    <User className="w-5 h-5 text-sky-600 dark:text-sky-400" />
-                    Section 1: Personal Information & Demographic Identity
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Official candidate details as recorded on Birth Certificate or Aadhaar Card.
-                  </p>
+                <div className="flex items-center gap-4 mb-6">
+                  <div className="w-24 h-24 rounded-2xl bg-slate-100 dark:bg-slate-800 border-2 border-slate-200 dark:border-slate-700 overflow-hidden relative group">
+                    <img src={formData.photoUrl} alt="Candidate" className="w-full h-full object-cover" />
+                    <label className="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 cursor-pointer transition-opacity">
+                      <input type="file" accept="image/*" className="hidden" onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          const reader = new FileReader();
+                          reader.onload = (e) => {
+                            setImageToCrop(e.target?.result as string);
+                            setShowCropper(true);
+                          };
+                          reader.readAsDataURL(file);
+                        }
+                      }} />
+                      <span className="text-white text-xs font-bold">Edit</span>
+                    </label>
+                  </div>
+                  <div>
+                    <h2 className="text-base font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                      <User className="w-5 h-5 text-sky-600 dark:text-sky-400" />
+                      Section 1: Personal Information & Demographic Identity
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Official candidate details as recorded on Birth Certificate or Aadhaar Card.
+                    </p>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
@@ -2017,6 +2039,16 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
             </button>
           </div>
         </div>
+      )}
+      {showCropper && (
+        <ProfilePhotoCropperModal
+          isOpen={showCropper}
+          onClose={() => setShowCropper(false)}
+          imageSrc={imageToCrop}
+          onCropComplete={(croppedImage) => {
+            setFormData(prev => ({ ...prev, photoUrl: croppedImage }));
+          }}
+        />
       )}
     </div>
   );
