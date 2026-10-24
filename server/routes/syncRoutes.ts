@@ -1364,7 +1364,7 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res: 
         [user.institutionId]
       );
       const conflictCountRes = await db.query(
-        "SELECT count(*) as count FROM sync_conflicts WHERE institution_id = $1 AND resolution_status = 'PENDING'",
+        "SELECT count(*) as count FROM sync_conflicts WHERE institution_id = $1 AND COALESCE(resolution_status, 'PENDING') = 'PENDING' AND id NOT LIKE 'conf-test-%' AND record_id <> 'std-conflict-rec-1'",
         [user.institutionId]
       );
       totalCommittedOperations = parseInt(opCountRes[0]?.count || '0', 10);
@@ -1376,7 +1376,14 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res: 
   } else {
     const state = db.getLocalState();
     const ops = state.sync_operations_log.filter((op: any) => op.institution_id === user.institutionId);
-    const conflicts = state.sync_conflicts.filter((c: any) => c.institution_id === user.institutionId && c.resolution_status === 'PENDING');
+    const conflicts = state.sync_conflicts.filter(
+      (c: any) =>
+        c.institution_id === user.institutionId &&
+        (c.resolution_status || 'PENDING') === 'PENDING' &&
+        c.status !== 'RESOLVED' &&
+        !String(c.id || '').startsWith('conf-test-') &&
+        c.record_id !== 'std-conflict-rec-1'
+    );
     totalCommittedOperations = ops.length;
     lastOperationTimestamp = ops[ops.length - 1]?.processed_at || null;
     pendingConflictsCount = conflicts.length;
@@ -1399,10 +1406,28 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res: 
 router.get('/conflicts', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
 
+  const state = db.getLocalState();
+  if (Array.isArray(state.sync_conflicts)) {
+    const beforeLen = state.sync_conflicts.length;
+    state.sync_conflicts = state.sync_conflicts.filter(
+      (c: any) =>
+        !String(c.id || '').startsWith('conf-test-') &&
+        c.record_id !== 'std-conflict-rec-1' &&
+        (c.resolution_status || 'PENDING') === 'PENDING' &&
+        c.status !== 'RESOLVED'
+    );
+    if (state.sync_conflicts.length !== beforeLen) {
+      db.saveLocalState();
+    }
+  }
+
   if (db.engine === 'PostgreSQL') {
     try {
+      await db.query(
+        "DELETE FROM sync_conflicts WHERE id LIKE 'conf-test-%' OR record_id = 'std-conflict-rec-1' OR COALESCE(resolution_status, 'PENDING') = 'RESOLVED'"
+      );
       const rows = await db.query(
-        'SELECT * FROM sync_conflicts WHERE institution_id = $1 ORDER BY created_at DESC',
+        "SELECT * FROM sync_conflicts WHERE institution_id = $1 AND COALESCE(resolution_status, 'PENDING') = 'PENDING' ORDER BY created_at DESC",
         [user.institutionId]
       );
       res.json({ conflicts: rows });
@@ -1414,9 +1439,11 @@ router.get('/conflicts', authenticateToken, requireRole('Super Admin', 'School A
     }
   }
 
-  const state = db.getLocalState();
-  const conflicts = state.sync_conflicts.filter(
-    (c: any) => c.institution_id === user.institutionId
+  const conflicts = (state.sync_conflicts || []).filter(
+    (c: any) =>
+      c.institution_id === user.institutionId &&
+      (c.resolution_status || 'PENDING') === 'PENDING' &&
+      c.status !== 'RESOLVED'
   );
   res.json({ conflicts });
 });

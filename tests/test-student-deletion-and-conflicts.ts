@@ -473,6 +473,18 @@ async function runTests() {
     const data = await res.json().catch(() => ({}));
     const pass = res.status === 200 && data.success === true && (data.strategy === 'KEEP_SERVER' || data.resolution === 'KEEP_SERVER');
 
+    // Clean up disposable test conflict from both PostgreSQL and local state so it never pollutes production UI
+    if (db.engine === 'PostgreSQL') {
+      try {
+        await db.query("DELETE FROM sync_conflicts WHERE id = $1 OR id LIKE 'conf-test-%' OR record_id = 'std-conflict-rec-1'", [conflictId]);
+        await db.query("DELETE FROM sync_operations_log WHERE operation_id = $1 OR record_id = 'std-conflict-rec-1'", [opId]);
+      } catch {}
+    }
+    curState.sync_conflicts = (curState.sync_conflicts || []).filter(
+      (c: any) => c.id !== conflictId && !String(c.id || '').startsWith('conf-test-') && c.record_id !== 'std-conflict-rec-1'
+    );
+    db.saveLocalState();
+
     results.push({
       id: 12,
       testCase: 'Deterministic Sync Conflict Resolution (KEEP_SERVER Policy)',
