@@ -71,6 +71,7 @@ import { UniversalSearchModal } from './components/UniversalSearchModal';
 import { FloatingVoiceControlWidget } from './components/FloatingVoiceControlWidget';
 import { VoiceAssistantModal } from './components/VoiceAssistantModal';
 import { TeqverseAiAssistantModal } from './components/TeqverseAiAssistantModal';
+import { LiveWebSearchAgentModal } from './components/LiveWebSearchAgentModal';
 import { UniversalOcrIntelligenceModal } from './components/UniversalOcrIntelligenceModal';
 import { AdminAiControlModal } from './components/AdminAiControlModal';
 import { BiometricAttendanceModal } from './components/BiometricAttendanceModal';
@@ -102,6 +103,7 @@ function AppContent() {
   const [isFirstRunOpen, setIsFirstRunOpen] = useState<boolean>(false);
   const [isVoiceModalOpen, setIsVoiceModalOpen] = useState<boolean>(false);
   const [isAiAssistantOpen, setIsAiAssistantOpen] = useState<boolean>(false);
+  const [isSearchAgentOpen, setIsSearchAgentOpen] = useState<boolean>(false);
   const [isOcrModalOpen, setIsOcrModalOpen] = useState<boolean>(false);
   const [isAiControlOpen, setIsAiControlOpen] = useState<boolean>(false);
   const [isBiometricModalOpen, setIsBiometricModalOpen] = useState<boolean>(false);
@@ -1467,6 +1469,7 @@ function AppContent() {
         isVoiceListening={voice.isListening}
         onOpenVoiceModal={() => setIsVoiceModalOpen(true)}
         onOpenAiAssistant={() => setIsAiAssistantOpen(true)}
+        onOpenSearchAgent={() => setIsSearchAgentOpen(true)}
         onOpenOcrModal={() => setIsOcrModalOpen(true)}
         onOpenAiControl={() => setIsAiControlOpen(true)}
         onOpenAddStudent={() => {
@@ -1604,6 +1607,13 @@ function AppContent() {
         store={store}
         currentRole={currentRole}
         onNavigate={(tab) => setCurrentTab(tab)}
+      />
+
+      {/* Live Google Search Grounded AI Agent & Fact-Checker Modal */}
+      <LiveWebSearchAgentModal
+        isOpen={isSearchAgentOpen}
+        onClose={() => setIsSearchAgentOpen(false)}
+        isDark={theme === 'dark'}
       />
 
       {/* Universal Document OCR & Document Intelligence Modal */}

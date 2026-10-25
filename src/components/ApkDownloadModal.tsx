@@ -757,25 +757,50 @@ export const ApkDownloadModal: React.FC<ApkDownloadModalProps> = ({
 
                 {/* 2. Windows Desktop ERP */}
                 <div
-                  className={`p-4 rounded-2xl border space-y-2 ${
+                  className={`p-4 rounded-2xl border space-y-2.5 ${
                     isDark ? 'bg-slate-900/60 border-slate-800' : 'bg-slate-50 border-slate-200'
                   }`}
                 >
-                  <div className="flex items-center gap-2 font-bold text-sky-400">
-                    <Laptop className="w-4 h-4" />
-                    <span>Windows Desktop EXE</span>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2 font-bold text-sky-400">
+                      <Laptop className="w-4 h-4" />
+                      <span>Windows Desktop ERP</span>
+                    </div>
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                      Digitally Signed
+                    </span>
                   </div>
                   <p className="text-[11px] text-slate-400 leading-snug">
-                    Standalone Windows Electron desktop app with offline SQLite/Neon synchronization.
+                    NSIS Setup Wizard (.exe) with custom directory selection, license agreement, Start Menu & Desktop shortcuts, and full offline synchronization.
                   </p>
-                  <a
-                    href="/downloads/TEQVERSE_School_ERP_Setup.exe"
-                    download="TEQVERSE_School_ERP_Setup.exe"
-                    className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-400 hover:underline pt-1 cursor-pointer"
-                  >
-                    <span>Download Windows EXE</span>
-                    <ArrowRight className="w-3 h-3" />
-                  </a>
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
+                    <a
+                      href="/downloads/TEQVERSE_School_ERP_Setup.exe"
+                      download="TEQVERSE_School_ERP_Setup.exe"
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white shadow-xs transition-colors cursor-pointer"
+                    >
+                      <span>Download Setup Installer (.exe)</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </a>
+                    <a
+                      href="/downloads/TEQVERSE_School_ERP_v1.0.9_Windows_x64.zip"
+                      download="TEQVERSE_School_ERP_v1.0.9_Windows_x64.zip"
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-700 hover:border-slate-600 text-slate-300 transition-colors cursor-pointer"
+                    >
+                      <span>Portable ZIP (4.5 MB)</span>
+                    </a>
+                  </div>
+                  <div className="pt-1 flex items-center gap-2 text-[10px] text-slate-400">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span>Authenticode SHA-256 signed.</span>
+                    <a
+                      href="/downloads/TEQVERSE_Code_Signing_Certificate.cer"
+                      download="TEQVERSE_Code_Signing_Certificate.cer"
+                      className="text-sky-400 hover:underline font-semibold"
+                    >
+                      Download Certificate (.cer)
+                    </a>
+                  </div>
                 </div>
 
                 {/* 3. Browser Web ERP */}

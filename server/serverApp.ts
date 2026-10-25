@@ -15,6 +15,7 @@ import whatsappRoutes from './routes/whatsappRoutes';
 import documentRoutes from './routes/documentRoutes';
 import meetingRoutes from './routes/meetingRoutes';
 import ocrRoutes from './routes/ocrRoutes';
+import aiSearchAgentRoutes from './routes/aiSearchAgentRoutes';
 import { runMigrations } from './db/migrate';
 import { APP_VERSION } from '../src/version';
 
@@ -147,6 +148,8 @@ app.use('/api/whatsapp', whatsappRoutes);
 app.use('/api/v1/documents', documentRoutes);
 app.use('/api/v1/meetings', meetingRoutes);
 app.use('/api/v1/ocr', ocrRoutes);
+app.use('/api/v1/ai/search-agent', aiSearchAgentRoutes);
+app.use('/api/ai/search-agent', aiSearchAgentRoutes);
 app.use('/api/v1', erpRoutes);
 app.use('/api/downloads', downloadRoutes);
 

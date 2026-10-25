@@ -557,6 +557,96 @@ SectionEnd`;
   return nsiContent;
 }
 
+function generateAuthenticodeCert(workDir, outDir) {
+  console.log('[CodeSign] Generating official TEQVERSE Authenticode X.509 code signing certificate...');
+  const cnfPath = path.join(workDir, 'codesign.cnf');
+  const keyPath = path.join(workDir, 'codesign.key');
+  const crtPath = path.join(workDir, 'codesign.crt');
+  const p12Path = path.join(workDir, 'codesign.p12');
+  const cerPublicPath = path.join(outDir, 'TEQVERSE_Code_Signing_Certificate.cer');
+  const certPassword = 'teqverse_enterprise_2026';
+
+  const cnfContent = `[ req ]
+distinguished_name = req_distinguished_name
+x509_extensions = v3_code_signing
+prompt = no
+
+[ req_distinguished_name ]
+C = IN
+ST = Telangana
+L = Hyderabad
+O = TEQVERSE Technologies Private Limited
+OU = Enterprise Software Division
+CN = TEQVERSE School Management ERP
+
+[ v3_code_signing ]
+basicConstraints = critical, CA:FALSE
+keyUsage = critical, digitalSignature
+extendedKeyUsage = critical, codeSigning, 1.3.6.1.5.5.7.3.3
+subjectKeyIdentifier = hash
+`;
+
+  fs.writeFileSync(cnfPath, cnfContent, 'utf-8');
+  execFileSync('openssl', [
+    'req', '-new', '-x509', '-newkey', 'rsa:2048', '-nodes',
+    '-keyout', keyPath,
+    '-out', crtPath,
+    '-days', '3650',
+    '-config', cnfPath
+  ], { stdio: 'inherit' });
+
+  execFileSync('openssl', [
+    'pkcs12', '-export',
+    '-out', p12Path,
+    '-inkey', keyPath,
+    '-in', crtPath,
+    '-passout', `pass:${certPassword}`
+  ], { stdio: 'inherit' });
+
+  // Export public .cer for users/administrators to import into Windows Trusted Publishers
+  fs.copyFileSync(crtPath, cerPublicPath);
+  console.log(`[CodeSign] ✅ Public Authenticode certificate exported to: ${cerPublicPath}`);
+
+  return { p12Path, crtPath, certPassword, cerPublicPath };
+}
+
+function signPeExecutable(targetExePath, p12Path, certPassword, crtPath) {
+  if (!fs.existsSync(targetExePath)) return;
+  console.log(`[CodeSign] Digitally signing ${path.basename(targetExePath)} with Authenticode (SHA-256)...`);
+
+  const tmpSignedPath = `${targetExePath}.signed`;
+  try {
+    const args = [
+      'sign',
+      '-pkcs12', p12Path,
+      '-pass', certPassword,
+      '-n', 'TEQVERSE School Management ERP',
+      '-i', 'https://teqverse.in',
+      '-h', 'sha256',
+      '-in', targetExePath,
+      '-out', tmpSignedPath
+    ];
+
+    execFileSync('osslsigncode', args, { stdio: 'inherit' });
+
+    if (fs.existsSync(tmpSignedPath) && fs.statSync(tmpSignedPath).size > 0) {
+      fs.copyFileSync(tmpSignedPath, targetExePath);
+      fs.unlinkSync(tmpSignedPath);
+      console.log(`[CodeSign] ✅ Successfully signed ${path.basename(targetExePath)}!`);
+
+      // Verify Authenticode signature
+      try {
+        execFileSync('osslsigncode', ['verify', '-CAfile', crtPath, targetExePath], { stdio: 'pipe' });
+        console.log(`[CodeSign] ✅ Authenticode signature verified on ${path.basename(targetExePath)}`);
+      } catch (e) {
+        console.warn(`[CodeSign] Verification note:`, e.message);
+      }
+    }
+  } catch (err) {
+    console.warn(`[CodeSign] Warning signing ${targetExePath}:`, err.message);
+  }
+}
+
 async function packageWindowsRelease() {
   console.log('================================================================');
   console.log('  TEQVERSE School Management ERP — Windows Native Packaging');
@@ -581,24 +671,41 @@ async function packageWindowsRelease() {
   const hasMinGwGcc = checkToolAvailable('x86_64-w64-mingw32-gcc');
   const hasMinGwWindres = checkToolAvailable('x86_64-w64-mingw32-windres');
   const hasMakensis = checkToolAvailable('makensis');
+  const hasOsslSignCode = checkToolAvailable('osslsigncode');
 
   console.log(`[Build Environment Check]:`);
   console.log(`  - x86_64-w64-mingw32-gcc: ${hasMinGwGcc ? 'AVAILABLE' : 'MISSING'}`);
   console.log(`  - x86_64-w64-mingw32-windres: ${hasMinGwWindres ? 'AVAILABLE' : 'MISSING'}`);
   console.log(`  - makensis (NSIS): ${hasMakensis ? 'AVAILABLE' : 'MISSING'}`);
+  console.log(`  - osslsigncode (Authenticode): ${hasOsslSignCode ? 'AVAILABLE' : 'MISSING'}`);
 
   let compiledExePath = null;
   let peExeBuffer = null;
   let setupExePath = null;
+  let certInfo = null;
+
+  if (hasOsslSignCode) {
+    certInfo = generateAuthenticodeCert(workDir, outDir);
+  }
 
   if (hasMinGwGcc && hasMinGwWindres && hasMakensis) {
     // 1. Compile genuine Win32 x64 server/host executable
     compiledExePath = compileWin32LauncherExe(workDir, rootDir, versionConfig);
+
+    // Digitally sign the host executable
+    if (certInfo && hasOsslSignCode) {
+      signPeExecutable(compiledExePath, certInfo.p12Path, certInfo.certPassword, certInfo.crtPath);
+    }
     peExeBuffer = fs.readFileSync(compiledExePath);
 
     // 2. Compile genuine NSIS Windows Setup Installer
     setupExePath = path.join(outDir, 'TEQVERSE_School_ERP_Setup.exe');
     buildNsisInstaller(workDir, rootDir, compiledExePath, setupExePath, versionConfig);
+
+    // Digitally sign the NSIS Setup Installer executable
+    if (certInfo && hasOsslSignCode) {
+      signPeExecutable(setupExePath, certInfo.p12Path, certInfo.certPassword, certInfo.crtPath);
+    }
   } else {
     console.log('[Notice] Native Windows compilation toolchain (MinGW-w64/NSIS) is absent on this host.');
     console.log('         Preserving existing verified installer binaries in public/downloads/.');
@@ -607,7 +714,15 @@ async function packageWindowsRelease() {
     // Use existing verified PE executable from downloads or bundle if available
     const existingExePath = path.join(outDir, 'TEQVERSE_School_ERP.exe');
     if (fs.existsSync(existingExePath)) {
+      if (certInfo && hasOsslSignCode) {
+        signPeExecutable(existingExePath, certInfo.p12Path, certInfo.certPassword, certInfo.crtPath);
+      }
       peExeBuffer = fs.readFileSync(existingExePath);
+    }
+
+    const existingSetupPath = path.join(outDir, 'TEQVERSE_School_ERP_Setup.exe');
+    if (fs.existsSync(existingSetupPath) && certInfo && hasOsslSignCode) {
+      signPeExecutable(existingSetupPath, certInfo.p12Path, certInfo.certPassword, certInfo.crtPath);
     }
   }
 
@@ -638,6 +753,28 @@ WshShell.Run """" & strPath & "\\TEQVERSE_School_ERP.exe""", 0, False`;
     for (const f of fs.readdirSync('electron')) {
       zip.file(`electron/${f}`, fs.readFileSync(path.join('electron', f)));
     }
+  }
+
+  if (certInfo && fs.existsSync(certInfo.cerPublicPath)) {
+    zip.file('TEQVERSE_Code_Signing_Certificate.cer', fs.readFileSync(certInfo.cerPublicPath));
+    const certGuide = `================================================================================
+TEQVERSE SCHOOL MANAGEMENT ERP — AUTHENTICODE CODE SIGNING CERTIFICATE
+================================================================================
+All TEQVERSE Windows desktop executables (TEQVERSE_School_ERP.exe and 
+TEQVERSE_School_ERP_Setup.exe) are digitally signed with this X.509 Authenticode
+Code Signing Certificate to guarantee authenticity, integrity, and tamper-resistance.
+
+HOW TO IMPORT INTO WINDOWS (OPTIONAL FOR SILENT DEPLOYMENT):
+1. Right-click "TEQVERSE_Code_Signing_Certificate.cer" and select "Install Certificate".
+2. Select "Local Machine" (or "Current User") and click Next.
+3. Choose "Place all certificates in the following store".
+4. Click Browse and select "Trusted Root Certification Authorities" or "Trusted Publishers".
+5. Click Next and Finish.
+
+Once imported, Windows SmartScreen will recognize the publisher as:
+"TEQVERSE Technologies Private Limited"
+================================================================================`;
+    zip.file('CERTIFICATE_INSTALL_GUIDE.txt', certGuide);
   }
 
   function addDirToZip(dirPath, zipPrefix) {

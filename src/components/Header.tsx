@@ -76,6 +76,7 @@ interface HeaderProps {
   isVoiceListening?: boolean;
   onOpenVoiceModal?: () => void;
   onOpenAiAssistant?: () => void;
+  onOpenSearchAgent?: () => void;
   onOpenOcrModal?: () => void;
   onOpenAiControl?: () => void;
   availableRoles?: string[];
@@ -110,6 +111,7 @@ export const Header: React.FC<HeaderProps> = ({
   isVoiceListening = false,
   onOpenVoiceModal,
   onOpenAiAssistant,
+  onOpenSearchAgent,
   onOpenOcrModal,
   onOpenAiControl,
   availableRoles,
@@ -509,6 +511,22 @@ export const Header: React.FC<HeaderProps> = ({
                     </button>
                   )}
 
+                  {/* Live Web Search & Fact-Check Agent */}
+                  {onOpenSearchAgent && (
+                    <button
+                      onClick={() => handleQuickAction(onOpenSearchAgent)}
+                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-left text-xs font-bold cursor-pointer transition-colors ${
+                        isDark ? 'hover:bg-slate-900 text-emerald-300' : 'hover:bg-emerald-50 text-emerald-700'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 truncate">
+                        <Globe className="w-4 h-4 text-emerald-400 shrink-0" />
+                        <span>Live Web Search & Fact-Check</span>
+                      </div>
+                      <span className="text-[9px] font-black uppercase bg-emerald-500/20 px-1.5 py-0.2 rounded text-emerald-400">Live</span>
+                    </button>
+                  )}
+
                   {/* Universal Document OCR */}
                   {onOpenOcrModal && (
                     <button
@@ -754,6 +772,18 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <Sparkles className="w-3.5 h-3.5 text-amber-300 animate-pulse" />
               <span className="hidden sm:inline">TEQVERSE AI</span>
+            </button>
+          )}
+
+          {/* Live Google Search Agent & Fact-Checker Button */}
+          {onOpenSearchAgent && (
+            <button
+              onClick={onOpenSearchAgent}
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl font-bold text-xs cursor-pointer transition-all shadow-xs bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-emerald-600/20"
+              title="Live Web Search & Fact-Check: Real-time CBSE/State circulars, exam dates, syllabus updates and news"
+            >
+              <Globe className="w-3.5 h-3.5 text-emerald-200 animate-pulse" />
+              <span className="hidden sm:inline">Live Search</span>
             </button>
           )}
 

@@ -10,6 +10,7 @@ const ALLOWED_ARTIFACTS = new Set([
   'teqverse-school-erp-release.apk',
   'TEQVERSE_School_ERP_Setup.exe',
   'TEQVERSE_School_ERP.exe',
+  'TEQVERSE_Code_Signing_Certificate.cer',
   'TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip',
   'TEQVERSE_School_ERP_v1.0.1_Windows_x64.zip',
   `TEQVERSE_School_ERP_v${APP_VERSION.versionName}_Windows_x64.zip`
@@ -20,9 +21,9 @@ function isAllowedArtifactFilename(filename: string): boolean {
   const safeName = path.basename(filename);
   if (safeName !== filename.trim()) return false;
   const ext = path.extname(safeName).toLowerCase();
-  if (ext !== '.apk' && ext !== '.exe' && ext !== '.zip') return false;
+  if (ext !== '.apk' && ext !== '.exe' && ext !== '.zip' && ext !== '.cer') return false;
   const lower = safeName.toLowerCase();
-  return lower.startsWith('teqverse-school-erp') || lower.startsWith('teqverse_school_erp');
+  return lower.startsWith('teqverse-school-erp') || lower.startsWith('teqverse_school_erp') || lower.startsWith('teqverse_code_signing');
 }
 
 const getFilePath = (filename: string): string => {
