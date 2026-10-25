@@ -30,10 +30,20 @@ const getPort = (): number => {
     const val = Number(process.argv[portArgIdx + 1]);
     if (!isNaN(val) && val > 0) return val;
   }
+  const isProd =
+    process.env.NODE_ENV === 'production' && process.env.FORCE_DEV !== 'true';
   const envPort = Number(process.env.PORT);
-  if (envPort && envPort !== 8080) {
+
+  // In production (Cloud Run, Container deployment), strictly honor process.env.PORT (e.g. 8080)
+  if (isProd && envPort && !isNaN(envPort) && envPort > 0) {
     return envPort;
   }
+
+  // In development, if not overridden via process.argv, default to 3000 for AI Studio dev runner
+  if (!isProd && envPort && envPort !== 8080) {
+    return envPort;
+  }
+
   return 3000;
 };
 

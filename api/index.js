@@ -22308,17 +22308,17 @@ var require_router = __commonJS({
     var toString = Object.prototype.toString;
     var proto = module.exports = function(options) {
       var opts = options || {};
-      function router12(req, res, next) {
-        router12.handle(req, res, next);
+      function router13(req, res, next) {
+        router13.handle(req, res, next);
       }
-      setPrototypeOf(router12, proto);
-      router12.params = {};
-      router12._params = [];
-      router12.caseSensitive = opts.caseSensitive;
-      router12.mergeParams = opts.mergeParams;
-      router12.strict = opts.strict;
-      router12.stack = [];
-      return router12;
+      setPrototypeOf(router13, proto);
+      router13.params = {};
+      router13._params = [];
+      router13.caseSensitive = opts.caseSensitive;
+      router13.mergeParams = opts.mergeParams;
+      router13.strict = opts.strict;
+      router13.stack = [];
+      return router13;
     };
     proto.param = function param(name, fn) {
       if (typeof name === "function") {
@@ -25351,7 +25351,7 @@ var require_application = __commonJS({
   "node_modules/express/lib/application.js"(exports, module) {
     "use strict";
     var finalhandler = require_finalhandler();
-    var Router12 = require_router();
+    var Router13 = require_router();
     var methods = require_methods();
     var middleware = require_init();
     var query = require_query();
@@ -25416,7 +25416,7 @@ var require_application = __commonJS({
     };
     app2.lazyrouter = function lazyrouter() {
       if (!this._router) {
-        this._router = new Router12({
+        this._router = new Router13({
           caseSensitive: this.enabled("case sensitive routing"),
           strict: this.enabled("strict routing")
         });
@@ -25425,17 +25425,17 @@ var require_application = __commonJS({
       }
     };
     app2.handle = function handle(req, res, callback) {
-      var router12 = this._router;
+      var router13 = this._router;
       var done = callback || finalhandler(req, res, {
         env: this.get("env"),
         onerror: logerror.bind(this)
       });
-      if (!router12) {
+      if (!router13) {
         debug("no routes defined on app");
         done();
         return;
       }
-      router12.handle(req, res, done);
+      router13.handle(req, res, done);
     };
     app2.use = function use(fn) {
       var offset = 0;
@@ -25455,15 +25455,15 @@ var require_application = __commonJS({
         throw new TypeError("app.use() requires a middleware function");
       }
       this.lazyrouter();
-      var router12 = this._router;
+      var router13 = this._router;
       fns.forEach(function(fn2) {
         if (!fn2 || !fn2.handle || !fn2.set) {
-          return router12.use(path6, fn2);
+          return router13.use(path6, fn2);
         }
         debug(".use app under %s", path6);
         fn2.mountpath = path6;
         fn2.parent = this;
-        router12.use(path6, function mounted_app(req, res, next) {
+        router13.use(path6, function mounted_app(req, res, next) {
           var orig = req.app;
           fn2.handle(req, res, function(err) {
             setPrototypeOf(req, orig.request);
@@ -27280,7 +27280,7 @@ var require_express = __commonJS({
     var mixin = require_merge_descriptors();
     var proto = require_application();
     var Route = require_route();
-    var Router12 = require_router();
+    var Router13 = require_router();
     var req = require_request();
     var res = require_response();
     exports = module.exports = createApplication;
@@ -27303,7 +27303,7 @@ var require_express = __commonJS({
     exports.request = req;
     exports.response = res;
     exports.Route = Route;
-    exports.Router = Router12;
+    exports.Router = Router13;
     exports.json = bodyParser.json;
     exports.query = require_query();
     exports.raw = bodyParser.raw;
@@ -106620,7 +106620,7 @@ var require_lib8 = __commonJS({
     }
     var INTERNALS$1 = /* @__PURE__ */ Symbol("Response internals");
     var STATUS_CODES = http6.STATUS_CODES;
-    var Response16 = class _Response {
+    var Response17 = class _Response {
       constructor() {
         let body = arguments.length > 0 && arguments[0] !== void 0 ? arguments[0] : null;
         let opts = arguments.length > 1 && arguments[1] !== void 0 ? arguments[1] : {};
@@ -106678,8 +106678,8 @@ var require_lib8 = __commonJS({
         });
       }
     };
-    Body3.mixIn(Response16.prototype);
-    Object.defineProperties(Response16.prototype, {
+    Body3.mixIn(Response17.prototype);
+    Object.defineProperties(Response17.prototype, {
       url: { enumerable: true },
       status: { enumerable: true },
       ok: { enumerable: true },
@@ -106688,7 +106688,7 @@ var require_lib8 = __commonJS({
       headers: { enumerable: true },
       clone: { enumerable: true }
     });
-    Object.defineProperty(Response16.prototype, Symbol.toStringTag, {
+    Object.defineProperty(Response17.prototype, Symbol.toStringTag, {
       value: "Response",
       writable: false,
       enumerable: false,
@@ -106712,7 +106712,7 @@ var require_lib8 = __commonJS({
       const proto = signal && typeof signal === "object" && Object.getPrototypeOf(signal);
       return !!(proto && proto.constructor.name === "AbortSignal");
     }
-    var Request8 = class _Request {
+    var Request9 = class _Request {
       constructor(input) {
         let init = arguments.length > 1 && arguments[1] !== void 0 ? arguments[1] : {};
         let parsedURL;
@@ -106784,14 +106784,14 @@ var require_lib8 = __commonJS({
         return new _Request(this);
       }
     };
-    Body3.mixIn(Request8.prototype);
-    Object.defineProperty(Request8.prototype, Symbol.toStringTag, {
+    Body3.mixIn(Request9.prototype);
+    Object.defineProperty(Request9.prototype, Symbol.toStringTag, {
       value: "Request",
       writable: false,
       enumerable: false,
       configurable: true
     });
-    Object.defineProperties(Request8.prototype, {
+    Object.defineProperties(Request9.prototype, {
       method: { enumerable: true },
       url: { enumerable: true },
       headers: { enumerable: true },
@@ -106870,7 +106870,7 @@ var require_lib8 = __commonJS({
       }
       Body3.Promise = fetch4.Promise;
       return new fetch4.Promise(function(resolve, reject) {
-        const request = new Request8(url, opts);
+        const request = new Request9(url, opts);
         const options = getNodeRequestOptions3(request);
         const send = (options.protocol === "https:" ? https3 : http6).request;
         const signal = request.signal;
@@ -107002,7 +107002,7 @@ var require_lib8 = __commonJS({
                   requestOpts.body = void 0;
                   requestOpts.headers.delete("content-length");
                 }
-                resolve(fetch4(new Request8(locationURL, requestOpts)));
+                resolve(fetch4(new Request9(locationURL, requestOpts)));
                 finalize();
                 return;
             }
@@ -107022,7 +107022,7 @@ var require_lib8 = __commonJS({
           };
           const codings = headers.get("Content-Encoding");
           if (!request.compress || request.method === "HEAD" || codings === null || res.statusCode === 204 || res.statusCode === 304) {
-            response = new Response16(body, response_options);
+            response = new Response17(body, response_options);
             resolve(response);
             return;
           }
@@ -107032,7 +107032,7 @@ var require_lib8 = __commonJS({
           };
           if (codings == "gzip" || codings == "x-gzip") {
             body = body.pipe(zlib4.createGunzip(zlibOptions));
-            response = new Response16(body, response_options);
+            response = new Response17(body, response_options);
             resolve(response);
             return;
           }
@@ -107044,12 +107044,12 @@ var require_lib8 = __commonJS({
               } else {
                 body = body.pipe(zlib4.createInflateRaw());
               }
-              response = new Response16(body, response_options);
+              response = new Response17(body, response_options);
               resolve(response);
             });
             raw.on("end", function() {
               if (!response) {
-                response = new Response16(body, response_options);
+                response = new Response17(body, response_options);
                 resolve(response);
               }
             });
@@ -107057,11 +107057,11 @@ var require_lib8 = __commonJS({
           }
           if (codings == "br" && typeof zlib4.createBrotliDecompress === "function") {
             body = body.pipe(zlib4.createBrotliDecompress());
-            response = new Response16(body, response_options);
+            response = new Response17(body, response_options);
             resolve(response);
             return;
           }
-          response = new Response16(body, response_options);
+          response = new Response17(body, response_options);
           resolve(response);
         });
         writeToStream3(req, request);
@@ -107102,8 +107102,8 @@ var require_lib8 = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.default = exports;
     exports.Headers = Headers4;
-    exports.Request = Request8;
-    exports.Response = Response16;
+    exports.Request = Request9;
+    exports.Response = Response17;
     exports.FetchError = FetchError3;
     exports.AbortError = AbortError3;
   }
@@ -107727,7 +107727,7 @@ console.warn = (...args) => {
 };
 
 // server/serverApp.ts
-var import_express12 = __toESM(require_express2(), 1);
+var import_express13 = __toESM(require_express2(), 1);
 var import_dotenv2 = __toESM(require_main(), 1);
 import http5 from "http";
 import path5 from "path";
@@ -117191,6 +117191,7 @@ var ALLOWED_ARTIFACTS = /* @__PURE__ */ new Set([
   "teqverse-school-erp-release.apk",
   "TEQVERSE_School_ERP_Setup.exe",
   "TEQVERSE_School_ERP.exe",
+  "TEQVERSE_Code_Signing_Certificate.cer",
   "TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip",
   "TEQVERSE_School_ERP_v1.0.1_Windows_x64.zip",
   `TEQVERSE_School_ERP_v${APP_VERSION.versionName}_Windows_x64.zip`
@@ -117200,9 +117201,9 @@ function isAllowedArtifactFilename(filename) {
   const safeName = path2.basename(filename);
   if (safeName !== filename.trim()) return false;
   const ext = path2.extname(safeName).toLowerCase();
-  if (ext !== ".apk" && ext !== ".exe" && ext !== ".zip") return false;
+  if (ext !== ".apk" && ext !== ".exe" && ext !== ".zip" && ext !== ".cer") return false;
   const lower3 = safeName.toLowerCase();
-  return lower3.startsWith("teqverse-school-erp") || lower3.startsWith("teqverse_school_erp");
+  return lower3.startsWith("teqverse-school-erp") || lower3.startsWith("teqverse_school_erp") || lower3.startsWith("teqverse_code_signing");
 }
 var getFilePath = (filename) => {
   const safeName = path2.basename(filename);
@@ -175011,9 +175012,90 @@ router11.post("/process", async (req, res) => {
 });
 var ocrRoutes_default = router11;
 
+// server/routes/aiSearchAgentRoutes.ts
+var import_express12 = __toESM(require_express2(), 1);
+var router12 = (0, import_express12.Router)();
+function getAiClient() {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return null;
+  return new GoogleGenAI2({
+    apiKey,
+    httpOptions: {
+      headers: {
+        "User-Agent": "aistudio-build"
+      }
+    }
+  });
+}
+router12.post("/query", async (req, res) => {
+  try {
+    const { query, category } = req.body;
+    if (!query || typeof query !== "string" || !query.trim()) {
+      return res.status(400).json({ error: "Query is required" });
+    }
+    const ai = getAiClient();
+    if (!ai) {
+      return res.status(503).json({
+        error: "Gemini API key is not configured on the server. Please check Settings > Secrets.",
+        code: "API_KEY_MISSING"
+      });
+    }
+    const systemInstruction = `You are the TEQVERSE Live Intelligence & Fact-Checking Agent, powered by real-time Google Search.
+Your role is to assist educational institutions, principals, teachers, administrators, and students with real-time news, current events, educational board circulars (CBSE, ICSE, State Boards, UGC, NCERT), government policies, and rigorous fact-checking.
+
+Guidelines:
+1. Always base your response on verified real-time Google Search data.
+2. If asked to fact-check a claim or recent news, state clearly whether the claim is VERIFIED, FALSE, MISLEADING, or UNCONFIRMED, citing recent news or authoritative government sources.
+3. Provide crisp, structured answers with bullet points and bold headers.
+4. Always acknowledge and discuss recent developments and provide context on current events.`;
+    const prompt = category ? `[Category: ${category}]
+
+User Question/Claim: ${query.trim()}` : query.trim();
+    const response = await ai.models.generateContent({
+      model: "gemini-3.8-flash",
+      contents: prompt,
+      config: {
+        systemInstruction,
+        tools: [{ googleSearch: {} }]
+      }
+    });
+    const answer = response.text || "No response generated.";
+    const groundingMetadata = response.candidates?.[0]?.groundingMetadata;
+    const sources = [];
+    if (groundingMetadata?.groundingChunks) {
+      for (const chunk of groundingMetadata.groundingChunks) {
+        if (chunk.web?.uri) {
+          sources.push({
+            title: chunk.web.title || new URL(chunk.web.uri).hostname,
+            url: chunk.web.uri
+          });
+        }
+      }
+    }
+    const uniqueSources = sources.filter(
+      (s4, idx, self2) => idx === self2.findIndex((t8) => t8.url === s4.url)
+    );
+    const searchQueries = groundingMetadata?.webSearchQueries || [];
+    const result = {
+      answer,
+      sources: uniqueSources,
+      searchQueries,
+      timestamp: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    return res.json(result);
+  } catch (error2) {
+    console.error("[AI Search Agent Error]:", error2);
+    return res.status(500).json({
+      error: error2?.message || "Failed to query real-time Google Search agent",
+      code: "SEARCH_AGENT_FAILED"
+    });
+  }
+});
+var aiSearchAgentRoutes_default = router12;
+
 // server/serverApp.ts
 import_dotenv2.default.config();
-var app = (0, import_express12.default)();
+var app = (0, import_express13.default)();
 var httpServer = http5.createServer(app);
 var getPort = () => {
   const portArgIdx = process.argv.indexOf("--port");
@@ -175021,16 +175103,20 @@ var getPort = () => {
     const val = Number(process.argv[portArgIdx + 1]);
     if (!isNaN(val) && val > 0) return val;
   }
+  const isProd = process.env.NODE_ENV === "production" && process.env.FORCE_DEV !== "true";
   const envPort = Number(process.env.PORT);
-  if (envPort && envPort !== 8080) {
+  if (isProd && envPort && !isNaN(envPort) && envPort > 0) {
+    return envPort;
+  }
+  if (!isProd && envPort && envPort !== 8080) {
     return envPort;
   }
   return 3e3;
 };
 var PORT = getPort();
 var isProduction = process.env.NODE_ENV === "production" && process.env.FORCE_DEV !== "true";
-app.use(import_express12.default.json({ limit: "50mb" }));
-app.use(import_express12.default.urlencoded({ extended: true, limit: "50mb" }));
+app.use(import_express13.default.json({ limit: "50mb" }));
+app.use(import_express13.default.urlencoded({ extended: true, limit: "50mb" }));
 var DEFAULT_TRUSTED_ORIGINS = [
   "https://teqverse-school-management-software.vercel.app",
   "https://school-management-software-bice.vercel.app",
@@ -175114,6 +175200,8 @@ app.use("/api/whatsapp", whatsappRoutes_default);
 app.use("/api/v1/documents", documentRoutes_default);
 app.use("/api/v1/meetings", meetingRoutes_default);
 app.use("/api/v1/ocr", ocrRoutes_default);
+app.use("/api/v1/ai/search-agent", aiSearchAgentRoutes_default);
+app.use("/api/ai/search-agent", aiSearchAgentRoutes_default);
 app.use("/api/v1", erpRoutes_default);
 app.use("/api/downloads", downloadRoutes_default);
 async function startServer() {
@@ -175160,7 +175248,7 @@ async function startServer() {
   } else {
     const distPath = path5.join(process.cwd(), "dist");
     if (fs6.existsSync(distPath)) {
-      app.use(import_express12.default.static(distPath));
+      app.use(import_express13.default.static(distPath));
       app.get("*", (req, res) => {
         res.sendFile(path5.join(distPath, "index.html"));
       });

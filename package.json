@@ -8,8 +8,9 @@
   "scripts": {
     "dev": "tsx server.ts",
     "start": "node server.ts",
+    "build:server": "esbuild server/serverApp.ts --bundle --platform=node --format=esm --banner:js=\"import { createRequire } from 'module'; import { fileURLToPath } from 'url'; import { dirname } from 'path'; const require = createRequire(import.meta.url); const __filename = fileURLToPath(import.meta.url); const __dirname = dirname(__filename);\" --outfile=dist-server/server.js --external:pg-native --external:vite",
     "build:api": "esbuild server/serverlessHandler.ts --bundle --platform=node --format=esm --banner:js=\"import { createRequire } from 'module'; import { fileURLToPath } from 'url'; import { dirname } from 'path'; const require = createRequire(import.meta.url); const __filename = fileURLToPath(import.meta.url); const __dirname = dirname(__filename); process.env.IS_SERVERLESS = 'true';\" --outfile=api/index.js --external:pg-native && node scripts/verify-api-bundle.cjs && node scripts/smoke-test-api-bundle.cjs",
-    "build": "vite build && node scripts/verify-dist.cjs && node scripts/package-android-apk.cjs && npm run build:api",
+    "build": "vite build && node scripts/verify-dist.cjs && node scripts/package-android-apk.cjs && npm run build:server && npm run build:api",
     "vercel-build": "npm run build",
     "preview": "vite preview",
     "db:migrate": "tsx server/db/migrate.ts",
