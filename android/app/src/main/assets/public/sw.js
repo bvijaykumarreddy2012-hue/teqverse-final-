@@ -102,7 +102,7 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
     "revision": "bf40e9f73afeb9449c6a03c1224bc3fe"
   }, {
     "url": "index.html",
-    "revision": "b8a06517d24deda9f471ecb03e5b48e0"
+    "revision": "6a338e7dad17566ceea6d7a4c09a988d"
   }, {
     "url": "favicon.ico",
     "revision": "8092317d29f8c2dddb2acb06afd3bd18"
@@ -116,22 +116,19 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
     "url": "School_ERP.ico",
     "revision": "8092317d29f8c2dddb2acb06afd3bd18"
   }, {
-    "url": "assets/web-DQ1ba_Lv.js",
-    "revision": null
-  }, {
-    "url": "assets/web-BrBEp8L8.js",
+    "url": "assets/web-BNRlHZlS.js",
     "revision": null
   }, {
     "url": "assets/purify.es-Bvo9QlJ8.js",
     "revision": null
   }, {
-    "url": "assets/index.es-plTJtw_n.js",
+    "url": "assets/index.es-DC1o0cSj.js",
     "revision": null
   }, {
-    "url": "assets/index-UnmNOG0V.js",
+    "url": "assets/index-xLDOHra0.js",
     "revision": null
   }, {
-    "url": "assets/index-Bpva2wI-.css",
+    "url": "assets/index-Cu56H7rO.css",
     "revision": null
   }, {
     "url": "assets/aistudio/image_b63a149d.png",

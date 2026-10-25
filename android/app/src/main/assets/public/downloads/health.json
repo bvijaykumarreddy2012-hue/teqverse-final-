@@ -1,7 +1,7 @@
 {
   "status": "online",
   "service": "TEQVERSE Release Artifacts & Downloads API",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "androidApkAvailable": true,
   "windowsSetupAvailable": true,
   "windowsZipAvailable": true,
@@ -9,13 +9,13 @@
   "androidApk": {
     "available": true,
     "filename": "teqverse-school-erp-release.apk",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "sizeBytes": 3719286,
     "sizeMb": "3.55 MB",
     "downloadUrl": "/downloads/teqverse-school-erp-release.apk",
-    "sha256": "b7a72daf62dfeef021804a60f630d81e256e82eb5f2892dbaba42c289701643a",
+    "sha256": "c1bf912485ab8ee70fbfc014076a2bce82f40942baf8636d185861df64629579",
     "appId": "in.teqverse.erp",
-    "versionCode": 101
+    "versionCode": 102
   },
   "windowsPackage": {
     "available": true,
@@ -33,10 +33,10 @@
     "downloadUrl": "/downloads/TEQVERSE_School_ERP_v1.0.1_Windows_x64.zip",
     "sha256": "2e1e8701efd1abf119b3d7fe5468510a3d8c94acdfa56417de03f22c82c89ca2"
   },
-  "versionCode": 101,
+  "versionCode": 102,
   "apiCompatVersion": "v1",
   "schemaVersion": 5,
   "sourceCommit": "workspace-he",
-  "buildTimestamp": "2026-10-24T19:16:51.851Z",
+  "buildTimestamp": "2026-10-25T01:14:05.330Z",
   "releaseState": "RELEASED"
 }

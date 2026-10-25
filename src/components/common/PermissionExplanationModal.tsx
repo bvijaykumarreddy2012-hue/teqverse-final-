@@ -73,8 +73,11 @@ export const PermissionExplanationModal: React.FC<PermissionExplanationModalProp
 
   if (!isOpen) return null;
 
+  const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
+
   const handleRequest = async () => {
     setLoading(true);
+    setErrorMessage(null);
     try {
       if (currentState === 'permanently_denied') {
         await androidPermissionService.openAppSettings();
@@ -82,17 +85,22 @@ export const PermissionExplanationModal: React.FC<PermissionExplanationModalProp
         return;
       }
 
+      console.log('[PermissionModal] Requesting permission for:', permissionType);
       const res = await androidPermissionService.requestPermission(permissionType);
+      console.log('[PermissionModal] Request result:', JSON.stringify(res));
       setCurrentState(res.state);
 
       if (res.state === 'granted') {
         onGranted();
         onClose();
       } else {
+        const codePrefix = res.code ? `[${res.code}] ` : '[ERR_DENIED] ';
+        setErrorMessage(`${codePrefix}${res.message || 'Camera permission was denied.'}`);
         if (onDenied) onDenied();
       }
-    } catch (err) {
-      console.warn('[PermissionModal] Request error:', err);
+    } catch (err: any) {
+      console.error('[PermissionModal] Request error exception:', err);
+      setErrorMessage(`[ERR_EXCEPTION] ${err.message || String(err)}`);
     } finally {
       setLoading(false);
     }
@@ -131,6 +139,13 @@ export const PermissionExplanationModal: React.FC<PermissionExplanationModalProp
               <span>
                 Permission was previously denied in Android Settings. Please tap below to open App Settings and toggle {permissionType}.
               </span>
+            </div>
+          )}
+
+          {errorMessage && (
+            <div className="mt-4 flex items-center gap-3 rounded-xl bg-red-950/60 border border-red-800/80 p-3 text-xs text-red-200 animate-fadeIn">
+              <ShieldAlert className="h-5 w-5 shrink-0 text-red-400" />
+              <span>{errorMessage}</span>
             </div>
           )}
 
