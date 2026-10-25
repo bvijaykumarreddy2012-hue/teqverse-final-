@@ -112827,8 +112827,8 @@ var identityRoutes_default = router3;
 var version_default = {
   appName: "TEQVERSE School Management ERP",
   appId: "in.teqverse.erp",
-  versionName: "1.0.5",
-  versionCode: 105,
+  versionName: "1.0.9",
+  versionCode: 109,
   apiCompatVersion: "v1",
   minSupportedVersionCode: 90,
   schemaVersion: 5,

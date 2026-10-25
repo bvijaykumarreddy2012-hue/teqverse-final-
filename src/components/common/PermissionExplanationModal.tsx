@@ -93,8 +93,16 @@ export const PermissionExplanationModal: React.FC<PermissionExplanationModalProp
       if (res.state === 'granted') {
         onGranted();
         onClose();
+      } else if (res.state === 'permanently_denied') {
+        setCurrentState('permanently_denied');
+        setErrorMessage(res.message || 'Camera is turned off in Android System Settings. Opening Settings...');
+        try {
+          await androidPermissionService.openAppSettings();
+        } catch (setErr: any) {
+          setErrorMessage(`[ERR_SETTINGS] ${setErr?.message || setErr}`);
+        }
       } else {
-        const codePrefix = res.code ? `[${res.code}] ` : '[ERR_DENIED] ';
+        const codePrefix = res.errorCode ? `[${res.errorCode}] ` : (res as any).code ? `[${(res as any).code}] ` : '[ERR_DENIED] ';
         setErrorMessage(`${codePrefix}${res.message || 'Camera permission was denied.'}`);
         if (onDenied) onDenied();
       }

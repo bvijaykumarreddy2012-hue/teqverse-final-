@@ -1,26 +1,120 @@
+import { Capacitor } from '@capacitor/core';
 import { Camera } from '@capacitor/camera';
 import { Geolocation } from '@capacitor/geolocation';
 import { PushNotifications } from '@capacitor/push-notifications';
-import { App } from '@capacitor/app';
 
-export type HardwarePermissionType = 'camera' | 'microphone' | 'location' | 'notifications' | 'storage';
+export type HardwarePermissionType =
+  | 'camera'
+  | 'microphone'
+  | 'location'
+  | 'notifications'
+  | 'storage';
 
-export type PermissionState = 'granted' | 'denied' | 'prompt' | 'permanently_denied' | 'unsupported';
+export type PermissionState =
+  | 'granted'
+  | 'denied'
+  | 'prompt'
+  | 'permanently_denied'
+  | 'unsupported'
+  | 'error';
 
 export interface PermissionCheckResult {
   permission: HardwarePermissionType;
   state: PermissionState;
+  /**
+   * True means the app can reasonably offer a retry. It does NOT guarantee
+   * Android will display a prompt; Android controls that decision.
+   */
   canAskAgain: boolean;
-  code?: string;
   message?: string;
+  errorCode?: string;
 }
 
-export function isNativeAndroidPlatform(): boolean {
-  return typeof window !== 'undefined' && Boolean((window as any).Capacitor?.isNativePlatform());
+type CapacitorPermissionState =
+  | 'granted'
+  | 'denied'
+  | 'prompt'
+  | 'prompt-with-rationale'
+  | string;
+
+function isNative(): boolean {
+  return Capacitor.isNativePlatform();
+}
+
+function platform(): string {
+  return Capacitor.getPlatform();
+}
+
+function errorDetails(error: unknown): { name: string; message: string } {
+  if (error instanceof Error) {
+    return { name: error.name || 'Error', message: error.message || 'Unknown error' };
+  }
+
+  if (typeof error === 'string') {
+    return { name: 'Error', message: error };
+  }
+
+  try {
+    return { name: 'UnknownError', message: JSON.stringify(error) };
+  } catch {
+    return { name: 'UnknownError', message: String(error) };
+  }
+}
+
+function resultFromPluginState(
+  permission: HardwarePermissionType,
+  value: CapacitorPermissionState,
+): PermissionCheckResult {
+  switch (value) {
+    case 'granted':
+      return { permission, state: 'granted', canAskAgain: true };
+    case 'prompt':
+    case 'prompt-with-rationale':
+      return { permission, state: 'prompt', canAskAgain: true };
+    case 'denied':
+      // Capacitor's generic "denied" value does not reliably prove that
+      // Android permanently blocked future requests. Do not claim that it did.
+      return {
+        permission,
+        state: 'denied',
+        canAskAgain: true,
+        message: 'Permission is denied. Retry the request; if Android no longer shows a prompt, open app settings manually.',
+      };
+    default:
+      return {
+        permission,
+        state: 'error',
+        canAskAgain: false,
+        errorCode: 'ERR_UNKNOWN_PERMISSION_STATE',
+        message: `Unrecognized ${permission} permission state: ${String(value)}`,
+      };
+  }
+}
+
+function failure(
+  permission: HardwarePermissionType,
+  error: unknown,
+  code: string,
+): PermissionCheckResult {
+  const details = errorDetails(error);
+  console.error(`[Permissions][${code}] ${permission} request/check failed`, {
+    platform: platform(),
+    errorName: details.name,
+    errorMessage: details.message,
+  });
+
+  return {
+    permission,
+    state: 'error',
+    canAskAgain: true,
+    errorCode: code,
+    message: `${details.name}: ${details.message}`,
+  };
 }
 
 export class AndroidPermissionService {
   private static instance: AndroidPermissionService;
+  private readonly inFlight = new Map<HardwarePermissionType, Promise<PermissionCheckResult>>();
 
   public static getInstance(): AndroidPermissionService {
     if (!AndroidPermissionService.instance) {
@@ -29,60 +123,276 @@ export class AndroidPermissionService {
     return AndroidPermissionService.instance;
   }
 
-  public async checkPermission(type: HardwarePermissionType): Promise<PermissionCheckResult> {
-    const isNative = isNativeAndroidPlatform();
-    console.log(`[Permissions] checkPermission(${type}) - Native: ${isNative}`);
-
+  public async checkPermission(
+    type: HardwarePermissionType,
+  ): Promise<PermissionCheckResult> {
     try {
-      if (type === 'camera') {
-        if (isNative) {
-          const res = await Camera.checkPermissions();
-          const cameraState = res.camera;
-          if (cameraState === 'granted') return { permission: 'camera', state: 'granted', canAskAgain: true, code: 'OK_GRANTED' };
-          if (cameraState === 'denied') return { permission: 'camera', state: 'permanently_denied', canAskAgain: false, code: 'ERR_CAM_DENIED' };
-          return { permission: 'camera', state: 'prompt', canAskAgain: true, code: 'OK_PROMPT' };
-        }
+      if (type === 'storage') {
+        // Android's system file picker / Storage Access Framework does not
+        // require broad storage permission just to select a file.
+        return { permission: type, state: 'granted', canAskAgain: true };
       }
-      // Re-add other permission checks for location, notifications, microphone, storage ...
-      return { permission: type, state: 'prompt', canAskAgain: true, code: 'OK_DEFAULT' };
-    } catch (e: any) {
-      return { permission: type, state: 'unsupported', canAskAgain: true, code: 'ERR_CHECK_EXCEPTION', message: e?.message };
-    }
-  }
 
-  public async requestPermission(type: HardwarePermissionType): Promise<PermissionCheckResult> {
-    const isNative = isNativeAndroidPlatform();
-    try {
       if (type === 'camera') {
-        if (isNative) {
+        if (isNative()) {
+          const response = await Camera.checkPermissions();
+          console.info('[Permissions] Camera.checkPermissions', response);
+          return resultFromPluginState(type, response.camera);
+        }
+        return this.checkWebMediaPermission(type, 'video');
+      }
+
+      if (type === 'location') {
+        if (isNative()) {
+          const response = await Geolocation.checkPermissions();
+          console.info('[Permissions] Geolocation.checkPermissions', response);
+          return resultFromPluginState(type, response.location);
+        }
+
+        if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
           try {
-            const res = await Camera.requestPermissions({ permissions: ['camera'] });
-            if (res.camera === 'granted') return { permission: 'camera', state: 'granted', canAskAgain: true, code: 'OK_GRANTED' };
-            if (res.camera === 'denied') return { permission: 'camera', state: 'permanently_denied', canAskAgain: false, code: 'ERR_CAM_DENIED', message: 'Camera permission denied.' };
-            return { permission: 'camera', state: 'prompt', canAskAgain: true, code: 'OK_PROMPT' };
-          } catch (reqErr: any) {
-            return { permission: 'camera', state: 'denied', canAskAgain: true, code: 'ERR_CAM_BRIDGE_EXCEPTION', message: `Bridge Error: ${reqErr?.message || String(reqErr)}` };
+            const status = await navigator.permissions.query({ name: 'geolocation' });
+            return resultFromPluginState(type, status.state);
+          } catch (error) {
+            return failure(type, error, 'ERR_LOCATION_CHECK');
           }
         }
+
+        return { permission: type, state: 'prompt', canAskAgain: true };
       }
-      return { permission: type, state: 'denied', canAskAgain: true, code: 'ERR_UNKNOWN_TYPE' };
-    } catch (e: any) {
-      return { permission: type, state: 'denied', canAskAgain: true, code: 'ERR_REQUEST_EXCEPTION', message: e?.message };
+
+      if (type === 'notifications') {
+        if (isNative()) {
+          const response = await PushNotifications.checkPermissions();
+          console.info('[Permissions] PushNotifications.checkPermissions', response);
+          return resultFromPluginState(type, response.receive);
+        }
+
+        if (typeof window !== 'undefined' && 'Notification' in window) {
+          return resultFromPluginState(
+            type,
+            Notification.permission === 'default' ? 'prompt' : Notification.permission,
+          );
+        }
+
+        return {
+          permission: type,
+          state: 'unsupported',
+          canAskAgain: false,
+          message: 'Notifications are not supported in this browser.',
+        };
+      }
+
+      if (type === 'microphone') {
+        return this.checkWebMediaPermission(type, 'audio');
+      }
+
+      return {
+        permission: type,
+        state: 'unsupported',
+        canAskAgain: false,
+        message: `Unsupported permission type: ${type}`,
+      };
+    } catch (error) {
+      return failure(type, error, `ERR_${type.toUpperCase()}_CHECK`);
     }
   }
 
-  public async openAppSettings(): Promise<void> {
-    if (isNativeAndroidPlatform()) {
-      try {
-        if (App && typeof App.openAppSettings === 'function') {
-          await App.openAppSettings();
-          return;
+  public async requestPermission(
+    type: HardwarePermissionType,
+  ): Promise<PermissionCheckResult> {
+    const existing = this.inFlight.get(type);
+    if (existing) return existing;
+
+    const request = this.requestPermissionInternal(type);
+    this.inFlight.set(type, request);
+
+    try {
+      return await request;
+    } finally {
+      this.inFlight.delete(type);
+    }
+  }
+
+  private async requestPermissionInternal(
+    type: HardwarePermissionType,
+  ): Promise<PermissionCheckResult> {
+    console.info('[Permissions] Request started', {
+      permission: type,
+      platform: platform(),
+      native: isNative(),
+    });
+
+    try {
+      if (type === 'storage') {
+        return { permission: type, state: 'granted', canAskAgain: true };
+      }
+
+      if (type === 'camera') {
+        if (isNative()) {
+          // Request CAMERA only. Selecting an existing photo is a separate
+          // workflow and must not block camera access.
+          const response = await Camera.requestPermissions({
+            permissions: ['camera'],
+          });
+          console.info('[Permissions] Camera.requestPermissions result', response);
+
+          const result = resultFromPluginState(type, response.camera);
+          if (result.state === 'denied') {
+            return {
+              ...result,
+              message: 'Android reports camera permission denied. If no system prompt appears, enable Camera in Android Settings > Apps > TEQVERSE ERP > Permissions.',
+            };
+          }
+          return result;
         }
-        throw new Error('App.openAppSettings not available.');
-      } catch (e: any) {
-        throw new Error(`ERR_SETTINGS_FAILED: ${e?.message}`);
+
+        return this.requestWebMediaPermission(type, 'video');
+      }
+
+      if (type === 'location') {
+        if (isNative()) {
+          const response = await Geolocation.requestPermissions({
+            permissions: ['location'],
+          });
+          console.info('[Permissions] Geolocation.requestPermissions result', response);
+          return resultFromPluginState(type, response.location);
+        }
+
+        if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
+          return new Promise((resolve) => {
+            navigator.geolocation.getCurrentPosition(
+              () => resolve({ permission: type, state: 'granted', canAskAgain: true }),
+              (error) => {
+                resolve({
+                  permission: type,
+                  state: error.code === error.PERMISSION_DENIED ? 'denied' : 'error',
+                  canAskAgain: error.code !== error.PERMISSION_DENIED,
+                  errorCode: `ERR_GEOLOCATION_${error.code}`,
+                  message: error.message,
+                });
+              },
+              { timeout: 10000, enableHighAccuracy: true },
+            );
+          });
+        }
+
+        return {
+          permission: type,
+          state: 'unsupported',
+          canAskAgain: false,
+          message: 'Geolocation is not supported in this browser.',
+        };
+      }
+
+      if (type === 'notifications') {
+        if (isNative()) {
+          const response = await PushNotifications.requestPermissions();
+          console.info('[Permissions] PushNotifications.requestPermissions result', response);
+          return resultFromPluginState(type, response.receive);
+        }
+
+        if (typeof window !== 'undefined' && 'Notification' in window) {
+          const response = await Notification.requestPermission();
+          return resultFromPluginState(type, response === 'default' ? 'prompt' : response);
+        }
+
+        return {
+          permission: type,
+          state: 'unsupported',
+          canAskAgain: false,
+          message: 'Notifications are not supported in this browser.',
+        };
+      }
+
+      if (type === 'microphone') {
+        // Capacitor Camera does not manage microphone permission. For a WebView
+        // microphone stream, request it through getUserMedia at the user action.
+        return this.requestWebMediaPermission(type, 'audio');
+      }
+
+      return {
+        permission: type,
+        state: 'unsupported',
+        canAskAgain: false,
+        message: `Unsupported permission type: ${type}`,
+      };
+    } catch (error) {
+      // Preserve the real bridge/plugin error. Do not misreport an exception
+      // as a normal Android permission denial.
+      return failure(type, error, `ERR_${type.toUpperCase()}_REQUEST`);
+    }
+  }
+
+  private async checkWebMediaPermission(
+    type: 'camera' | 'microphone',
+    media: 'video' | 'audio',
+  ): Promise<PermissionCheckResult> {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      return {
+        permission: type,
+        state: 'unsupported',
+        canAskAgain: false,
+        message: 'Media capture is unavailable. Use HTTPS or the supported native Android app.',
+      };
+    }
+
+    if (navigator.permissions?.query) {
+      try {
+        const status = await navigator.permissions.query({
+          name: (media === 'video' ? 'camera' : 'microphone') as PermissionName,
+        });
+        return resultFromPluginState(type, status.state);
+      } catch {
+        // Some browsers do not implement camera/microphone permission queries.
       }
     }
+
+    return { permission: type, state: 'prompt', canAskAgain: true };
+  }
+
+  private async requestWebMediaPermission(
+    type: 'camera' | 'microphone',
+    media: 'video' | 'audio',
+  ): Promise<PermissionCheckResult> {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      return {
+        permission: type,
+        state: 'unsupported',
+        canAskAgain: false,
+        message: 'Media capture is unavailable. Use HTTPS or the supported native Android app.',
+      };
+    }
+
+    let stream: MediaStream | undefined;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia(
+        media === 'video' ? { video: true } : { audio: true },
+      );
+      return { permission: type, state: 'granted', canAskAgain: true };
+    } catch (error) {
+      return failure(type, error, `ERR_${type.toUpperCase()}_WEB_REQUEST`);
+    } finally {
+      stream?.getTracks().forEach((track) => track.stop());
+    }
+  }
+
+  /**
+   * Capacitor's App plugin does not provide a portable openAppSettings()
+   * method. This service deliberately does not call a nonexistent optional API.
+   * Use AndroidSettings.openAppSettings() from a custom native plugin if
+   * implemented, or show the manual Android Settings path to the user.
+   */
+  public async openAppSettings(): Promise<void> {
+    if (!isNative() || platform() !== 'android') {
+      throw new Error(
+        'Open your device or browser settings and enable the required permission.',
+      );
+    }
+
+    throw new Error(
+      'Open Android Settings > Apps > TEQVERSE ERP > Permissions, then enable Camera. Automatic app-settings navigation requires a registered native Android settings plugin.',
+    );
   }
 }
 

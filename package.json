@@ -2,7 +2,7 @@
   "name": "teqverse-school-management-erp",
   "private": true,
   "type": "module",
-  "version": "1.0.5",
+  "version": "1.0.9",
   "description": "TEQVERSE School Management ERP - Enterprise Cloud, Mobile & Offline Campus Edition",
   "main": "electron/main.cjs",
   "scripts": {

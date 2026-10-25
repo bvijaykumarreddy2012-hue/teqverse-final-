@@ -21,6 +21,10 @@ const config: CapacitorConfig = {
   plugins: {
     CapacitorHttp: {
       enabled: true
+    },
+    Camera: {
+      CameraUsageDescription: 'TEQVERSE ERP needs camera access for document OCR scanning and QR code attendance verification.',
+      NSPhotoLibraryUsageDescription: 'TEQVERSE ERP accesses your photo library to attach student documents and report cards.'
     }
   }
 };
