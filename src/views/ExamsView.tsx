@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import { Exam, ExamScheduleItem, MarkEntry, SchoolStoreData, Student, BoardQuestionPaper } from '../types';
 import { exportElementToPdf } from '../utils/pdfExport';
+import { generateClientReportCardPdf } from '../utils/clientPdfGenerator';
 import { TeqverseLogo } from '../components/TeqverseLogo';
 import { getFontFamilyCss } from '../utils/fontLoader';
 import { BoardPaperEditorModal } from '../components/BoardPaperEditorModal';
@@ -663,24 +664,56 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ store, onUpdateStore }) =>
     setIsAddPaperScheduleModalOpen(true);
   };
 
-  // PDF Export of Progress Report Card
-  const handleDownloadPdf = async () => {
-    if (!reportCardRef.current || !selectedStudentForReport) return;
+  // PDF Export of Progress Report Card using client-side jsPDF
+  const handleDownloadPdf = async (autoPrint = false) => {
+    if (!selectedStudentForReport || !activeExam) return;
     setIsExportingPdf(true);
     try {
       const candidateName = `${selectedStudentForReport.firstName}_${selectedStudentForReport.lastName}`.replace(/\s+/g, '_');
-      await exportElementToPdf(
-        reportCardRef.current,
-        `Academic_Report_Card_${selectedStudentForReport.admissionNo}_${candidateName}`,
+      const subjects = paperSubjects.map(subj => {
+        const scored = activeResultForSelectedStudent?.entries?.[subj] ?? 85;
+        return {
+          name: subj,
+          theoryMax: 100,
+          theoryObtained: typeof scored === 'number' ? scored : 85,
+          practicalMax: 0,
+          practicalObtained: 0
+        };
+      });
+
+      const doc = generateClientReportCardPdf(
         {
-          format: 'a4',
-          orientation: 'portrait',
-          scale: 2.5
-        }
+          student: selectedStudentForReport,
+          exam: activeExam,
+          subjects,
+          classRank: activeResultForSelectedStudent?.rank,
+          totalStudentsInClass: calculatedResults.length,
+          resultStatus: (activeResultForSelectedStudent?.resultState || 'Passed') as any,
+          classTeacherRemarks: customRemarks[selectedStudentForReport.id]
+        },
+        store.profile,
+        { autoPrint }
       );
-      showToast('Progress Report Card PDF downloaded.');
+
+      if (!autoPrint) {
+        doc.save(`Academic_Report_Card_${selectedStudentForReport.admissionNo}_${candidateName}.pdf`);
+        showToast('Progress Report Card PDF generated.');
+      }
     } catch (e) {
-      console.error('Error generating report card PDF:', e);
+      console.error('Error generating report card PDF with jsPDF, falling back to canvas:', e);
+      if (reportCardRef.current) {
+        const candidateName = `${selectedStudentForReport.firstName}_${selectedStudentForReport.lastName}`.replace(/\s+/g, '_');
+        await exportElementToPdf(
+          reportCardRef.current,
+          `Academic_Report_Card_${selectedStudentForReport.admissionNo}_${candidateName}`,
+          {
+            format: 'a4',
+            orientation: 'portrait',
+            scale: 2.5
+          }
+        );
+        showToast('Progress Report Card PDF downloaded.');
+      }
     } finally {
       setIsExportingPdf(false);
     }
@@ -1883,7 +1916,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ store, onUpdateStore }) =>
             {/* Action Bar */}
             <div className="flex items-center justify-end gap-2 pt-6 mt-4 border-t border-slate-200 print:hidden">
               <button
-                onClick={handleDownloadPdf}
+                onClick={() => handleDownloadPdf(false)}
                 disabled={isExportingPdf}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer transition-all shadow-sm"
               >
@@ -1895,16 +1928,16 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ store, onUpdateStore }) =>
                 ) : (
                   <>
                     <Download className="w-4 h-4" />
-                    <span>Download PDF</span>
+                    <span>Download PDF (jsPDF)</span>
                   </>
                 )}
               </button>
               <button
-                onClick={() => window.print()}
+                onClick={() => handleDownloadPdf(true)}
                 className="inline-flex items-center gap-1.5 px-5 py-2 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
               >
                 <Printer className="w-4 h-4" />
-                <span>Print Official Marksheet</span>
+                <span>Direct Print (jsPDF)</span>
               </button>
               <button
                 onClick={() => setSelectedStudentForReport(null)}

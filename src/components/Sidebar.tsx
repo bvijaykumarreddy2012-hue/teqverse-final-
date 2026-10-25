@@ -188,7 +188,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       items: [
         { key: 'basic-reports', label: 'Basic Reports', iconName: 'basic-reports', color: 'green', featureKey: 'basicReports' },
         { key: 'advanced-reports', label: 'Advanced 100+ Reports', iconName: 'advanced-reports', color: 'green', requiredPlan: 'PRO', featureKey: 'advancedReports' },
-        { key: 'analytics', label: 'Visual Analytics', iconName: 'analytics', color: 'teal', requiredPlan: 'PREMIUM', featureKey: 'advancedAnalytics' },
+        { key: 'analytics', label: 'Offline Visual Analytics', iconName: 'analytics', color: 'teal', badge: 'Offline' },
         { key: 'ai-reports', label: 'AI Forecasting Reports', iconName: 'ai-reports', color: 'purple', requiredPlan: 'PREMIUM', featureKey: 'aiReports' }
       ]
     },

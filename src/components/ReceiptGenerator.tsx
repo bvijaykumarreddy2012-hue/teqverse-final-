@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { FeePayment, SchoolStoreData, Student } from '../types';
 import { exportElementToPdf, safeHtml2Canvas } from '../utils/pdfExport';
+import { generateClientFeeReceiptPdf } from '../utils/clientPdfGenerator';
 import { renderBarcodeSvg, renderQrSvg } from '../utils/qrBarcode';
 
 interface ReceiptGeneratorProps {
@@ -108,19 +109,21 @@ export const ReceiptGenerator: React.FC<ReceiptGeneratorProps> = ({
   const barcodeSvg = renderBarcodeSvg(receipt.receiptNo, 140, 28);
 
   const handleDownloadPdf = async () => {
-    if (!receiptRef.current) return;
     setIsDownloadingPdf(true);
     try {
-      const fileName = `Receipt_${receipt.receiptNo}_${receipt.studentName.replace(/\s+/g, '_')}`;
-      await exportElementToPdf(receiptRef.current, fileName, {
-        format: 'a4',
-        orientation: 'portrait',
-        marginMm: 6,
-        scale: 2.2
-      });
+      const doc = generateClientFeeReceiptPdf(receipt, store.profile, targetStudent, { copyType });
+      doc.save(`Receipt_${receipt.receiptNo}_${receipt.studentName.replace(/\s+/g, '_')}.pdf`);
     } catch (e) {
-      console.error('Error generating receipt PDF:', e);
-      alert('Unable to generate PDF. You can also use the Print button to save as PDF directly.');
+      console.error('Error generating vector receipt PDF with jsPDF, trying canvas fallback:', e);
+      if (receiptRef.current) {
+        const fileName = `Receipt_${receipt.receiptNo}_${receipt.studentName.replace(/\s+/g, '_')}`;
+        await exportElementToPdf(receiptRef.current, fileName, {
+          format: 'a4',
+          orientation: 'portrait',
+          marginMm: 6,
+          scale: 2.2
+        });
+      }
     } finally {
       setIsDownloadingPdf(false);
     }
@@ -148,7 +151,11 @@ export const ReceiptGenerator: React.FC<ReceiptGeneratorProps> = ({
   };
 
   const handlePrint = () => {
-    window.print();
+    try {
+      generateClientFeeReceiptPdf(receipt, store.profile, targetStudent, { copyType, autoPrint: true });
+    } catch {
+      window.print();
+    }
   };
 
   const handleCopyDetails = () => {

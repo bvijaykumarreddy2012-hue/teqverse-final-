@@ -38,6 +38,7 @@ import { AccountsView } from './views/AccountsView';
 import { UserRolesView } from './views/UserRolesView';
 import { SchoolBrandingView } from './views/SchoolBrandingView';
 import { FeedbackRequestsView } from './views/FeedbackRequestsView';
+import { OfflineAnalyticsDashboardView } from './views/OfflineAnalyticsDashboardView';
 
 import {
   LicenseInfo,
@@ -1091,17 +1092,13 @@ function AppContent() {
         return <FeesView store={store} onUpdateStore={handleUpdateStore} initialTab="reports" />;
 
       case 'analytics':
-        if (!canAccess('PREMIUM')) {
-          return (
-            <PlanGate
-              featureName="Advanced Financial & Academic Analytics (D3.js)"
-              requiredPlan="PREMIUM"
-              currentPlan={evaluatedPlan}
-              onUpgradeClick={() => setCurrentTab('subscription-license')}
-            />
-          );
-        }
-        return <FeesView store={store} onUpdateStore={handleUpdateStore} initialTab="trends" />;
+        return (
+          <OfflineAnalyticsDashboardView
+            store={store}
+            onNavigate={(tab) => setCurrentTab(tab)}
+            onUpdateStore={handleUpdateStore}
+          />
+        );
 
       case 'ai-reports':
         if (!canAccess('PREMIUM')) {

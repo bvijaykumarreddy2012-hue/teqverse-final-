@@ -582,6 +582,13 @@ export const AttendanceRatioTrendCard: React.FC<AttendanceRatioTrendCardProps> =
 
           <div className="flex items-center gap-3">
             <button
+              onClick={() => onNavigate('analytics')}
+              className="text-xs font-bold text-teal-600 dark:text-teal-400 hover:underline flex items-center gap-1"
+            >
+              <span>Offline Analytics</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+            <button
               onClick={() => onNavigate('staff')}
               className="text-xs font-bold text-sky-600 dark:text-sky-400 hover:underline flex items-center gap-1"
             >
