@@ -1,4 +1,5 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
 import { Camera } from '@capacitor/camera';
 import { Geolocation } from '@capacitor/geolocation';
 import { PushNotifications } from '@capacitor/push-notifications';
@@ -26,13 +27,29 @@ export interface PermissionCheckResult {
   permission: HardwarePermissionType;
   state: PermissionState;
   /**
-   * True means the app can reasonably offer a retry. It does NOT guarantee
-   * Android will display a prompt; Android controls that decision.
+   * True means the app can reasonably offer a runtime request.
+   * False means Android marked the permission as permanently denied (Don't ask again)
+   * and the user should be directed to Android App Settings.
    */
   canAskAgain: boolean;
+  rawStatus?: string;
   message?: string;
   errorCode?: string;
 }
+
+interface NativePermissionStatusResponse {
+  permission: string;
+  state: PermissionState;
+  canAskAgain: boolean;
+}
+
+interface TeqversePermissionsPluginInterface {
+  checkPermission(options: { permission: HardwarePermissionType }): Promise<NativePermissionStatusResponse>;
+  requestPermission(options: { permission: HardwarePermissionType }): Promise<NativePermissionStatusResponse>;
+  openAppSettings(): Promise<{ opened: boolean; packageName: string }>;
+}
+
+const TeqversePermissions = registerPlugin<TeqversePermissionsPluginInterface>('TeqversePermissions');
 
 type CapacitorPermissionState =
   | 'granted'
@@ -69,28 +86,37 @@ function resultFromPluginState(
   permission: HardwarePermissionType,
   value: CapacitorPermissionState,
 ): PermissionCheckResult {
-  switch (value) {
+  const raw = String(value || 'prompt');
+  switch (raw) {
     case 'granted':
-      return { permission, state: 'granted', canAskAgain: true };
+      return { permission, state: 'granted', canAskAgain: true, rawStatus: raw };
     case 'prompt':
     case 'prompt-with-rationale':
-      return { permission, state: 'prompt', canAskAgain: true };
+      return { permission, state: 'prompt', canAskAgain: true, rawStatus: raw };
+    case 'permanently_denied':
+      return {
+        permission,
+        state: 'permanently_denied',
+        canAskAgain: false,
+        rawStatus: raw,
+        message: `${permission.charAt(0).toUpperCase() + permission.slice(1)} permission is disabled in Android Settings. Tap "Open Settings" to allow it for TEQVERSE ERP.`,
+      };
     case 'denied':
-      // Capacitor's generic "denied" value does not reliably prove that
-      // Android permanently blocked future requests. Do not claim that it did.
       return {
         permission,
         state: 'denied',
         canAskAgain: true,
-        message: 'Permission is denied. Retry the request; if Android no longer shows a prompt, open app settings manually.',
+        rawStatus: raw,
+        message: `${permission.charAt(0).toUpperCase() + permission.slice(1)} permission was denied. Please allow the permission when prompted or enable it in Android Settings.`,
       };
     default:
       return {
         permission,
         state: 'error',
         canAskAgain: false,
+        rawStatus: raw,
         errorCode: 'ERR_UNKNOWN_PERMISSION_STATE',
-        message: `Unrecognized ${permission} permission state: ${String(value)}`,
+        message: `Unrecognized ${permission} permission state: ${raw}`,
       };
   }
 }
@@ -101,14 +127,19 @@ function failure(
   code: string,
 ): PermissionCheckResult {
   const details = errorDetails(error);
-  if (details.name === 'NotAllowedError' || details.name === 'PermissionDeniedError' || details.name === 'SecurityError') {
+  if (
+    details.name === 'NotAllowedError' ||
+    details.name === 'PermissionDeniedError' ||
+    details.name === 'SecurityError'
+  ) {
     console.info(`[Permissions][${code}] ${permission} permission not granted: ${details.message}`);
     return {
       permission,
       state: 'denied',
       canAskAgain: true,
+      rawStatus: details.name,
       errorCode: code,
-      message: `${permission.charAt(0).toUpperCase() + permission.slice(1)} access was declined by the browser. You can take a photo directly or upload a document below.`,
+      message: `${permission.charAt(0).toUpperCase() + permission.slice(1)} access was declined. You can retry or select a file using the system picker.`,
     };
   }
 
@@ -122,6 +153,7 @@ function failure(
     permission,
     state: 'error',
     canAskAgain: true,
+    rawStatus: details.name,
     errorCode: code,
     message: `${details.name}: ${details.message}`,
   };
@@ -133,12 +165,17 @@ export class AndroidPermissionService {
   private static instance: AndroidPermissionService;
   private readonly inFlight = new Map<HardwarePermissionType, Promise<PermissionCheckResult>>();
   private lastCapturedMedia: string | null = null;
+  private resumeListenerAttached = false;
 
   public static getInstance(): AndroidPermissionService {
     if (!AndroidPermissionService.instance) {
       AndroidPermissionService.instance = new AndroidPermissionService();
     }
     return AndroidPermissionService.instance;
+  }
+
+  public isNativeAndroid(): boolean {
+    return isNative() && platform() === 'android';
   }
 
   public getManualOverrides(): Partial<Record<HardwarePermissionType, boolean>> {
@@ -173,11 +210,22 @@ export class AndroidPermissionService {
     }
 
     if (enabled) {
-      // Also attempt underlying runtime request if possible, but honor user's explicit enable setting
+      // On Native Android, always trigger the real OS permission request and return its actual result!
+      if (isNative()) {
+        const nativeResult = await this.requestPermission(type, contextModule);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(
+            new CustomEvent('teqverse_permissions_updated', { detail: { type, enabled, result: nativeResult } })
+          );
+        }
+        return nativeResult;
+      }
+
+      // On Web, attempt underlying browser request if supported, and fall back to user preference in preview iframes
       try {
         await this.requestPermissionInternal(type);
       } catch {
-        // Ignore underlying browser/iframe block when user explicitly enables permission in settings
+        // Ignore underlying browser/iframe block when user explicitly enables permission in web settings
       }
     }
 
@@ -186,9 +234,10 @@ export class AndroidPermissionService {
       permission: type,
       state,
       canAskAgain: true,
+      rawStatus: state,
       message: enabled
         ? `${type.charAt(0).toUpperCase() + type.slice(1)} access enabled in settings.`
-        : `${type.charAt(0).toUpperCase() + type.slice(1)} access set to prompt.`
+        : `${type.charAt(0).toUpperCase() + type.slice(1)} access set to prompt on demand.`
     };
 
     permissionAuditLogService.recordPermissionEvent({
@@ -201,7 +250,9 @@ export class AndroidPermissionService {
     });
 
     if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('teqverse_permissions_updated', { detail: { type, enabled, result } }));
+      window.dispatchEvent(
+        new CustomEvent('teqverse_permissions_updated', { detail: { type, enabled, result } })
+      );
     }
 
     return result;
@@ -255,6 +306,12 @@ export class AndroidPermissionService {
     let pluginAvail = false;
     if (type === 'camera') {
       pluginAvail = typeof Camera !== 'undefined' && Boolean(Camera.checkPermissions);
+    } else if (type === 'location') {
+      pluginAvail = typeof Geolocation !== 'undefined' && Boolean(Geolocation.checkPermissions);
+    } else if (type === 'notifications') {
+      pluginAvail = typeof PushNotifications !== 'undefined' && Boolean(PushNotifications.checkPermissions);
+    } else {
+      pluginAvail = Capacitor.isPluginAvailable('TeqversePermissions');
     }
     const check = await this.checkPermissionInternal(type);
     return {
@@ -269,41 +326,77 @@ export class AndroidPermissionService {
     };
   }
 
+  private async checkNativeWithBridgeFallback(
+    type: HardwarePermissionType,
+    fallbackFn: () => Promise<PermissionCheckResult>
+  ): Promise<PermissionCheckResult> {
+    if (Capacitor.isPluginAvailable('TeqversePermissions')) {
+      try {
+        const res = await TeqversePermissions.checkPermission({ permission: type });
+        if (res && res.state) {
+          return {
+            permission: type,
+            state: res.state,
+            canAskAgain: Boolean(res.canAskAgain),
+            rawStatus: res.state
+          };
+        }
+      } catch (err) {
+        console.warn(`[Permissions] TeqversePermissions.checkPermission(${type}) fallback:`, err);
+      }
+    }
+    return fallbackFn();
+  }
+
   private async checkPermissionInternal(
     type: HardwarePermissionType,
   ): Promise<PermissionCheckResult> {
     try {
-      if (this.isPermissionEnabled(type)) {
-        return { permission: type, state: 'granted', canAskAgain: true };
-      }
-
       if (type === 'storage') {
         // Android's system file picker / Storage Access Framework does not
-        // require broad storage permission just to select a file.
-        return { permission: type, state: 'granted', canAskAgain: true };
+        // require broad storage permission just to select or upload a file.
+        return { permission: type, state: 'granted', canAskAgain: true, rawStatus: 'system_picker_ready' };
+      }
+
+      // CRITICAL: On Native Android, ALWAYS query the ground-truth OS permission state!
+      // Never short-circuit native checks using localStorage web overrides.
+      if (!isNative() && this.isPermissionEnabled(type)) {
+        return { permission: type, state: 'granted', canAskAgain: true, rawStatus: 'web_override_enabled' };
       }
 
       if (type === 'camera') {
         if (isNative()) {
-          try {
-            const response = await Camera.checkPermissions();
-            console.info('[Permissions] Native Camera.checkPermissions response:', JSON.stringify(response));
-            const cameraState = response?.camera || 'prompt';
-            return resultFromPluginState(type, cameraState);
-          } catch (pluginErr) {
-            console.warn('[Permissions] Camera.checkPermissions exception:', pluginErr);
-            // Do not report an exception as a normal user denial
-            return failure(type, pluginErr, 'ERR_CAMERA_CHECK');
-          }
+          return this.checkNativeWithBridgeFallback('camera', async () => {
+            try {
+              const response = await Camera.checkPermissions();
+              console.info('[Permissions] Native Camera.checkPermissions response:', JSON.stringify(response));
+              const cameraState = response?.camera || 'prompt';
+              return resultFromPluginState(type, cameraState);
+            } catch (pluginErr) {
+              console.warn('[Permissions] Camera.checkPermissions exception:', pluginErr);
+              return failure(type, pluginErr, 'ERR_CAMERA_CHECK');
+            }
+          });
         }
         return this.checkWebMediaPermission(type, 'video');
       }
 
+      if (type === 'microphone') {
+        if (isNative()) {
+          return this.checkNativeWithBridgeFallback('microphone', async () => {
+            return { permission: 'microphone', state: 'prompt', canAskAgain: true, rawStatus: 'prompt' };
+          });
+        }
+        return this.checkWebMediaPermission(type, 'audio');
+      }
+
       if (type === 'location') {
         if (isNative()) {
-          const response = await Geolocation.checkPermissions();
-          console.info('[Permissions] Geolocation.checkPermissions', response);
-          return resultFromPluginState(type, response.location);
+          return this.checkNativeWithBridgeFallback('location', async () => {
+            const response = await Geolocation.checkPermissions();
+            console.info('[Permissions] Geolocation.checkPermissions', response);
+            return resultFromPluginState(type, response.location);
+          });
         }
 
         if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
@@ -315,14 +408,16 @@ export class AndroidPermissionService {
           }
         }
 
-        return { permission: type, state: 'prompt', canAskAgain: true };
+        return { permission: type, state: 'prompt', canAskAgain: true, rawStatus: 'prompt' };
       }
 
       if (type === 'notifications') {
         if (isNative()) {
-          const response = await PushNotifications.checkPermissions();
-          console.info('[Permissions] PushNotifications.checkPermissions', response);
-          return resultFromPluginState(type, response.receive);
+          return this.checkNativeWithBridgeFallback('notifications', async () => {
+            const response = await PushNotifications.checkPermissions();
+            console.info('[Permissions] PushNotifications.checkPermissions', response);
+            return resultFromPluginState(type, response.receive);
+          });
         }
 
         if (typeof window !== 'undefined' && 'Notification' in window) {
@@ -336,18 +431,16 @@ export class AndroidPermissionService {
           permission: type,
           state: 'unsupported',
           canAskAgain: false,
+          rawStatus: 'unsupported',
           message: 'Notifications are not supported in this browser.',
         };
-      }
-
-      if (type === 'microphone') {
-        return this.checkWebMediaPermission(type, 'audio');
       }
 
       return {
         permission: type,
         state: 'unsupported',
         canAskAgain: false,
+        rawStatus: 'unsupported',
         message: `Unsupported permission type: ${type}`,
       };
     } catch (error) {
@@ -376,18 +469,24 @@ export class AndroidPermissionService {
 
     try {
       const result = await request;
-      if (result.state === 'granted' && typeof localStorage !== 'undefined') {
+      if (result.state === 'granted' && !isNative() && typeof localStorage !== 'undefined') {
         try {
           const current = this.getManualOverrides();
           current[type] = true;
           localStorage.setItem(MANUAL_PERMISSION_OVERRIDES_KEY, JSON.stringify(current));
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('teqverse_permissions_updated', { detail: { type, enabled: true, result } }));
-          }
         } catch {
           // Ignore storage error
         }
       }
+
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('teqverse_permissions_updated', {
+            detail: { type, enabled: result.state === 'granted', result }
+          })
+        );
+      }
+
       permissionAuditLogService.recordPermissionEvent({
         permissionType: type,
         actionType: 'USER_RESPONSE',
@@ -406,51 +505,49 @@ export class AndroidPermissionService {
   }
 
   /**
-   * Ensures all necessary user permissions (camera, microphone, storage, location, notifications)
-   * are checked and prompted on first launch of the Android APK / web app, logging each event.
+   * Attaches app-resume listeners (so returning from Android App Settings rechecks permission states)
+   * and performs a non-blocking passive status check without spamming permission dialogs at startup.
    */
   public async ensureFirstLaunchPermissions(): Promise<void> {
-    const FIRST_LAUNCH_KEY = 'teqverse_first_launch_permissions_prompted_v1';
+    this.attachResumePermissionRecheck();
     try {
-      if (typeof localStorage !== 'undefined' && localStorage.getItem(FIRST_LAUNCH_KEY)) {
-        return;
-      }
+      await this.checkAllPermissions();
+    } catch (err) {
+      console.warn('[Permissions] Initial status check notice:', err);
+    }
+  }
 
-      const requiredPermissions: HardwarePermissionType[] = [
-        'camera',
-        'microphone',
-        'location',
-        'notifications',
-        'storage'
-      ];
+  private attachResumePermissionRecheck(): void {
+    if (this.resumeListenerAttached || typeof window === 'undefined') return;
+    this.resumeListenerAttached = true;
 
-      for (const perm of requiredPermissions) {
-        const current = await this.checkPermissionInternal(perm);
-        permissionAuditLogService.recordPermissionEvent({
-          permissionType: perm,
-          actionType: 'FIRST_LAUNCH_PROMPT',
-          responseState: current.state,
-          contextModule: 'first-launch-bootstrap',
-          message: `First-launch verification for ${perm}: state=${current.state}`,
-          justification: PERMISSION_JUSTIFICATION_STRINGS[perm]
-        });
-
-        // On native Android APK, proactively trigger runtime permission dialog on first launch
-        if (isNative() && current.state === 'prompt') {
-          try {
-            await this.requestPermission(perm, 'first-launch-bootstrap');
-          } catch {
-            // Continue prompting remaining permissions cleanly
+    if (isNative()) {
+      try {
+        CapacitorApp.addListener('appStateChange', async ({ isActive }) => {
+          if (isActive) {
+            const updated = await this.checkAllPermissions();
+            window.dispatchEvent(
+              new CustomEvent('teqverse_permissions_updated', { detail: { statuses: updated } })
+            );
           }
+        });
+      } catch (err) {
+        console.warn('[Permissions] CapacitorApp.addListener notice:', err);
+      }
+    }
+
+    document.addEventListener('visibilitychange', async () => {
+      if (document.visibilityState === 'visible') {
+        try {
+          const updated = await this.checkAllPermissions();
+          window.dispatchEvent(
+            new CustomEvent('teqverse_permissions_updated', { detail: { statuses: updated } })
+          );
+        } catch {
+          // Ignore passive visibility check errors
         }
       }
-
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem(FIRST_LAUNCH_KEY, new Date().toISOString());
-      }
-    } catch (err) {
-      console.warn('[Permissions] First-launch check warning:', err);
-    }
+    });
   }
 
   private async requestPermissionInternal(
@@ -464,43 +561,42 @@ export class AndroidPermissionService {
 
     try {
       if (type === 'storage') {
-        return { permission: type, state: 'granted', canAskAgain: true };
+        return { permission: type, state: 'granted', canAskAgain: true, rawStatus: 'system_picker_ready' };
       }
 
       if (type === 'camera') {
         if (isNative()) {
           try {
-            // 1. Proactively check if Android already granted camera permission in OS Settings
+            // 1. Check ground-truth OS state first
             const initialCheck = await Camera.checkPermissions();
-            console.info('[Permissions] Pre-request checkPermissions:', JSON.stringify(initialCheck));
+            console.info('[Permissions] Pre-request Camera.checkPermissions:', JSON.stringify(initialCheck));
             if (initialCheck?.camera === 'granted') {
-              console.info('[Permissions] Camera already reported as granted by Android OS.');
-              return { permission: type, state: 'granted', canAskAgain: true };
+              return { permission: type, state: 'granted', canAskAgain: true, rawStatus: 'granted' };
             }
 
-            // 2. Request CAMERA permission explicitly
+            // 2. Request CAMERA permission via Capacitor Camera plugin
             const response = await Camera.requestPermissions({
               permissions: ['camera'],
             });
             console.info('[Permissions] Camera.requestPermissions result:', JSON.stringify(response));
 
-            const result = resultFromPluginState(type, response?.camera || 'prompt');
-            if (result.state === 'denied') {
-              return {
-                ...result,
-                message: 'Camera permission was denied. If Android did not display a prompt, enable Camera in Android Settings > Apps > TEQVERSE ERP > Permissions.',
-              };
+            if (response?.camera === 'granted') {
+              return { permission: type, state: 'granted', canAskAgain: true, rawStatus: 'granted' };
             }
-            return result;
+
+            // 3. Inspect rationale via TeqversePermissions to distinguish denied vs permanently_denied
+            if (Capacitor.isPluginAvailable('TeqversePermissions')) {
+              const detailed = await TeqversePermissions.checkPermission({ permission: 'camera' });
+              return resultFromPluginState(type, detailed.state);
+            }
+
+            return resultFromPluginState(type, response?.camera || 'denied');
           } catch (reqErr) {
             console.warn('[Permissions] Camera.requestPermissions threw exception:', reqErr);
-            // CRITICAL: Do NOT assume exception means permission was denied!
-            // Re-check Camera.checkPermissions() to confirm the ground-truth OS state.
             try {
               const postCheck = await Camera.checkPermissions();
               if (postCheck?.camera === 'granted') {
-                console.info('[Permissions] OS verified camera is granted despite request exception.');
-                return { permission: type, state: 'granted', canAskAgain: true };
+                return { permission: type, state: 'granted', canAskAgain: true, rawStatus: 'granted' };
               }
             } catch {
               // Ignore secondary check failure
@@ -512,24 +608,51 @@ export class AndroidPermissionService {
         return this.requestWebMediaPermission(type, 'video');
       }
 
+      if (type === 'microphone') {
+        if (isNative() && Capacitor.isPluginAvailable('TeqversePermissions')) {
+          try {
+            const res = await TeqversePermissions.requestPermission({ permission: 'microphone' });
+            return resultFromPluginState(type, res.state);
+          } catch (micErr) {
+            console.warn('[Permissions] TeqversePermissions.requestPermission(microphone) fallback:', micErr);
+          }
+        }
+        return this.requestWebMediaPermission(type, 'audio');
+      }
+
       if (type === 'location') {
         if (isNative()) {
+          const initial = await Geolocation.checkPermissions();
+          if (initial?.location === 'granted' || (initial as any)?.coarseLocation === 'granted') {
+            return { permission: type, state: 'granted', canAskAgain: true, rawStatus: 'granted' };
+          }
+
           const response = await Geolocation.requestPermissions({
             permissions: ['location'],
           });
           console.info('[Permissions] Geolocation.requestPermissions result', response);
+          if (response?.location === 'granted' || (response as any)?.coarseLocation === 'granted') {
+            return { permission: type, state: 'granted', canAskAgain: true, rawStatus: 'granted' };
+          }
+
+          if (Capacitor.isPluginAvailable('TeqversePermissions')) {
+            const detailed = await TeqversePermissions.checkPermission({ permission: 'location' });
+            return resultFromPluginState(type, detailed.state);
+          }
+
           return resultFromPluginState(type, response.location);
         }
 
         if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
           return new Promise((resolve) => {
             navigator.geolocation.getCurrentPosition(
-              () => resolve({ permission: type, state: 'granted', canAskAgain: true }),
+              () => resolve({ permission: type, state: 'granted', canAskAgain: true, rawStatus: 'granted' }),
               (error) => {
                 resolve({
                   permission: type,
                   state: error.code === error.PERMISSION_DENIED ? 'denied' : 'error',
                   canAskAgain: error.code !== error.PERMISSION_DENIED,
+                  rawStatus: `code_${error.code}`,
                   errorCode: `ERR_GEOLOCATION_${error.code}`,
                   message: error.message,
                 });
@@ -543,14 +666,35 @@ export class AndroidPermissionService {
           permission: type,
           state: 'unsupported',
           canAskAgain: false,
+          rawStatus: 'unsupported',
           message: 'Geolocation is not supported in this browser.',
         };
       }
 
       if (type === 'notifications') {
         if (isNative()) {
+          if (Capacitor.isPluginAvailable('TeqversePermissions')) {
+            try {
+              const pre = await TeqversePermissions.checkPermission({ permission: 'notifications' });
+              if (pre.state === 'granted') {
+                return { permission: type, state: 'granted', canAskAgain: true, rawStatus: 'granted' };
+              }
+            } catch {
+              // Fall through to PushNotifications plugin
+            }
+          }
+
           const response = await PushNotifications.requestPermissions();
           console.info('[Permissions] PushNotifications.requestPermissions result', response);
+          if (response.receive === 'granted') {
+            return { permission: type, state: 'granted', canAskAgain: true, rawStatus: 'granted' };
+          }
+
+          if (Capacitor.isPluginAvailable('TeqversePermissions')) {
+            const detailed = await TeqversePermissions.checkPermission({ permission: 'notifications' });
+            return resultFromPluginState(type, detailed.state);
+          }
+
           return resultFromPluginState(type, response.receive);
         }
 
@@ -563,25 +707,19 @@ export class AndroidPermissionService {
           permission: type,
           state: 'unsupported',
           canAskAgain: false,
+          rawStatus: 'unsupported',
           message: 'Notifications are not supported in this browser.',
         };
-      }
-
-      if (type === 'microphone') {
-        // Capacitor Camera does not manage microphone permission. For a WebView
-        // microphone stream, request it through getUserMedia at the user action.
-        return this.requestWebMediaPermission(type, 'audio');
       }
 
       return {
         permission: type,
         state: 'unsupported',
         canAskAgain: false,
+        rawStatus: 'unsupported',
         message: `Unsupported permission type: ${type}`,
       };
     } catch (error) {
-      // Preserve the real bridge/plugin error. Do not misreport an exception
-      // as a normal Android permission denial.
       return failure(type, error, `ERR_${type.toUpperCase()}_REQUEST`);
     }
   }
@@ -595,7 +733,8 @@ export class AndroidPermissionService {
         permission: type,
         state: 'unsupported',
         canAskAgain: false,
-        message: 'Media capture is unavailable. Use HTTPS or the supported native Android app.',
+        rawStatus: 'mediaDevices_unavailable',
+        message: 'Media capture is unavailable. Use HTTPS or the native Android app.',
       };
     }
 
@@ -610,7 +749,7 @@ export class AndroidPermissionService {
       }
     }
 
-    return { permission: type, state: 'prompt', canAskAgain: true };
+    return { permission: type, state: 'prompt', canAskAgain: true, rawStatus: 'prompt' };
   }
 
   private async requestWebMediaPermission(
@@ -622,7 +761,8 @@ export class AndroidPermissionService {
         permission: type,
         state: 'unsupported',
         canAskAgain: false,
-        message: 'Media capture is unavailable. Use HTTPS or the supported native Android app.',
+        rawStatus: 'mediaDevices_unavailable',
+        message: 'Media capture is unavailable. Use HTTPS or the native Android app.',
       };
     }
 
@@ -631,7 +771,7 @@ export class AndroidPermissionService {
       stream = await navigator.mediaDevices.getUserMedia(
         media === 'video' ? { video: true } : { audio: true },
       );
-      return { permission: type, state: 'granted', canAskAgain: true };
+      return { permission: type, state: 'granted', canAskAgain: true, rawStatus: 'granted' };
     } catch (error) {
       return failure(type, error, `ERR_${type.toUpperCase()}_WEB_REQUEST`);
     } finally {
@@ -640,20 +780,17 @@ export class AndroidPermissionService {
   }
 
   /**
-   * Capacitor's App plugin does not provide a portable openAppSettings()
-   * method. This service deliberately does not call a nonexistent optional API.
-   * Use AndroidSettings.openAppSettings() from a custom native plugin if
-   * implemented, or show the manual Android Settings path to the user.
+   * Opens the native Android Application Details Settings screen for `in.teqverse.erp`
+   * when running inside the Capacitor Android app, or provides clear manual instructions on web.
    */
   public async openAppSettings(): Promise<void> {
-    if (!isNative() || platform() !== 'android') {
-      throw new Error(
-        'Open your device or browser settings and enable the required permission.',
-      );
+    if (isNative() && platform() === 'android' && Capacitor.isPluginAvailable('TeqversePermissions')) {
+      await TeqversePermissions.openAppSettings();
+      return;
     }
 
     throw new Error(
-      'Open Android Settings > Apps > TEQVERSE ERP > Permissions, then enable Camera. Automatic app-settings navigation requires a registered native Android settings plugin.',
+      'Open Android Settings > Apps > TEQVERSE School ERP > Permissions, then set the required permission to Allow.',
     );
   }
 }

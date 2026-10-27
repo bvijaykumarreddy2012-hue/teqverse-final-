@@ -2,23 +2,20 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     package="in.teqverse.erp"
-    android:versionCode="112"
-    android:versionName="1.1.2">
+    android:versionCode="113"
+    android:versionName="1.1.3">
 
-    <!-- Essential Network & Connectivity Permissions -->
+    <!-- 1. Network & API Connectivity (Normal Permissions — No Runtime Prompt) -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
 
-    <!-- Android VPN Service & Foreground Execution Permissions -->
+    <!-- 2. Campus WireGuard VPN Tunnel Service -->
     <uses-permission android:name="android.permission.BIND_VPN_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
-    <!-- 1. Push Notifications Permission with Justification -->
+    <!-- 3. Push Notifications (Runtime Prompt on Android 13 / API 33+ Only) -->
     <uses-permission
         android:name="android.permission.POST_NOTIFICATIONS"
         tools:node="merge"
@@ -27,7 +24,7 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
-    <!-- 2. Camera Permission with Justification & Explicit Merge Rules to Prevent Android 13+ Masking -->
+    <!-- 4. Camera Access (Requested Only When Opening OCR, QR, or ID Photo Capture) -->
     <uses-permission
         android:name="android.permission.CAMERA"
         android:required="false"
@@ -36,7 +33,7 @@
         android:label="@string/permission_camera_label"
         android:description="@string/permission_camera_rationale" />
 
-    <!-- 3. Microphone Permission with Justification & Explicit Merge Rules to Prevent Android 13+ Masking -->
+    <!-- 5. Microphone Access (Requested Only When Activating Voice Control or Classroom Audio) -->
     <uses-permission
         android:name="android.permission.RECORD_AUDIO"
         android:required="false"
@@ -46,7 +43,7 @@
         android:description="@string/permission_microphone_rationale" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
-    <!-- 4. Storage & Scoped Media Permissions with Justification & Explicit maxSdkVersion Merge Rules -->
+    <!-- 6. Legacy Storage Compatibility (Strictly Capped at API 32 / Android 12L; Android 13+ Uses System Picker) -->
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32"
@@ -61,85 +58,22 @@
         tools:replace="android:maxSdkVersion"
         android:label="@string/permission_storage_label"
         android:description="@string/permission_storage_rationale" />
-    <uses-permission
-        android:name="android.permission.READ_MEDIA_IMAGES"
-        tools:node="merge"
-        android:label="@string/permission_storage_label"
-        android:description="@string/permission_storage_rationale" />
-    <uses-permission
-        android:name="android.permission.READ_MEDIA_VIDEO"
-        tools:node="merge"
-        android:label="@string/permission_storage_label"
-        android:description="@string/permission_storage_rationale" />
-    <uses-permission
-        android:name="android.permission.READ_MEDIA_AUDIO"
-        tools:node="merge"
-        android:label="@string/permission_storage_label"
-        android:description="@string/permission_storage_rationale" />
-    <uses-permission
-        android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
-        tools:node="merge"
-        android:label="@string/permission_storage_label"
-        android:description="@string/permission_storage_rationale" />
 
-    <!-- 5. Location Permissions for Live Bus Tracking & Geofenced Attendance with Justification -->
-    <uses-permission
-        android:name="android.permission.ACCESS_FINE_LOCATION"
-        android:required="false"
-        tools:node="merge"
-        android:label="@string/permission_location_label"
-        android:description="@string/permission_location_rationale" />
+    <!-- 7. Foreground Location Access (Requested Only When User Activates Transport GPS Locate) -->
     <uses-permission
         android:name="android.permission.ACCESS_COARSE_LOCATION"
         android:required="false"
         tools:node="merge"
         android:label="@string/permission_location_label"
         android:description="@string/permission_location_rationale" />
-
-    <!-- API 23+ (Android 6.0 Marshmallow+) Runtime Permission Compatibility Declarations -->
-    <uses-permission-sdk-23
-        android:name="android.permission.CAMERA"
-        tools:node="merge"
-        tools:remove="android:maxSdkVersion"
-        android:label="@string/permission_camera_label"
-        android:description="@string/permission_camera_rationale" />
-    <uses-permission-sdk-23
-        android:name="android.permission.RECORD_AUDIO"
-        tools:node="merge"
-        tools:remove="android:maxSdkVersion"
-        android:label="@string/permission_microphone_label"
-        android:description="@string/permission_microphone_rationale" />
-    <uses-permission-sdk-23
+    <uses-permission
         android:name="android.permission.ACCESS_FINE_LOCATION"
+        android:required="false"
         tools:node="merge"
         android:label="@string/permission_location_label"
         android:description="@string/permission_location_rationale" />
-    <uses-permission-sdk-23
-        android:name="android.permission.ACCESS_COARSE_LOCATION"
-        tools:node="merge"
-        android:label="@string/permission_location_label"
-        android:description="@string/permission_location_rationale" />
-    <uses-permission-sdk-23
-        android:name="android.permission.READ_EXTERNAL_STORAGE"
-        android:maxSdkVersion="32"
-        tools:node="merge"
-        tools:replace="android:maxSdkVersion"
-        android:label="@string/permission_storage_label"
-        android:description="@string/permission_storage_rationale" />
-    <uses-permission-sdk-23
-        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
-        android:maxSdkVersion="32"
-        tools:node="merge"
-        tools:replace="android:maxSdkVersion"
-        android:label="@string/permission_storage_label"
-        android:description="@string/permission_storage_rationale" />
-    <uses-permission-sdk-23
-        android:name="android.permission.POST_NOTIFICATIONS"
-        tools:node="merge"
-        android:label="@string/permission_notifications_label"
-        android:description="@string/permission_notifications_rationale" />
 
-    <!-- Hardware Features - Declare as not required (android:required="false") so the app remains installable on all device types -->
+    <!-- Optional Hardware Features — Do Not Block Installation on Tablets/Chromebooks Without Sensors -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
@@ -149,7 +83,7 @@
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <uses-feature android:name="android.hardware.location.network" android:required="false" />
 
-    <!-- Package Visibility Queries for Android 11+ (API 30+) Camera & Media Intents -->
+    <!-- Package Visibility Queries for Android 11+ (API 30+) Camera & System File Picker Intents -->
     <queries>
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE" />
@@ -169,14 +103,13 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
-        android:requestLegacyExternalStorage="true"
         android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@style/Theme.AppCompat.Light.NoActionBar">
 
         <!-- Capacitor Camera FileProvider (Required for Camera.getPhoto on Android 7+) -->
         <provider
             android:name="androidx.core.content.FileProvider"
-            android:authorities="in.teqverse.erp.fileprovider"
+            android:authorities="${applicationId}.fileprovider"
             android:exported="false"
             android:grantUriPermissions="true">
             <meta-data
@@ -200,9 +133,6 @@
         <meta-data
             android:name="in.teqverse.erp.permission.NOTIFICATIONS_JUSTIFICATION"
             android:value="@string/permission_notifications_rationale" />
-        <meta-data
-            android:name="in.teqverse.erp.permission.PROMPT_ON_FIRST_LAUNCH"
-            android:value="true" />
 
         <!-- Main Capacitor Web Application Activity -->
         <activity

@@ -37,10 +37,73 @@ function findTool(name, fallbacks = []) {
   throw new Error(`Required Android SDK tool not found: ${name}`);
 }
 
-function hasFullGradleSdk36() {
-  const sdkRoot = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT;
-  if (!sdkRoot) return false;
-  return fs.existsSync(path.join(sdkRoot, 'platforms', 'android-36', 'android.jar'));
+function resolveAndroidSdkDir(rootDir) {
+  const candidates = [
+    process.env.ANDROID_HOME,
+    process.env.ANDROID_SDK_ROOT,
+    process.platform === 'win32' && process.env.LOCALAPPDATA
+      ? path.join(process.env.LOCALAPPDATA, 'Android', 'Sdk')
+      : null,
+    process.platform === 'win32' && process.env.USERPROFILE
+      ? path.join(process.env.USERPROFILE, 'AppData', 'Local', 'Android', 'Sdk')
+      : null,
+    '/usr/lib/android-sdk',
+    '/opt/android-sdk'
+  ].filter(Boolean);
+
+  const localPropsPath = path.join(rootDir, 'android', 'local.properties');
+  if (fs.existsSync(localPropsPath)) {
+    const content = fs.readFileSync(localPropsPath, 'utf-8');
+    const match = content.match(/^sdk\.dir=(.+)$/m);
+    if (match && match[1]) {
+      const parsed = match[1].trim().replace(/\\:/g, ':').replace(/\\\\/g, '\\');
+      candidates.unshift(parsed);
+    }
+  }
+
+  for (const dir of candidates) {
+    if (dir && fs.existsSync(dir) && fs.existsSync(path.join(dir, 'platforms'))) {
+      return dir;
+    }
+  }
+  return null;
+}
+
+function ensureLocalProperties(rootDir, sdkDir) {
+  if (!sdkDir) return;
+  const localPropsPath = path.join(rootDir, 'android', 'local.properties');
+  const escaped = sdkDir.replace(/\\/g, '\\\\').replace(/:/g, '\\:');
+  fs.writeFileSync(localPropsPath, `sdk.dir=${escaped}\n`, 'utf-8');
+}
+
+function computeBuildInputsFingerprint(rootDir) {
+  const hash = crypto.createHash('sha256');
+  const trackedFiles = [
+    'version.json',
+    'capacitor.config.ts',
+    'android/variables.gradle',
+    'android/build.gradle',
+    'android/app/build.gradle',
+    'android/app/src/main/AndroidManifest.xml',
+    'android/app/src/main/java/in/teqverse/erp/MainActivity.java',
+    'android/app/src/main/java/in/teqverse/erp/permissions/TeqversePermissionsPlugin.java',
+    'android/app/src/main/java/in/teqverse/erp/vpn/TeqverseVpnPlugin.java',
+    'android/app/src/main/res/xml/config.xml',
+    'android/app/src/main/res/xml/file_paths.xml',
+    'android/app/src/main/res/xml/network_security_config.xml',
+    'android/app/src/main/assets/capacitor.config.json',
+    'android/app/src/main/assets/capacitor.plugins.json',
+    'android/app/src/main/assets/public/index.html'
+  ];
+
+  for (const relPath of trackedFiles) {
+    const absPath = path.join(rootDir, relPath);
+    if (fs.existsSync(absPath)) {
+      hash.update(relPath);
+      hash.update(fs.readFileSync(absPath));
+    }
+  }
+  return hash.digest('hex');
 }
 
 // CRC-32 implementation for ZIP headers
@@ -536,6 +599,32 @@ async function buildGenuineAndroidApk() {
   console.log('[1/7] Running `npx cap sync android`...');
   execSync('npx cap sync android', { stdio: 'inherit', cwd: rootDir });
 
+  // Ensure custom in-tree native plugins (TeqversePermissionsPlugin & TeqverseVpnPlugin) are declared in capacitor.plugins.json
+  const capPluginsPath = path.join(rootDir, 'android', 'app', 'src', 'main', 'assets', 'capacitor.plugins.json');
+  if (fs.existsSync(capPluginsPath)) {
+    try {
+      const pluginsList = JSON.parse(fs.readFileSync(capPluginsPath, 'utf-8'));
+      const customPlugins = [
+        {
+          pkg: 'TeqversePermissions',
+          classpath: 'in.teqverse.erp.permissions.TeqversePermissionsPlugin'
+        },
+        {
+          pkg: 'TeqverseVpn',
+          classpath: 'in.teqverse.erp.vpn.TeqverseVpnPlugin'
+        }
+      ];
+      for (const cp of customPlugins) {
+        if (!pluginsList.some(p => p.classpath === cp.classpath)) {
+          pluginsList.push(cp);
+        }
+      }
+      fs.writeFileSync(capPluginsPath, JSON.stringify(pluginsList, null, '\t') + '\n', 'utf-8');
+    } catch (err) {
+      console.warn('[Notice] Could not augment capacitor.plugins.json:', err.message);
+    }
+  }
+
   // Prevent PWA service worker precache inside native Android WebView
   const capIndexHtmlPath = path.join(capPublicDir, 'index.html');
   if (fs.existsSync(capIndexHtmlPath)) {
@@ -548,8 +637,26 @@ async function buildGenuineAndroidApk() {
   fs.mkdirSync(downloadsDir, { recursive: true });
   const finalApkPath = path.join(downloadsDir, 'teqverse-school-erp-release.apk');
 
+  const currentFingerprint = computeBuildInputsFingerprint(rootDir);
+  const manifestFileForCheck = path.join(rootDir, 'public', 'release-manifest.json');
+  let previousFingerprint = null;
+  if (fs.existsSync(manifestFileForCheck)) {
+    try {
+      const prevManifest = JSON.parse(fs.readFileSync(manifestFileForCheck, 'utf-8'));
+      previousFingerprint = prevManifest.sourceBuildFingerprint || null;
+    } catch {
+      previousFingerprint = null;
+    }
+  }
+
   let apkAssetsUpToDate = false;
-  if (fs.existsSync(finalApkPath) && fs.statSync(finalApkPath).size > 100000 && process.env.FORCE_REBUILD_APK !== 'true') {
+  if (
+    fs.existsSync(finalApkPath) &&
+    fs.statSync(finalApkPath).size > 100000 &&
+    process.env.FORCE_REBUILD_APK !== 'true' &&
+    previousFingerprint &&
+    previousFingerprint === currentFingerprint
+  ) {
     try {
       const existingZip = await JSZip.loadAsync(fs.readFileSync(finalApkPath));
       const apkHtmlEntry = existingZip.files['assets/public/index.html'];
@@ -563,18 +670,28 @@ async function buildGenuineAndroidApk() {
     }
   }
 
+  const detectedSdkDir = resolveAndroidSdkDir(rootDir);
+  if (detectedSdkDir) {
+    ensureLocalProperties(rootDir, detectedSdkDir);
+  }
+
   if (apkAssetsUpToDate) {
-    console.log('[2/7] Preserving existing signed Android APK artifact (web assets match current build) at', finalApkPath);
-  } else if (hasFullGradleSdk36()) {
-    console.log('[2/7] Full Android SDK Platform 36 detected. Running Gradle assembleRelease...');
+    console.log('[2/7] Preserving existing signed Android APK artifact (all native + web build inputs match fingerprint) at', finalApkPath);
+  } else if (detectedSdkDir) {
+    console.log(`[2/7] Android SDK detected at ${detectedSdkDir}. Running Gradle assembleRelease...`);
     execSync('node scripts/generate-android-branding.cjs', { stdio: 'inherit', cwd: rootDir });
     const androidDir = path.join(rootDir, 'android');
     const gradlewCmd = process.platform === 'win32' ? 'gradlew.bat' : './gradlew';
-    execSync(`${gradlewCmd} assembleRelease`, { stdio: 'inherit', cwd: androidDir });
+    execSync(`${gradlewCmd} assembleRelease`, {
+      stdio: 'inherit',
+      cwd: androidDir,
+      env: { ...process.env, ANDROID_HOME: detectedSdkDir, ANDROID_SDK_ROOT: detectedSdkDir }
+    });
 
     const gradleApkCandidates = [
       path.join(androidDir, 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk'),
-      path.join(androidDir, 'app', 'build', 'outputs', 'apk', 'release', 'app-release-unsigned.apk')
+      path.join(androidDir, 'app', 'build', 'outputs', 'apk', 'release', 'app-release-unsigned.apk'),
+      path.join(androidDir, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk')
     ];
     const builtGradleApk = gradleApkCandidates.find(p => fs.existsSync(p));
     if (!builtGradleApk) {
@@ -582,24 +699,10 @@ async function buildGenuineAndroidApk() {
     }
     fs.copyFileSync(builtGradleApk, finalApkPath);
   } else {
-    let hasSdkTools = false;
-    try {
-      findTool('aapt', ['/usr/lib/android-sdk/build-tools/debian/aapt']);
-      findTool('dx', ['/usr/lib/android-sdk/build-tools/debian/dx']);
-      findTool('zipalign', ['/usr/lib/android-sdk/build-tools/debian/zipalign']);
-      findTool('apksigner', ['/usr/lib/android-sdk/build-tools/debian/apksigner']);
-      hasSdkTools = true;
-    } catch {
-      hasSdkTools = false;
-    }
-
-    if (hasSdkTools) {
-      console.log('[2/7] Using system Android SDK toolchain (aapt + javac + dx + zipalign + apksigner)...');
-      execSync('node scripts/generate-android-branding.cjs', { stdio: 'inherit', cwd: rootDir });
-      await assembleAndSignContainerApk(rootDir, finalApkPath, versionConfig);
-    } else {
-      await assembleAndSignContainerApk(rootDir, finalApkPath, versionConfig);
-    }
+    console.log('[2/7] Note: Android SDK (ANDROID_HOME / local.properties) is not installed on this container host.');
+    console.log('      Using Mode C container packager to update assets and sign preview artifact.');
+    console.log('      For full native Java compilation & AAPT2 manifest merging, run `gradlew.bat assembleRelease` on a machine with Android SDK installed.');
+    await assembleAndSignContainerApk(rootDir, finalApkPath, versionConfig);
   }
 
   // Also copy to dist/downloads if dist exists
@@ -632,10 +735,14 @@ async function buildGenuineAndroidApk() {
         appId: versionConfig.appId,
         versionName: versionConfig.versionName,
         versionCode: versionConfig.versionCode,
+        minSdkVersion: versionConfig.minSdkVersion || 24,
+        minAndroidVersion: versionConfig.minAndroidVersion || '7.0 (Nougat)+',
+        targetSdkVersion: versionConfig.targetSdkVersion || 36,
         apiCompatVersion: versionConfig.apiCompatVersion || 'v1',
         minSupportedVersionCode: versionConfig.minSupportedVersionCode || 90,
         schemaVersion: versionConfig.schemaVersion || 5,
         sourceCommit: String(sourceCommit).slice(0, 12),
+        sourceBuildFingerprint: currentFingerprint,
         buildTimestamp,
         releaseState: process.env.RELEASE_STATE || 'RELEASED',
         releaseDate: buildTimestamp.split('T')[0],

@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { NavItemKey } from '../components/Sidebar';
 import { SchoolStoreData } from '../types';
 import { hasPermission, PermissionActionType } from '../services/permissionService';
+import { androidPermissionService } from '../services/androidPermissionService';
 import { recordCommandUsage } from '../utils/voiceUsageTracker';
 
 export interface VoiceParsedIntent {
@@ -1326,9 +1327,29 @@ export function useVoiceControl(options: VoiceControlOptions = {}) {
   );
 
   // Initialize and start speech recognition with live audio level meter
-  const startListening = useCallback(() => {
+  const startListening = useCallback(async () => {
+    const micPerm = await androidPermissionService.requestPermission('microphone', 'voice-control');
+    if (micPerm.state !== 'granted') {
+      hasPermissionErrorRef.current = true;
+      setIsListening(false);
+      setLastIntent({
+        rawTranscript: '',
+        actionType: 'unknown',
+        feedbackMessage: micPerm.message || 'Microphone permission is required to use Voice Control.',
+        confidence: 0,
+        timestamp: new Date().toLocaleTimeString()
+      });
+      return;
+    }
+
     if (!SpeechRecognition) {
-      alert('Speech recognition is not supported in this browser. Please use Chrome, Edge, or Safari.');
+      setLastIntent({
+        rawTranscript: '',
+        actionType: 'unknown',
+        feedbackMessage: 'Speech recognition is not supported in this browser or WebView.',
+        confidence: 0,
+        timestamp: new Date().toLocaleTimeString()
+      });
       return;
     }
 
@@ -1341,6 +1362,7 @@ export function useVoiceControl(options: VoiceControlOptions = {}) {
         }
       }
 
+      hasPermissionErrorRef.current = false;
       isManuallyStoppedRef.current = false;
       const recognition = new SpeechRecognition();
       recognition.continuous = true;
