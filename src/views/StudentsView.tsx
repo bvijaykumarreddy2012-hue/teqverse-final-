@@ -104,7 +104,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
   const [smsTargetStudents, setSmsTargetStudents] = useState<Student[] | undefined>(undefined);
   const [smsInitialTemplate, setSmsInitialTemplate] = useState<'Fee Reminder' | 'Event Update' | 'Exam Schedule' | 'Transport Notice' | 'Custom Announcement'>('Fee Reminder');
-  const [activeTab, setActiveTab] = useState<'directory' | 'medical' | 'trash'>('directory');
+  const [activeTab, setActiveTab] = useState<'directory' | 'medical' | 'behavior' | 'alumni' | 'trash'>('directory');
+  const [behaviorForm, setBehaviorForm] = useState({
+    studentId: store.students[0]?.id || '',
+    category: 'Merit / Commendation' as 'Merit / Commendation' | 'Counseling Session' | 'Disciplinary Notice',
+    title: '',
+    remarks: '',
+    recordedBy: 'Principal / Counselor'
+  });
 
   const [evaluatedPlan, setEvaluatedPlan] = useState<CanonicalPlan>(() => getActiveEvaluatedPlan(license));
 
@@ -1440,6 +1447,35 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         </button>
 
         <button
+          onClick={() => setActiveTab('behavior')}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs transition-all cursor-pointer ${
+            activeTab === 'behavior'
+              ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
+              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60'
+          }`}
+        >
+          <Award className="w-4 h-4" />
+          <span>Behavior &amp; Counseling</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('alumni')}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs transition-all cursor-pointer ${
+            activeTab === 'alumni'
+              ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
+              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60'
+          }`}
+        >
+          <GraduationCap className="w-4 h-4" />
+          <span>Alumni Network</span>
+          <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${
+            activeTab === 'alumni' ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+          }`}>
+            {store.students.filter(s => s.status === 'Graduated' || s.status === 'TC Issued').length}
+          </span>
+        </button>
+
+        <button
           onClick={() => setActiveTab('trash')}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs transition-all cursor-pointer ${
             activeTab === 'trash'
@@ -1448,7 +1484,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           }`}
         >
           <RotateCcw className="w-4 h-4" />
-          <span>Trash & Deleted Archive</span>
+          <span>Trash &amp; Deleted Archive</span>
           {store.students.filter(s => s.isDeleted).length > 0 && (
             <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${
               activeTab === 'trash' ? 'bg-white/20 text-white' : 'bg-amber-500/20 text-amber-600 dark:text-amber-400 font-bold'
@@ -1517,13 +1553,237 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         </div>
       )}
 
-      {/* Main View Area: Either Medical Records Section OR Directory Table */}
+      {/* Main View Area: Medical Records, Behavior & Counseling, Alumni Network, OR Directory Table */}
       {activeTab === 'medical' ? (
         <StudentMedicalRecordsSection
           store={store}
           onUpdateStore={onUpdateStore}
           onSelectStudent={setSelectedStudent}
         />
+      ) : activeTab === 'behavior' ? (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-4">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Award className="w-4 h-4 text-indigo-500" />
+              Log Merit, Counseling or Disciplinary Entry
+            </h3>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!behaviorForm.title.trim()) return;
+                const targetStu = store.students.find(s => s.id === behaviorForm.studentId) || store.students[0];
+                if (!targetStu) return;
+                const entry = {
+                  id: `beh-${Date.now()}`,
+                  studentId: targetStu.id,
+                  studentName: `${targetStu.firstName} ${targetStu.lastName}`,
+                  admissionNo: targetStu.admissionNo,
+                  classGrade: targetStu.classGrade,
+                  section: targetStu.section,
+                  category: behaviorForm.category,
+                  title: behaviorForm.title.trim(),
+                  remarks: behaviorForm.remarks.trim(),
+                  recordedBy: behaviorForm.recordedBy,
+                  date: new Date().toISOString().split('T')[0]
+                };
+                onUpdateStore(prev => ({
+                  ...prev,
+                  studentBehaviorRecords: [entry, ...((prev as any).studentBehaviorRecords || [])]
+                }));
+                setBehaviorForm(prev => ({ ...prev, title: '', remarks: '' }));
+              }}
+              className="space-y-3 text-xs"
+            >
+              <div>
+                <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">Select Scholar</label>
+                <select
+                  value={behaviorForm.studentId}
+                  onChange={e => setBehaviorForm({ ...behaviorForm, studentId: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-semibold outline-none"
+                >
+                  {store.students.filter(s => !s.isDeleted).map(s => (
+                    <option key={s.id} value={s.id}>
+                      {s.firstName} {s.lastName} ({s.classGrade}-{s.section} • {s.admissionNo})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">Record Type</label>
+                <select
+                  value={behaviorForm.category}
+                  onChange={e => setBehaviorForm({ ...behaviorForm, category: e.target.value as any })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-semibold outline-none"
+                >
+                  <option value="Merit / Commendation">Merit / Commendation</option>
+                  <option value="Counseling Session">Counseling Session</option>
+                  <option value="Disciplinary Notice">Disciplinary Notice</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">Headline / Award / Incident Title *</label>
+                <input
+                  type="text"
+                  required
+                  value={behaviorForm.title}
+                  onChange={e => setBehaviorForm({ ...behaviorForm, title: e.target.value })}
+                  placeholder="e.g. Science Olympiad Gold Medalist / Career Counseling"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 outline-none"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">Counselor / Teacher Remarks</label>
+                <textarea
+                  rows={3}
+                  value={behaviorForm.remarks}
+                  onChange={e => setBehaviorForm({ ...behaviorForm, remarks: e.target.value })}
+                  placeholder="Enter detailed observations, parent follow-up, or appreciation notes..."
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-2.5 outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs cursor-pointer shadow-sm"
+              >
+                Save Behavior / Counseling Record
+              </button>
+            </form>
+          </div>
+
+          <div className="lg:col-span-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Scholar Behavior, Merit &amp; Counseling Logbook
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Comprehensive tracking of student achievements, counseling sessions, and disciplinary actions.
+                </p>
+              </div>
+            </div>
+            <div className="space-y-2.5">
+              {(
+                ((store as any).studentBehaviorRecords as any[]) || [
+                  {
+                    id: 'beh-default-1',
+                    studentName: store.students[0] ? `${store.students[0].firstName} ${store.students[0].lastName}` : 'Aarav Sharma',
+                    admissionNo: store.students[0]?.admissionNo || 'TV-2026-0101',
+                    classGrade: store.students[0]?.classGrade || 'Grade 10',
+                    section: store.students[0]?.section || 'A',
+                    category: 'Merit / Commendation',
+                    title: '1st Rank in Inter-School Robotics & STEM Championship',
+                    remarks: 'Awarded Principal Honour Badge and Certificate of Excellence.',
+                    recordedBy: 'Principal Desk',
+                    date: new Date().toISOString().split('T')[0]
+                  },
+                  {
+                    id: 'beh-default-2',
+                    studentName: store.students[1] ? `${store.students[1].firstName} ${store.students[1].lastName}` : 'Diya Nair',
+                    admissionNo: store.students[1]?.admissionNo || 'TV-2026-0102',
+                    classGrade: store.students[1]?.classGrade || 'Grade 9',
+                    section: store.students[1]?.section || 'B',
+                    category: 'Counseling Session',
+                    title: 'Academic Stream & Olympiad Preparation Guidance',
+                    remarks: 'One-on-one counseling session completed with student and parents.',
+                    recordedBy: 'Student Counselor',
+                    date: new Date().toISOString().split('T')[0]
+                  }
+                ]
+              ).map((rec: any) => (
+                <div
+                  key={rec.id}
+                  className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          rec.category === 'Merit / Commendation'
+                            ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
+                            : rec.category === 'Counseling Session'
+                            ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20'
+                            : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'
+                        }`}
+                      >
+                        {rec.category}
+                      </span>
+                      <span className="text-xs font-bold text-slate-900 dark:text-white">{rec.title}</span>
+                    </div>
+                    <p className="text-xs text-slate-600 dark:text-slate-300">{rec.remarks}</p>
+                    <div className="text-[11px] text-slate-400">
+                      Scholar: <strong>{rec.studentName}</strong> ({rec.classGrade}-{rec.section} • {rec.admissionNo}) • Logged by {rec.recordedBy} on {rec.date}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : activeTab === 'alumni' ? (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <GraduationCap className="w-4 h-4 text-emerald-500" />
+                TEQVERSE Alumni Network &amp; Graduated Scholars Registry
+              </h3>
+              <p className="text-xs text-slate-500">
+                Track graduated batches, higher-education placements, and TC-issued alumni records.
+              </p>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-800 text-[10px] font-bold uppercase text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Admission No</th>
+                  <th className="px-4 py-3">Alumni Name</th>
+                  <th className="px-4 py-3">Graduated Class</th>
+                  <th className="px-4 py-3">Academic Batch</th>
+                  <th className="px-4 py-3">Contact Phone</th>
+                  <th className="px-4 py-3">Current Status</th>
+                  <th className="px-4 py-3 text-right">Dossier</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                {store.students.filter(s => s.status === 'Graduated' || s.status === 'TC Issued' || s.status === 'Transferred').length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
+                      No scholars are currently marked as Graduated / Alumni. Use Bulk Promotion or edit a student status to &quot;Graduated&quot; to add them to the Alumni Network.
+                    </td>
+                  </tr>
+                ) : (
+                  store.students
+                    .filter(s => s.status === 'Graduated' || s.status === 'TC Issued' || s.status === 'Transferred')
+                    .map(alu => (
+                      <tr key={alu.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                        <td className="px-4 py-3 font-mono font-bold text-emerald-600">{alu.admissionNo}</td>
+                        <td className="px-4 py-3 font-bold text-slate-900 dark:text-white">
+                          {alu.firstName} {alu.lastName}
+                        </td>
+                        <td className="px-4 py-3">{alu.classGrade} - {alu.section}</td>
+                        <td className="px-4 py-3 font-mono">{alu.academicYear || store.profile.academicYear}</td>
+                        <td className="px-4 py-3">{alu.parentPhone}</td>
+                        <td className="px-4 py-3">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+                            {alu.status}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            onClick={() => setSelectedStudent(alu)}
+                            className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-bold cursor-pointer"
+                          >
+                            View Profile
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
       ) : (
         <>
           {/* Filter and Search Bar with Section and Day Scholar / Hosteler Filter */}

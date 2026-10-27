@@ -21,7 +21,7 @@ import { NavItemKey } from './Sidebar';
 
 export interface AlertItem {
   id: string;
-  category: 'fees' | 'events' | 'inventory' | 'notices';
+  category: 'fees' | 'events' | 'inventory' | 'notices' | 'attendance';
   title: string;
   description: string;
   timestamp: string;
@@ -47,7 +47,7 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
   const isDark = theme === 'dark';
 
   const [isOpen, setIsOpen] = useState(false);
-  const [activeFilter, setActiveFilter] = useState<'all' | 'fees' | 'events' | 'inventory'>('all');
+  const [activeFilter, setActiveFilter] = useState<'all' | 'fees' | 'events' | 'inventory' | 'attendance'>('all');
   const [readIds, setReadIds] = useState<Set<string>>(() => new Set());
   const [dismissedIds, setDismissedIds] = useState<Set<string>>(() => new Set());
   const [serverNotifications, setServerNotifications] = useState<AlertItem[]>([]);
@@ -68,13 +68,29 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
                   ? 'fees'
                   : n.category === 'SALARY'
                   ? 'fees'
+                  : n.category === 'ATTENDANCE_DEFICIT'
+                  ? 'attendance'
                   : 'notices',
               title: n.title,
               description: n.body,
               timestamp: n.created_at ? new Date(n.created_at).toLocaleDateString('en-IN') : 'Recent',
-              urgency: n.priority === 'HIGH' || n.priority === 'URGENT' ? 'high' : 'medium',
-              actionLabel: n.category === 'SALARY' ? 'View Payslip' : n.category === 'REQUEST' ? 'Open Helpdesk' : 'View Details',
-              targetTab: n.category === 'SALARY' ? 'payroll' : n.category === 'FEES' ? 'fees' : 'requests'
+              urgency: n.priority === 'HIGH' || n.priority === 'URGENT' || n.category === 'ATTENDANCE_DEFICIT' ? 'high' : 'medium',
+              actionLabel:
+                n.category === 'SALARY'
+                  ? 'View Payslip'
+                  : n.category === 'REQUEST'
+                  ? 'Open Helpdesk'
+                  : n.category === 'ATTENDANCE_DEFICIT'
+                  ? 'Roll Call (<75%)'
+                  : 'View Details',
+              targetTab:
+                n.category === 'SALARY'
+                  ? 'payroll'
+                  : n.category === 'FEES'
+                  ? 'fees'
+                  : n.category === 'ATTENDANCE_DEFICIT'
+                  ? 'attendance'
+                  : 'requests'
             }));
             setServerNotifications(mapped);
           }
@@ -280,6 +296,8 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
         return <Calendar className="w-4 h-4 text-blue-400" />;
       case 'inventory':
         return <Package className="w-4 h-4 text-amber-400" />;
+      case 'attendance':
+        return <AlertTriangle className="w-4 h-4 text-rose-500" />;
       case 'notices':
       default:
         return <Bell className="w-4 h-4 text-rose-400" />;
@@ -294,6 +312,8 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
         return 'bg-blue-500/15 text-blue-400 border-blue-500/30';
       case 'inventory':
         return 'bg-amber-500/15 text-amber-400 border-amber-500/30';
+      case 'attendance':
+        return 'bg-rose-500/15 text-rose-400 border-rose-500/30 font-bold';
       case 'notices':
       default:
         return 'bg-rose-500/15 text-rose-400 border-rose-500/30';
@@ -437,6 +457,20 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
               }`}
             >
               <span>Inventory</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveFilter('attendance')}
+              className={`px-2 py-1 rounded-lg transition-colors cursor-pointer shrink-0 flex items-center gap-1 ${
+                activeFilter === 'attendance'
+                  ? 'bg-rose-600 text-white font-extrabold shadow-xs'
+                  : isDark
+                  ? 'bg-slate-900 text-rose-400 hover:bg-slate-800'
+                  : 'bg-rose-50 text-rose-600 hover:bg-rose-100'
+              }`}
+            >
+              <AlertTriangle className="w-3 h-3 text-rose-400" />
+              <span>Attendance (&lt;75%)</span>
             </button>
           </div>
 

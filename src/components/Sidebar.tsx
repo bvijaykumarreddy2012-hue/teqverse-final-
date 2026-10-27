@@ -7,6 +7,7 @@ import {
   LogOut,
   Calendar,
   Building,
+  Building2,
   GraduationCap,
   X,
   ChevronLeft,
@@ -14,7 +15,40 @@ import {
   Menu,
   RefreshCw,
   CheckCircle2,
-  AlertTriangle
+  AlertTriangle,
+  LayoutGrid,
+  Users,
+  BookOpen,
+  Bus,
+  FileText,
+  Wrench,
+  Wallet,
+  UserPlus,
+  UserCheck,
+  Clock,
+  ClipboardCheck,
+  Award,
+  IdCard,
+  FileBadge,
+  Sparkles,
+  Library,
+  Package,
+  BarChart3,
+  PieChart,
+  Video,
+  MessageSquare,
+  Send,
+  BellRing,
+  Cpu,
+  ScanLine,
+  Network,
+  Database,
+  Cloud,
+  ShieldCheck,
+  KeyRound,
+  CreditCard,
+  HelpCircle,
+  Palette
 } from 'lucide-react';
 import { PlanType, UserRole, SchoolStoreData, CanonicalPlan } from '../types';
 import { useTheme } from '../context/ThemeContext';
@@ -32,6 +66,7 @@ export type NavItemKey =
   | 'ai-document-intelligence'
   | 'students'
   | 'admissions'
+  | 'parent-portal'
   | 'classes'
   | 'attendance'
   | 'timetable'
@@ -69,6 +104,7 @@ export type NavItemKey =
   | 'advanced-backup'
   | 'multi-campus'
   | 'api-access'
+  | 'integrations-support'
   | 'subscription-license'
   | 'requests'
   | 'utilities';
@@ -96,6 +132,7 @@ interface SidebarProps {
 interface NavItemDef {
   key: NavItemKey;
   label: string;
+  icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
   iconName: string;
   badge?: string;
   color?: ModuleIconColor;
@@ -105,6 +142,7 @@ interface NavItemDef {
 
 interface NavSectionDef {
   title: string;
+  alwaysExpanded?: boolean;
   items: NavItemDef[];
 }
 
@@ -142,93 +180,87 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const sections: NavSectionDef[] = [
     {
-      title: 'DAILY OPERATIONS & INTELLIGENCE',
+      title: 'WORKSPACE',
+      alwaysExpanded: true,
       items: [
-        { key: 'dashboard', label: 'Executive Dashboard', iconName: 'dashboard', color: 'blue' },
-        { key: 'today', label: "Today's Briefing & Actions", iconName: 'today', color: 'cyan', badge: 'Live' },
-        { key: 'students', label: 'Students Directory', iconName: 'students', color: 'blue', badge: 'Active' },
-        { key: 'classes', label: 'Classes & Sections', iconName: 'classes', color: 'purple' },
-        { key: 'attendance', label: 'Attendance Registry', iconName: 'attendance', color: 'orange' }
+        { key: 'dashboard', label: 'Dashboard', icon: LayoutGrid, iconName: 'dashboard', color: 'blue' },
+        { key: 'students', label: 'Students', icon: GraduationCap, iconName: 'students', color: 'blue' },
+        { key: 'staff', label: 'Staff & HR', icon: Users, iconName: 'staff', color: 'pink' },
+        { key: 'classes', label: 'Classes', icon: BookOpen, iconName: 'classes', color: 'purple' },
+        { key: 'transport', label: 'Transport', icon: Bus, iconName: 'transport', color: 'amber', requiredPlan: 'PRO', featureKey: 'transportFleet' },
+        { key: 'hostel', label: 'Hostel', icon: Building2, iconName: 'hostel', color: 'green', requiredPlan: 'PRO', featureKey: 'hostel' },
+        { key: 'document-vault', label: 'Documents', icon: FileText, iconName: 'document-vault', color: 'indigo' },
+        { key: 'utilities', label: 'Maintenance', icon: Wrench, iconName: 'utilities', color: 'teal' },
+        { key: 'fees', label: 'Fee Structures', icon: Wallet, iconName: 'fees', color: 'purple' },
+        { key: 'fee-statement', label: 'Student Fees', icon: GraduationCap, iconName: 'fee-statement', color: 'teal', requiredPlan: 'PRO', featureKey: 'feeStatement' },
+        { key: 'fee-history', label: 'Fee Payments', icon: Wallet, iconName: 'fee-history', color: 'indigo', requiredPlan: 'PRO', featureKey: 'feePaymentHistory' },
+        { key: 'fee-reports', label: 'Fee Reports', icon: FileText, iconName: 'fee-reports', color: 'blue', requiredPlan: 'PRO', featureKey: 'feeAdvancedReports' }
       ]
     },
     {
-      title: 'FEES & TREASURY',
+      title: 'ACADEMICS & ADMISSIONS',
       items: [
-        { key: 'fees', label: 'Collect Fee & Receipts', iconName: 'fees', color: 'purple', badge: 'Cashier' },
-        { key: 'fee-history', label: 'Payment History Ledger', iconName: 'fee-history', color: 'indigo', requiredPlan: 'PRO', featureKey: 'feePaymentHistory' },
-        { key: 'fee-statement', label: 'Student Fee Statement', iconName: 'fee-statement', color: 'teal', requiredPlan: 'PRO', featureKey: 'feeStatement' },
-        { key: 'fee-reports', label: 'Advanced Fee Reports', iconName: 'fee-reports', color: 'blue', requiredPlan: 'PRO', featureKey: 'feeAdvancedReports' },
-        { key: 'accounts', label: 'Accounts & Daybook', iconName: 'accounts', color: 'orange', badge: 'Ledger', requiredPlan: 'PRO', featureKey: 'feeLedger' }
+        { key: 'today', label: "Today's Briefing", icon: Calendar, iconName: 'today', color: 'cyan' },
+        { key: 'admissions', label: 'Admissions & Enrolments', icon: UserPlus, iconName: 'admissions', color: 'emerald' },
+        { key: 'parent-portal', label: 'Parent & Student Portal', icon: UserCheck, iconName: 'parent-portal', color: 'teal' },
+        { key: 'attendance', label: 'Attendance', icon: ClipboardCheck, iconName: 'attendance', color: 'orange' },
+        { key: 'timetable', label: 'Timetable', icon: Clock, iconName: 'timetable', color: 'blue' },
+        { key: 'exams', label: 'Exams & Marks', icon: Award, iconName: 'exams', color: 'red' },
+        { key: 'hall-tickets', label: 'Hall Tickets', icon: FileBadge, iconName: 'hall-tickets', color: 'red', requiredPlan: 'PRO', featureKey: 'hallTickets' },
+        { key: 'id-cards', label: 'ID Cards', icon: IdCard, iconName: 'id-cards', color: 'blue', requiredPlan: 'PRO', featureKey: 'advancedIdCards' },
+        { key: 'certificates', label: 'Certificates (TC/Bona)', icon: FileText, iconName: 'certificates', color: 'indigo', requiredPlan: 'PRO', featureKey: 'advancedCertificates' },
+        { key: 'invitations', label: 'Event Invitations', icon: Sparkles, iconName: 'invitations', color: 'purple', requiredPlan: 'PRO', featureKey: 'eventsInvitations' }
       ]
     },
     {
-      title: 'EXAMS & ACADEMICS',
+      title: 'FINANCE, HR & CAMPUS',
       items: [
-        { key: 'timetable', label: 'Class Timetable', iconName: 'timetable', color: 'blue' },
-        { key: 'exams', label: 'Exams & Marks', iconName: 'exams', color: 'red' },
-        { key: 'hall-tickets', label: 'Hall Ticket Generator', iconName: 'hall-tickets', color: 'red', badge: 'Admit', requiredPlan: 'PRO', featureKey: 'hallTickets' },
-        { key: 'id-cards', label: 'ID Cards Generator', iconName: 'id-cards', color: 'blue', badge: 'Badges', requiredPlan: 'PRO', featureKey: 'advancedIdCards' },
-        { key: 'certificates', label: 'Certificate Generator', iconName: 'certificates', color: 'indigo', badge: 'TC/Bona', requiredPlan: 'PRO', featureKey: 'advancedCertificates' },
-        { key: 'invitations', label: 'Event Invitations', iconName: 'invitations', color: 'purple', badge: '18 Styles', requiredPlan: 'PRO', featureKey: 'eventsInvitations' }
+        { key: 'accounts', label: 'Accounts & Daybook', icon: Wallet, iconName: 'accounts', color: 'orange', requiredPlan: 'PRO', featureKey: 'feeLedger' },
+        { key: 'payroll', label: 'HR & Payroll', icon: CreditCard, iconName: 'payroll', color: 'purple', requiredPlan: 'PREMIUM', featureKey: 'payroll' },
+        { key: 'library', label: 'Library', icon: Library, iconName: 'library', color: 'purple', requiredPlan: 'PRO', featureKey: 'libraryBasic' },
+        { key: 'inventory', label: 'Inventory & Assets', icon: Package, iconName: 'inventory', color: 'amber', requiredPlan: 'PRO', featureKey: 'inventoryBasic' }
       ]
     },
     {
-      title: 'CAMPUS & LOGISTICS',
+      title: 'REPORTS & ANALYTICS',
       items: [
-        { key: 'staff', label: 'Staff Directory', iconName: 'staff', color: 'pink' },
-        { key: 'payroll', label: 'HR & Payroll Payslips', iconName: 'payroll', color: 'purple', requiredPlan: 'PREMIUM', featureKey: 'payroll' },
-        { key: 'transport', label: 'Transport Fleet & GPS', iconName: 'transport', color: 'amber', requiredPlan: 'PRO', featureKey: 'transportFleet' },
-        { key: 'library', label: 'Central Library', iconName: 'library', color: 'purple', requiredPlan: 'PRO', featureKey: 'libraryBasic' },
-        { key: 'hostel', label: 'Hostel & Boarding', iconName: 'hostel', color: 'green', requiredPlan: 'PRO', featureKey: 'hostel' },
-        { key: 'inventory', label: 'Inventory & Assets', iconName: 'inventory', color: 'amber', requiredPlan: 'PRO', featureKey: 'inventoryBasic' }
+        { key: 'basic-reports', label: 'Basic Reports', icon: FileText, iconName: 'basic-reports', color: 'green', featureKey: 'basicReports' },
+        { key: 'advanced-reports', label: 'Advanced 100+ Reports', icon: BarChart3, iconName: 'advanced-reports', color: 'green', requiredPlan: 'PRO', featureKey: 'advancedReports' },
+        { key: 'analytics', label: 'Visual Analytics', icon: PieChart, iconName: 'analytics', color: 'teal' },
+        { key: 'ai-reports', label: 'AI Forecasting Reports', icon: Sparkles, iconName: 'ai-reports', color: 'purple', requiredPlan: 'PREMIUM', featureKey: 'aiReports' }
       ]
     },
     {
-      title: 'REPORTS & INSIGHTS',
+      title: 'COMMUNICATION & AI',
       items: [
-        { key: 'basic-reports', label: 'Basic Reports', iconName: 'basic-reports', color: 'green', featureKey: 'basicReports' },
-        { key: 'advanced-reports', label: 'Advanced 100+ Reports', iconName: 'advanced-reports', color: 'green', requiredPlan: 'PRO', featureKey: 'advancedReports' },
-        { key: 'analytics', label: 'Offline Visual Analytics', iconName: 'analytics', color: 'teal', badge: 'Offline' },
-        { key: 'ai-reports', label: 'AI Forecasting Reports', iconName: 'ai-reports', color: 'purple', requiredPlan: 'PREMIUM', featureKey: 'aiReports' }
-      ]
-    },
-    {
-      title: 'COMMUNICATION, MEETINGS & VAULT',
-      items: [
-        { key: 'meetings', label: 'Live Video Meetings & PTM', iconName: 'meetings', color: 'pink', badge: 'Video/Share' },
-        { key: 'document-vault', label: 'Official Document & File Vault', iconName: 'inventory', color: 'indigo', badge: 'Vault' },
-        { key: 'requests', label: 'Feedback & Service Requests', iconName: 'meetings', color: 'cyan', badge: 'Helpdesk' },
-        { key: 'events', label: 'Events & Calendar', iconName: 'events', color: 'blue' },
-        { key: 'sms', label: 'SMS Gateway', iconName: 'sms', color: 'blue', requiredPlan: 'PRO', featureKey: 'sms' },
-        { key: 'whatsapp', label: 'WhatsApp Dispatcher', iconName: 'whatsapp', color: 'green', requiredPlan: 'PRO', featureKey: 'whatsapp' },
-        { key: 'automation', label: 'Automated Parent Alerts', iconName: 'notifications', color: 'pink', requiredPlan: 'PREMIUM', featureKey: 'automation' }
-      ]
-    },
-    {
-      title: 'UTILITIES & INTELLIGENCE',
-      items: [
-        { key: 'utilities', label: 'Utilities & System Tools', iconName: 'utilities', color: 'teal', badge: 'Tools' },
-        { key: 'teqverse-ai', label: 'TEQVERSE AI Copilot', iconName: 'teqverse-ai', color: 'purple', badge: 'AI Copilot', requiredPlan: 'PREMIUM', featureKey: 'teqverseAI' },
-        { key: 'ai-intelligence', label: 'Document OCR & Intelligence', iconName: 'ai-intelligence', color: 'cyan', badge: 'OCR Engine', requiredPlan: 'PREMIUM', featureKey: 'advancedDocumentProcessing' }
+        { key: 'meetings', label: 'Live Meetings & PTM', icon: Video, iconName: 'meetings', color: 'pink' },
+        { key: 'requests', label: 'Service Requests', icon: HelpCircle, iconName: 'requests', color: 'cyan' },
+        { key: 'events', label: 'Events & Calendar', icon: Calendar, iconName: 'events', color: 'blue' },
+        { key: 'sms', label: 'SMS Gateway', icon: MessageSquare, iconName: 'sms', color: 'blue', requiredPlan: 'PRO', featureKey: 'sms' },
+        { key: 'whatsapp', label: 'WhatsApp Dispatcher', icon: Send, iconName: 'whatsapp', color: 'green', requiredPlan: 'PRO', featureKey: 'whatsapp' },
+        { key: 'automation', label: 'Automated Alerts', icon: BellRing, iconName: 'automation', color: 'pink', requiredPlan: 'PREMIUM', featureKey: 'automation' },
+        { key: 'teqverse-ai', label: 'TEQVERSE AI Copilot', icon: Cpu, iconName: 'teqverse-ai', color: 'purple', requiredPlan: 'PREMIUM', featureKey: 'teqverseAI' },
+        { key: 'ai-intelligence', label: 'Document OCR Engine', icon: ScanLine, iconName: 'ai-intelligence', color: 'cyan', requiredPlan: 'PREMIUM', featureKey: 'advancedDocumentProcessing' }
       ]
     },
     {
       title: 'SYSTEM & SECURITY',
       items: [
-        { key: 'backup-data', label: 'Database Backup & Sync', iconName: 'backup-data', color: 'red' },
-        { key: 'advanced-backup', label: 'Advanced Cloud Vault', iconName: 'advanced-backup', color: 'red', requiredPlan: 'PREMIUM', featureKey: 'advancedBackup' },
-        { key: 'multi-campus', label: 'Multi-Campus Support', iconName: 'multi-campus', color: 'purple', requiredPlan: 'ENTERPRISE', featureKey: 'multiCampus' },
-        { key: 'api-access', label: 'Developer API Access', iconName: 'api-access', color: 'indigo', requiredPlan: 'ENTERPRISE', featureKey: 'apiAccess' },
-        { key: 'school-branding', label: 'School Identity & Crest', iconName: 'school-branding', color: 'purple', badge: 'Brand', requiredPlan: 'ENTERPRISE', featureKey: 'customBranding' },
-        { key: 'user-roles', label: 'Roles & Security RBAC', iconName: 'user-roles', color: 'cyan', badge: 'Security', requiredPlan: 'ENTERPRISE', featureKey: 'enterpriseRbac' },
-        { key: 'lan-offline', label: 'Offline LAN Standalone Hub', iconName: 'lan-offline', color: 'teal', requiredPlan: 'PREMIUM', featureKey: 'advancedBackup' },
-        { key: 'subscription-license', label: 'Commercial Licensing', iconName: 'subscription-license', color: 'amber', badge: 'Tier' }
+        { key: 'integrations-support', label: 'Integrations & Support', icon: Network, iconName: 'integrations-support', color: 'indigo' },
+        { key: 'backup-data', label: 'Database Backup & Sync', icon: Database, iconName: 'backup-data', color: 'red' },
+        { key: 'advanced-backup', label: 'Advanced Cloud Vault', icon: Cloud, iconName: 'advanced-backup', color: 'red', requiredPlan: 'PREMIUM', featureKey: 'advancedBackup' },
+        { key: 'multi-campus', label: 'Multi-Campus', icon: Building, iconName: 'multi-campus', color: 'purple', requiredPlan: 'ENTERPRISE', featureKey: 'multiCampus' },
+        { key: 'api-access', label: 'Developer API Access', icon: KeyRound, iconName: 'api-access', color: 'indigo', requiredPlan: 'ENTERPRISE', featureKey: 'apiAccess' },
+        { key: 'school-branding', label: 'School Branding', icon: Palette, iconName: 'school-branding', color: 'purple', requiredPlan: 'ENTERPRISE', featureKey: 'customBranding' },
+        { key: 'user-roles', label: 'Roles & Security RBAC', icon: ShieldCheck, iconName: 'user-roles', color: 'cyan', requiredPlan: 'ENTERPRISE', featureKey: 'enterpriseRbac' },
+        { key: 'lan-offline', label: 'Offline LAN Hub', icon: Wrench, iconName: 'lan-offline', color: 'teal', requiredPlan: 'PREMIUM', featureKey: 'advancedBackup' },
+        { key: 'subscription-license', label: 'Commercial Licensing', icon: CreditCard, iconName: 'subscription-license', color: 'amber' }
       ]
     }
   ];
 
   const getSectionForTab = (tab: NavItemKey) => {
-    return sections.find(sec => sec.items.some(it => it.key === tab))?.title || 'DAILY OPERATIONS & INTELLIGENCE';
+    return sections.find(sec => sec.items.some(it => it.key === tab))?.title || 'WORKSPACE';
   };
 
   const [openSection, setOpenSection] = useState<string | null>(() => getSectionForTab(currentTab));
@@ -263,7 +295,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   useEffect(() => {
     const parentSection = sections.find(sec => sec.items.some(it => it.key === currentTab));
-    if (parentSection) {
+    if (parentSection && !parentSection.alwaysExpanded) {
       setOpenSection(parentSection.title);
     }
   }, [currentTab]);
@@ -273,7 +305,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const handleItemClick = (item: NavItemDef, isLocked: boolean, sectionTitle: string) => {
-    setOpenSection(sectionTitle);
+    if (sectionTitle !== 'WORKSPACE') {
+      setOpenSection(sectionTitle);
+    }
     if (isLocked) {
       window.dispatchEvent(
         new CustomEvent('open-feature-locked-modal', {
@@ -307,21 +341,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
           ${isMobileOpen ? 'fixed inset-y-0 left-0 z-50 w-72 translate-x-0 shadow-2xl' : 'fixed lg:static inset-y-0 left-0 -translate-x-full lg:translate-x-0'}
           ${isCollapsed ? 'lg:w-18' : 'lg:w-64 xl:w-68'}
           shrink-0 flex flex-col h-full overflow-y-auto custom-scrollbar select-none transition-all duration-200 border-r
-          ${isDark ? 'bg-[#040e20] border-slate-800 text-slate-200' : 'bg-white border-slate-200 text-slate-800 shadow-sm'}
+          ${isDark ? 'bg-[#040e20] border-slate-800 text-slate-200' : 'bg-white border-slate-200/80 text-slate-800'}
         `}
       >
         {/* 1. Sidebar Brand Header with Original TEQVERSE Logo Asset */}
-        <div className={`p-3.5 pb-2 border-b transition-colors ${
-          isDark ? 'border-slate-800/80 bg-[#030c1c]' : 'border-slate-200/90 bg-slate-50/80'
+        <div className={`p-3.5 pb-2.5 border-b transition-colors ${
+          isDark ? 'border-slate-800/80 bg-[#030c1c]' : 'border-slate-100 bg-white'
         }`}>
-          <div className="flex items-center justify-between mb-2">
+          <div className="flex items-center justify-between mb-1.5">
             <div className="flex items-center gap-2">
               <TeqverseLogo variant="auto" size="sm" showTagline={false} />
               {!isCollapsed && (
-                <span className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded border transition-colors ${
+                <span className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded border transition-colors ${
                   isDark
-                    ? 'bg-blue-500/20 text-cyan-300 border-cyan-400/30'
-                    : 'bg-blue-50 text-blue-700 border-blue-200'
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
                 }`}>
                   {store.profile.board || 'CBSE'}
                 </span>
@@ -335,7 +369,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   type="button"
                   onClick={onCloseMobile}
                   className={`lg:hidden p-1.5 rounded-lg border cursor-pointer ${
-                    isDark ? 'border-slate-700 text-slate-400 hover:text-white' : 'border-slate-300 text-slate-600 hover:text-slate-900'
+                    isDark ? 'border-slate-700 text-slate-400 hover:text-white' : 'border-slate-200 text-slate-500 hover:text-slate-900'
                   }`}
                   aria-label="Close Sidebar"
                 >
@@ -347,7 +381,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   type="button"
                   onClick={onToggleCollapse}
                   className={`hidden lg:flex p-1.5 rounded-lg border transition-colors cursor-pointer ${
-                    isDark ? 'border-slate-800 hover:bg-slate-800 text-slate-400 hover:text-white' : 'border-slate-200 hover:bg-slate-200 text-slate-600 hover:text-slate-900'
+                    isDark ? 'border-slate-800 hover:bg-slate-800 text-slate-400 hover:text-white' : 'border-slate-200 hover:bg-slate-100 text-slate-500 hover:text-slate-900'
                   }`}
                   title={isCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar to Icon Rail'}
                   aria-label="Toggle Collapse"
@@ -360,76 +394,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           {!isCollapsed && (
             <div className="space-y-0.5">
-              <div className={`text-xs font-bold truncate transition-colors ${
-                isDark ? 'text-white' : 'text-slate-900'
+              <div className={`text-xs font-semibold truncate transition-colors ${
+                isDark ? 'text-slate-100' : 'text-slate-800'
               }`} title={store.profile.name}>
                 {store.profile.name || 'TEQVERSE School Management'}
               </div>
               <div className={`flex items-center justify-between text-[10px] transition-colors ${
                 isDark ? 'text-slate-400' : 'text-slate-500'
               }`}>
-                <span>Academic: {store.profile.academicYear || '2025-2026'}</span>
-                <span className="text-emerald-500 font-bold flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  Online
+                <span>AY {store.profile.academicYear || '2025-2026'}</span>
+                <span className="text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                  {currentRole}
                 </span>
               </div>
             </div>
           )}
         </div>
 
-        <div className={`p-2.5 space-y-3 flex-1 ${isCollapsed ? 'px-1.5' : ''}`}>
-          {/* Administrator Node Profile Card */}
-          {!isCollapsed ? (
-            <div className={`p-2.5 rounded-xl border transition-colors ${
-              isDark
-                ? 'border-slate-800 bg-slate-900/60 shadow-xs'
-                : 'border-slate-200 bg-slate-50/80 shadow-xs'
-            }`}>
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-blue-600 to-indigo-600 text-white font-black flex items-center justify-center text-[11px] shrink-0 shadow-xs">
-                  {currentRole.slice(0, 2).toUpperCase()}
-                </div>
-                <div className="truncate">
-                  <div className={`text-xs font-bold truncate transition-colors ${
-                    isDark ? 'text-white' : 'text-slate-900'
-                  }`}>
-                    {currentRole === 'Super Admin' ? 'Admin Node' : `${currentRole}`}
-                  </div>
-                  <div className={`text-[10px] font-medium truncate transition-colors ${
-                    isDark ? 'text-cyan-300' : 'text-blue-600'
-                  }`}>
-                    Role: {currentRole}
-                  </div>
-                </div>
-              </div>
-
-              {onOpenImport && (
-                <button
-                  onClick={onOpenImport}
-                  className={`w-full mt-2 py-1 px-2 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors border ${
-                    isDark
-                      ? 'bg-slate-800/80 hover:bg-slate-800 text-cyan-200 border-cyan-400/20'
-                      : 'bg-white hover:bg-slate-100 text-blue-700 border-slate-200 shadow-xs'
-                  }`}
-                >
-                  <Upload className={`w-3 h-3 ${isDark ? 'text-cyan-300' : 'text-blue-600'}`} />
-                  <span>Import Students / Staff CSV</span>
-                </button>
-              )}
-            </div>
-          ) : (
-            <div
-              className={`w-10 h-10 mx-auto rounded-xl border flex items-center justify-center text-xs font-black shadow-xs cursor-pointer ${
-                isDark ? 'bg-slate-900 border-slate-800 text-sky-400' : 'bg-slate-100 border-slate-200 text-sky-700'
-              }`}
-              title={`Logged in as ${currentRole}`}
-            >
-              {currentRole.slice(0, 2).toUpperCase()}
-            </div>
-          )}
-
-          {/* Navigation Sections with Accordion Toggles & Colorful Icons */}
+        {/* 2. Flat Clean WORKSPACE & Modules Navigation Menu */}
+        <div className={`px-3 py-3 space-y-5 flex-1 ${isCollapsed ? 'px-1.5' : ''}`}>
           {sections.map(section => {
             const visibleItems = section.items.filter(item =>
               hasPermission(store, currentRole, item.key, 'view')
@@ -437,64 +421,57 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             if (visibleItems.length === 0) return null;
 
-            const isOpen = isCollapsed ? true : openSection === section.title;
+            const isAlwaysExpanded = Boolean(section.alwaysExpanded);
+            const isOpen = isCollapsed || isAlwaysExpanded ? true : openSection === section.title;
             const hasActiveChild = visibleItems.some(item => item.key === currentTab);
 
             return (
               <div key={section.title} className="space-y-1">
                 {!isCollapsed ? (
-                  <button
-                    type="button"
-                    onClick={() => handleToggleSection(section.title)}
-                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer select-none group ${
-                      isDark
-                        ? isOpen
-                          ? 'text-cyan-300 bg-slate-800/80'
-                          : hasActiveChild
-                          ? 'text-blue-400 font-extrabold'
-                          : 'text-slate-400 hover:text-white hover:bg-slate-800/40'
-                        : isOpen
-                        ? 'text-blue-700 bg-blue-50/90 font-black'
-                        : hasActiveChild
-                        ? 'text-blue-600 font-extrabold'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                    }`}
-                    title={`Toggle ${section.title} section`}
-                  >
-                    <div className="flex items-center gap-1.5 truncate">
-                      {hasActiveChild && (
-                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isDark ? 'bg-cyan-400' : 'bg-blue-600'}`} />
-                      )}
-                      <span className="truncate">{section.title}</span>
+                  isAlwaysExpanded ? (
+                    <div
+                      className={`px-3.5 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] select-none ${
+                        isDark ? 'text-slate-400' : 'text-[#8c9bae]'
+                      }`}
+                    >
+                      {section.title}
                     </div>
-
-                    <div className="flex items-center gap-1 shrink-0">
-                      <span className={`text-[9px] font-mono px-1.5 py-0.2 rounded transition-colors ${
-                        isDark ? 'bg-slate-800 text-slate-300' : 'bg-slate-200/80 text-slate-700'
-                      }`}>
-                        {visibleItems.length}
-                      </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSection(section.title)}
+                      className={`w-full flex items-center justify-between px-3.5 py-1.5 rounded-lg text-[10.5px] font-semibold uppercase tracking-[0.12em] transition-colors cursor-pointer select-none ${
+                        isDark
+                          ? isOpen || hasActiveChild
+                            ? 'text-emerald-400'
+                            : 'text-slate-400 hover:text-slate-200'
+                          : isOpen || hasActiveChild
+                          ? 'text-[#0d826b]'
+                          : 'text-[#8c9bae] hover:text-slate-700'
+                      }`}
+                      title={`Toggle ${section.title}`}
+                    >
+                      <span className="truncate">{section.title}</span>
                       <ChevronDown
-                        className={`w-3 h-3 transition-transform duration-200 ${
-                          isOpen
-                            ? isDark ? 'rotate-0 text-cyan-300' : 'rotate-0 text-blue-600'
-                            : '-rotate-90 opacity-60'
+                        className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                          isOpen ? 'rotate-0' : '-rotate-90 opacity-60'
                         }`}
                       />
-                    </div>
-                  </button>
+                    </button>
+                  )
                 ) : (
-                  <div className="my-1.5 border-t border-slate-700/40 dark:border-slate-800" />
+                  <div className="my-1.5 border-t border-slate-200 dark:border-slate-800" />
                 )}
 
                 {isOpen && (
-                  <div className={`space-y-0.5 animate-in fade-in slide-in-from-top-1 duration-150 ${isCollapsed ? 'flex flex-col items-center' : 'pl-0.5'}`}>
+                  <div className={`space-y-1 ${isCollapsed ? 'flex flex-col items-center' : ''}`}>
                     {visibleItems.map(item => {
                       const isActive = currentTab === item.key;
                       const reqPlan = item.requiredPlan;
                       const reqRank = reqPlan ? (PLAN_RANKS[reqPlan] || 1) : 1;
                       const currRank = PLAN_RANKS[evaluatedPlan] || 4;
                       const isLocked = reqRank > currRank;
+                      const IconComponent = item.icon;
 
                       if (isCollapsed) {
                         return (
@@ -504,19 +481,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             title={`${item.label}${isLocked ? ` (${item.requiredPlan} Plan)` : ''}`}
                             className={`w-10 h-10 rounded-xl flex items-center justify-center relative transition-all cursor-pointer ${
                               isActive
-                                ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30 ring-2 ring-blue-400'
+                                ? isDark
+                                  ? 'bg-emerald-500/15 text-emerald-400'
+                                  : 'bg-[#e8f5f1] text-[#0d826b]'
                                 : isDark
-                                ? 'hover:bg-slate-800/80 text-slate-300 hover:text-white'
-                                : 'hover:bg-slate-100 text-slate-700 hover:text-slate-900'
+                                ? 'hover:bg-slate-800/70 text-slate-400 hover:text-slate-100'
+                                : 'hover:bg-slate-100 text-[#64748b] hover:text-slate-900'
                             }`}
                           >
-                            <ModuleIcon
-                              name={item.iconName}
-                              color={item.color}
-                              size="sm"
-                              shadow={!isActive}
-                              className={isActive ? 'ring-1 ring-white/40' : ''}
-                            />
+                            <IconComponent className="w-5 h-5" strokeWidth={1.8} />
                             {isLocked && (
                               <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-500" />
                             )}
@@ -528,45 +501,37 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         <button
                           key={`${section.title}-${item.key}-${item.label}`}
                           onClick={() => handleItemClick(item, isLocked, section.title)}
-                          className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                          className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-[13.5px] transition-all cursor-pointer group ${
                             isActive
-                              ? 'bg-blue-600 text-white font-bold shadow-md shadow-blue-600/30 ring-1 ring-blue-400/50'
+                              ? isDark
+                                ? 'bg-emerald-500/15 text-emerald-400 font-semibold'
+                                : 'bg-[#e8f5f1] text-[#0d826b] font-semibold'
                               : isDark
-                              ? 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
-                              : 'text-slate-700 hover:bg-slate-100/90 hover:text-slate-900'
+                              ? 'text-slate-300 hover:bg-slate-800/60 hover:text-white font-medium'
+                              : 'text-[#4a5b70] hover:bg-slate-100/80 hover:text-slate-900 font-medium'
                           }`}
                         >
-                          <div className="flex items-center gap-2 truncate">
-                            <ModuleIcon
-                              name={item.iconName}
-                              color={item.color}
-                              size="sm"
-                              shadow={!isActive}
-                              className={isActive ? 'ring-1 ring-white/40' : ''}
+                          <div className="flex items-center gap-3.5 truncate">
+                            <IconComponent
+                              className={`w-[19px] h-[19px] shrink-0 transition-colors ${
+                                isActive
+                                  ? isDark
+                                    ? 'text-emerald-400'
+                                    : 'text-[#0d826b]'
+                                  : isDark
+                                  ? 'text-slate-400 group-hover:text-slate-200'
+                                  : 'text-[#64748b] group-hover:text-slate-800'
+                              }`}
+                              strokeWidth={1.8}
                             />
-                            <span className={`truncate text-[11px] ${isActive ? 'font-bold text-white' : ''}`}>
-                              {item.label}
-                            </span>
+                            <span className="truncate">{item.label}</span>
                           </div>
 
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            {isLocked && item.requiredPlan && (
+                          {isLocked && item.requiredPlan && (
+                            <div className="shrink-0">
                               <LockBadge requiredPlan={item.requiredPlan} />
-                            )}
-                            {!isLocked && item.badge && (
-                              <span
-                                className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full transition-colors ${
-                                  isActive
-                                    ? 'bg-white/20 text-white'
-                                    : isDark
-                                    ? 'bg-slate-800 text-slate-300'
-                                    : 'bg-slate-100 text-slate-600 border border-slate-200'
-                                }`}
-                              >
-                                {item.badge}
-                              </span>
-                            )}
-                          </div>
+                            </div>
+                          )}
                         </button>
                       );
                     })}

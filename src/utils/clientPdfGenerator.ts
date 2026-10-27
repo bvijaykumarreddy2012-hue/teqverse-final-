@@ -996,3 +996,236 @@ export function generateOfflineAnalyticsPdf(
 
   return doc;
 }
+
+/**
+ * Generate official Physical Certificate Custody Receipt & Handover Acknowledgement
+ */
+export function generateCertificateCustodyReceiptPdf(
+  record: any,
+  profile: SchoolProfile,
+  options: { autoPrint?: boolean } = {}
+): jsPDF {
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4'
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const margin = 14;
+  const contentWidth = pageWidth - margin * 2;
+
+  // Background watermark
+  doc.setTextColor(241, 245, 249);
+  doc.setFontSize(42);
+  doc.setFont('helvetica', 'bold');
+  doc.text('SAFE CUSTODY VAULT', pageWidth / 2, 140, { align: 'center', angle: 45 });
+
+  // Outer Border
+  doc.setDrawColor(2, 132, 199);
+  doc.setLineWidth(0.8);
+  doc.rect(margin, margin, contentWidth, 269);
+
+  // Inner border
+  doc.setDrawColor(226, 232, 240);
+  doc.setLineWidth(0.3);
+  doc.rect(margin + 2, margin + 2, contentWidth - 4, 265);
+
+  // Header band
+  doc.setFillColor(3, 17, 36);
+  doc.rect(margin + 2, margin + 2, contentWidth - 4, 28, 'F');
+
+  // Header Text
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(14);
+  doc.setFont('helvetica', 'bold');
+  doc.text(profile.name.toUpperCase(), pageWidth / 2, margin + 11, { align: 'center' });
+
+  doc.setFontSize(8);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(186, 230, 253);
+  doc.text(`${profile.address || 'Campus Central Administration'} • Affiliation: ${profile.affiliationNo || 'Affiliated'}`, pageWidth / 2, margin + 18, { align: 'center' });
+  doc.text('OFFICE OF THE REGISTRAR & PHYSICAL DOCUMENT CUSTODY VAULT', pageWidth / 2, margin + 24, { align: 'center' });
+
+  // Title Box
+  const isReturned = record.custody_status === 'Returned';
+  const badgeTitle = isReturned ? 'ORIGINAL CERTIFICATE RETURN & HANDOVER VOUCHER' : 'ORIGINAL CERTIFICATE DEPOSIT ACKNOWLEDGEMENT RECEIPT';
+  
+  doc.setFillColor(isReturned ? 240 : 238, isReturned ? 253 : 242, isReturned ? 244 : 255);
+  doc.setDrawColor(isReturned ? 34 : 2, isReturned ? 197 : 132, isReturned ? 94 : 199);
+  doc.setLineWidth(0.4);
+  doc.roundedRect(margin + 8, margin + 34, contentWidth - 16, 12, 2, 2, 'FD');
+
+  doc.setTextColor(isReturned ? 22 : 3, isReturned ? 101 : 105, isReturned ? 52 : 161);
+  doc.setFontSize(10);
+  doc.setFont('helvetica', 'bold');
+  doc.text(badgeTitle, pageWidth / 2, margin + 41.5, { align: 'center' });
+
+  // Metadata Grid
+  let y = margin + 52;
+  doc.setFontSize(8.5);
+  doc.setTextColor(51, 65, 85);
+
+  const drawField = (label: string, value: string, x: number, currY: number, width: number) => {
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(100, 116, 139);
+    doc.text(label.toUpperCase(), x, currY);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(15, 23, 42);
+    doc.text(value || 'N/A', x, currY + 4.5);
+  };
+
+  // Row 1: Receipt No & Date
+  drawField('Custody Receipt No', record.custody_receipt_no || record.id, margin + 8, y, 60);
+  drawField('Deposit Date & Time', record.received_date ? new Date(record.received_date).toLocaleString('en-IN') : new Date().toLocaleDateString('en-IN'), margin + 70, y, 60);
+  drawField('Current Status', String(record.custody_status || 'In Safe Custody').toUpperCase(), margin + 130, y, 40);
+
+  y += 14;
+  doc.setDrawColor(226, 232, 240);
+  doc.line(margin + 8, y, margin + contentWidth - 8, y);
+  y += 6;
+
+  // Student Section Header
+  doc.setFillColor(248, 250, 252);
+  doc.rect(margin + 8, y, contentWidth - 16, 6, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(30, 41, 59);
+  doc.text('1. SCHOLAR & DEPOSITOR CREDENTIALS', margin + 11, y + 4.2);
+  y += 10;
+
+  drawField('Scholar Full Name', record.student_name || 'Scholar', margin + 8, y, 55);
+  drawField('Admission No', record.admission_no || 'Pending', margin + 65, y, 35);
+  drawField('Class & Section', `${record.class_grade || ''} - ${record.section || ''}`, margin + 105, y, 35);
+  drawField('Vault Locker / Rack', record.locker_rack_no || 'VAULT-RACK-01', margin + 140, y, 35);
+
+  y += 13;
+  drawField('Deposited By (Guardian)', `${record.deposited_by || 'Parent'} (${record.depositor_relation || 'Guardian'})`, margin + 8, y, 75);
+  drawField('Depositor Phone Contact', record.depositor_phone || 'On Record', margin + 85, y, 45);
+  drawField('Receiving Officer', record.receiving_staff_name || 'Authorized Registrar', margin + 135, y, 45);
+
+  y += 14;
+  doc.line(margin + 8, y, margin + contentWidth - 8, y);
+  y += 6;
+
+  // Certificate Section Header
+  doc.setFillColor(248, 250, 252);
+  doc.rect(margin + 8, y, contentWidth - 16, 6, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(30, 41, 59);
+  doc.text('2. PHYSICAL ORIGINAL CERTIFICATE DETAILS', margin + 11, y + 4.2);
+  y += 10;
+
+  drawField('Certificate / Document Type', record.certificate_type, margin + 8, y, 70);
+  drawField('Original Serial / Reference No', record.certificate_serial_no, margin + 80, y, 50);
+  drawField('Document Physical Condition', record.document_condition || 'Good / Original Pristine', margin + 135, y, 45);
+
+  y += 13;
+  drawField('Issuing Board / Authority', record.issuing_authority || 'State / Central Board', margin + 8, y, 90);
+  drawField('Special Archival Notes', record.notes || 'Original physical document catalogued in lockable fireproof repository.', margin + 100, y, 80);
+
+  y += 16;
+  doc.line(margin + 8, y, margin + contentWidth - 8, y);
+  y += 6;
+
+  // Handover Section (if returned)
+  if (isReturned) {
+    doc.setFillColor(240, 253, 244);
+    doc.rect(margin + 8, y, contentWidth - 16, 6, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(22, 101, 52);
+    doc.text('3. PHYSICAL RETURN & HANDOVER VERIFICATION AUDIT', margin + 11, y + 4.2);
+    y += 10;
+
+    drawField('Recipient Handed Over To', record.returned_to_name || 'Verified Recipient', margin + 8, y, 60);
+    drawField('Identity Verification Type', record.recipient_id_type || 'Aadhaar Card', margin + 70, y, 50);
+    drawField('ID Document Number', record.recipient_id_proof || 'Verified', margin + 125, y, 50);
+
+    y += 13;
+    drawField('Handover Timestamp', record.returned_at ? new Date(record.returned_at).toLocaleString('en-IN') : new Date().toLocaleString('en-IN'), margin + 8, y, 60);
+    drawField('Discharging Staff Member', record.handover_staff_name || 'Registrar Officer', margin + 70, y, 50);
+    drawField('Administrative Approval By', record.return_approved_by || 'Principal / School Admin', margin + 125, y, 50);
+
+    y += 16;
+    doc.line(margin + 8, y, margin + contentWidth - 8, y);
+    y += 6;
+  }
+
+  // Legal / Terms Declaration Box
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(226, 232, 240);
+  doc.roundedRect(margin + 8, y, contentWidth - 16, 22, 1.5, 1.5, 'FD');
+  doc.setFontSize(6.8);
+  doc.setTextColor(71, 85, 105);
+  doc.setFont('helvetica', 'bold');
+  doc.text('STATUTORY PHYSICAL CUSTODY TERMS & HANDOVER CONDITIONS:', margin + 11, y + 4.5);
+  doc.setFont('helvetica', 'normal');
+  doc.text(
+    '1. This receipt confirms physical custody of the stated original document in the institution safe vault.\n' +
+    '2. The document will remain protected in fire-resistant archives and cannot be loaned or duplicated without parent consent.\n' +
+    '3. For release, the original depositor/scholar must present this voucher alongside valid government photo identification.\n' +
+    '4. Immediate return requires clearance of all institutional dues and library/hostel clearances.',
+    margin + 11,
+    y + 8.5
+  );
+
+  // Signatures Section
+  const sigY = margin + 242;
+  doc.setDrawColor(148, 163, 184);
+  doc.setLineWidth(0.4);
+
+  // Depositor signature
+  doc.line(margin + 12, sigY, margin + 55, sigY);
+  doc.setFontSize(7.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(30, 41, 59);
+  doc.text('Depositor / Guardian Signature', margin + 12, sigY + 4);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.5);
+  doc.setTextColor(100, 116, 139);
+  doc.text('Deposited with verified consent', margin + 12, sigY + 7.5);
+
+  // Receiving Staff signature
+  doc.line(margin + 70, sigY, margin + 115, sigY);
+  doc.setFontSize(7.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(30, 41, 59);
+  doc.text('Receiving Vault Officer', margin + 70, sigY + 4);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.5);
+  doc.setTextColor(100, 116, 139);
+  doc.text(record.receiving_staff_name || 'Office Registrar', margin + 70, sigY + 7.5);
+
+  // Principal / Official Seal
+  doc.line(margin + 130, sigY, margin + contentWidth - 12, sigY);
+  doc.setFontSize(7.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(30, 41, 59);
+  doc.text('Principal / Authorized Seal', margin + 130, sigY + 4);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.5);
+  doc.setTextColor(100, 116, 139);
+  doc.text(`${profile.name} (Official Seal)`, margin + 130, sigY + 7.5);
+
+  // System Footer
+  doc.setFontSize(6.5);
+  doc.setTextColor(148, 163, 184);
+  doc.text(
+    `TEQVERSE Vault Custody Security Subsystem • Receipt: ${record.custody_receipt_no || record.id} • Printed: ${new Date().toLocaleString('en-IN')}`,
+    pageWidth / 2,
+    margin + 264,
+    { align: 'center' }
+  );
+
+  if (options.autoPrint) {
+    printPdfBlobDirectly(doc);
+  }
+
+  return doc;
+}
+
+export function printCertificateCustodyPdf(record: any, profile: SchoolProfile): void {
+  generateCertificateCustodyReceiptPdf(record, profile, { autoPrint: true });
+}

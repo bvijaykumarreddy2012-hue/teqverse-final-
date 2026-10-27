@@ -35,7 +35,15 @@ import {
   ShieldCheck,
   Menu,
   Maximize2,
-  Minimize2
+  Minimize2,
+  BatteryCharging,
+  BatteryFull,
+  BatteryMedium,
+  BatteryLow,
+  BatteryWarning,
+  CloudOff,
+  CloudUpload,
+  RefreshCw
 } from 'lucide-react';
 import { LicenseInfo, PlanType, UserRole, SchoolStoreData } from '../types';
 import { TeqverseLogo } from './TeqverseLogo';
@@ -47,6 +55,7 @@ import { KeyboardShortcutsTooltip } from './KeyboardShortcutsTooltip';
 import { NotificationBellPopover } from './NotificationBellPopover';
 import { PWAInstallButton } from './PWAInstallButton';
 import { VpnStatusBar } from './VpnStatusBar';
+import { syncEngine, SyncEngineStatus } from '../services/syncEngine';
 import {
   getActiveEvaluatedPlan,
   getPreviewPlan,
@@ -72,6 +81,7 @@ interface HeaderProps {
   onOpenAddStudent?: () => void;
   onOpenApkModal?: () => void;
   onOpenWindowsModal?: () => void;
+  onOpenPermissionsSettings?: () => void;
   onToggleVoice?: () => void;
   isVoiceListening?: boolean;
   onOpenVoiceModal?: () => void;
@@ -107,6 +117,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenAddStudent,
   onOpenApkModal,
   onOpenWindowsModal,
+  onOpenPermissionsSettings,
   onToggleVoice,
   isVoiceListening = false,
   onOpenVoiceModal,
@@ -156,6 +167,65 @@ export const Header: React.FC<HeaderProps> = ({
     window.addEventListener('teqverse-preview-plan-changed', handlePlanChange);
     return () => window.removeEventListener('teqverse-preview-plan-changed', handlePlanChange);
   }, [license]);
+
+  // Device Battery & Offline-to-Online Sync Engine Status State
+  const [batteryState, setBatteryState] = useState<{
+    level: number | null;
+    charging: boolean;
+    supported: boolean;
+  }>({
+    level: 100,
+    charging: false,
+    supported: false
+  });
+  const [syncStatus, setSyncStatus] = useState<SyncEngineStatus>(() => syncEngine.getStatus());
+
+  useEffect(() => {
+    let batteryManager: any = null;
+    const updateBattery = () => {
+      if (!batteryManager) return;
+      setBatteryState({
+        level: Math.round((batteryManager.level ?? 1) * 100),
+        charging: Boolean(batteryManager.charging),
+        supported: true
+      });
+    };
+
+    if (typeof navigator !== 'undefined' && typeof (navigator as any).getBattery === 'function') {
+      (navigator as any)
+        .getBattery()
+        .then((bm: any) => {
+          batteryManager = bm;
+          updateBattery();
+          bm.addEventListener('levelchange', updateBattery);
+          bm.addEventListener('chargingchange', updateBattery);
+        })
+        .catch(() => {
+          // Battery API unavailable or restricted
+        });
+    }
+
+    return () => {
+      if (batteryManager) {
+        batteryManager.removeEventListener('levelchange', updateBattery);
+        batteryManager.removeEventListener('chargingchange', updateBattery);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const refreshSync = (e?: any) => {
+      setSyncStatus(e?.detail || syncEngine.getStatus());
+    };
+    window.addEventListener('teqverse_sync_updated', refreshSync);
+    window.addEventListener('online', refreshSync);
+    window.addEventListener('offline', refreshSync);
+    return () => {
+      window.removeEventListener('teqverse_sync_updated', refreshSync);
+      window.removeEventListener('online', refreshSync);
+      window.removeEventListener('offline', refreshSync);
+    };
+  }, []);
 
   // Close Quick Actions dropdown when clicking outside
   useEffect(() => {
@@ -418,6 +488,80 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* PWA In-App Install Button */}
           <PWAInstallButton />
+
+          {/* Subtle Device Battery & Offline-to-Online Sync Engine Status Indicator */}
+          <button
+            type="button"
+            onClick={() => {
+              if (!syncStatus.isSyncing && syncStatus.isOnline) {
+                syncEngine.triggerSync(true);
+              }
+            }}
+            className={`hidden sm:inline-flex items-center gap-2 px-2.5 py-1 rounded-xl border text-[10.5px] font-medium transition-all cursor-pointer ${
+              isDark
+                ? 'bg-slate-900/70 hover:bg-slate-900 border-slate-800/90 text-slate-300'
+                : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-600'
+            }`}
+            title={
+              `Battery: ${batteryState.level ?? 100}%${batteryState.charging ? ' (Charging)' : ''} • ` +
+              (syncStatus.isSyncing
+                ? 'Sync Engine Active: Synchronizing offline queue to cloud...'
+                : !syncStatus.isOnline
+                ? `Offline Mode: ${syncStatus.pendingCount} change(s) queued for online sync`
+                : syncStatus.pendingCount > 0
+                ? `Sync Queued: ${syncStatus.pendingCount} pending record(s) ready to sync (click to sync now)`
+                : 'Sync Engine Active: All offline & online records synchronized')
+            }
+          >
+            {/* Battery Icon & Level */}
+            <span className="inline-flex items-center gap-1 font-mono">
+              {batteryState.charging ? (
+                <BatteryCharging className="w-3.5 h-3.5 text-emerald-400" />
+              ) : (batteryState.level ?? 100) <= 15 ? (
+                <BatteryWarning className="w-3.5 h-3.5 text-rose-400 animate-pulse" />
+              ) : (batteryState.level ?? 100) <= 35 ? (
+                <BatteryLow className="w-3.5 h-3.5 text-amber-400" />
+              ) : (batteryState.level ?? 100) <= 75 ? (
+                <BatteryMedium className="w-3.5 h-3.5 text-sky-400" />
+              ) : (
+                <BatteryFull className="w-3.5 h-3.5 text-emerald-400" />
+              )}
+              <span className="text-[10px] font-semibold">
+                {batteryState.level ?? 100}%
+              </span>
+            </span>
+
+            <span className={isDark ? 'text-slate-700' : 'text-slate-300'}>|</span>
+
+            {/* Offline-to-Online Sync Engine Status Icon & State */}
+            <span className="inline-flex items-center gap-1">
+              {syncStatus.isSyncing ? (
+                <>
+                  <RefreshCw className="w-3 h-3 text-sky-400 animate-spin" />
+                  <span className="text-[10px] font-semibold text-sky-400">Syncing</span>
+                </>
+              ) : !syncStatus.isOnline ? (
+                <>
+                  <CloudOff className="w-3 h-3 text-amber-400" />
+                  <span className="text-[10px] font-semibold text-amber-400">
+                    {syncStatus.pendingCount > 0 ? `Queued (${syncStatus.pendingCount})` : 'Offline'}
+                  </span>
+                </>
+              ) : syncStatus.pendingCount > 0 ? (
+                <>
+                  <CloudUpload className="w-3 h-3 text-amber-400 animate-pulse" />
+                  <span className="text-[10px] font-semibold text-amber-400">
+                    Queued ({syncStatus.pendingCount})
+                  </span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                  <span className="text-[10px] font-semibold text-emerald-400">Active</span>
+                </>
+              )}
+            </span>
+          </button>
 
           {/* Real-Time Database Sync Status Indicator (syncEngine offline/online state) */}
           <DatabaseSyncStatusIndicator
@@ -735,6 +879,44 @@ export const Header: React.FC<HeaderProps> = ({
                     </button>
                   )}
 
+                  {/* Hardware & Permissions Settings Quick Action */}
+                  <button
+                    onClick={() =>
+                      handleQuickAction(() => {
+                        if (onOpenPermissionsSettings) onOpenPermissionsSettings();
+                        else window.dispatchEvent(new CustomEvent('open-permissions-settings-modal'));
+                      })
+                    }
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-left text-xs font-semibold cursor-pointer transition-colors ${
+                      isDark ? 'hover:bg-slate-900 text-sky-400' : 'hover:bg-slate-100 text-sky-700'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <ShieldCheck className="w-4 h-4 text-sky-400 shrink-0" />
+                      <span>Hardware &amp; Permissions Settings</span>
+                    </div>
+                    <span className="text-[9px] uppercase tracking-wider bg-sky-500/20 px-1.5 py-0.2 rounded text-sky-400 font-bold">Sensors</span>
+                  </button>
+
+                  {/* Android APK Download Quick Action */}
+                  <button
+                    onClick={() =>
+                      handleQuickAction(() => {
+                        if (onOpenApkModal) onOpenApkModal();
+                        else window.dispatchEvent(new CustomEvent('open-apk-download-modal'));
+                      })
+                    }
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-left text-xs font-semibold cursor-pointer transition-colors ${
+                      isDark ? 'hover:bg-slate-900 text-emerald-400' : 'hover:bg-slate-100 text-emerald-700'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <Smartphone className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <span>Download Android APK (v1.0.9)</span>
+                    </div>
+                    <span className="text-[9px] uppercase tracking-wider bg-emerald-500/20 px-1.5 py-0.2 rounded text-emerald-400 font-bold">APK</span>
+                  </button>
+
                   <div className={`my-1 border-t ${isDark ? 'border-slate-800' : 'border-slate-200'}`} />
 
                   <button
@@ -824,6 +1006,40 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* Integrated WireGuard VPN Tunnel Status Pill */}
           <VpnStatusBar isDark={isDark} />
+
+          {/* Hardware & App Permissions Settings Button */}
+          <button
+            type="button"
+            onClick={() => {
+              if (onOpenPermissionsSettings) onOpenPermissionsSettings();
+              else window.dispatchEvent(new CustomEvent('open-permissions-settings-modal'));
+            }}
+            className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl font-bold text-xs cursor-pointer transition-all border shadow-xs ${
+              isDark
+                ? 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-sky-400 hover:text-sky-300'
+                : 'bg-white hover:bg-slate-100 border-slate-300 text-sky-600 hover:text-sky-700'
+            }`}
+            title="Hardware & Permissions Settings: Camera, Microphone, GPS, Notifications & Storage"
+            aria-label="Hardware & Permissions Settings"
+          >
+            <ShieldCheck className="w-3.5 h-3.5 text-sky-400" />
+            <span className="hidden lg:inline">Permissions</span>
+          </button>
+
+          {/* Download Android APK Release Button */}
+          <button
+            type="button"
+            onClick={() => {
+              if (onOpenApkModal) onOpenApkModal();
+              else window.dispatchEvent(new CustomEvent('open-apk-download-modal'));
+            }}
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl font-bold text-xs cursor-pointer transition-all shadow-xs bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/20"
+            title="Download TEQVERSE Android APK (v1.0.9)"
+            aria-label="Download Android APK"
+          >
+            <Smartphone className="w-3.5 h-3.5 text-white" />
+            <span className="hidden sm:inline">Android APK</span>
+          </button>
 
           {/* Theme Toggle Button */}
           <button

@@ -241,6 +241,7 @@ export interface SchoolStoreData {
   roles?: CustomRole[];
   appUsers?: AppUser[];
   auditLogs?: AuditLogEntry[];
+  permissionAuditLogs?: Record<string, any>[];
   aiSettings?: AiControlConfig;
   [key: string]: any;
 }

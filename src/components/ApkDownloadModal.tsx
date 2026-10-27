@@ -562,8 +562,21 @@ export const ApkDownloadModal: React.FC<ApkDownloadModalProps> = ({
                   isDark ? 'bg-slate-950/70 border-slate-800' : 'bg-slate-50 border-slate-200'
                 }`}
               >
-                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Build & Package Specifications
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Build, Manifest & Permission Specifications
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      window.dispatchEvent(new CustomEvent('open-permissions-settings-modal'));
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-400 font-bold text-[11px] transition-colors cursor-pointer"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>Open APK Permission Settings & Audit Log</span>
+                  </button>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div>
@@ -575,13 +588,22 @@ export const ApkDownloadModal: React.FC<ApkDownloadModalProps> = ({
                     <span className="font-mono font-bold text-slate-200">Android 14/15 (API 34/35)</span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-slate-400 block">Min SDK</span>
-                    <span className="font-mono font-bold text-slate-200">Android 7.0 (API 24)</span>
+                    <span className="text-[10px] text-slate-400 block">Hardware Optional</span>
+                    <span className="font-mono font-bold text-emerald-400">android:required="false"</span>
                   </div>
                   <div>
                     <span className="text-[10px] text-slate-400 block">Architecture</span>
                     <span className="font-mono font-bold text-emerald-400">Universal ARM64 / x86</span>
                   </div>
+                </div>
+                <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-1.5 text-[10px]">
+                  <span className="text-slate-400 font-semibold mr-1">Manifest Runtime Permissions (SDK-23+):</span>
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 font-mono">CAMERA</span>
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 font-mono">RECORD_AUDIO</span>
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 font-mono">ACCESS_FINE_LOCATION</span>
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 font-mono">ACCESS_COARSE_LOCATION</span>
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 font-mono">READ/WRITE_EXTERNAL_STORAGE</span>
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 font-mono">POST_NOTIFICATIONS</span>
                 </div>
               </div>
             </div>

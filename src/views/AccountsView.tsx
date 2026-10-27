@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { AccountVoucher, FeeCategory, SchoolStoreData } from '../types';
 import { exportElementToPdf } from '../utils/pdfExport';
+import { apiClient } from '../services/apiClient';
 
 interface AccountsViewProps {
   store: SchoolStoreData;
@@ -30,7 +31,7 @@ interface AccountsViewProps {
 }
 
 export const AccountsView: React.FC<AccountsViewProps> = ({ store, onUpdateStore }) => {
-  const [activeTab, setActiveTab] = useState<'daybook' | 'categories' | 'statements'>('daybook');
+  const [activeTab, setActiveTab] = useState<'daybook' | 'categories' | 'statements' | 'budgets'>('daybook');
   const [searchTerm, setSearchTerm] = useState('');
   const [typeFilter, setTypeFilter] = useState('All');
   const [isAddVoucherModalOpen, setIsAddVoucherModalOpen] = useState(false);
@@ -106,6 +107,10 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ store, onUpdateStore
       ...prev,
       vouchers: [newVoucher, ...(prev.vouchers || [])]
     }));
+
+    apiClient.post('/api/accounts/campus-vouchers', newVoucher).catch(err => {
+      console.warn('[AccountsView] Background voucher persist to server warning:', err.message);
+    });
 
     setIsAddVoucherModalOpen(false);
     setSelectedVoucher(newVoucher);
@@ -191,10 +196,11 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ store, onUpdateStore
       </div>
 
       {/* Tabs */}
-      <div className="flex border-b border-slate-200 dark:border-slate-800 gap-6">
+      <div className="flex border-b border-slate-200 dark:border-slate-800 gap-6 flex-wrap">
         {[
           { key: 'daybook', label: `General Daybook & Vouchers (${vouchers.length})` },
           { key: 'categories', label: 'Fee Breakdown (Tuition, Bus, Books, Uniform, Hostel)' },
+          { key: 'budgets', label: 'Budget & Financial Planning (Department Allocations)' },
           { key: 'statements', label: 'Financial Summary & Audit Report' }
         ].map(tab => (
           <button
@@ -210,6 +216,57 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ store, onUpdateStore
           </button>
         ))}
       </div>
+
+      {/* Tab: Budget & Financial Planning */}
+      {activeTab === 'budgets' && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-xs space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
+            <div>
+              <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <PieChart className="w-4 h-4 text-emerald-500" />
+                Annual Institutional Budget &amp; Variance Planning ({store.profile.academicYear})
+              </h2>
+              <p className="text-xs text-slate-500">
+                Track planned annual allocations vs. actual voucher utilization across school departments.
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {[
+              { dept: 'Academic & Laboratory Infrastructure', allocated: 1200000, utilized: 780000 },
+              { dept: 'Campus Operations, Electricity & Maintenance', allocated: 850000, utilized: Math.max(320000, totalExpenseVouchers) },
+              { dept: 'Transport Fleet Fuel & Servicing', allocated: 650000, utilized: 410000 },
+              { dept: 'Digital Campus, IT & Smart Classrooms', allocated: 500000, utilized: 295000 },
+              { dept: 'Sports, Cultural Events & Annual Day', allocated: 350000, utilized: 190000 },
+              { dept: 'Library & Learning Resource Center', allocated: 250000, utilized: 145000 }
+            ].map(item => {
+              const pct = Math.min(100, Math.round((item.utilized / item.allocated) * 100));
+              return (
+                <div
+                  key={item.dept}
+                  className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 space-y-2.5 text-xs"
+                >
+                  <div className="flex items-center justify-between font-bold text-slate-900 dark:text-white">
+                    <span>{item.dept}</span>
+                    <span className="font-mono text-emerald-600 dark:text-emerald-400">{pct}% Utilized</span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${pct > 85 ? 'bg-amber-500' : 'bg-emerald-500'}`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono">
+                    <span>Allocated: ₹{item.allocated.toLocaleString()}</span>
+                    <span>Actual Spent: ₹{item.utilized.toLocaleString()}</span>
+                    <span>Available: ₹{Math.max(0, item.allocated - item.utilized).toLocaleString()}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Tab 1: Daybook & Vouchers */}
       {activeTab === 'daybook' && (

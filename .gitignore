@@ -11,13 +11,31 @@ build/
 coverage/
 Output/
 win-unpacked/
+dist-win-build/
 *.log
+
+# Android Capacitor generated assets & build artifacts
+android/app/src/main/assets/public/
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+.gradle/
+
+# Large binary installer packages & releases (> 25MB exceeds GitHub REST API blob payload)
+public/downloads/*.zip
+public/downloads/*.apk
+public/downloads/*.exe
+*.apk
+*.zip
+
+# Oversized attachments & catalogs (> 25MB exceeds GitHub API limit)
+public/assets/aistudio/*.pdf
+*.pdf
 
 # Cache & temporary files
 .cache/
 .vite/
-*.tmp
-# Temporary files
 *.tmp
 *.temp
 

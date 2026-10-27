@@ -70,6 +70,7 @@ import {
 
 import { ReferenceDashboardOverview } from '../components/ReferenceDashboardOverview';
 import { AttendanceRatioTrendCard } from '../components/AttendanceRatioTrendCard';
+import { AttendanceDefaultersAlertWidget } from '../components/AttendanceDefaultersAlertWidget';
 
 interface DashboardViewProps {
   store: SchoolStoreData;
@@ -1003,6 +1004,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Statutory Attendance Defaulters Alert Warning Widget (<75%) */}
+      <AttendanceDefaultersAlertWidget store={store} onNavigate={onNavigate} />
 
       {/* Sortable Drag-and-Drop Dashboard Widgets Grid Container */}
       <DndContext

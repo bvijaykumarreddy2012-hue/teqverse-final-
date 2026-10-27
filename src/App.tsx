@@ -39,6 +39,9 @@ import { UserRolesView } from './views/UserRolesView';
 import { SchoolBrandingView } from './views/SchoolBrandingView';
 import { FeedbackRequestsView } from './views/FeedbackRequestsView';
 import { OfflineAnalyticsDashboardView } from './views/OfflineAnalyticsDashboardView';
+import { AdmissionsEnrolmentsView } from './views/AdmissionsEnrolmentsView';
+import { ParentStudentPortalView } from './views/ParentStudentPortalView';
+import { IntegrationsSupportView } from './views/IntegrationsSupportView';
 
 import {
   LicenseInfo,
@@ -81,12 +84,15 @@ import { AboutModal } from './components/AboutModal';
 import { SyncConflictModal } from './components/SyncConflictModal';
 import { DataConsistencyDiagnosticsModal } from './components/DataConsistencyDiagnosticsModal';
 import { DisclaimerModal } from './components/DisclaimerModal';
+import { ApkDownloadModal } from './components/ApkDownloadModal';
+import { DevicePermissionsSettingsModal } from './components/common/DevicePermissionsSettingsModal';
 import { TamperLockScreen } from './components/TamperLockScreen';
 import { performStartupIntegrityCheck } from './services/cryptoLicenseEngine';
 import { useVoiceControl } from './hooks/useVoiceControl';
 import { UtilitiesView } from './views/UtilitiesView';
 import { ShieldAlert } from 'lucide-react';
 import { hasPermission } from './services/permissionService';
+import { androidPermissionService } from './services/androidPermissionService';
 import { loadGoogleFont } from './utils/fontLoader';
 
 function AppContent() {
@@ -116,6 +122,8 @@ function AppContent() {
   const [isSyncConflictModalOpen, setIsSyncConflictModalOpen] = useState<boolean>(false);
   const [isDiagnosticsModalOpen, setIsDiagnosticsModalOpen] = useState<boolean>(false);
   const [isDisclaimerModalOpen, setIsDisclaimerModalOpen] = useState<boolean>(false);
+  const [isApkModalOpen, setIsApkModalOpen] = useState<boolean>(false);
+  const [isPermissionsSettingsOpen, setIsPermissionsSettingsOpen] = useState<boolean>(false);
   const [sessionExpiredMessage, setSessionExpiredMessage] = useState<string | null>(null);
 
   // Desktop sidebar collapse & Mobile drawer state for full window fitting
@@ -183,6 +191,13 @@ function AppContent() {
       loadGoogleFont(store.profile.fontFamily);
     }
   }, [store?.profile?.fontFamily]);
+
+  // First-launch device permissions check, prompt, and local store audit logging
+  useEffect(() => {
+    androidPermissionService.ensureFirstLaunchPermissions().catch((err) => {
+      console.warn('[Permissions] First-launch permission check warning:', err);
+    });
+  }, []);
 
   // Allow Sync Engine UI to request cloud re-authentication while preserving queued outbox records
   useEffect(() => {
@@ -396,6 +411,8 @@ function AppContent() {
       if (e?.detail?.flow) setBulkWizardFlow(e.detail.flow);
       setIsBulkWizardOpen(true);
     };
+    const handleOpenApk = () => setIsApkModalOpen(true);
+    const handleOpenPermissions = () => setIsPermissionsSettingsOpen(true);
 
     window.addEventListener('keydown', handleGlobalKeyDown);
     window.addEventListener('open-universal-search', handleOpenSearch);
@@ -407,6 +424,8 @@ function AppContent() {
     window.addEventListener('open-disclaimer-modal', handleOpenDisclaimer);
     window.addEventListener('open-biometric-attendance', handleOpenBiometric);
     window.addEventListener('open-bulk-wizard', handleOpenBulkWizard);
+    window.addEventListener('open-apk-download-modal', handleOpenApk);
+    window.addEventListener('open-permissions-settings-modal', handleOpenPermissions);
 
     return () => {
       window.removeEventListener('keydown', handleGlobalKeyDown);
@@ -419,6 +438,8 @@ function AppContent() {
       window.removeEventListener('open-disclaimer-modal', handleOpenDisclaimer);
       window.removeEventListener('open-biometric-attendance', handleOpenBiometric);
       window.removeEventListener('open-bulk-wizard', handleOpenBulkWizard);
+      window.removeEventListener('open-apk-download-modal', handleOpenApk);
+      window.removeEventListener('open-permissions-settings-modal', handleOpenPermissions);
     };
   }, [toggleTheme, isSearchOpen, isFirstRunOpen, isAiAssistantOpen, isOcrModalOpen, isAiControlOpen]);
 
@@ -684,13 +705,68 @@ function AppContent() {
           }
         }
 
+        let nextPermAuditLogs = [...(prev.permissionAuditLogs || [])];
+        let nextEnquiries = [...((prev as any).admissionEnquiries || [])];
+        let nextHomework = [...((prev as any).homeworkAssignments || [])];
+        let nextTickets = [...((prev as any).supportTickets || [])];
+
+        // 5. Merge Cross-Platform Permission Settings & Audit Logs
+        if (Array.isArray(delta.permissionSettings) && delta.permissionSettings.length > 0) {
+          for (const ps of delta.permissionSettings) {
+            if (Array.isArray(ps.recentAuditLogs)) {
+              const seenIds = new Set(nextPermAuditLogs.map((l: any) => l.id));
+              for (const logItem of ps.recentAuditLogs) {
+                if (logItem && logItem.id && !seenIds.has(logItem.id)) {
+                  nextPermAuditLogs.unshift(logItem);
+                  seenIds.add(logItem.id);
+                  changed = true;
+                }
+              }
+            }
+          }
+          nextPermAuditLogs = nextPermAuditLogs.slice(0, 500);
+          try {
+            localStorage.setItem('teqverse_permission_audit_logs_v1', JSON.stringify(nextPermAuditLogs));
+          } catch {}
+        }
+
+        // 6. Merge Admission Enquiries, Homework Assignments & Support Tickets
+        if (Array.isArray(delta.admissionEnquiries) && delta.admissionEnquiries.length > 0) {
+          for (const enq of delta.admissionEnquiries) {
+            const idx = nextEnquiries.findIndex((item: any) => item.id === enq.id);
+            if (idx !== -1) nextEnquiries[idx] = { ...nextEnquiries[idx], ...enq };
+            else nextEnquiries.unshift(enq);
+            changed = true;
+          }
+        }
+        if (Array.isArray(delta.homeworkAssignments) && delta.homeworkAssignments.length > 0) {
+          for (const hw of delta.homeworkAssignments) {
+            const idx = nextHomework.findIndex((item: any) => item.id === hw.id);
+            if (idx !== -1) nextHomework[idx] = { ...nextHomework[idx], ...hw };
+            else nextHomework.unshift(hw);
+            changed = true;
+          }
+        }
+        if (Array.isArray(delta.supportTickets) && delta.supportTickets.length > 0) {
+          for (const tk of delta.supportTickets) {
+            const idx = nextTickets.findIndex((item: any) => item.id === tk.id);
+            if (idx !== -1) nextTickets[idx] = { ...nextTickets[idx], ...tk };
+            else nextTickets.unshift(tk);
+            changed = true;
+          }
+        }
+
         if (!changed) return prev;
         const updatedStore = {
           ...prev,
           students: nextStudents,
           staff: nextStaff,
           attendanceRecords: nextAttendance,
-          payments: nextPayments
+          payments: nextPayments,
+          permissionAuditLogs: nextPermAuditLogs,
+          admissionEnquiries: nextEnquiries,
+          homeworkAssignments: nextHomework,
+          supportTickets: nextTickets
         };
         saveSchoolStore(updatedStore);
         return updatedStore;
@@ -798,6 +874,46 @@ function AppContent() {
                 verificationMode: a.verificationMode
               }, 1));
             }
+          }
+
+          // Detect Catalogue Module Mutations (Admissions Enquiries, Homework Assignments, Support Tickets)
+          const nextEnq = (next as any).admissionEnquiries as any[] | undefined;
+          const prevEnq = (prev as any).admissionEnquiries as any[] | undefined;
+          if (nextEnq && nextEnq !== prevEnq) {
+            nextEnq.slice(0, 5).forEach(enq => {
+              const old = (prevEnq || []).find(pe => pe.id === enq.id);
+              if (!old) {
+                syncEngine.enqueueOperation('admission_enquiry', 'CREATE', enq.id, enq, 1);
+              } else if (JSON.stringify(old) !== JSON.stringify(enq)) {
+                syncEngine.enqueueOperation('admission_enquiry', 'UPDATE', enq.id, enq, 1);
+              }
+            });
+          }
+
+          const nextHw = (next as any).homeworkAssignments as any[] | undefined;
+          const prevHw = (prev as any).homeworkAssignments as any[] | undefined;
+          if (nextHw && nextHw !== prevHw) {
+            nextHw.slice(0, 5).forEach(hw => {
+              const old = (prevHw || []).find(ph => ph.id === hw.id);
+              if (!old) {
+                syncEngine.enqueueOperation('homework_assignment', 'CREATE', hw.id, hw, 1);
+              } else if (JSON.stringify(old) !== JSON.stringify(hw)) {
+                syncEngine.enqueueOperation('homework_assignment', 'UPDATE', hw.id, hw, 1);
+              }
+            });
+          }
+
+          const nextTk = (next as any).supportTickets as any[] | undefined;
+          const prevTk = (prev as any).supportTickets as any[] | undefined;
+          if (nextTk && nextTk !== prevTk) {
+            nextTk.slice(0, 5).forEach(tk => {
+              const old = (prevTk || []).find(pt => pt.id === tk.id);
+              if (!old) {
+                syncEngine.enqueueOperation('support_ticket', 'CREATE', tk.id, tk, 1);
+              } else if (JSON.stringify(old) !== JSON.stringify(tk)) {
+                syncEngine.enqueueOperation('support_ticket', 'UPDATE', tk.id, tk, 1);
+              }
+            });
           }
         } catch (e) {
           console.error('[App] Failed to auto-enqueue mutation to sync engine:', e);
@@ -1015,19 +1131,20 @@ function AppContent() {
 
       case 'admissions':
         return (
-          <AdmissionApplicationForm
+          <AdmissionsEnrolmentsView
             store={store}
-            onBack={() => setCurrentTab('students')}
-            onSaveStudent={(newStudent) => {
-              handleUpdateStore(prev => ({
-                ...prev,
-                students: [newStudent, ...prev.students]
-              }));
-              setCurrentTab('students');
-            }}
-            onViewStudent={() => {
-              setCurrentTab('students');
-            }}
+            onUpdateStore={handleUpdateStore}
+            onNavigate={tab => setCurrentTab(tab)}
+          />
+        );
+
+      case 'parent-portal':
+        return (
+          <ParentStudentPortalView
+            store={store}
+            onUpdateStore={handleUpdateStore}
+            onNavigate={tab => setCurrentTab(tab)}
+            currentRole={currentRole}
           />
         );
 
@@ -1404,6 +1521,15 @@ function AppContent() {
         }
         return <LanOfflineView />;
 
+      case 'integrations-support':
+        return (
+          <IntegrationsSupportView
+            store={store}
+            onUpdateStore={handleUpdateStore}
+            onNavigate={tab => setCurrentTab(tab)}
+          />
+        );
+
       case 'backup-data':
         return (
           <BackupDataView
@@ -1469,6 +1595,8 @@ function AppContent() {
         onOpenSearchAgent={() => setIsSearchAgentOpen(true)}
         onOpenOcrModal={() => setIsOcrModalOpen(true)}
         onOpenAiControl={() => setIsAiControlOpen(true)}
+        onOpenApkModal={() => setIsApkModalOpen(true)}
+        onOpenPermissionsSettings={() => setIsPermissionsSettingsOpen(true)}
         onOpenAddStudent={() => {
           setCurrentTab('students');
           setTimeout(() => window.dispatchEvent(new CustomEvent('open-add-student')), 60);
@@ -1504,6 +1632,7 @@ function AppContent() {
             setBulkWizardFlow('import');
             setIsBulkWizardOpen(true);
           }}
+          onOpenApkModal={() => setIsApkModalOpen(true)}
           isCollapsed={isSidebarCollapsed}
           onToggleCollapse={() => setIsSidebarCollapsed(prev => !prev)}
           isMobileOpen={isMobileMenuOpen}
@@ -1691,6 +1820,24 @@ function AppContent() {
       {/* Institutional Legal Disclaimer Modal */}
       {isDisclaimerModalOpen && (
         <DisclaimerModal onClose={() => setIsDisclaimerModalOpen(false)} />
+      )}
+
+      {/* Android Native APK Package Download Modal */}
+      {isApkModalOpen && (
+        <ApkDownloadModal
+          isOpen={isApkModalOpen}
+          onClose={() => setIsApkModalOpen(false)}
+          isDark={theme === 'dark'}
+        />
+      )}
+
+      {/* Central Hardware, Permissions & Sensors Governance Settings Modal */}
+      {isPermissionsSettingsOpen && (
+        <DevicePermissionsSettingsModal
+          isOpen={isPermissionsSettingsOpen}
+          onClose={() => setIsPermissionsSettingsOpen(false)}
+          isDark={theme === 'dark'}
+        />
       )}
 
       {/* Live In-App Update Notification Checker */}

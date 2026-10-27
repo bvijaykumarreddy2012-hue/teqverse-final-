@@ -53,10 +53,24 @@ interface StaffHrViewProps {
   currentRole?: UserRole;
 }
 
-type StaffTab = 'directory' | 'attendance' | 'leaves' | 'payrollHistory';
+type StaffTab = 'directory' | 'attendance' | 'leaves' | 'payrollHistory' | 'performance' | 'training';
 
 export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, onNavigate, currentRole = 'Super Admin' }) => {
   const [activeTab, setActiveTab] = useState<StaffTab>('directory');
+  const [appraisalForm, setAppraisalForm] = useState({
+    staffId: store.staff[0]?.id || '',
+    cycle: 'Annual Appraisal 2025-2026',
+    kpiScore: 92,
+    rating: 'Exceeds Expectations',
+    remarks: 'Consistently high board exam pass percentage and innovative lesson planning.'
+  });
+  const [trainingForm, setTrainingForm] = useState({
+    title: 'NEP 2020 Competency-Based Pedagogy Workshop',
+    trainer: 'CBSE Regional Centre of Excellence',
+    date: new Date().toISOString().split('T')[0],
+    durationHours: 12,
+    department: 'All Academic Faculty'
+  });
   const [searchTerm, setSearchTerm] = useState('');
   const [deptFilter, setDeptFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
@@ -669,6 +683,30 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
             <DollarSign className="w-3.5 h-3.5" />
             Salary History
           </button>
+
+          <button
+            onClick={() => setActiveTab('performance')}
+            className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
+              activeTab === 'performance'
+                ? 'bg-white dark:bg-slate-900 text-sky-600 dark:text-sky-400 shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <GraduationCap className="w-3.5 h-3.5" />
+            Appraisals
+          </button>
+
+          <button
+            onClick={() => setActiveTab('training')}
+            className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
+              activeTab === 'training'
+                ? 'bg-white dark:bg-slate-900 text-sky-600 dark:text-sky-400 shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <Briefcase className="w-3.5 h-3.5" />
+            Training &amp; FDP
+          </button>
         </div>
       </div>
 
@@ -1253,6 +1291,264 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
                   })}
                 </tbody>
               </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: PERFORMANCE & APPRAISAL */}
+      {activeTab === 'performance' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-4">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <GraduationCap className="w-4 h-4 text-sky-500" />
+              Record Staff KPI Appraisal Review
+            </h3>
+            <form
+              onSubmit={e => {
+                e.preventDefault();
+                const target = store.staff.find(s => s.id === appraisalForm.staffId) || store.staff[0];
+                if (!target || !onUpdateStore) return;
+                const rec = {
+                  id: `app-${Date.now()}`,
+                  staffId: target.id,
+                  staffName: target.name,
+                  empId: target.empId,
+                  department: target.department,
+                  cycle: appraisalForm.cycle,
+                  kpiScore: Number(appraisalForm.kpiScore),
+                  rating: appraisalForm.rating,
+                  remarks: appraisalForm.remarks,
+                  date: new Date().toISOString().split('T')[0]
+                };
+                onUpdateStore(prev => ({
+                  ...prev,
+                  staffAppraisals: [rec, ...((prev as any).staffAppraisals || [])]
+                }));
+              }}
+              className="space-y-3 text-xs"
+            >
+              <div>
+                <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">Faculty / Staff Member</label>
+                <select
+                  value={appraisalForm.staffId}
+                  onChange={e => setAppraisalForm({ ...appraisalForm, staffId: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-semibold"
+                >
+                  {store.staff.map(s => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.empId} • {s.department})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">KPI Score (/100)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={appraisalForm.kpiScore}
+                    onChange={e => setAppraisalForm({ ...appraisalForm, kpiScore: Number(e.target.value) })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">Rating Band</label>
+                  <select
+                    value={appraisalForm.rating}
+                    onChange={e => setAppraisalForm({ ...appraisalForm, rating: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-semibold"
+                  >
+                    <option value="Outstanding (Band A+)">Outstanding (Band A+)</option>
+                    <option value="Exceeds Expectations">Exceeds Expectations</option>
+                    <option value="Meets Expectations">Meets Expectations</option>
+                    <option value="Needs Improvement">Needs Improvement</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">Principal / HOD Evaluation Remarks</label>
+                <textarea
+                  rows={3}
+                  value={appraisalForm.remarks}
+                  onChange={e => setAppraisalForm({ ...appraisalForm, remarks: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-2.5"
+                />
+              </div>
+              <button
+                type="submit"
+                className="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs cursor-pointer shadow-sm"
+              >
+                Save KPI Appraisal Review
+              </button>
+            </form>
+          </div>
+
+          <div className="lg:col-span-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-4">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              Faculty Performance &amp; Annual Appraisal Matrix
+            </h3>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-800 text-[10px] font-bold uppercase text-slate-500">
+                  <tr>
+                    <th className="px-4 py-3">Faculty Member</th>
+                    <th className="px-4 py-3">Department</th>
+                    <th className="px-4 py-3">KPI Score</th>
+                    <th className="px-4 py-3">Appraisal Rating</th>
+                    <th className="px-4 py-3">Evaluation Remarks</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                  {(((store as any).staffAppraisals as any[]) || store.staff.slice(0, 6).map((s, idx) => ({
+                    id: `app-def-${s.id}`,
+                    staffName: s.name,
+                    empId: s.empId,
+                    department: s.department,
+                    kpiScore: 94 - idx * 2,
+                    rating: idx % 2 === 0 ? 'Outstanding (Band A+)' : 'Exceeds Expectations',
+                    remarks: 'Strong student engagement, 100% syllabus completion, and punctual mentoring.'
+                  }))).map((item: any) => (
+                    <tr key={item.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
+                      <td className="px-4 py-3">
+                        <div className="font-bold text-slate-900 dark:text-white">{item.staffName}</div>
+                        <div className="font-mono text-[10px] text-sky-600">{item.empId}</div>
+                      </td>
+                      <td className="px-4 py-3">{item.department}</td>
+                      <td className="px-4 py-3 font-mono font-black text-emerald-600">{item.kpiScore}/100</td>
+                      <td className="px-4 py-3">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+                          {item.rating}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{item.remarks}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 6: TRAINING & DEVELOPMENT */}
+      {activeTab === 'training' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-4">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Briefcase className="w-4 h-4 text-indigo-500" />
+              Log Faculty Development Program (FDP)
+            </h3>
+            <form
+              onSubmit={e => {
+                e.preventDefault();
+                if (!trainingForm.title.trim() || !onUpdateStore) return;
+                const prog = {
+                  id: `trn-${Date.now()}`,
+                  ...trainingForm,
+                  status: 'Completed & Certified'
+                };
+                onUpdateStore(prev => ({
+                  ...prev,
+                  staffTrainings: [prog, ...((prev as any).staffTrainings || [])]
+                }));
+                setTrainingForm(prev => ({ ...prev, title: '' }));
+              }}
+              className="space-y-3 text-xs"
+            >
+              <div>
+                <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">Workshop / Certification Title *</label>
+                <input
+                  type="text"
+                  required
+                  value={trainingForm.title}
+                  onChange={e => setTrainingForm({ ...trainingForm, title: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">Certifying Body / Trainer</label>
+                <input
+                  type="text"
+                  value={trainingForm.trainer}
+                  onChange={e => setTrainingForm({ ...trainingForm, trainer: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">Date</label>
+                  <input
+                    type="date"
+                    value={trainingForm.date}
+                    onChange={e => setTrainingForm({ ...trainingForm, date: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">CPD Hours</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={trainingForm.durationHours}
+                    onChange={e => setTrainingForm({ ...trainingForm, durationHours: Number(e.target.value) })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-mono font-bold"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs cursor-pointer shadow-sm"
+              >
+                Record Training &amp; CPD Credits
+              </button>
+            </form>
+          </div>
+
+          <div className="lg:col-span-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-4">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              Teacher Training, Workshops &amp; CPD Certification Log
+            </h3>
+            <div className="space-y-3">
+              {(((store as any).staffTrainings as any[]) || [
+                {
+                  id: 'trn-1',
+                  title: 'NEP 2020 Experiential Learning & Competency Assessment',
+                  trainer: 'CBSE Coe Training Directorate',
+                  date: '2026-08-14',
+                  durationHours: 16,
+                  department: 'All Academic Faculty',
+                  status: 'Completed & Certified'
+                },
+                {
+                  id: 'trn-2',
+                  title: 'Digital Smartboard & AI Classroom Pedagogy',
+                  trainer: 'TEQVERSE EdTech Academy',
+                  date: '2026-09-05',
+                  durationHours: 8,
+                  department: 'STEM & Senior Secondary',
+                  status: 'Completed & Certified'
+                }
+              ]).map((t: any) => (
+                <div
+                  key={t.id}
+                  className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 flex items-center justify-between gap-4"
+                >
+                  <div>
+                    <div className="font-bold text-xs text-slate-900 dark:text-white">{t.title}</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Body: {t.trainer} • Target: {t.department} • Date: {t.date}
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
+                      {t.durationHours} CPD Hrs • {t.status}
+                    </span>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </div>

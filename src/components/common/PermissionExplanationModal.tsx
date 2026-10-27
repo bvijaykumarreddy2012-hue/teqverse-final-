@@ -1,6 +1,7 @@
 import React from 'react';
 import { Camera, Mic, MapPin, Bell, Folder, Settings, ShieldAlert, X, CheckCircle2 } from 'lucide-react';
 import { HardwarePermissionType, PermissionState, androidPermissionService } from '../../services/androidPermissionService';
+import { permissionAuditLogService } from '../../services/permissionAuditLogService';
 
 interface PermissionExplanationModalProps {
   isOpen: boolean;
@@ -10,6 +11,7 @@ interface PermissionExplanationModalProps {
   onClose: () => void;
   onGranted: () => void;
   onDenied?: () => void;
+  onFileFallback?: (dataUrl: string, fileName?: string) => void;
 }
 
 const PERMISSION_CONFIGS: Record<HardwarePermissionType, { title: string; description: string; icon: any; color: string }> = {
@@ -52,16 +54,22 @@ export const PermissionExplanationModal: React.FC<PermissionExplanationModalProp
   description,
   onClose,
   onGranted,
-  onDenied
+  onDenied,
+  onFileFallback
 }) => {
+  // All hooks MUST be declared at the top level before any conditional returns
+  const cameraInputRef = React.useRef<HTMLInputElement | null>(null);
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [currentState, setCurrentState] = React.useState<PermissionState>('prompt');
+  const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
 
-  const config = PERMISSION_CONFIGS[permissionType] || PERMISSION_CONFIGS.camera;
+  const safeType = permissionType || 'camera';
+  const config = PERMISSION_CONFIGS[safeType] || PERMISSION_CONFIGS.camera;
   const Icon = config.icon;
 
   React.useEffect(() => {
-    if (isOpen) {
+    if (isOpen && permissionType) {
       androidPermissionService.checkPermission(permissionType).then(res => {
         setCurrentState(res.state);
         if (res.state === 'granted') {
@@ -71,9 +79,33 @@ export const PermissionExplanationModal: React.FC<PermissionExplanationModalProp
     }
   }, [isOpen, permissionType]);
 
+  // Early return only AFTER all hooks have executed
   if (!isOpen) return null;
 
-  const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
+  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result as string;
+      androidPermissionService.setLastCapturedMedia(result);
+      permissionAuditLogService.recordPermissionEvent({
+        permissionType: safeType,
+        actionType: 'FALLBACK_CAPTURE',
+        responseState: 'granted',
+        contextModule: 'permission-explanation-modal',
+        message: `Captured media directly via OS hardware picker (${file.name})`
+      });
+      if (onFileFallback) {
+        onFileFallback(result, file.name);
+      } else {
+        onGranted();
+      }
+      onClose();
+    };
+    reader.readAsDataURL(file);
+  };
 
   const handleRequest = async () => {
     setLoading(true);
@@ -85,8 +117,8 @@ export const PermissionExplanationModal: React.FC<PermissionExplanationModalProp
         return;
       }
 
-      console.log('[PermissionModal] Requesting permission for:', permissionType);
-      const res = await androidPermissionService.requestPermission(permissionType);
+      console.log('[PermissionModal] Requesting permission for:', safeType);
+      const res = await androidPermissionService.requestPermission(safeType);
       console.log('[PermissionModal] Request result:', JSON.stringify(res));
       setCurrentState(res.state);
 
@@ -95,27 +127,59 @@ export const PermissionExplanationModal: React.FC<PermissionExplanationModalProp
         onClose();
       } else if (res.state === 'permanently_denied') {
         setCurrentState('permanently_denied');
-        setErrorMessage(res.message || 'Camera is turned off in Android System Settings. Opening Settings...');
+        setErrorMessage(res.message || 'Camera is turned off in System Settings.');
         try {
           await androidPermissionService.openAppSettings();
         } catch (setErr: any) {
           setErrorMessage(`[ERR_SETTINGS] ${setErr?.message || setErr}`);
         }
       } else {
-        const codePrefix = res.errorCode ? `[${res.errorCode}] ` : (res as any).code ? `[${(res as any).code}] ` : '[ERR_DENIED] ';
-        setErrorMessage(`${codePrefix}${res.message || 'Camera permission was denied.'}`);
+        // If web media stream was denied or blocked by browser/iframe policy,
+        // automatically trigger the native camera capture picker so the user can take a photo
+        if (safeType === 'camera') {
+          setErrorMessage('Browser streaming is restricted in this tab. Opening device camera...');
+          if (cameraInputRef.current) {
+            cameraInputRef.current.click();
+          }
+        } else {
+          setErrorMessage(res.message || 'Permission was not granted by browser or system.');
+        }
         if (onDenied) onDenied();
       }
     } catch (err: any) {
-      console.error('[PermissionModal] Request error exception:', err);
-      setErrorMessage(`[ERR_EXCEPTION] ${err.message || String(err)}`);
+      console.warn('[PermissionModal] Request result notice:', err);
+      if (safeType === 'camera' && cameraInputRef.current) {
+        setErrorMessage('Opening device camera...');
+        cameraInputRef.current.click();
+      } else {
+        setErrorMessage(err.message || 'Permission was not granted.');
+      }
     } finally {
       setLoading(false);
     }
   };
 
+  const isDeniedOrBlocked = errorMessage !== null || currentState === 'denied' || currentState === 'permanently_denied';
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+      {/* Native device camera capture input (works in mobile browsers without WebRTC getUserMedia permission) */}
+      <input
+        type="file"
+        ref={cameraInputRef}
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        onChange={handleFileInputChange}
+      />
+      {/* File/document picker input */}
+      <input
+        type="file"
+        ref={fileInputRef}
+        accept="image/*,application/pdf"
+        className="hidden"
+        onChange={handleFileInputChange}
+      />
       <div className="relative w-full max-w-md overflow-hidden rounded-2xl bg-slate-900 border border-slate-800 text-slate-100 shadow-2xl">
         {/* Top Accent Gradient */}
         <div className={`h-2 w-full bg-gradient-to-r ${config.color}`} />
@@ -145,15 +209,49 @@ export const PermissionExplanationModal: React.FC<PermissionExplanationModalProp
             <div className="mt-4 flex items-center gap-3 rounded-xl bg-amber-950/50 border border-amber-800/60 p-3 text-xs text-amber-200">
               <ShieldAlert className="h-5 w-5 shrink-0 text-amber-400" />
               <span>
-                Permission was previously denied in Android Settings. Please tap below to open App Settings and toggle {permissionType}.
+                Permission was previously denied in settings. Please toggle {safeType} permissions in your browser or device settings, or use the direct options below.
               </span>
             </div>
           )}
 
           {errorMessage && (
-            <div className="mt-4 flex items-center gap-3 rounded-xl bg-red-950/60 border border-red-800/80 p-3 text-xs text-red-200 animate-fadeIn">
-              <ShieldAlert className="h-5 w-5 shrink-0 text-red-400" />
-              <span>{errorMessage}</span>
+            <div className="mt-4 flex flex-col gap-1.5 rounded-xl bg-sky-950/40 border border-sky-800/50 p-3 text-xs text-sky-200 animate-fadeIn">
+              <div className="flex items-center gap-2">
+                <Camera className="h-4 w-4 shrink-0 text-sky-400" />
+                <span className="font-semibold text-slate-100">{errorMessage}</span>
+              </div>
+              <p className="text-[11px] text-slate-300 pl-6 leading-relaxed">
+                Tapping <strong>Snap Photo</strong> or <strong>Choose Photo / File</strong> below opens your device camera and gallery directly without requiring browser permissions.
+              </p>
+            </div>
+          )}
+
+          {/* Always provide direct hardware capture & file options for camera/storage */}
+          {(safeType === 'camera' || safeType === 'storage' || isDeniedOrBlocked) && (
+            <div className="mt-4 p-3 rounded-xl bg-slate-800/90 border border-slate-700/80 space-y-2">
+              <div className="text-[11px] font-semibold text-slate-300">
+                Direct device options (works without browser permission):
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {safeType === 'camera' && (
+                  <button
+                    type="button"
+                    onClick={() => cameraInputRef.current?.click()}
+                    className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow-md shadow-sky-600/20 active:scale-95 transition-all"
+                  >
+                    <Camera className="h-4 w-4" />
+                    <span>Snap Photo (Camera)</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-slate-700 hover:bg-slate-600 border border-slate-600 text-sky-400 font-bold text-xs active:scale-95 transition-all"
+                >
+                  <Folder className="h-4 w-4" />
+                  <span>Choose Photo / File</span>
+                </button>
+              </div>
             </div>
           )}
 

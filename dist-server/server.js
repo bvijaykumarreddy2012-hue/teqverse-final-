@@ -108177,6 +108177,11 @@ CREATE TABLE IF NOT EXISTS students (
 
 ALTER TABLE students ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN DEFAULT FALSE;
 ALTER TABLE students ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP WITH TIME ZONE;
+ALTER TABLE students ADD COLUMN IF NOT EXISTS father_phone VARCHAR(64);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS father_name VARCHAR(256);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS mother_phone VARCHAR(64);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS mother_name VARCHAR(256);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS emergency_contact VARCHAR(64);
 
 -- 9. Staff
 CREATE TABLE IF NOT EXISTS staff (
@@ -108959,6 +108964,61 @@ var NEW_TABLE_DDLS = [
     recorded_by VARCHAR(128) NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
   )`,
+  `CREATE TABLE IF NOT EXISTS certificate_custody (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    custody_receipt_no VARCHAR(128) NOT NULL,
+    student_id VARCHAR(64) NOT NULL,
+    student_name VARCHAR(256) NOT NULL,
+    admission_no VARCHAR(64),
+    class_grade VARCHAR(64) NOT NULL,
+    section VARCHAR(32) NOT NULL,
+    certificate_type VARCHAR(128) NOT NULL,
+    certificate_serial_no VARCHAR(128) NOT NULL,
+    issuing_authority VARCHAR(256) NOT NULL,
+    received_date TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    document_condition VARCHAR(64) DEFAULT 'Good / Original',
+    locker_rack_no VARCHAR(128) DEFAULT 'VAULT-RACK-01',
+    deposited_by VARCHAR(256) NOT NULL,
+    depositor_relation VARCHAR(64) NOT NULL DEFAULT 'Parent',
+    depositor_phone VARCHAR(64),
+    receiving_staff_name VARCHAR(256) NOT NULL,
+    custody_status VARCHAR(64) NOT NULL DEFAULT 'In Safe Custody',
+    return_requested_at TIMESTAMP WITH TIME ZONE,
+    return_reason TEXT,
+    return_approved_by VARCHAR(256),
+    return_approved_at TIMESTAMP WITH TIME ZONE,
+    returned_at TIMESTAMP WITH TIME ZONE,
+    returned_to_name VARCHAR(256),
+    recipient_id_type VARCHAR(64),
+    recipient_id_proof VARCHAR(128),
+    handover_staff_name VARCHAR(256),
+    notes TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_custody_receipt UNIQUE (institution_id, custody_receipt_no)
+  )`,
+  `CREATE TABLE IF NOT EXISTS campus_vouchers (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    voucher_no VARCHAR(128) NOT NULL,
+    date DATE NOT NULL,
+    type VARCHAR(64) NOT NULL DEFAULT 'Expense / Payment',
+    category VARCHAR(128) NOT NULL,
+    amount NUMERIC NOT NULL,
+    payment_mode VARCHAR(64) NOT NULL DEFAULT 'Bank Transfer / NEFT',
+    account_head VARCHAR(128) NOT NULL,
+    party_name VARCHAR(256) NOT NULL,
+    description TEXT,
+    reference_no VARCHAR(128),
+    workflow_status VARCHAR(32) NOT NULL DEFAULT 'Approved',
+    submitted_by VARCHAR(128),
+    approved_by VARCHAR(128),
+    reconciled_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_campus_voucher_no UNIQUE (institution_id, voucher_no)
+  )`,
   "CREATE INDEX IF NOT EXISTS idx_requests_inst_requester ON service_requests(institution_id, requester_user_id)",
   "CREATE INDEX IF NOT EXISTS idx_requests_inst_status ON service_requests(institution_id, status)",
   "CREATE INDEX IF NOT EXISTS idx_requests_inst_student ON service_requests(institution_id, student_id)",
@@ -108970,7 +109030,10 @@ var NEW_TABLE_DDLS = [
   "CREATE INDEX IF NOT EXISTS idx_student_schemes ON student_schemes(institution_id, student_id)",
   "CREATE INDEX IF NOT EXISTS idx_student_issued_items ON student_issued_items(institution_id, student_id)",
   "CREATE INDEX IF NOT EXISTS idx_staff_qualifications ON staff_qualifications(institution_id, staff_id)",
-  "CREATE INDEX IF NOT EXISTS idx_staff_employment_hist ON staff_employment_history(institution_id, staff_id)"
+  "CREATE INDEX IF NOT EXISTS idx_staff_employment_hist ON staff_employment_history(institution_id, staff_id)",
+  "CREATE INDEX IF NOT EXISTS idx_cert_custody_inst ON certificate_custody(institution_id, custody_status)",
+  "CREATE INDEX IF NOT EXISTS idx_cert_custody_student ON certificate_custody(institution_id, student_id)",
+  "CREATE INDEX IF NOT EXISTS idx_campus_vouchers_inst ON campus_vouchers(institution_id, date DESC)"
 ];
 var COLUMN_PATCH_STATEMENTS = [
   "ALTER TABLE users ADD COLUMN IF NOT EXISTS student_id VARCHAR(64)",
@@ -114384,6 +114447,250 @@ router4.put("/staff-leaves/:id/status", authenticateToken, requireRole("Super Ad
 });
 var serviceRequestRoutes_default = router4;
 
+// server/services/attendanceAlertService.ts
+async function getAttendanceDefaulters(institutionId, minWorkingDays = 3) {
+  const defaulters = [];
+  if (db.engine === "PostgreSQL") {
+    try {
+      const query = `
+        WITH student_metrics AS (
+          SELECT 
+            sa.student_id,
+            sa.student_name,
+            sa.class_grade,
+            sa.section,
+            COUNT(sa.id)::int AS total_days,
+            SUM(CASE 
+              WHEN UPPER(sa.status) IN ('PRESENT') THEN 1 
+              WHEN UPPER(sa.status) IN ('LATE', 'HALF_DAY', 'HALF DAY') THEN 0.5 
+              ELSE 0 
+            END)::float AS present_days,
+            SUM(CASE 
+              WHEN UPPER(sa.status) IN ('ABSENT') THEN 1 
+              ELSE 0 
+            END)::int AS absent_days,
+            MAX(sa.date)::text AS last_date
+          FROM student_attendance sa
+          WHERE sa.institution_id = $1
+          GROUP BY sa.student_id, sa.student_name, sa.class_grade, sa.section
+        )
+        SELECT 
+          sm.*,
+          s.admission_no,
+          s.parent_name,
+          s.parent_phone,
+          s.father_phone,
+          s.emergency_contact
+        FROM student_metrics sm
+        LEFT JOIN students s ON s.id = sm.student_id AND s.institution_id = $1
+        WHERE sm.total_days >= $2
+        ORDER BY sm.class_grade ASC, sm.section ASC, sm.student_name ASC
+      `;
+      const rows = await db.query(query, [institutionId, minWorkingDays]);
+      for (const row of rows) {
+        const total = Number(row.total_days) || 0;
+        const present = Number(row.present_days) || 0;
+        const absent = Number(row.absent_days) || 0;
+        const pct = total > 0 ? Math.round(present / total * 1e3) / 10 : 0;
+        if (pct < 75) {
+          const needed = Math.max(1, Math.ceil(3 * total - 4 * present));
+          defaulters.push({
+            studentId: row.student_id,
+            studentName: row.student_name || "Scholar",
+            admissionNo: row.admission_no || "",
+            classGrade: row.class_grade || "",
+            section: row.section || "A",
+            totalDays: total,
+            presentDays: present,
+            absentDays: absent,
+            percentage: pct,
+            shortfallDays: needed,
+            parentName: row.parent_name || "Guardian",
+            parentPhone: row.parent_phone || row.father_phone || row.emergency_contact || "",
+            lastRecordedDate: row.last_date || ""
+          });
+        }
+      }
+      return defaulters;
+    } catch (err) {
+      console.error("[AttendanceAlertService] PostgreSQL query error:", err.message);
+    }
+  }
+  const state2 = db.getLocalState();
+  const records = (state2.student_attendance || []).filter(
+    (a5) => (a5.institution_id || a5.institutionId) === institutionId
+  );
+  const students = (state2.students || []).filter(
+    (s4) => (s4.institution_id || s4.institutionId) === institutionId
+  );
+  const studentMap = new Map(students.map((s4) => [s4.id, s4]));
+  const grouped = /* @__PURE__ */ new Map();
+  for (const r6 of records) {
+    const sid = r6.student_id || r6.studentId;
+    if (!sid) continue;
+    if (!grouped.has(sid)) {
+      grouped.set(sid, {
+        total: 0,
+        present: 0,
+        absent: 0,
+        name: r6.student_name || r6.studentName || "Scholar",
+        class: r6.class_grade || r6.classGrade || "",
+        sec: r6.section || "A",
+        lastDate: r6.date || ""
+      });
+    }
+    const g5 = grouped.get(sid);
+    g5.total += 1;
+    const st = String(r6.status || "").toUpperCase();
+    if (st === "PRESENT") {
+      g5.present += 1;
+    } else if (st === "LATE" || st === "HALF_DAY" || st === "HALF DAY") {
+      g5.present += 0.5;
+    } else {
+      g5.absent += 1;
+    }
+    if (r6.date && (!g5.lastDate || r6.date > g5.lastDate)) {
+      g5.lastDate = r6.date;
+    }
+  }
+  for (const [sid, g5] of grouped.entries()) {
+    if (g5.total >= minWorkingDays) {
+      const pct = Math.round(g5.present / g5.total * 1e3) / 10;
+      if (pct < 75) {
+        const student = studentMap.get(sid) || {};
+        const needed = Math.max(1, Math.ceil(3 * g5.total - 4 * g5.present));
+        defaulters.push({
+          studentId: sid,
+          studentName: student.name || `${student.firstName || ""} ${student.lastName || ""}`.trim() || g5.name,
+          admissionNo: student.admissionNo || student.admission_no || "",
+          classGrade: student.classGrade || student.class_grade || g5.class,
+          section: student.section || g5.sec,
+          totalDays: g5.total,
+          presentDays: g5.present,
+          absentDays: g5.absent,
+          percentage: pct,
+          shortfallDays: needed,
+          parentName: student.parentName || student.fatherName || "Guardian",
+          parentPhone: student.parentPhone || student.fatherPhone || student.emergencyContact || "",
+          lastRecordedDate: g5.lastDate
+        });
+      }
+    }
+  }
+  return defaulters;
+}
+async function evaluateAttendanceAlerts(targetInstitutionId) {
+  const result = {
+    defaulters: [],
+    totalStudentsEvaluated: 0,
+    newAlertsIssued: 0,
+    evaluatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  let institutions = [];
+  if (targetInstitutionId) {
+    institutions = [targetInstitutionId];
+  } else if (db.engine === "PostgreSQL") {
+    try {
+      const instRows = await db.query("SELECT id FROM institutions");
+      institutions = instRows.map((r6) => r6.id);
+    } catch {
+      institutions = ["inst-default"];
+    }
+  } else {
+    institutions = ["inst-default"];
+  }
+  if (institutions.length === 0) institutions = ["inst-default"];
+  for (const instId of institutions) {
+    const defaulters = await getAttendanceDefaulters(instId, 3);
+    result.defaulters.push(...defaulters);
+    result.totalStudentsEvaluated += defaulters.length;
+    let adminUserIds = [];
+    if (db.engine === "PostgreSQL") {
+      try {
+        const admins = await db.query(
+          `SELECT id, role FROM users 
+           WHERE institution_id = $1 
+             AND role IN ('Super Admin', 'School Admin', 'Principal', 'Admin')
+             AND is_locked = false`,
+          [instId]
+        );
+        adminUserIds = admins.map((a5) => ({ id: a5.id, role: a5.role }));
+      } catch (err) {
+        console.error("[AttendanceAlertService] Failed fetching admin users:", err.message);
+      }
+    } else {
+      const state2 = db.getLocalState();
+      const admins = (state2.users || []).filter(
+        (u) => (u.institution_id || u.institutionId) === instId && ["Super Admin", "School Admin", "Principal", "Admin"].includes(u.role)
+      );
+      adminUserIds = admins.map((a5) => ({ id: a5.id, role: a5.role }));
+    }
+    if (adminUserIds.length === 0) {
+      adminUserIds = [{ id: "usr-admin-default", role: "School Admin" }];
+    }
+    for (const d5 of defaulters) {
+      let alreadyAlerted = false;
+      const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1e3);
+      if (db.engine === "PostgreSQL") {
+        try {
+          const recent = await db.query(
+            `SELECT id FROM in_app_notifications 
+             WHERE institution_id = $1 
+               AND category = 'ATTENDANCE_DEFICIT'
+               AND (data_payload->>'studentId' = $2 OR title LIKE $3)
+               AND created_at >= $4
+             LIMIT 1`,
+            [instId, d5.studentId, `%${d5.studentName}%`, oneDayAgo]
+          );
+          if (recent.length > 0) {
+            alreadyAlerted = true;
+          }
+        } catch {
+        }
+      } else {
+        const state2 = db.getLocalState();
+        const recent = (state2.notifications || []).find(
+          (n3) => (n3.institution_id || n3.institutionId) === instId && n3.category === "ATTENDANCE_DEFICIT" && (n3.data_payload?.studentId === d5.studentId || n3.title?.includes(d5.studentName)) && new Date(n3.created_at) >= oneDayAgo
+        );
+        if (recent) alreadyAlerted = true;
+      }
+      if (!alreadyAlerted) {
+        for (const admin of adminUserIds) {
+          try {
+            await createInAppNotification({
+              institutionId: instId,
+              recipientUserId: admin.id,
+              recipientRole: admin.role,
+              title: `\u26A0\uFE0F Attendance Deficit (<75%): ${d5.studentName} (${d5.classGrade}-${d5.section})`,
+              body: `Term attendance is ${d5.percentage}% (${d5.presentDays}/${d5.totalDays} days). Scholar requires ${d5.shortfallDays} consecutive present days to achieve the 75% CBSE/State norm. Parent phone: ${d5.parentPhone || "Not on file"}.`,
+              category: "ATTENDANCE_DEFICIT",
+              priority: "HIGH",
+              actionUrl: `/attendance?classGrade=${encodeURIComponent(d5.classGrade)}&section=${encodeURIComponent(d5.section)}`,
+              dataPayload: {
+                studentId: d5.studentId,
+                studentName: d5.studentName,
+                admissionNo: d5.admissionNo,
+                classGrade: d5.classGrade,
+                section: d5.section,
+                percentage: d5.percentage,
+                totalDays: d5.totalDays,
+                presentDays: d5.presentDays,
+                absentDays: d5.absentDays,
+                shortfallDays: d5.shortfallDays,
+                parentPhone: d5.parentPhone
+              }
+            });
+            result.newAlertsIssued += 1;
+          } catch (notifErr) {
+            console.warn("[AttendanceAlertService] Failed creating alert notification:", notifErr.message);
+          }
+        }
+      }
+    }
+  }
+  return result;
+}
+
 // server/routes/erpRoutes.ts
 var router5 = (0, import_express5.Router)();
 function mapPgStudentToClient(raw) {
@@ -115791,7 +116098,41 @@ router5.post("/attendance/mark", authenticateToken, requirePermission("attendanc
     actorId: user.id,
     actorName: user.fullName
   });
+  evaluateAttendanceAlerts(user.institutionId).catch((err) => {
+    console.warn("[ERP Routes] Attendance alert background trigger error:", err.message);
+  });
   res.json({ success: true, count: records.length });
+});
+router5.get("/attendance/defaulters", authenticateToken, requirePermission("attendance", "view"), async (req, res) => {
+  const user = req.user;
+  const minWorkingDays = req.query.minDays ? Number(req.query.minDays) : 3;
+  try {
+    const defaulters = await getAttendanceDefaulters(user.institutionId, minWorkingDays);
+    res.json({
+      success: true,
+      count: defaulters.length,
+      threshold: "75%",
+      defaulters,
+      evaluatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    });
+  } catch (err) {
+    console.error("[ERP Routes] Failed fetching attendance defaulters:", err.message);
+    res.status(500).json({ error: "Failed evaluating attendance defaulters", details: err.message });
+  }
+});
+router5.post("/attendance/check-alerts", authenticateToken, requireRole("Super Admin", "School Admin", "Admin", "Principal"), async (req, res) => {
+  const user = req.user;
+  try {
+    const result = await evaluateAttendanceAlerts(user.institutionId);
+    res.json({
+      success: true,
+      message: `Evaluated ${result.totalStudentsEvaluated} students with attendance. Issued ${result.newAlertsIssued} new alerts for scholars under 75%.`,
+      ...result
+    });
+  } catch (err) {
+    console.error("[ERP Routes] Error triggering attendance check alerts:", err.message);
+    res.status(500).json({ error: "Failed triggering attendance check alerts", details: err.message });
+  }
 });
 router5.get("/fees/payments", authenticateToken, requirePermission("fees", "view"), async (req, res) => {
   const user = req.user;
@@ -117177,6 +117518,411 @@ router5.post("/staff/:id/employment-history", authenticateToken, requireRole("Su
     }
   }
   res.json({ success: true, history: { id: "eh-mem-" + Date.now(), ...body } });
+});
+router5.get("/certificates/custody", authenticateToken, requireRole("Super Admin", "School Admin", "Admin", "Principal", "Teacher", "Front Desk"), async (req, res) => {
+  const user = req.user;
+  const status = req.query.status;
+  const search = req.query.search;
+  if (db.engine === "PostgreSQL") {
+    try {
+      let query = "SELECT * FROM certificate_custody WHERE institution_id = $1";
+      const params = [user.institutionId];
+      let pIdx = 2;
+      if (status && status !== "ALL") {
+        query += ` AND custody_status = $${pIdx}`;
+        params.push(status);
+        pIdx++;
+      }
+      if (search) {
+        query += ` AND (student_name ILIKE $${pIdx} OR admission_no ILIKE $${pIdx} OR custody_receipt_no ILIKE $${pIdx} OR certificate_serial_no ILIKE $${pIdx})`;
+        params.push(`%${search}%`);
+        pIdx++;
+      }
+      query += " ORDER BY created_at DESC";
+      const rows = await db.query(query, params);
+      res.json({ success: true, count: rows.length, records: rows });
+      return;
+    } catch (err) {
+      console.error("[ERP Routes] PostgreSQL certificate custody fetch error:", err.message);
+    }
+  }
+  const state2 = db.getLocalState();
+  let list2 = (state2.certificate_custody || []).filter(
+    (c5) => (c5.institution_id || c5.institutionId) === user.institutionId
+  );
+  if (status && status !== "ALL") {
+    list2 = list2.filter((c5) => c5.custody_status === status);
+  }
+  if (search) {
+    const s4 = search.toLowerCase();
+    list2 = list2.filter(
+      (c5) => (c5.student_name || "").toLowerCase().includes(s4) || (c5.admission_no || "").toLowerCase().includes(s4) || (c5.custody_receipt_no || "").toLowerCase().includes(s4) || (c5.certificate_serial_no || "").toLowerCase().includes(s4)
+    );
+  }
+  res.json({ success: true, count: list2.length, records: list2 });
+});
+router5.post("/certificates/custody", authenticateToken, requireRole("Super Admin", "School Admin", "Admin", "Principal", "Front Desk"), async (req, res) => {
+  const user = req.user;
+  const body = req.body;
+  if (!body.studentName || !body.certificateType || !body.certificateSerialNo) {
+    res.status(400).json({ error: "Student Name, Certificate Type, and Certificate Serial Number are required." });
+    return;
+  }
+  const id = `cust-${crypto7.randomUUID().slice(0, 8)}`;
+  const receiptNo = `CUST-${(/* @__PURE__ */ new Date()).getFullYear()}-${Date.now().toString().slice(-5)}`;
+  const serialNo = String(body.certificateSerialNo).trim();
+  if (db.engine === "PostgreSQL") {
+    try {
+      const existing2 = await db.query(
+        `SELECT id, custody_receipt_no, student_name FROM certificate_custody 
+         WHERE institution_id = $1 
+           AND certificate_serial_no = $2 
+           AND custody_status NOT IN ('Returned', 'Rejected')`,
+        [user.institutionId, serialNo]
+      );
+      if (existing2.length > 0) {
+        res.status(409).json({
+          error: `Certificate with Serial No. "${serialNo}" is already in active safe custody under Receipt ${existing2[0].custody_receipt_no} (${existing2[0].student_name}).`
+        });
+        return;
+      }
+      await db.query(`
+        INSERT INTO certificate_custody (
+          id, institution_id, custody_receipt_no, student_id, student_name, admission_no,
+          class_grade, section, certificate_type, certificate_serial_no, issuing_authority,
+          received_date, document_condition, locker_rack_no, deposited_by, depositor_relation,
+          depositor_phone, receiving_staff_name, custody_status, notes, created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW(), $12, $13, $14, $15, $16, $17, 'In Safe Custody', $18, NOW(), NOW())
+      `, [
+        id,
+        user.institutionId,
+        receiptNo,
+        body.studentId || `stu-${Date.now().toString().slice(-4)}`,
+        body.studentName,
+        body.admissionNo || "",
+        body.classGrade || "Class 10",
+        body.section || "A",
+        body.certificateType,
+        serialNo,
+        body.issuingAuthority || "Board of Secondary Education",
+        body.documentCondition || "Good / Original Pristine",
+        body.lockerRackNo || "VAULT-RACK-01",
+        body.depositedBy || body.parentName || "Parent",
+        body.depositorRelation || "Father",
+        body.depositorPhone || "",
+        body.receivingStaffName || user.fullName,
+        body.notes || ""
+      ]);
+      const inserted = await db.query("SELECT * FROM certificate_custody WHERE id = $1", [id]);
+      res.status(201).json({ success: true, message: "Certificate deposited into safe custody", record: inserted[0] });
+      return;
+    } catch (err) {
+      console.error("[ERP Routes] PostgreSQL certificate deposit error:", err.message);
+      res.status(500).json({ error: "Database persistence error depositing certificate", details: err.message });
+      return;
+    }
+  }
+  const state2 = db.getLocalState();
+  if (!state2.certificate_custody) state2.certificate_custody = [];
+  const existing = state2.certificate_custody.find(
+    (c5) => (c5.institution_id || c5.institutionId) === user.institutionId && c5.certificate_serial_no === serialNo && !["Returned", "Rejected"].includes(c5.custody_status)
+  );
+  if (existing) {
+    res.status(409).json({
+      error: `Certificate with Serial No. "${serialNo}" is already in active safe custody under Receipt ${existing.custody_receipt_no}.`
+    });
+    return;
+  }
+  const newRecord = {
+    id,
+    institution_id: user.institutionId,
+    custody_receipt_no: receiptNo,
+    student_id: body.studentId || `stu-${Date.now().toString().slice(-4)}`,
+    student_name: body.studentName,
+    admission_no: body.admissionNo || "",
+    class_grade: body.classGrade || "Class 10",
+    section: body.section || "A",
+    certificate_type: body.certificateType,
+    certificate_serial_no: serialNo,
+    issuing_authority: body.issuingAuthority || "Board of Secondary Education",
+    received_date: (/* @__PURE__ */ new Date()).toISOString(),
+    document_condition: body.documentCondition || "Good / Original Pristine",
+    locker_rack_no: body.lockerRackNo || "VAULT-RACK-01",
+    deposited_by: body.depositedBy || body.parentName || "Parent",
+    depositor_relation: body.depositorRelation || "Father",
+    depositor_phone: body.depositorPhone || "",
+    receiving_staff_name: body.receivingStaffName || user.fullName,
+    custody_status: "In Safe Custody",
+    notes: body.notes || "",
+    created_at: (/* @__PURE__ */ new Date()).toISOString(),
+    updated_at: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  state2.certificate_custody.unshift(newRecord);
+  db.saveLocalState();
+  res.status(201).json({ success: true, message: "Certificate deposited into safe custody", record: newRecord });
+});
+router5.put("/certificates/custody/:id/request-return", authenticateToken, async (req, res) => {
+  const user = req.user;
+  const { id } = req.params;
+  const { reason } = req.body;
+  if (db.engine === "PostgreSQL") {
+    try {
+      await db.query(`
+        UPDATE certificate_custody SET
+          custody_status = 'Return Requested',
+          return_requested_at = NOW(),
+          return_reason = $1,
+          updated_at = NOW()
+        WHERE id = $2 AND institution_id = $3
+      `, [reason || "Academic requirement / Completion of study", id, user.institutionId]);
+      const updated = await db.query("SELECT * FROM certificate_custody WHERE id = $1", [id]);
+      res.json({ success: true, message: "Return request submitted", record: updated[0] });
+      return;
+    } catch (err) {
+      res.status(500).json({ error: "Failed submitting return request", details: err.message });
+      return;
+    }
+  }
+  const state2 = db.getLocalState();
+  const rec = (state2.certificate_custody || []).find((c5) => c5.id === id);
+  if (rec) {
+    rec.custody_status = "Return Requested";
+    rec.return_requested_at = (/* @__PURE__ */ new Date()).toISOString();
+    rec.return_reason = reason || "Academic requirement / Completion of study";
+    rec.updated_at = (/* @__PURE__ */ new Date()).toISOString();
+    db.saveLocalState();
+    res.json({ success: true, message: "Return request submitted", record: rec });
+    return;
+  }
+  res.status(404).json({ error: "Record not found" });
+});
+router5.put("/certificates/custody/:id/approve-return", authenticateToken, requireRole("Super Admin", "School Admin", "Admin", "Principal"), async (req, res) => {
+  const user = req.user;
+  const { id } = req.params;
+  if (db.engine === "PostgreSQL") {
+    try {
+      await db.query(`
+        UPDATE certificate_custody SET
+          custody_status = 'Approved for Return',
+          return_approved_by = $1,
+          return_approved_at = NOW(),
+          updated_at = NOW()
+        WHERE id = $2 AND institution_id = $3
+      `, [user.fullName, id, user.institutionId]);
+      const updated = await db.query("SELECT * FROM certificate_custody WHERE id = $1", [id]);
+      res.json({ success: true, message: "Return approved by administration", record: updated[0] });
+      return;
+    } catch (err) {
+      res.status(500).json({ error: "Failed approving certificate return", details: err.message });
+      return;
+    }
+  }
+  const state2 = db.getLocalState();
+  const rec = (state2.certificate_custody || []).find((c5) => c5.id === id);
+  if (rec) {
+    rec.custody_status = "Approved for Return";
+    rec.return_approved_by = user.fullName;
+    rec.return_approved_at = (/* @__PURE__ */ new Date()).toISOString();
+    rec.updated_at = (/* @__PURE__ */ new Date()).toISOString();
+    db.saveLocalState();
+    res.json({ success: true, message: "Return approved by administration", record: rec });
+    return;
+  }
+  res.status(404).json({ error: "Record not found" });
+});
+router5.post("/certificates/custody/:id/handover", authenticateToken, requireRole("Super Admin", "School Admin", "Admin", "Principal", "Front Desk"), async (req, res) => {
+  const user = req.user;
+  const { id } = req.params;
+  const { returnedToName, recipientIdType, recipientIdProof, handoverStaffName, notes } = req.body;
+  if (!returnedToName || !recipientIdProof) {
+    res.status(400).json({ error: "Recipient Name and ID Proof are mandatory for physical handover confirmation." });
+    return;
+  }
+  if (db.engine === "PostgreSQL") {
+    try {
+      await db.query(`
+        UPDATE certificate_custody SET
+          custody_status = 'Returned',
+          returned_at = NOW(),
+          returned_to_name = $1,
+          recipient_id_type = $2,
+          recipient_id_proof = $3,
+          handover_staff_name = $4,
+          notes = COALESCE(notes || E'
+', '') || $5,
+          updated_at = NOW()
+        WHERE id = $6 AND institution_id = $7
+      `, [
+        returnedToName,
+        recipientIdType || "Aadhaar Card",
+        recipientIdProof,
+        handoverStaffName || user.fullName,
+        `Handover Notes: ${notes || "Original returned in verified condition"}`,
+        id,
+        user.institutionId
+      ]);
+      const updated = await db.query("SELECT * FROM certificate_custody WHERE id = $1", [id]);
+      res.json({ success: true, message: "Physical certificate returned to owner", record: updated[0] });
+      return;
+    } catch (err) {
+      res.status(500).json({ error: "Failed finalizing certificate handover", details: err.message });
+      return;
+    }
+  }
+  const state2 = db.getLocalState();
+  const rec = (state2.certificate_custody || []).find((c5) => c5.id === id);
+  if (rec) {
+    rec.custody_status = "Returned";
+    rec.returned_at = (/* @__PURE__ */ new Date()).toISOString();
+    rec.returned_to_name = returnedToName;
+    rec.recipient_id_type = recipientIdType || "Aadhaar Card";
+    rec.recipient_id_proof = recipientIdProof;
+    rec.handover_staff_name = handoverStaffName || user.fullName;
+    rec.notes = (rec.notes ? `${rec.notes}
+` : "") + `Handover Notes: ${notes || "Original returned in verified condition"}`;
+    rec.updated_at = (/* @__PURE__ */ new Date()).toISOString();
+    db.saveLocalState();
+    res.json({ success: true, message: "Physical certificate returned to owner", record: rec });
+    return;
+  }
+  res.status(404).json({ error: "Record not found" });
+});
+router5.get("/accounts/campus-vouchers", authenticateToken, requireRole("Super Admin", "School Admin", "Admin", "Principal", "Accountant"), async (req, res) => {
+  const user = req.user;
+  const workflowStatus = req.query.status;
+  if (db.engine === "PostgreSQL") {
+    try {
+      let query = "SELECT * FROM campus_vouchers WHERE institution_id = $1";
+      const params = [user.institutionId];
+      if (workflowStatus && workflowStatus !== "ALL") {
+        query += " AND workflow_status = $2";
+        params.push(workflowStatus);
+      }
+      query += " ORDER BY date DESC, created_at DESC";
+      const rows = await db.query(query, params);
+      res.json({ success: true, count: rows.length, vouchers: rows });
+      return;
+    } catch (err) {
+      console.error("[ERP Routes] PostgreSQL campus vouchers fetch error:", err.message);
+    }
+  }
+  const state2 = db.getLocalState();
+  let list2 = (state2.campus_vouchers || []).filter(
+    (v) => (v.institution_id || v.institutionId) === user.institutionId
+  );
+  if (workflowStatus && workflowStatus !== "ALL") {
+    list2 = list2.filter((v) => v.workflow_status === workflowStatus);
+  }
+  res.json({ success: true, count: list2.length, vouchers: list2 });
+});
+router5.post("/accounts/campus-vouchers", authenticateToken, requireRole("Super Admin", "School Admin", "Admin", "Principal", "Accountant"), async (req, res) => {
+  const user = req.user;
+  const b5 = req.body;
+  if (!b5.partyName || !b5.amount || !b5.accountHead) {
+    res.status(400).json({ error: "Party Name, Amount, and Account Head are required." });
+    return;
+  }
+  const id = `cvch-${crypto7.randomUUID().slice(0, 8)}`;
+  const voucherNo = b5.voucherNo || `VCH-${(/* @__PURE__ */ new Date()).getFullYear()}-${Date.now().toString().slice(-4)}`;
+  const date2 = b5.date || (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+  const amount = Number(b5.amount) || 0;
+  const status = b5.workflowStatus || "Approved";
+  if (db.engine === "PostgreSQL") {
+    try {
+      await db.query(`
+        INSERT INTO campus_vouchers (
+          id, institution_id, voucher_no, date, type, category, amount, payment_mode,
+          account_head, party_name, description, reference_no, workflow_status, submitted_by, approved_by, created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW(), NOW())
+      `, [
+        id,
+        user.institutionId,
+        voucherNo,
+        date2,
+        b5.type || "Expense / Payment",
+        b5.category || "Operations & Maintenance",
+        amount,
+        b5.paymentMode || "Bank Transfer / NEFT",
+        b5.accountHead,
+        b5.partyName,
+        b5.description || "",
+        b5.referenceNo || "",
+        status,
+        user.fullName,
+        status === "Approved" ? user.fullName : null
+      ]);
+      const inserted = await db.query("SELECT * FROM campus_vouchers WHERE id = $1", [id]);
+      res.status(201).json({ success: true, voucher: inserted[0] });
+      return;
+    } catch (err) {
+      console.error("[ERP Routes] PostgreSQL campus voucher create error:", err.message);
+      res.status(500).json({ error: "Failed saving voucher", details: err.message });
+      return;
+    }
+  }
+  const state2 = db.getLocalState();
+  if (!state2.campus_vouchers) state2.campus_vouchers = [];
+  const newVoucher = {
+    id,
+    institution_id: user.institutionId,
+    voucher_no: voucherNo,
+    date: date2,
+    type: b5.type || "Expense / Payment",
+    category: b5.category || "Operations & Maintenance",
+    amount,
+    payment_mode: b5.paymentMode || "Bank Transfer / NEFT",
+    account_head: b5.accountHead,
+    party_name: b5.partyName,
+    description: b5.description || "",
+    reference_no: b5.referenceNo || "",
+    workflow_status: status,
+    submitted_by: user.fullName,
+    approved_by: status === "Approved" ? user.fullName : null,
+    created_at: (/* @__PURE__ */ new Date()).toISOString(),
+    updated_at: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  state2.campus_vouchers.unshift(newVoucher);
+  db.saveLocalState();
+  res.status(201).json({ success: true, voucher: newVoucher });
+});
+router5.put("/accounts/campus-vouchers/:id/workflow", authenticateToken, requireRole("Super Admin", "School Admin", "Admin", "Principal", "Accountant"), async (req, res) => {
+  const user = req.user;
+  const { id } = req.params;
+  const { status } = req.body;
+  if (!["Draft", "Submitted", "Approved", "Paid", "Reconciled"].includes(status)) {
+    res.status(400).json({ error: "Invalid workflow status." });
+    return;
+  }
+  if (db.engine === "PostgreSQL") {
+    try {
+      await db.query(`
+        UPDATE campus_vouchers SET
+          workflow_status = $1,
+          approved_by = CASE WHEN $1 = 'Approved' THEN $2 ELSE approved_by END,
+          reconciled_at = CASE WHEN $1 = 'Reconciled' THEN NOW() ELSE reconciled_at END,
+          updated_at = NOW()
+        WHERE id = $3 AND institution_id = $4
+      `, [status, user.fullName, id, user.institutionId]);
+      const updated = await db.query("SELECT * FROM campus_vouchers WHERE id = $1", [id]);
+      res.json({ success: true, voucher: updated[0] });
+      return;
+    } catch (err) {
+      res.status(500).json({ error: "Failed updating voucher status", details: err.message });
+      return;
+    }
+  }
+  const state2 = db.getLocalState();
+  const vch = (state2.campus_vouchers || []).find((v) => v.id === id);
+  if (vch) {
+    vch.workflow_status = status;
+    if (status === "Approved") vch.approved_by = user.fullName;
+    if (status === "Reconciled") vch.reconciled_at = (/* @__PURE__ */ new Date()).toISOString();
+    vch.updated_at = (/* @__PURE__ */ new Date()).toISOString();
+    db.saveLocalState();
+    res.json({ success: true, voucher: vch });
+    return;
+  }
+  res.status(404).json({ error: "Voucher not found" });
 });
 router5.use("/", serviceRequestRoutes_default);
 var erpRoutes_default = router5;
@@ -175268,10 +176014,25 @@ async function startServer() {
     console.log(`  Environment: ${process.env.NODE_ENV || "development"}`);
     console.log("================================================================");
     if (db.engine === "PostgreSQL") {
-      runMigrations(false).catch((err) => {
+      runMigrations(true).catch((err) => {
         console.warn("[Startup Migration Warning]:", err.message);
       });
     }
+    setTimeout(() => {
+      evaluateAttendanceAlerts().then((res) => {
+        if (res.defaulters.length > 0) {
+          console.log(`[Attendance Monitor] Alert: ${res.defaulters.length} scholars found with <75% attendance. Issued ${res.newAlertsIssued} notifications.`);
+        }
+      }).catch((err) => {
+        console.warn("[Attendance Monitor] Initial check error:", err.message);
+      });
+    }, 1e4).unref();
+    const monitorInterval = setInterval(() => {
+      evaluateAttendanceAlerts().catch((err) => {
+        console.warn("[Attendance Monitor] Periodic check error:", err.message);
+      });
+    }, 30 * 60 * 1e3);
+    monitorInterval.unref();
   });
   const gracefulShutdown = async (signal) => {
     console.log(`[Server] Received ${signal}. Starting graceful shutdown...`);

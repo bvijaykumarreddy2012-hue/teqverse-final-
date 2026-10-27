@@ -18,10 +18,18 @@ import {
   Server,
   Activity,
   Cpu,
-  HardDrive
+  HardDrive,
+  Camera,
+  Bell,
+  Mic,
+  MapPin,
+  Settings,
+  ChevronRight
 } from 'lucide-react';
 import { SchoolStoreData, UserRole, StudentDocument, DocumentCategory } from '../types';
 import { apiClient } from '../services/apiClient';
+import { DevicePermissionsSettingsModal } from '../components/common/DevicePermissionsSettingsModal';
+import { androidPermissionService, HardwarePermissionType } from '../services/androidPermissionService';
 
 interface UtilitiesViewProps {
   store: SchoolStoreData;
@@ -36,7 +44,8 @@ export const UtilitiesView: React.FC<UtilitiesViewProps> = ({
   currentRole,
   onNavigate
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'ocr' | 'data_backup' | 'diagnostics'>('ocr');
+  const [activeSubTab, setActiveSubTab] = useState<'ocr' | 'data_backup' | 'diagnostics' | 'permissions'>('ocr');
+  const [isPermissionsModalOpen, setIsPermissionsModalOpen] = useState(false);
 
   // Real OCR State
   const [isProcessing, setIsProcessing] = useState(false);
@@ -227,6 +236,17 @@ export const UtilitiesView: React.FC<UtilitiesViewProps> = ({
           >
             <Activity className="w-3.5 h-3.5" />
             System Health
+          </button>
+          <button
+            onClick={() => setActiveSubTab('permissions')}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors flex items-center gap-1.5 ${
+              activeSubTab === 'permissions'
+                ? 'bg-white dark:bg-slate-800 text-teal-600 dark:text-teal-400 shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            }`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+            Hardware &amp; Permissions
           </button>
         </div>
       </div>
@@ -504,6 +524,150 @@ export const UtilitiesView: React.FC<UtilitiesViewProps> = ({
             </div>
           )}
         </div>
+      )}
+
+      {/* SUB-TAB 4: HARDWARE & ANDROID DEVICE PERMISSIONS */}
+      {activeSubTab === 'permissions' && (
+        <div className="space-y-6">
+          <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-700/80 pb-4">
+              <div className="flex items-center gap-3.5">
+                <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center text-white shadow-md">
+                  <ShieldCheck className="w-6 h-6" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                    Android &amp; Device Hardware Permissions
+                    <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
+                      Production Spec
+                    </span>
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Live hardware capability audit for Camera, Push Notifications, Storage, Microphone, and GPS Transport Tracking
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsPermissionsModalOpen(true)}
+                className="px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow-md shadow-sky-600/20 flex items-center justify-center gap-2 transition-all cursor-pointer"
+              >
+                <Settings className="w-4 h-4" />
+                <span>Configure &amp; Test Permissions</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {/* Camera Card */}
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-sky-600 dark:text-sky-400 font-bold text-xs">
+                    <Camera className="w-4 h-4" />
+                    <span>Camera Hardware</span>
+                  </div>
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 font-mono">
+                    android.permission.CAMERA
+                  </span>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-400">
+                  Document OCR capture (birth certificates, marksheet digitization) and student photo capture.
+                </p>
+              </div>
+
+              {/* Push Notifications Card */}
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400 font-bold text-xs">
+                    <Bell className="w-4 h-4" />
+                    <span>Push Notifications</span>
+                  </div>
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 font-mono">
+                    POST_NOTIFICATIONS
+                  </span>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-400">
+                  Instant push alerts for exam schedules, fee dues, bus arrival proximity, and circulars.
+                </p>
+              </div>
+
+              {/* Storage Card */}
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-cyan-600 dark:text-cyan-400 font-bold text-xs">
+                    <HardDrive className="w-4 h-4" />
+                    <span>Document Vault &amp; Storage</span>
+                  </div>
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-cyan-100 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300 font-mono">
+                    SCOPED_STORAGE
+                  </span>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-400">
+                  Client-side PDF report cards, fee receipts, offline encrypted document cache.
+                </p>
+              </div>
+
+              {/* Microphone Card */}
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-indigo-600 dark:text-indigo-400 font-bold text-xs">
+                    <Mic className="w-4 h-4" />
+                    <span>Microphone Feed</span>
+                  </div>
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-mono">
+                    RECORD_AUDIO
+                  </span>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-400">
+                  Virtual classroom 2-way audio, faculty lectures, and voice assistant navigation.
+                </p>
+              </div>
+
+              {/* Location Card */}
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-bold text-xs">
+                    <MapPin className="w-4 h-4" />
+                    <span>GPS Fleet Tracking</span>
+                  </div>
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-mono">
+                    ACCESS_FINE_LOCATION
+                  </span>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-400">
+                  Live school bus GPS routes on OpenStreetMap, geofencing pickup alerts, and safety telemetry.
+                </p>
+              </div>
+
+              {/* Settings Card */}
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 flex flex-col justify-between space-y-2">
+                <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300 font-bold text-xs">
+                  <Settings className="w-4 h-4 text-sky-500" />
+                  <span>Android System Settings</span>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Direct shortcut to Android Settings &gt; Apps &gt; TEQVERSE ERP &gt; Permissions.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setIsPermissionsModalOpen(true)}
+                  className="w-full py-2 rounded-lg bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-200 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <span>Open Permissions Diagnostics</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Embedded Full Permissions Modal */}
+      {isPermissionsModalOpen && (
+        <DevicePermissionsSettingsModal
+          isOpen={isPermissionsModalOpen}
+          onClose={() => setIsPermissionsModalOpen(false)}
+        />
       )}
     </div>
   );

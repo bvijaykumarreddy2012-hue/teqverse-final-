@@ -10,7 +10,18 @@ import { APP_VERSION } from '../version';
 export interface QueuedSyncOperation {
   operationId: string;
   idempotencyKey: string;
-  entityType: 'student' | 'staff' | 'attendance' | 'fee_payment' | 'exam_mark' | 'exam' | 'class';
+  entityType:
+    | 'student'
+    | 'staff'
+    | 'attendance'
+    | 'fee_payment'
+    | 'exam_mark'
+    | 'exam'
+    | 'class'
+    | 'permission_settings'
+    | 'admission_enquiry'
+    | 'homework_assignment'
+    | 'support_ticket';
   action: 'CREATE' | 'UPDATE' | 'DELETE';
   recordId: string;
   expectedVersion: number;
@@ -829,7 +840,11 @@ class SyncEngine {
         (delta.staff?.length || 0) +
         (delta.classes?.length || 0) +
         (delta.exams?.length || 0) +
-        (delta.examMarks?.length || 0);
+        (delta.examMarks?.length || 0) +
+        (delta.permissionSettings?.length || 0) +
+        (delta.admissionEnquiries?.length || 0) +
+        (delta.homeworkAssignments?.length || 0) +
+        (delta.supportTickets?.length || 0);
 
       pulledCount = authoritativeStudents
         ? authoritativeStudents.length +
@@ -838,7 +853,11 @@ class SyncEngine {
           (delta.staff?.length || 0) +
           (delta.classes?.length || 0) +
           (delta.exams?.length || 0) +
-          (delta.examMarks?.length || 0)
+          (delta.examMarks?.length || 0) +
+          (delta.permissionSettings?.length || 0) +
+          (delta.admissionEnquiries?.length || 0) +
+          (delta.homeworkAssignments?.length || 0) +
+          (delta.supportTickets?.length || 0)
         : deltaItemsCount;
 
       // Update verifiedRecordCount from actual checked records

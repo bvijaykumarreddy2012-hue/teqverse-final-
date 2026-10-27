@@ -52,6 +52,13 @@ interface LocalStoreState {
   payroll_records?: any[];
   staff_attendance?: any[];
   staff_leaves?: any[];
+  certificate_custody?: any[];
+  campus_vouchers?: any[];
+  student_schemes?: any[];
+  student_issued_items?: any[];
+  staff_qualifications?: any[];
+  staff_employment_history?: any[];
+  [key: string]: any;
 }
 
 const BUNDLED_LOCAL_DATA_FILE = path.join(process.cwd(), 'data', 'local-central-db.json');

@@ -2,6 +2,10 @@ import { Capacitor } from '@capacitor/core';
 import { Camera } from '@capacitor/camera';
 import { Geolocation } from '@capacitor/geolocation';
 import { PushNotifications } from '@capacitor/push-notifications';
+import {
+  permissionAuditLogService,
+  PERMISSION_JUSTIFICATION_STRINGS
+} from './permissionAuditLogService';
 
 export type HardwarePermissionType =
   | 'camera'
@@ -97,6 +101,17 @@ function failure(
   code: string,
 ): PermissionCheckResult {
   const details = errorDetails(error);
+  if (details.name === 'NotAllowedError' || details.name === 'PermissionDeniedError' || details.name === 'SecurityError') {
+    console.info(`[Permissions][${code}] ${permission} permission not granted: ${details.message}`);
+    return {
+      permission,
+      state: 'denied',
+      canAskAgain: true,
+      errorCode: code,
+      message: `${permission.charAt(0).toUpperCase() + permission.slice(1)} access was declined by the browser. You can take a photo directly or upload a document below.`,
+    };
+  }
+
   console.error(`[Permissions][${code}] ${permission} request/check failed`, {
     platform: platform(),
     errorName: details.name,
@@ -115,6 +130,7 @@ function failure(
 export class AndroidPermissionService {
   private static instance: AndroidPermissionService;
   private readonly inFlight = new Map<HardwarePermissionType, Promise<PermissionCheckResult>>();
+  private lastCapturedMedia: string | null = null;
 
   public static getInstance(): AndroidPermissionService {
     if (!AndroidPermissionService.instance) {
@@ -123,7 +139,40 @@ export class AndroidPermissionService {
     return AndroidPermissionService.instance;
   }
 
+  public setLastCapturedMedia(dataUrl: string | null): void {
+    this.lastCapturedMedia = dataUrl;
+  }
+
+  public getLastCapturedMedia(): string | null {
+    return this.lastCapturedMedia;
+  }
+
+  public async checkAllPermissions(): Promise<Record<HardwarePermissionType, PermissionCheckResult>> {
+    const types: HardwarePermissionType[] = ['camera', 'notifications', 'storage', 'microphone', 'location'];
+    const entries = await Promise.all(
+      types.map(async (t) => [t, await this.checkPermission(t)] as const)
+    );
+    return Object.fromEntries(entries) as Record<HardwarePermissionType, PermissionCheckResult>;
+  }
+
   public async checkPermission(
+    type: HardwarePermissionType,
+    contextModule = 'device-permissions'
+  ): Promise<PermissionCheckResult> {
+    const result = await this.checkPermissionInternal(type);
+    permissionAuditLogService.recordPermissionEvent({
+      permissionType: type,
+      actionType: 'CHECK',
+      responseState: result.state,
+      contextModule,
+      errorCode: result.errorCode,
+      message: result.message || `Checked ${type} permission: ${result.state}`,
+      justification: PERMISSION_JUSTIFICATION_STRINGS[type]
+    });
+    return result;
+  }
+
+  private async checkPermissionInternal(
     type: HardwarePermissionType,
   ): Promise<PermissionCheckResult> {
     try {
@@ -200,17 +249,87 @@ export class AndroidPermissionService {
 
   public async requestPermission(
     type: HardwarePermissionType,
+    contextModule = 'device-permissions'
   ): Promise<PermissionCheckResult> {
     const existing = this.inFlight.get(type);
     if (existing) return existing;
+
+    permissionAuditLogService.recordPermissionEvent({
+      permissionType: type,
+      actionType: 'REQUEST',
+      responseState: 'prompt',
+      contextModule,
+      message: `Initiated runtime permission request for '${type}'`,
+      justification: PERMISSION_JUSTIFICATION_STRINGS[type]
+    });
 
     const request = this.requestPermissionInternal(type);
     this.inFlight.set(type, request);
 
     try {
-      return await request;
+      const result = await request;
+      permissionAuditLogService.recordPermissionEvent({
+        permissionType: type,
+        actionType: 'USER_RESPONSE',
+        responseState: result.state,
+        contextModule,
+        errorCode: result.errorCode,
+        message:
+          result.message ||
+          `User/system responded to '${type}' permission request with '${result.state}'`,
+        justification: PERMISSION_JUSTIFICATION_STRINGS[type]
+      });
+      return result;
     } finally {
       this.inFlight.delete(type);
+    }
+  }
+
+  /**
+   * Ensures all necessary user permissions (camera, microphone, storage, location, notifications)
+   * are checked and prompted on first launch of the Android APK / web app, logging each event.
+   */
+  public async ensureFirstLaunchPermissions(): Promise<void> {
+    const FIRST_LAUNCH_KEY = 'teqverse_first_launch_permissions_prompted_v1';
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage.getItem(FIRST_LAUNCH_KEY)) {
+        return;
+      }
+
+      const requiredPermissions: HardwarePermissionType[] = [
+        'camera',
+        'microphone',
+        'location',
+        'notifications',
+        'storage'
+      ];
+
+      for (const perm of requiredPermissions) {
+        const current = await this.checkPermissionInternal(perm);
+        permissionAuditLogService.recordPermissionEvent({
+          permissionType: perm,
+          actionType: 'FIRST_LAUNCH_PROMPT',
+          responseState: current.state,
+          contextModule: 'first-launch-bootstrap',
+          message: `First-launch verification for ${perm}: state=${current.state}`,
+          justification: PERMISSION_JUSTIFICATION_STRINGS[perm]
+        });
+
+        // On native Android APK, proactively trigger runtime permission dialog on first launch
+        if (isNative() && current.state === 'prompt') {
+          try {
+            await this.requestPermission(perm, 'first-launch-bootstrap');
+          } catch {
+            // Continue prompting remaining permissions cleanly
+          }
+        }
+      }
+
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(FIRST_LAUNCH_KEY, new Date().toISOString());
+      }
+    } catch (err) {
+      console.warn('[Permissions] First-launch check warning:', err);
     }
   }
 

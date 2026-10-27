@@ -18,6 +18,7 @@ import ocrRoutes from './routes/ocrRoutes';
 import aiSearchAgentRoutes from './routes/aiSearchAgentRoutes';
 import { runMigrations } from './db/migrate';
 import { APP_VERSION } from '../src/version';
+import { evaluateAttendanceAlerts } from './services/attendanceAlertService';
 
 dotenv.config();
 
@@ -238,10 +239,29 @@ async function startServer() {
     console.log('================================================================');
 
     if (db.engine === 'PostgreSQL') {
-      runMigrations(false).catch((err: any) => {
+      runMigrations(true).catch((err: any) => {
         console.warn('[Startup Migration Warning]:', err.message);
       });
     }
+
+    // Start background attendance deficit check (alerts admin for scholars under 75% threshold)
+    setTimeout(() => {
+      evaluateAttendanceAlerts().then(res => {
+        if (res.defaulters.length > 0) {
+          console.log(`[Attendance Monitor] Alert: ${res.defaulters.length} scholars found with <75% attendance. Issued ${res.newAlertsIssued} notifications.`);
+        }
+      }).catch(err => {
+        console.warn('[Attendance Monitor] Initial check error:', err.message);
+      });
+    }, 10000).unref();
+
+    // Recurring background evaluation every 30 minutes
+    const monitorInterval = setInterval(() => {
+      evaluateAttendanceAlerts().catch(err => {
+        console.warn('[Attendance Monitor] Periodic check error:', err.message);
+      });
+    }, 30 * 60 * 1000);
+    monitorInterval.unref();
   });
 
   const gracefulShutdown = async (signal: string) => {

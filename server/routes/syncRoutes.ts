@@ -8,7 +8,18 @@ const router = Router();
 export interface SyncOperationPayload {
   operationId: string;
   idempotencyKey: string;
-  entityType: 'student' | 'staff' | 'attendance' | 'fee_payment' | 'exam_mark' | 'exam' | 'class';
+  entityType:
+    | 'student'
+    | 'staff'
+    | 'attendance'
+    | 'fee_payment'
+    | 'exam_mark'
+    | 'exam'
+    | 'class'
+    | 'permission_settings'
+    | 'admission_enquiry'
+    | 'homework_assignment'
+    | 'support_ticket';
   action: 'CREATE' | 'UPDATE' | 'DELETE';
   recordId: string;
   expectedVersion?: number;
@@ -1110,6 +1121,38 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
           state.students[sIdx].fee_balance = Math.max(0, Number(state.students[sIdx].fee_balance || 0) - amt);
           state.students[sIdx].updated_at = nowIso;
         }
+      } else if (
+        op.entityType === 'permission_settings' ||
+        op.entityType === 'admission_enquiry' ||
+        op.entityType === 'homework_assignment' ||
+        op.entityType === 'support_ticket'
+      ) {
+        const collectionKey =
+          op.entityType === 'permission_settings'
+            ? 'permission_settings'
+            : op.entityType === 'admission_enquiry'
+            ? 'admission_enquiries'
+            : op.entityType === 'homework_assignment'
+            ? 'homework_assignments'
+            : 'support_tickets';
+        if (!Array.isArray((state as any)[collectionKey])) {
+          (state as any)[collectionKey] = [];
+        }
+        const list: any[] = (state as any)[collectionKey];
+        const idx = list.findIndex(
+          (item: any) => item.id === op.recordId && item.institution_id === user.institutionId
+        );
+        const rec = {
+          ...(idx !== -1 ? list[idx] : {}),
+          ...(op.payload || {}),
+          id: op.recordId,
+          institution_id: user.institutionId,
+          version: serverVersion,
+          created_at: idx !== -1 ? list[idx].created_at : nowIso,
+          updated_at: nowIso
+        };
+        if (idx !== -1) list[idx] = rec;
+        else list.unshift(rec);
       }
 
       state.sync_operations_log.push({
@@ -1258,6 +1301,33 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
         activeStudents: Number(studentCounts[0]?.active || 0)
       };
 
+      const [syncExtRows] = await Promise.all([
+        db
+          .query(
+            `SELECT entity_type, record_id, payload, processed_at
+             FROM sync_operations_log
+             WHERE institution_id = $1
+               AND entity_type IN ('permission_settings', 'admission_enquiry', 'homework_assignment', 'support_ticket')
+               AND processed_at > $2
+             ORDER BY processed_at DESC`,
+            [user.institutionId, sinceTimestamp]
+          )
+          .catch(() => [] as any[])
+      ]);
+
+      const extractLatestByType = (t: string) => {
+        const seen = new Set<string>();
+        const out: any[] = [];
+        for (const r of syncExtRows || []) {
+          if (r.entity_type === t && !seen.has(r.record_id)) {
+            seen.add(r.record_id);
+            const p = typeof r.payload === 'string' ? JSON.parse(r.payload) : r.payload;
+            out.push({ ...p, id: r.record_id, updated_at: r.processed_at });
+          }
+        }
+        return out;
+      };
+
       const deltaPayload = {
         students: students.map(mapDeltaStudent),
         staff,
@@ -1271,6 +1341,10 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
         serviceRequests,
         documentRequests,
         payrollRecords,
+        permissionSettings: extractLatestByType('permission_settings'),
+        admissionEnquiries: extractLatestByType('admission_enquiry'),
+        homeworkAssignments: extractLatestByType('homework_assignment'),
+        supportTickets: extractLatestByType('support_ticket'),
         deletedIds,
         authoritativeCounts
       };
@@ -1328,6 +1402,10 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
     serviceRequests: filterSince(state.service_requests),
     documentRequests: filterSince(state.document_requests),
     payrollRecords: filterSince(state.payroll_records),
+    permissionSettings: filterSince((state as any).permission_settings || []),
+    admissionEnquiries: filterSince((state as any).admission_enquiries || []),
+    homeworkAssignments: filterSince((state as any).homework_assignments || []),
+    supportTickets: filterSince((state as any).support_tickets || []),
     deletedIds: {
       students: deletedOpsLocal.filter((d: any) => d.entity_type === 'student').map((d: any) => d.record_id),
       staff: deletedOpsLocal.filter((d: any) => d.entity_type === 'staff').map((d: any) => d.record_id),

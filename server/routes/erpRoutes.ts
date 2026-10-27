@@ -19,6 +19,7 @@ import {
 import { getClientIp } from '../utils/clientIp';
 import { APP_VERSION } from '../../src/version';
 import serviceRequestRoutes, { createInAppNotification } from './serviceRequestRoutes';
+import { getAttendanceDefaulters, evaluateAttendanceAlerts } from '../services/attendanceAlertService';
 
 const router = Router();
 
@@ -1521,7 +1522,49 @@ router.post('/attendance/mark', authenticateToken, requirePermission('attendance
     actorName: user.fullName
   });
 
+  // Evaluate attendance defaulters in background after attendance update
+  evaluateAttendanceAlerts(user.institutionId).catch(err => {
+    console.warn('[ERP Routes] Attendance alert background trigger error:', err.message);
+  });
+
   res.json({ success: true, count: records.length });
+});
+
+// GET /api/attendance/defaulters - Returns scholars with <75% attendance for term
+router.get('/attendance/defaulters', authenticateToken, requirePermission('attendance', 'view'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const minWorkingDays = req.query.minDays ? Number(req.query.minDays) : 3;
+
+  try {
+    const defaulters = await getAttendanceDefaulters(user.institutionId, minWorkingDays);
+    res.json({
+      success: true,
+      count: defaulters.length,
+      threshold: '75%',
+      defaulters,
+      evaluatedAt: new Date().toISOString()
+    });
+  } catch (err: any) {
+    console.error('[ERP Routes] Failed fetching attendance defaulters:', err.message);
+    res.status(500).json({ error: 'Failed evaluating attendance defaulters', details: err.message });
+  }
+});
+
+// POST /api/attendance/check-alerts - Manual trigger to evaluate and dispatch notifications
+router.post('/attendance/check-alerts', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+
+  try {
+    const result = await evaluateAttendanceAlerts(user.institutionId);
+    res.json({
+      success: true,
+      message: `Evaluated ${result.totalStudentsEvaluated} students with attendance. Issued ${result.newAlertsIssued} new alerts for scholars under 75%.`,
+      ...result
+    });
+  } catch (err: any) {
+    console.error('[ERP Routes] Error triggering attendance check alerts:', err.message);
+    res.status(500).json({ error: 'Failed triggering attendance check alerts', details: err.message });
+  }
 });
 
 // ==========================================
@@ -2642,7 +2685,7 @@ router.get('/students/:id/lifecycle', authenticateToken, async (req: Authenticat
     try {
       // 1. Fetch Student Details
       const studentRows = await db.query(
-        `SELECT * FROM students WHERE (id = $1 OR student_id = $1) AND institution_id = $2`,
+        `SELECT * FROM students WHERE (id = $1 OR student_id = $1 OR admission_no = $1) AND institution_id = $2`,
         [studentId, user.institutionId]
       );
 
@@ -2654,16 +2697,26 @@ router.get('/students/:id/lifecycle', authenticateToken, async (req: Authenticat
       const student = mapPgStudentToClient(studentRows[0]);
 
       // 2. Government Schemes & Benefits
-      const schemes = await db.query(
-        `SELECT * FROM student_schemes WHERE student_id = $1 AND institution_id = $2 ORDER BY created_at DESC`,
-        [student.id, user.institutionId]
-      );
+      let schemes = [];
+      try {
+        schemes = await db.query(
+          `SELECT * FROM student_schemes WHERE student_id = $1 AND institution_id = $2 ORDER BY created_at DESC`,
+          [student.id, user.institutionId]
+        );
+      } catch {
+        schemes = [];
+      }
 
       // 3. Issued Items
-      const issuedItems = await db.query(
-        `SELECT * FROM student_issued_items WHERE student_id = $1 AND institution_id = $2 ORDER BY issue_date_time DESC`,
-        [student.id, user.institutionId]
-      );
+      let issuedItems = [];
+      try {
+        issuedItems = await db.query(
+          `SELECT * FROM student_issued_items WHERE student_id = $1 AND institution_id = $2 ORDER BY created_at DESC`,
+          [student.id, user.institutionId]
+        );
+      } catch {
+        issuedItems = [];
+      }
 
       // 4. Fee Payments
       let payments = [];
@@ -3053,8 +3106,461 @@ router.post('/staff/:id/employment-history', authenticateToken, requireRole('Sup
   res.json({ success: true, history: { id: 'eh-mem-' + Date.now(), ...body } });
 });
 
+// ==========================================
+// 9. ORIGINAL CERTIFICATE CUSTODY MANAGEMENT (PHASE 4)
+// ==========================================
+
+// GET /api/certificates/custody - List certificate custody records
+router.get('/certificates/custody', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Teacher', 'Front Desk'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const status = req.query.status as string | undefined;
+  const search = req.query.search as string | undefined;
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      let query = 'SELECT * FROM certificate_custody WHERE institution_id = $1';
+      const params: any[] = [user.institutionId];
+      let pIdx = 2;
+
+      if (status && status !== 'ALL') {
+        query += ` AND custody_status = $${pIdx}`;
+        params.push(status);
+        pIdx++;
+      }
+
+      if (search) {
+        query += ` AND (student_name ILIKE $${pIdx} OR admission_no ILIKE $${pIdx} OR custody_receipt_no ILIKE $${pIdx} OR certificate_serial_no ILIKE $${pIdx})`;
+        params.push(`%${search}%`);
+        pIdx++;
+      }
+
+      query += ' ORDER BY created_at DESC';
+      const rows = await db.query(query, params);
+      res.json({ success: true, count: rows.length, records: rows });
+      return;
+    } catch (err: any) {
+      console.error('[ERP Routes] PostgreSQL certificate custody fetch error:', err.message);
+      // Fall through to local state
+    }
+  }
+
+  const state = db.getLocalState();
+  let list = (state.certificate_custody || []).filter(
+    (c: any) => (c.institution_id || c.institutionId) === user.institutionId
+  );
+
+  if (status && status !== 'ALL') {
+    list = list.filter((c: any) => c.custody_status === status);
+  }
+  if (search) {
+    const s = search.toLowerCase();
+    list = list.filter((c: any) =>
+      (c.student_name || '').toLowerCase().includes(s) ||
+      (c.admission_no || '').toLowerCase().includes(s) ||
+      (c.custody_receipt_no || '').toLowerCase().includes(s) ||
+      (c.certificate_serial_no || '').toLowerCase().includes(s)
+    );
+  }
+
+  res.json({ success: true, count: list.length, records: list });
+});
+
+// POST /api/certificates/custody - Deposit original certificate into vault
+router.post('/certificates/custody', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Front Desk'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const body = req.body;
+
+  if (!body.studentName || !body.certificateType || !body.certificateSerialNo) {
+    res.status(400).json({ error: 'Student Name, Certificate Type, and Certificate Serial Number are required.' });
+    return;
+  }
+
+  const id = `cust-${crypto.randomUUID().slice(0, 8)}`;
+  const receiptNo = `CUST-${new Date().getFullYear()}-${Date.now().toString().slice(-5)}`;
+  const serialNo = String(body.certificateSerialNo).trim();
+
+  // Check for duplicate active custody of the exact same physical certificate serial number
+  if (db.engine === 'PostgreSQL') {
+    try {
+      const existing = await db.query(
+        `SELECT id, custody_receipt_no, student_name FROM certificate_custody 
+         WHERE institution_id = $1 
+           AND certificate_serial_no = $2 
+           AND custody_status NOT IN ('Returned', 'Rejected')`,
+        [user.institutionId, serialNo]
+      );
+      if (existing.length > 0) {
+        res.status(409).json({
+          error: `Certificate with Serial No. "${serialNo}" is already in active safe custody under Receipt ${existing[0].custody_receipt_no} (${existing[0].student_name}).`
+        });
+        return;
+      }
+
+      await db.query(`
+        INSERT INTO certificate_custody (
+          id, institution_id, custody_receipt_no, student_id, student_name, admission_no,
+          class_grade, section, certificate_type, certificate_serial_no, issuing_authority,
+          received_date, document_condition, locker_rack_no, deposited_by, depositor_relation,
+          depositor_phone, receiving_staff_name, custody_status, notes, created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW(), $12, $13, $14, $15, $16, $17, 'In Safe Custody', $18, NOW(), NOW())
+      `, [
+        id, user.institutionId, receiptNo, body.studentId || `stu-${Date.now().toString().slice(-4)}`,
+        body.studentName, body.admissionNo || '', body.classGrade || 'Class 10', body.section || 'A',
+        body.certificateType, serialNo, body.issuingAuthority || 'Board of Secondary Education',
+        body.documentCondition || 'Good / Original Pristine', body.lockerRackNo || 'VAULT-RACK-01',
+        body.depositedBy || body.parentName || 'Parent', body.depositorRelation || 'Father',
+        body.depositorPhone || '', body.receivingStaffName || user.fullName, body.notes || ''
+      ]);
+
+      const inserted = await db.query('SELECT * FROM certificate_custody WHERE id = $1', [id]);
+      res.status(201).json({ success: true, message: 'Certificate deposited into safe custody', record: inserted[0] });
+      return;
+    } catch (err: any) {
+      console.error('[ERP Routes] PostgreSQL certificate deposit error:', err.message);
+      res.status(500).json({ error: 'Database persistence error depositing certificate', details: err.message });
+      return;
+    }
+  }
+
+  // Local state fallback
+  const state = db.getLocalState();
+  if (!state.certificate_custody) state.certificate_custody = [];
+
+  const existing = state.certificate_custody.find(
+    (c: any) =>
+      (c.institution_id || c.institutionId) === user.institutionId &&
+      c.certificate_serial_no === serialNo &&
+      !['Returned', 'Rejected'].includes(c.custody_status)
+  );
+  if (existing) {
+    res.status(409).json({
+      error: `Certificate with Serial No. "${serialNo}" is already in active safe custody under Receipt ${existing.custody_receipt_no}.`
+    });
+    return;
+  }
+
+  const newRecord = {
+    id,
+    institution_id: user.institutionId,
+    custody_receipt_no: receiptNo,
+    student_id: body.studentId || `stu-${Date.now().toString().slice(-4)}`,
+    student_name: body.studentName,
+    admission_no: body.admissionNo || '',
+    class_grade: body.classGrade || 'Class 10',
+    section: body.section || 'A',
+    certificate_type: body.certificateType,
+    certificate_serial_no: serialNo,
+    issuing_authority: body.issuingAuthority || 'Board of Secondary Education',
+    received_date: new Date().toISOString(),
+    document_condition: body.documentCondition || 'Good / Original Pristine',
+    locker_rack_no: body.lockerRackNo || 'VAULT-RACK-01',
+    deposited_by: body.depositedBy || body.parentName || 'Parent',
+    depositor_relation: body.depositorRelation || 'Father',
+    depositor_phone: body.depositorPhone || '',
+    receiving_staff_name: body.receivingStaffName || user.fullName,
+    custody_status: 'In Safe Custody',
+    notes: body.notes || '',
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString()
+  };
+
+  state.certificate_custody.unshift(newRecord);
+  db.saveLocalState();
+  res.status(201).json({ success: true, message: 'Certificate deposited into safe custody', record: newRecord });
+});
+
+// PUT /api/certificates/custody/:id/request-return - Request physical return
+router.put('/certificates/custody/:id/request-return', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const { id } = req.params;
+  const { reason } = req.body;
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      await db.query(`
+        UPDATE certificate_custody SET
+          custody_status = 'Return Requested',
+          return_requested_at = NOW(),
+          return_reason = $1,
+          updated_at = NOW()
+        WHERE id = $2 AND institution_id = $3
+      `, [reason || 'Academic requirement / Completion of study', id, user.institutionId]);
+
+      const updated = await db.query('SELECT * FROM certificate_custody WHERE id = $1', [id]);
+      res.json({ success: true, message: 'Return request submitted', record: updated[0] });
+      return;
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed submitting return request', details: err.message });
+      return;
+    }
+  }
+
+  const state = db.getLocalState();
+  const rec = (state.certificate_custody || []).find((c: any) => c.id === id);
+  if (rec) {
+    rec.custody_status = 'Return Requested';
+    rec.return_requested_at = new Date().toISOString();
+    rec.return_reason = reason || 'Academic requirement / Completion of study';
+    rec.updated_at = new Date().toISOString();
+    db.saveLocalState();
+    res.json({ success: true, message: 'Return request submitted', record: rec });
+    return;
+  }
+  res.status(404).json({ error: 'Record not found' });
+});
+
+// PUT /api/certificates/custody/:id/approve-return - Admin approves certificate return
+router.put('/certificates/custody/:id/approve-return', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const { id } = req.params;
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      await db.query(`
+        UPDATE certificate_custody SET
+          custody_status = 'Approved for Return',
+          return_approved_by = $1,
+          return_approved_at = NOW(),
+          updated_at = NOW()
+        WHERE id = $2 AND institution_id = $3
+      `, [user.fullName, id, user.institutionId]);
+
+      const updated = await db.query('SELECT * FROM certificate_custody WHERE id = $1', [id]);
+      res.json({ success: true, message: 'Return approved by administration', record: updated[0] });
+      return;
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed approving certificate return', details: err.message });
+      return;
+    }
+  }
+
+  const state = db.getLocalState();
+  const rec = (state.certificate_custody || []).find((c: any) => c.id === id);
+  if (rec) {
+    rec.custody_status = 'Approved for Return';
+    rec.return_approved_by = user.fullName;
+    rec.return_approved_at = new Date().toISOString();
+    rec.updated_at = new Date().toISOString();
+    db.saveLocalState();
+    res.json({ success: true, message: 'Return approved by administration', record: rec });
+    return;
+  }
+  res.status(404).json({ error: 'Record not found' });
+});
+
+// POST /api/certificates/custody/:id/handover - Finalize physical return with recipient verification
+router.post('/certificates/custody/:id/handover', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Front Desk'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const { id } = req.params;
+  const { returnedToName, recipientIdType, recipientIdProof, handoverStaffName, notes } = req.body;
+
+  if (!returnedToName || !recipientIdProof) {
+    res.status(400).json({ error: 'Recipient Name and ID Proof are mandatory for physical handover confirmation.' });
+    return;
+  }
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      await db.query(`
+        UPDATE certificate_custody SET
+          custody_status = 'Returned',
+          returned_at = NOW(),
+          returned_to_name = $1,
+          recipient_id_type = $2,
+          recipient_id_proof = $3,
+          handover_staff_name = $4,
+          notes = COALESCE(notes || E'\n', '') || $5,
+          updated_at = NOW()
+        WHERE id = $6 AND institution_id = $7
+      `, [
+        returnedToName,
+        recipientIdType || 'Aadhaar Card',
+        recipientIdProof,
+        handoverStaffName || user.fullName,
+        `Handover Notes: ${notes || 'Original returned in verified condition'}`,
+        id,
+        user.institutionId
+      ]);
+
+      const updated = await db.query('SELECT * FROM certificate_custody WHERE id = $1', [id]);
+      res.json({ success: true, message: 'Physical certificate returned to owner', record: updated[0] });
+      return;
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed finalizing certificate handover', details: err.message });
+      return;
+    }
+  }
+
+  const state = db.getLocalState();
+  const rec = (state.certificate_custody || []).find((c: any) => c.id === id);
+  if (rec) {
+    rec.custody_status = 'Returned';
+    rec.returned_at = new Date().toISOString();
+    rec.returned_to_name = returnedToName;
+    rec.recipient_id_type = recipientIdType || 'Aadhaar Card';
+    rec.recipient_id_proof = recipientIdProof;
+    rec.handover_staff_name = handoverStaffName || user.fullName;
+    rec.notes = (rec.notes ? `${rec.notes}\n` : '') + `Handover Notes: ${notes || 'Original returned in verified condition'}`;
+    rec.updated_at = new Date().toISOString();
+    db.saveLocalState();
+    res.json({ success: true, message: 'Physical certificate returned to owner', record: rec });
+    return;
+  }
+  res.status(404).json({ error: 'Record not found' });
+});
+
+// ==========================================
+// 10. CAMPUS EXPENSES & VOUCHERS LEDGER (PHASE 7)
+// ==========================================
+
+// GET /api/accounts/campus-vouchers - List vouchers
+router.get('/accounts/campus-vouchers', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Accountant'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const workflowStatus = req.query.status as string | undefined;
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      let query = 'SELECT * FROM campus_vouchers WHERE institution_id = $1';
+      const params: any[] = [user.institutionId];
+      if (workflowStatus && workflowStatus !== 'ALL') {
+        query += ' AND workflow_status = $2';
+        params.push(workflowStatus);
+      }
+      query += ' ORDER BY date DESC, created_at DESC';
+      const rows = await db.query(query, params);
+      res.json({ success: true, count: rows.length, vouchers: rows });
+      return;
+    } catch (err: any) {
+      console.error('[ERP Routes] PostgreSQL campus vouchers fetch error:', err.message);
+    }
+  }
+
+  const state = db.getLocalState();
+  let list = (state.campus_vouchers || []).filter(
+    (v: any) => (v.institution_id || v.institutionId) === user.institutionId
+  );
+  if (workflowStatus && workflowStatus !== 'ALL') {
+    list = list.filter((v: any) => v.workflow_status === workflowStatus);
+  }
+  res.json({ success: true, count: list.length, vouchers: list });
+});
+
+// POST /api/accounts/campus-vouchers - Create voucher
+router.post('/accounts/campus-vouchers', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Accountant'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const b = req.body;
+
+  if (!b.partyName || !b.amount || !b.accountHead) {
+    res.status(400).json({ error: 'Party Name, Amount, and Account Head are required.' });
+    return;
+  }
+
+  const id = `cvch-${crypto.randomUUID().slice(0, 8)}`;
+  const voucherNo = b.voucherNo || `VCH-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
+  const date = b.date || new Date().toISOString().split('T')[0];
+  const amount = Number(b.amount) || 0;
+  const status = b.workflowStatus || 'Approved';
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      await db.query(`
+        INSERT INTO campus_vouchers (
+          id, institution_id, voucher_no, date, type, category, amount, payment_mode,
+          account_head, party_name, description, reference_no, workflow_status, submitted_by, approved_by, created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW(), NOW())
+      `, [
+        id, user.institutionId, voucherNo, date, b.type || 'Expense / Payment',
+        b.category || 'Operations & Maintenance', amount, b.paymentMode || 'Bank Transfer / NEFT',
+        b.accountHead, b.partyName, b.description || '', b.referenceNo || '',
+        status, user.fullName, status === 'Approved' ? user.fullName : null
+      ]);
+
+      const inserted = await db.query('SELECT * FROM campus_vouchers WHERE id = $1', [id]);
+      res.status(201).json({ success: true, voucher: inserted[0] });
+      return;
+    } catch (err: any) {
+      console.error('[ERP Routes] PostgreSQL campus voucher create error:', err.message);
+      res.status(500).json({ error: 'Failed saving voucher', details: err.message });
+      return;
+    }
+  }
+
+  const state = db.getLocalState();
+  if (!state.campus_vouchers) state.campus_vouchers = [];
+
+  const newVoucher = {
+    id,
+    institution_id: user.institutionId,
+    voucher_no: voucherNo,
+    date,
+    type: b.type || 'Expense / Payment',
+    category: b.category || 'Operations & Maintenance',
+    amount,
+    payment_mode: b.paymentMode || 'Bank Transfer / NEFT',
+    account_head: b.accountHead,
+    party_name: b.partyName,
+    description: b.description || '',
+    reference_no: b.referenceNo || '',
+    workflow_status: status,
+    submitted_by: user.fullName,
+    approved_by: status === 'Approved' ? user.fullName : null,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString()
+  };
+
+  state.campus_vouchers.unshift(newVoucher);
+  db.saveLocalState();
+  res.status(201).json({ success: true, voucher: newVoucher });
+});
+
+// PUT /api/accounts/campus-vouchers/:id/workflow - Progress voucher workflow
+router.put('/accounts/campus-vouchers/:id/workflow', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Accountant'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const { id } = req.params;
+  const { status } = req.body;
+
+  if (!['Draft', 'Submitted', 'Approved', 'Paid', 'Reconciled'].includes(status)) {
+    res.status(400).json({ error: 'Invalid workflow status.' });
+    return;
+  }
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      await db.query(`
+        UPDATE campus_vouchers SET
+          workflow_status = $1,
+          approved_by = CASE WHEN $1 = 'Approved' THEN $2 ELSE approved_by END,
+          reconciled_at = CASE WHEN $1 = 'Reconciled' THEN NOW() ELSE reconciled_at END,
+          updated_at = NOW()
+        WHERE id = $3 AND institution_id = $4
+      `, [status, user.fullName, id, user.institutionId]);
+
+      const updated = await db.query('SELECT * FROM campus_vouchers WHERE id = $1', [id]);
+      res.json({ success: true, voucher: updated[0] });
+      return;
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed updating voucher status', details: err.message });
+      return;
+    }
+  }
+
+  const state = db.getLocalState();
+  const vch = (state.campus_vouchers || []).find((v: any) => v.id === id);
+  if (vch) {
+    vch.workflow_status = status;
+    if (status === 'Approved') vch.approved_by = user.fullName;
+    if (status === 'Reconciled') vch.reconciled_at = new Date().toISOString();
+    vch.updated_at = new Date().toISOString();
+    db.saveLocalState();
+    res.json({ success: true, voucher: vch });
+    return;
+  }
+  res.status(404).json({ error: 'Voucher not found' });
+});
+
 // Mount Service Requests, Document Requests, Notifications, Payroll, and Staff Attendance/Leaves
 router.use('/', serviceRequestRoutes);
 
 export default router;
+
 

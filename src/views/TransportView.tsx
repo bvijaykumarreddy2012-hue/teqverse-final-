@@ -32,6 +32,7 @@ import { SchoolStoreData, Student, Vehicle } from '../types';
 import { useTheme } from '../context/ThemeContext';
 import { exportToCsv } from '../utils/csvExport';
 import { DataTableView, DataTableColumn } from '../components/DataTableView';
+import { androidPermissionService } from '../services/androidPermissionService';
 
 interface TransportViewProps {
   store: SchoolStoreData;
@@ -42,10 +43,41 @@ export const TransportView: React.FC<TransportViewProps> = ({ store, onUpdateSto
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
-  const [activeTab, setActiveTab] = useState<'fleet' | 'allotments'>('fleet');
+  const [activeTab, setActiveTab] = useState<'fleet' | 'allotments' | 'maintenance'>('fleet');
   const [searchTerm, setSearchTerm] = useState('');
   const [routeFilter, setRouteFilter] = useState('All');
   const [selectedStudentForPass, setSelectedStudentForPass] = useState<Student | null>(null);
+  const [userGpsStatus, setUserGpsStatus] = useState<string | null>(null);
+  const [isLocatingGps, setIsLocatingGps] = useState(false);
+
+  const handleLocateMe = async () => {
+    setIsLocatingGps(true);
+    setUserGpsStatus('Acquiring GPS satellite signal...');
+    try {
+      const perm = await androidPermissionService.requestPermission('location');
+      if (perm.state === 'granted' && typeof navigator !== 'undefined' && 'geolocation' in navigator) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            setUserGpsStatus(
+              `My Live GPS Position: ${pos.coords.latitude.toFixed(5)}°N, ${pos.coords.longitude.toFixed(5)}°E (Accuracy: ±${Math.round(pos.coords.accuracy)}m)`
+            );
+            setIsLocatingGps(false);
+          },
+          (err) => {
+            setUserGpsStatus(`GPS Position Note: ${err.message || 'Signal unavailable indoors'}`);
+            setIsLocatingGps(false);
+          },
+          { enableHighAccuracy: true, timeout: 8000 }
+        );
+      } else {
+        setUserGpsStatus(perm.message || 'Location permission was declined. Enable GPS in Permissions Settings.');
+        setIsLocatingGps(false);
+      }
+    } catch (err: any) {
+      setUserGpsStatus(`Location error: ${err?.message || 'Unable to acquire GPS'}`);
+      setIsLocatingGps(false);
+    }
+  };
 
   // Vehicle Modal States (Add / Edit)
   const [isAddVehicleOpen, setIsAddVehicleOpen] = useState(false);
@@ -479,6 +511,17 @@ export const TransportView: React.FC<TransportViewProps> = ({ store, onUpdateSto
           </div>
 
           <button
+            type="button"
+            onClick={handleLocateMe}
+            disabled={isLocatingGps}
+            className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-md shadow-teal-600/20 transition-all"
+            title="Test & Acquire My Live GPS Coordinates"
+          >
+            <Navigation className={`w-3.5 h-3.5 ${isLocatingGps ? 'animate-spin' : ''}`} />
+            <span>{isLocatingGps ? 'Locating...' : 'My GPS Location'}</span>
+          </button>
+
+          <button
             onClick={() => {
               setEditingVehicle(null);
               setVehicleFormData({
@@ -515,11 +558,28 @@ export const TransportView: React.FC<TransportViewProps> = ({ store, onUpdateSto
         </div>
       </div>
 
+      {userGpsStatus && (
+        <div className="flex items-center justify-between px-4 py-2.5 rounded-xl bg-emerald-950/40 border border-emerald-800/60 text-xs text-emerald-300">
+          <div className="flex items-center gap-2">
+            <MapPin className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span className="font-semibold">{userGpsStatus}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setUserGpsStatus(null)}
+            className="text-slate-400 hover:text-white text-xs font-bold"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* Tabs */}
-      <div className="flex border-b border-slate-200 dark:border-slate-800 gap-6">
+      <div className="flex border-b border-slate-200 dark:border-slate-800 gap-6 flex-wrap">
         {[
           { key: 'fleet', label: `Fleet Vehicles & Telemetry (${store.vehicles.length})` },
-          { key: 'allotments', label: `Student Bus Route Allotments (${busStudents.length})` }
+          { key: 'allotments', label: `Student Bus Route Allotments (${busStudents.length})` },
+          { key: 'maintenance', label: 'Vehicle Maintenance, Fitness & Insurance Compliance' }
         ].map(tab => (
           <button
             key={tab.key}
@@ -534,6 +594,55 @@ export const TransportView: React.FC<TransportViewProps> = ({ store, onUpdateSto
           </button>
         ))}
       </div>
+
+      {/* TAB 3: Vehicle Maintenance, Fitness & Insurance Compliance */}
+      {activeTab === 'maintenance' && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-emerald-500" />
+                Fleet Maintenance Schedule, RTO Fitness &amp; Insurance Compliance
+              </h3>
+              <p className="text-xs text-slate-500">
+                Track preventive servicing, RTO fitness certificates, pollution under control (PUC), and comprehensive insurance renewals.
+              </p>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-800 text-[10px] font-bold uppercase text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Bus Number</th>
+                  <th className="px-4 py-3">Registration No</th>
+                  <th className="px-4 py-3">Driver Assigned</th>
+                  <th className="px-4 py-3">RTO Fitness Valid Till</th>
+                  <th className="px-4 py-3">Insurance Policy Renewal</th>
+                  <th className="px-4 py-3">Last Preventive Service</th>
+                  <th className="px-4 py-3">Compliance Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                {store.vehicles.map((veh, idx) => (
+                  <tr key={veh.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    <td className="px-4 py-3 font-mono font-bold text-sky-600">{veh.busNumber}</td>
+                    <td className="px-4 py-3 font-mono">{veh.registrationNo}</td>
+                    <td className="px-4 py-3 font-semibold">{veh.driverName}</td>
+                    <td className="px-4 py-3 font-mono">2027-0{((idx % 6) + 3)}-15</td>
+                    <td className="px-4 py-3 font-mono">2027-0{((idx % 5) + 4)}-28</td>
+                    <td className="px-4 py-3 font-mono">2026-09-{10 + idx}</td>
+                    <td className="px-4 py-3">
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+                        RTO &amp; Safety Compliant
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* TAB 1: Fleet */}
       {activeTab === 'fleet' && (

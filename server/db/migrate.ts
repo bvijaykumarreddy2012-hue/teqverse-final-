@@ -191,6 +191,13 @@ CREATE TABLE IF NOT EXISTS students (
 
 ALTER TABLE students ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN DEFAULT FALSE;
 ALTER TABLE students ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP WITH TIME ZONE;
+ALTER TABLE students ADD COLUMN IF NOT EXISTS father_phone VARCHAR(64);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS father_name VARCHAR(256);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS mother_phone VARCHAR(64);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS mother_name VARCHAR(256);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS emergency_contact VARCHAR(64);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS student_id VARCHAR(64);
+UPDATE students SET student_id = id WHERE student_id IS NULL;
 
 -- 9. Staff
 CREATE TABLE IF NOT EXISTS staff (
@@ -974,6 +981,61 @@ const NEW_TABLE_DDLS = [
     recorded_by VARCHAR(128) NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
   )`,
+  `CREATE TABLE IF NOT EXISTS certificate_custody (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    custody_receipt_no VARCHAR(128) NOT NULL,
+    student_id VARCHAR(64) NOT NULL,
+    student_name VARCHAR(256) NOT NULL,
+    admission_no VARCHAR(64),
+    class_grade VARCHAR(64) NOT NULL,
+    section VARCHAR(32) NOT NULL,
+    certificate_type VARCHAR(128) NOT NULL,
+    certificate_serial_no VARCHAR(128) NOT NULL,
+    issuing_authority VARCHAR(256) NOT NULL,
+    received_date TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    document_condition VARCHAR(64) DEFAULT 'Good / Original',
+    locker_rack_no VARCHAR(128) DEFAULT 'VAULT-RACK-01',
+    deposited_by VARCHAR(256) NOT NULL,
+    depositor_relation VARCHAR(64) NOT NULL DEFAULT 'Parent',
+    depositor_phone VARCHAR(64),
+    receiving_staff_name VARCHAR(256) NOT NULL,
+    custody_status VARCHAR(64) NOT NULL DEFAULT 'In Safe Custody',
+    return_requested_at TIMESTAMP WITH TIME ZONE,
+    return_reason TEXT,
+    return_approved_by VARCHAR(256),
+    return_approved_at TIMESTAMP WITH TIME ZONE,
+    returned_at TIMESTAMP WITH TIME ZONE,
+    returned_to_name VARCHAR(256),
+    recipient_id_type VARCHAR(64),
+    recipient_id_proof VARCHAR(128),
+    handover_staff_name VARCHAR(256),
+    notes TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_custody_receipt UNIQUE (institution_id, custody_receipt_no)
+  )`,
+  `CREATE TABLE IF NOT EXISTS campus_vouchers (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    voucher_no VARCHAR(128) NOT NULL,
+    date DATE NOT NULL,
+    type VARCHAR(64) NOT NULL DEFAULT 'Expense / Payment',
+    category VARCHAR(128) NOT NULL,
+    amount NUMERIC NOT NULL,
+    payment_mode VARCHAR(64) NOT NULL DEFAULT 'Bank Transfer / NEFT',
+    account_head VARCHAR(128) NOT NULL,
+    party_name VARCHAR(256) NOT NULL,
+    description TEXT,
+    reference_no VARCHAR(128),
+    workflow_status VARCHAR(32) NOT NULL DEFAULT 'Approved',
+    submitted_by VARCHAR(128),
+    approved_by VARCHAR(128),
+    reconciled_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_campus_voucher_no UNIQUE (institution_id, voucher_no)
+  )`,
   "CREATE INDEX IF NOT EXISTS idx_requests_inst_requester ON service_requests(institution_id, requester_user_id)",
   "CREATE INDEX IF NOT EXISTS idx_requests_inst_status ON service_requests(institution_id, status)",
   "CREATE INDEX IF NOT EXISTS idx_requests_inst_student ON service_requests(institution_id, student_id)",
@@ -985,7 +1047,10 @@ const NEW_TABLE_DDLS = [
   "CREATE INDEX IF NOT EXISTS idx_student_schemes ON student_schemes(institution_id, student_id)",
   "CREATE INDEX IF NOT EXISTS idx_student_issued_items ON student_issued_items(institution_id, student_id)",
   "CREATE INDEX IF NOT EXISTS idx_staff_qualifications ON staff_qualifications(institution_id, staff_id)",
-  "CREATE INDEX IF NOT EXISTS idx_staff_employment_hist ON staff_employment_history(institution_id, staff_id)"
+  "CREATE INDEX IF NOT EXISTS idx_staff_employment_hist ON staff_employment_history(institution_id, staff_id)",
+  "CREATE INDEX IF NOT EXISTS idx_cert_custody_inst ON certificate_custody(institution_id, custody_status)",
+  "CREATE INDEX IF NOT EXISTS idx_cert_custody_student ON certificate_custody(institution_id, student_id)",
+  "CREATE INDEX IF NOT EXISTS idx_campus_vouchers_inst ON campus_vouchers(institution_id, date DESC)"
 ];
 
 const COLUMN_PATCH_STATEMENTS = [

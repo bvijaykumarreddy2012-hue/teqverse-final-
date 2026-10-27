@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
-import { X, Camera as CameraIcon, Check, RefreshCw, FileText, Sparkles, AlertCircle, ShieldCheck } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
+import { X, Camera as CameraIcon, Check, RefreshCw, FileText, Sparkles, AlertCircle, ShieldCheck, Upload, Folder } from 'lucide-react';
 import { Student, StudentDocument, SchoolStoreData, DocumentCategory } from '../types';
 import { PermissionExplanationModal } from './common/PermissionExplanationModal';
 import { androidPermissionService } from '../services/androidPermissionService';
@@ -21,6 +22,8 @@ export const StudentDocumentScannerModal: React.FC<StudentDocumentScannerModalPr
   initialStudent,
   onSaveDocument
 }) => {
+  const cameraCaptureRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [docType, setDocType] = useState<string>('Aadhaar Card');
@@ -31,17 +34,38 @@ export const StudentDocumentScannerModal: React.FC<StudentDocumentScannerModalPr
   const students = store.students || [];
   const [selectedStudentId, setSelectedStudentId] = useState<string>(initialStudent?.id || students[0]?.id || '');
 
+  // Reset transient state when modal opens
   useEffect(() => {
-    if (isOpen && !capturedImage) {
-      checkAndCapture();
+    if (isOpen) {
+      setErrorMessage(null);
+      if (initialStudent?.id) {
+        setSelectedStudentId(initialStudent.id);
+      } else if (students[0]?.id && !selectedStudentId) {
+        setSelectedStudentId(students[0].id);
+      }
     }
-  }, [isOpen]);
+  }, [isOpen, initialStudent]);
+
+  const handleLaunchCamera = () => {
+    setErrorMessage(null);
+    if (!Capacitor.isNativePlatform()) {
+      // In web browsers, HTML5 capture="environment" uses the device's native camera directly without WebRTC permission blocks
+      cameraCaptureRef.current?.click();
+      return;
+    }
+    checkAndCapture();
+  };
 
   const checkAndCapture = async () => {
-    const status = await androidPermissionService.checkPermission('camera');
-    if (status.state === 'granted') {
-      handleCapture();
-    } else {
+    setErrorMessage(null);
+    try {
+      const status = await androidPermissionService.checkPermission('camera');
+      if (status.state === 'granted') {
+        await handleCapture();
+      } else {
+        setIsPermissionModalOpen(true);
+      }
+    } catch {
       setIsPermissionModalOpen(true);
     }
   };
@@ -59,11 +83,24 @@ export const StudentDocumentScannerModal: React.FC<StudentDocumentScannerModalPr
         setErrorMessage(null);
       }
     } catch (err: any) {
-      console.error('Camera capture error:', err);
-      if (err.message !== 'User cancelled photos app') {
-        setErrorMessage('Failed to access camera. Please check permissions.');
+      console.warn('Camera capture error or cancelled:', err);
+      if (err?.message && !err.message.includes('cancelled') && !err.message.includes('canceled')) {
+        setErrorMessage('Camera access was not granted. You can select a photo or document directly from your device.');
       }
     }
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result as string;
+      setCapturedImage(result);
+      setErrorMessage(null);
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleRunOcr = async () => {
@@ -134,18 +171,51 @@ export const StudentDocumentScannerModal: React.FC<StudentDocumentScannerModalPr
 
         {/* Body */}
         <div className="flex-1 p-6 overflow-y-auto space-y-6">
+          <input
+            type="file"
+            ref={cameraCaptureRef}
+            onChange={handleFileChange}
+            accept="image/*"
+            capture="environment"
+            className="hidden"
+          />
+          <input
+            type="file"
+            ref={fileInputRef}
+            onChange={handleFileChange}
+            accept="image/*,application/pdf"
+            className="hidden"
+          />
+
           {!capturedImage ? (
-            <div className="h-64 border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-2xl flex flex-col items-center justify-center text-slate-400 gap-4">
-              <div className="p-4 rounded-full bg-slate-100 dark:bg-slate-800">
+            <div className="h-72 border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-2xl flex flex-col items-center justify-center text-slate-400 gap-4 p-6 text-center">
+              <div className="p-4 rounded-full bg-slate-100 dark:bg-slate-800 text-sky-500">
                 <CameraIcon className="w-10 h-10" />
               </div>
-              <p className="text-sm font-medium">No document captured yet</p>
-              <button 
-                onClick={handleCapture}
-                className="px-6 py-2.5 rounded-xl bg-sky-600 text-white font-bold text-sm shadow-lg shadow-sky-600/20 active:scale-95 transition-all"
-              >
-                Launch Camera
-              </button>
+              <div>
+                <p className="text-sm font-bold text-slate-700 dark:text-slate-200">No document captured yet</p>
+                <p className="text-xs text-slate-500 mt-1">Scan directly with camera or upload an existing file from device</p>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-center gap-3 mt-2">
+                <button 
+                  type="button"
+                  onClick={handleLaunchCamera}
+                  className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow-lg shadow-sky-600/20 active:scale-95 transition-all"
+                >
+                  <CameraIcon className="w-4 h-4" />
+                  <span>Launch Camera</span>
+                </button>
+
+                <button 
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-400 font-bold text-xs active:scale-95 transition-all"
+                >
+                  <Folder className="w-4 h-4" />
+                  <span>Select Document / Photo</span>
+                </button>
+              </div>
             </div>
           ) : (
             <div className="space-y-6">
@@ -154,7 +224,7 @@ export const StudentDocumentScannerModal: React.FC<StudentDocumentScannerModalPr
                 <button 
                   onClick={() => setCapturedImage(null)}
                   className="absolute top-4 right-4 p-2 rounded-full bg-red-600 text-white shadow-lg hover:bg-red-500 transition-colors"
-                  title="Retake Photo"
+                  title="Retake or Replace Document"
                 >
                   <RefreshCw className="w-4 h-4" />
                 </button>
@@ -222,9 +292,18 @@ export const StudentDocumentScannerModal: React.FC<StudentDocumentScannerModalPr
           )}
 
           {errorMessage && (
-            <div className="p-3 bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/50 rounded-xl text-xs text-red-600 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{errorMessage}</span>
+            <div className="p-3 bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/50 rounded-xl text-xs text-red-600 dark:text-red-400 flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{errorMessage}</span>
+              </div>
+              <button 
+                type="button" 
+                onClick={() => fileInputRef.current?.click()}
+                className="shrink-0 font-bold underline hover:no-underline text-sky-500"
+              >
+                Choose File Instead
+              </button>
             </div>
           )}
         </div>
@@ -254,16 +333,23 @@ export const StudentDocumentScannerModal: React.FC<StudentDocumentScannerModalPr
         </div>
       </div>
 
-      {/* Pre-flight Permission Dialog */}
-      <PermissionExplanationModal 
-        isOpen={isPermissionModalOpen}
-        permissionType="camera"
-        onClose={() => setIsPermissionModalOpen(false)}
-        onGranted={() => {
-          setIsPermissionModalOpen(false);
-          handleCapture();
-        }}
-      />
+      {/* Pre-flight Permission Dialog with file fallback */}
+      {isPermissionModalOpen && (
+        <PermissionExplanationModal 
+          isOpen={isPermissionModalOpen}
+          permissionType="camera"
+          onClose={() => setIsPermissionModalOpen(false)}
+          onGranted={() => {
+            setIsPermissionModalOpen(false);
+            handleCapture();
+          }}
+          onFileFallback={(dataUrl) => {
+            setCapturedImage(dataUrl);
+            setErrorMessage(null);
+            setIsPermissionModalOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 };

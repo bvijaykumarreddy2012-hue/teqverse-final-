@@ -30,7 +30,8 @@ import {
   Smartphone,
   Monitor,
   Download,
-  Palette
+  Palette,
+  ShieldCheck
 } from 'lucide-react';
 import { NavItemKey } from './Sidebar';
 import { SchoolStoreData } from '../types';
@@ -46,6 +47,7 @@ export interface UniversalSearchModalProps {
   onOpenLicense?: () => void;
   onOpenApkModal?: () => void;
   onOpenWindowsModal?: () => void;
+  onOpenPermissionsSettings?: () => void;
   initialQuery?: string;
 }
 
@@ -69,6 +71,7 @@ export const UniversalSearchModal: React.FC<UniversalSearchModalProps> = ({
   onOpenLicense,
   onOpenApkModal,
   onOpenWindowsModal,
+  onOpenPermissionsSettings,
   initialQuery = ''
 }) => {
   const { theme, toggleTheme } = useTheme();
@@ -238,6 +241,34 @@ export const UniversalSearchModal: React.FC<UniversalSearchModalProps> = ({
     icon: Upload,
     action: () => {
       if (onOpenImport) onOpenImport();
+      onClose();
+    }
+  });
+
+  allItems.push({
+    id: 'act-permissions-settings',
+    category: 'Actions',
+    title: 'Hardware & Device Permissions Settings',
+    subtitle: 'Manage and test Camera, Microphone, GPS, Notifications and Document Storage',
+    badge: 'Permissions',
+    icon: ShieldCheck,
+    action: () => {
+      if (onOpenPermissionsSettings) onOpenPermissionsSettings();
+      else window.dispatchEvent(new CustomEvent('open-permissions-settings-modal'));
+      onClose();
+    }
+  });
+
+  allItems.push({
+    id: 'act-download-apk',
+    category: 'Actions',
+    title: 'Download Android APK Release (v1.0.9)',
+    subtitle: 'Download installable signed APK for Android mobile devices and tablets',
+    badge: 'Mobile APK',
+    icon: Smartphone,
+    action: () => {
+      if (onOpenApkModal) onOpenApkModal();
+      else window.dispatchEvent(new CustomEvent('open-apk-download-modal'));
       onClose();
     }
   });

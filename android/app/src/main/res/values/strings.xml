@@ -7,4 +7,20 @@
     <string name="vpn_service_notification_channel">TEQVERSE VPN Enclave</string>
     <string name="vpn_service_notification_title">TEQVERSE School ERP — Secure VPN Active</string>
     <string name="vpn_service_notification_desc">Connected to 10.8.0.1 (WireGuard 256-Bit Encrypted Enclave)</string>
+
+    <!-- Device Hardware Permission Justification Strings -->
+    <string name="permission_camera_label">Camera Access for OCR &amp; Biometrics</string>
+    <string name="permission_camera_rationale">TEQVERSE School ERP requires Camera access to scan student admission documents (Birth Certificates, Transfer Certificates, Aadhaar cards), capture student/staff profile photos, and verify QR/Barcode ID cards and biometric attendance.</string>
+
+    <string name="permission_microphone_label">Microphone Access for Virtual Classrooms &amp; Voice Control</string>
+    <string name="permission_microphone_rationale">TEQVERSE School ERP requires Microphone access for live virtual classroom lectures, two-way faculty-student audio interaction, meeting voice notes, and hands-free ERP voice assistant navigation.</string>
+
+    <string name="permission_location_label">Location Access for Live School Bus GPS Tracking</string>
+    <string name="permission_location_rationale">TEQVERSE School ERP requires Location (GPS) access for real-time school bus fleet telemetry, student pickup/drop geofence safety alerts, and campus attendance verification.</string>
+
+    <string name="permission_storage_label">Storage Access for Document Vault &amp; PDF Reports</string>
+    <string name="permission_storage_rationale">TEQVERSE School ERP requires Storage and Media access to save and upload student certificates, generate downloadable PDF report cards and fee receipts, and maintain encrypted offline academic records.</string>
+
+    <string name="permission_notifications_label">Push Notifications for Academic &amp; Transport Alerts</string>
+    <string name="permission_notifications_rationale">TEQVERSE School ERP requires Notification access to deliver urgent school circulars, fee due reminders, examination schedules, attendance alerts, and live bus proximity notifications.</string>
 </resources>

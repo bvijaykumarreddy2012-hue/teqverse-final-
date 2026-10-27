@@ -2023,17 +2023,19 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
           </div>
         </div>
       )}
-      <PermissionExplanationModal
-        isOpen={permissionModal.isOpen}
-        permissionType={permissionModal.type}
-        onClose={() => setPermissionModal({ isOpen: false, type: null })}
-        onGranted={() => {
-          setPermissionModal({ isOpen: false, type: null });
-          if (activeTab === 'live-classroom') {
-            startLocalCameraAndMic(true, true);
-          }
-        }}
-      />
+      {permissionModal.isOpen && permissionModal.type && (
+        <PermissionExplanationModal
+          isOpen={permissionModal.isOpen}
+          permissionType={permissionModal.type}
+          onClose={() => setPermissionModal({ isOpen: false, type: null })}
+          onGranted={() => {
+            setPermissionModal({ isOpen: false, type: null });
+            if (activeTab === 'live-classroom') {
+              startLocalCameraAndMic(true, true);
+            }
+          }}
+        />
+      )}
     </div>
   );
 };

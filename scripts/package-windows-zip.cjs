@@ -780,7 +780,7 @@ Once imported, Windows SmartScreen will recognize the publisher as:
   function addDirToZip(dirPath, zipPrefix) {
     if (!fs.existsSync(dirPath)) return;
     for (const item of fs.readdirSync(dirPath)) {
-      if (item === 'downloads') continue;
+      if (item === 'downloads' || item.endsWith('.pdf') || item.endsWith('.zip') || item.endsWith('.apk') || item.endsWith('.exe') || item.endsWith('.map')) continue;
       const fullPath = path.join(dirPath, item);
       const stat = fs.statSync(fullPath);
       if (stat.isDirectory()) {
