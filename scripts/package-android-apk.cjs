@@ -246,9 +246,14 @@ async function assembleAndSignContainerApk(rootDir, finalApkPath, versionConfig)
 
     classesDexBuf = await baseZip.files['classes.dex'].async('nodebuffer');
     resourcesArscBuf = await baseZip.files['resources.arsc'].async('nodebuffer');
-    drawableBgXmlBuf = baseZip.files['res/drawable/ic_launcher_background.xml']
+    const bgDiskPath = fs.existsSync(path.join(rootDir, 'android/app/src/main/res/values/ic_launcher_background.xml'))
+      ? path.join(rootDir, 'android/app/src/main/res/values/ic_launcher_background.xml')
+      : path.join(rootDir, 'android/app/src/main/res/drawable/ic_launcher_background.xml');
+    drawableBgXmlBuf = baseZip.files['res/values/ic_launcher_background.xml']
+      ? await baseZip.files['res/values/ic_launcher_background.xml'].async('nodebuffer')
+      : baseZip.files['res/drawable/ic_launcher_background.xml']
       ? await baseZip.files['res/drawable/ic_launcher_background.xml'].async('nodebuffer')
-      : fs.readFileSync(path.join(rootDir, 'android/app/src/main/res/drawable/ic_launcher_background.xml'));
+      : fs.readFileSync(bgDiskPath);
     xmlConfigBuf = baseZip.files['res/xml/config.xml']
       ? await baseZip.files['res/xml/config.xml'].async('nodebuffer')
       : fs.readFileSync(path.join(rootDir, 'android/app/src/main/res/xml/config.xml'));

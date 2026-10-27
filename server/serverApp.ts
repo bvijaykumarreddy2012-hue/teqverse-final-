@@ -170,13 +170,31 @@ app.use('/api/downloads', downloadRoutes);
 async function startServer() {
   if (!isProduction) {
     // Development mode: Initialize Vite middleware asynchronously so port 3000 binds immediately
-    const hmrEnabled = process.env.DISABLE_HMR !== 'true' && !process.env.K_SERVICE;
+    const hmrEnabled =
+      process.env.DISABLE_HMR !== 'true' &&
+      !process.env.K_SERVICE &&
+      process.env.CAPACITOR_DISABLE_HMR !== 'true';
+
+    // Prevent unhandled socket errors when Capacitor or mobile WebViews drop WebSocket upgrades
+    httpServer.on('upgrade', (_req, socket) => {
+      socket.on('error', () => {
+        // Ignore transient WebSocket upgrade/disconnect errors on mobile clients
+      });
+    });
+
     const vitePkg = 'vite';
     const viteReadyPromise = import(vitePkg).then(({ createServer: createViteServer }) =>
       createViteServer({
         server: {
           middlewareMode: true,
-          hmr: hmrEnabled ? { server: httpServer } : false
+          cors: true,
+          hmr: hmrEnabled
+            ? {
+                server: httpServer,
+                overlay: false,
+                timeout: 30000
+              }
+            : false
         },
         appType: 'spa'
       })

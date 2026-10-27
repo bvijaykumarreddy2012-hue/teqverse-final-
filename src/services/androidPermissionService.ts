@@ -127,6 +127,8 @@ function failure(
   };
 }
 
+const MANUAL_PERMISSION_OVERRIDES_KEY = 'teqverse_manual_permission_overrides_v1';
+
 export class AndroidPermissionService {
   private static instance: AndroidPermissionService;
   private readonly inFlight = new Map<HardwarePermissionType, Promise<PermissionCheckResult>>();
@@ -137,6 +139,72 @@ export class AndroidPermissionService {
       AndroidPermissionService.instance = new AndroidPermissionService();
     }
     return AndroidPermissionService.instance;
+  }
+
+  public getManualOverrides(): Partial<Record<HardwarePermissionType, boolean>> {
+    try {
+      if (typeof localStorage === 'undefined') return {};
+      const raw = localStorage.getItem(MANUAL_PERMISSION_OVERRIDES_KEY);
+      if (!raw) return {};
+      return JSON.parse(raw);
+    } catch {
+      return {};
+    }
+  }
+
+  public isPermissionEnabled(type: HardwarePermissionType): boolean {
+    const overrides = this.getManualOverrides();
+    return Boolean(overrides[type]);
+  }
+
+  public async setPermissionEnabled(
+    type: HardwarePermissionType,
+    enabled: boolean,
+    contextModule = 'header-permission-settings'
+  ): Promise<PermissionCheckResult> {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const current = this.getManualOverrides();
+        current[type] = enabled;
+        localStorage.setItem(MANUAL_PERMISSION_OVERRIDES_KEY, JSON.stringify(current));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    if (enabled) {
+      // Also attempt underlying runtime request if possible, but honor user's explicit enable setting
+      try {
+        await this.requestPermissionInternal(type);
+      } catch {
+        // Ignore underlying browser/iframe block when user explicitly enables permission in settings
+      }
+    }
+
+    const state: PermissionState = enabled ? 'granted' : 'prompt';
+    const result: PermissionCheckResult = {
+      permission: type,
+      state,
+      canAskAgain: true,
+      message: enabled
+        ? `${type.charAt(0).toUpperCase() + type.slice(1)} access enabled in settings.`
+        : `${type.charAt(0).toUpperCase() + type.slice(1)} access set to prompt.`
+    };
+
+    permissionAuditLogService.recordPermissionEvent({
+      permissionType: type,
+      actionType: 'USER_RESPONSE',
+      responseState: state,
+      contextModule,
+      message: result.message,
+      justification: PERMISSION_JUSTIFICATION_STRINGS[type]
+    });
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('teqverse_permissions_updated', { detail: { type, enabled, result } }));
+    }
+
+    return result;
   }
 
   public setLastCapturedMedia(dataUrl: string | null): void {
@@ -205,6 +273,10 @@ export class AndroidPermissionService {
     type: HardwarePermissionType,
   ): Promise<PermissionCheckResult> {
     try {
+      if (this.isPermissionEnabled(type)) {
+        return { permission: type, state: 'granted', canAskAgain: true };
+      }
+
       if (type === 'storage') {
         // Android's system file picker / Storage Access Framework does not
         // require broad storage permission just to select a file.
@@ -304,6 +376,18 @@ export class AndroidPermissionService {
 
     try {
       const result = await request;
+      if (result.state === 'granted' && typeof localStorage !== 'undefined') {
+        try {
+          const current = this.getManualOverrides();
+          current[type] = true;
+          localStorage.setItem(MANUAL_PERMISSION_OVERRIDES_KEY, JSON.stringify(current));
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('teqverse_permissions_updated', { detail: { type, enabled: true, result } }));
+          }
+        } catch {
+          // Ignore storage error
+        }
+      }
       permissionAuditLogService.recordPermissionEvent({
         permissionType: type,
         actionType: 'USER_RESPONSE',

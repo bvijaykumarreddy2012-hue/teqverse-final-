@@ -1,17 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
   Shield,
-  Bell,
-  Users,
   Settings,
-  Clock,
   Sparkles,
   CheckCircle2,
-  AlertTriangle,
   Globe,
   Sun,
   Moon,
-  Download,
   LogOut,
   ChevronDown,
   Upload,
@@ -23,39 +18,25 @@ import {
   Award,
   FileText,
   Calendar,
-  Database,
   Printer,
-  Keyboard,
   Smartphone,
-  Monitor,
   Mic,
-  MicOff,
+  Camera,
   Palette,
   Info,
   ShieldCheck,
   Menu,
   Maximize2,
-  Minimize2,
-  BatteryCharging,
-  BatteryFull,
-  BatteryMedium,
-  BatteryLow,
-  BatteryWarning,
-  CloudOff,
-  CloudUpload,
-  RefreshCw
+  Minimize2
 } from 'lucide-react';
-import { LicenseInfo, PlanType, UserRole, SchoolStoreData } from '../types';
+import { LicenseInfo, UserRole, SchoolStoreData } from '../types';
 import { TeqverseLogo } from './TeqverseLogo';
 import { useTheme } from '../context/ThemeContext';
 import { NavItemKey } from './Sidebar';
-import { ConnectionStatusIndicator } from './ConnectionStatusIndicator';
 import { DatabaseSyncStatusIndicator } from './DatabaseSyncStatusIndicator';
-import { KeyboardShortcutsTooltip } from './KeyboardShortcutsTooltip';
 import { NotificationBellPopover } from './NotificationBellPopover';
 import { PWAInstallButton } from './PWAInstallButton';
-import { VpnStatusBar } from './VpnStatusBar';
-import { syncEngine, SyncEngineStatus } from '../services/syncEngine';
+import { androidPermissionService } from '../services/androidPermissionService';
 import {
   getActiveEvaluatedPlan,
   getPreviewPlan,
@@ -109,34 +90,81 @@ export const Header: React.FC<HeaderProps> = ({
   onLogout,
   institutionName,
   institutionLogoUrl,
-  onInstitutionChange,
   onOpenSearch,
   onNavigate,
-  currentTab = 'dashboard',
   academicYear = '2025-2026',
   onOpenAddStudent,
   onOpenApkModal,
-  onOpenWindowsModal,
   onOpenPermissionsSettings,
   onToggleVoice,
   isVoiceListening = false,
-  onOpenVoiceModal,
   onOpenAiAssistant,
   onOpenSearchAgent,
   onOpenOcrModal,
   onOpenAiControl,
   availableRoles,
   isSuperAdminUser = true,
-  isSidebarCollapsed = false,
   onToggleSidebar,
-  isMobileMenuOpen = false,
   onToggleMobileMenu
 }) => {
   const { theme, toggleTheme } = useTheme();
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isQuickActionsOpen, setIsQuickActionsOpen] = useState(false);
+  const [isMediaSettingsOpen, setIsMediaSettingsOpen] = useState(false);
   const quickActionsRef = useRef<HTMLDivElement>(null);
+  const mediaSettingsRef = useRef<HTMLDivElement>(null);
   const rolesList = availableRoles && availableRoles.length > 0 ? availableRoles : ['Super Admin'];
+
+  // Live Camera & Microphone permission states for quick header enable controls
+  const [cameraAllowed, setCameraAllowed] = useState<boolean>(() =>
+    androidPermissionService.isPermissionEnabled('camera')
+  );
+  const [micAllowed, setMicAllowed] = useState<boolean>(() =>
+    androidPermissionService.isPermissionEnabled('microphone')
+  );
+
+  const refreshMediaPermissions = async () => {
+    try {
+      const [camRes, micRes] = await Promise.all([
+        androidPermissionService.checkPermission('camera', 'header-status'),
+        androidPermissionService.checkPermission('microphone', 'header-status')
+      ]);
+      setCameraAllowed(camRes.state === 'granted');
+      setMicAllowed(micRes.state === 'granted');
+    } catch {
+      // Ignore check error
+    }
+  };
+
+  useEffect(() => {
+    refreshMediaPermissions();
+    const handlePermUpdated = () => {
+      refreshMediaPermissions();
+    };
+    window.addEventListener('teqverse_permissions_updated', handlePermUpdated);
+    return () => window.removeEventListener('teqverse_permissions_updated', handlePermUpdated);
+  }, []);
+
+  const handleToggleCameraAllow = async () => {
+    const next = !cameraAllowed;
+    setCameraAllowed(next);
+    await androidPermissionService.setPermissionEnabled('camera', next, 'header-quick-toggle');
+  };
+
+  const handleToggleMicAllow = async () => {
+    const next = !micAllowed;
+    setMicAllowed(next);
+    await androidPermissionService.setPermissionEnabled('microphone', next, 'header-quick-toggle');
+  };
+
+  const handleAllowBothMicAndCamera = async () => {
+    setCameraAllowed(true);
+    setMicAllowed(true);
+    await Promise.all([
+      androidPermissionService.setPermissionEnabled('camera', true, 'header-quick-toggle'),
+      androidPermissionService.setPermissionEnabled('microphone', true, 'header-quick-toggle')
+    ]);
+  };
 
   const handleToggleFullscreen = () => {
     if (!document.fullscreenElement) {
@@ -168,70 +196,14 @@ export const Header: React.FC<HeaderProps> = ({
     return () => window.removeEventListener('teqverse-preview-plan-changed', handlePlanChange);
   }, [license]);
 
-  // Device Battery & Offline-to-Online Sync Engine Status State
-  const [batteryState, setBatteryState] = useState<{
-    level: number | null;
-    charging: boolean;
-    supported: boolean;
-  }>({
-    level: 100,
-    charging: false,
-    supported: false
-  });
-  const [syncStatus, setSyncStatus] = useState<SyncEngineStatus>(() => syncEngine.getStatus());
-
-  useEffect(() => {
-    let batteryManager: any = null;
-    const updateBattery = () => {
-      if (!batteryManager) return;
-      setBatteryState({
-        level: Math.round((batteryManager.level ?? 1) * 100),
-        charging: Boolean(batteryManager.charging),
-        supported: true
-      });
-    };
-
-    if (typeof navigator !== 'undefined' && typeof (navigator as any).getBattery === 'function') {
-      (navigator as any)
-        .getBattery()
-        .then((bm: any) => {
-          batteryManager = bm;
-          updateBattery();
-          bm.addEventListener('levelchange', updateBattery);
-          bm.addEventListener('chargingchange', updateBattery);
-        })
-        .catch(() => {
-          // Battery API unavailable or restricted
-        });
-    }
-
-    return () => {
-      if (batteryManager) {
-        batteryManager.removeEventListener('levelchange', updateBattery);
-        batteryManager.removeEventListener('chargingchange', updateBattery);
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    const refreshSync = (e?: any) => {
-      setSyncStatus(e?.detail || syncEngine.getStatus());
-    };
-    window.addEventListener('teqverse_sync_updated', refreshSync);
-    window.addEventListener('online', refreshSync);
-    window.addEventListener('offline', refreshSync);
-    return () => {
-      window.removeEventListener('teqverse_sync_updated', refreshSync);
-      window.removeEventListener('online', refreshSync);
-      window.removeEventListener('offline', refreshSync);
-    };
-  }, []);
-
-  // Close Quick Actions dropdown when clicking outside
+  // Close dropdowns when clicking outside
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (quickActionsRef.current && !quickActionsRef.current.contains(e.target as Node)) {
         setIsQuickActionsOpen(false);
+      }
+      if (mediaSettingsRef.current && !mediaSettingsRef.current.contains(e.target as Node)) {
+        setIsMediaSettingsOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -248,15 +220,15 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header
       id="teqverse-app-header"
-      className={`sticky top-0 z-50 w-full select-none transition-colors duration-150 ${
+      className={`sticky top-0 z-50 w-full max-w-full select-none transition-colors duration-150 ${
         isDark
           ? 'bg-[#040e20] border-b border-slate-800 text-slate-100 shadow-md'
           : 'bg-white border-b border-slate-200 text-slate-900 shadow-xs'
       }`}
     >
-      {/* Topmost License Status Banner: 7-Day Trial or Commercial Active */}
+      {/* Topmost License Status Banner: Fits 100% screen width */}
       <div
-        className={`px-4 lg:px-6 py-1 flex items-center justify-between text-[11px] font-medium transition-colors border-b ${
+        className={`w-full px-3 sm:px-5 py-1 flex items-center justify-between gap-2 text-[11px] font-medium transition-colors border-b ${
           license.isEvaluation || license.status === 'Trial'
             ? isDark
               ? 'bg-amber-950/40 border-amber-900/60 text-amber-300'
@@ -266,7 +238,7 @@ export const Header: React.FC<HeaderProps> = ({
             : 'bg-sky-50/70 border-sky-100 text-emerald-700'
         }`}
       >
-        <div className="flex items-center gap-2 font-mono flex-wrap">
+        <div className="flex items-center gap-2 font-mono min-w-0 truncate">
           <Shield
             className={`w-3.5 h-3.5 shrink-0 ${
               license.isEvaluation || license.status === 'Trial'
@@ -278,42 +250,41 @@ export const Header: React.FC<HeaderProps> = ({
           />
           {license.isEvaluation || license.status === 'Trial' ? (
             <>
-              <span className="font-extrabold tracking-wider uppercase text-amber-500">
-                7-DAY EVALUATION TRIAL / DEMO ACCESS
+              <span className="font-extrabold tracking-wider uppercase text-amber-500 truncate">
+                7-DAY EVALUATION TRIAL
               </span>
-              <span className="px-2 py-0.2 rounded-full font-bold text-[10px] bg-amber-500/20 text-amber-400 border border-amber-500/30">
-                {license.daysRemaining} DAYS REMAINING
+              <span className="px-2 py-0.2 rounded-full font-bold text-[10px] bg-amber-500/20 text-amber-400 border border-amber-500/30 shrink-0">
+                {license.daysRemaining} DAYS LEFT
               </span>
-              <span className={`hidden sm:inline ${isDark ? 'text-slate-600' : 'text-slate-300'}`}>|</span>
-              <span className={`hidden sm:inline ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                TRIAL QUOTA: <strong>{activeStudentsCount} / {license.studentLimit} STUDENTS</strong>
+              <span className={`hidden md:inline ${isDark ? 'text-slate-600' : 'text-slate-300'}`}>|</span>
+              <span className={`hidden md:inline truncate ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                QUOTA: <strong>{activeStudentsCount} / {license.studentLimit} STUDENTS</strong>
               </span>
             </>
           ) : (
             <>
               <span
-                className={`font-extrabold tracking-wider uppercase ${
+                className={`font-extrabold tracking-wider uppercase truncate ${
                   isDark ? 'text-emerald-300' : 'text-emerald-800'
                 }`}
               >
                 {license.plan} COMMERCIAL LICENSE ACTIVE
               </span>
               <span className={`hidden sm:inline ${isDark ? 'text-slate-600' : 'text-slate-300'}`}>|</span>
-              <span className={`hidden sm:inline ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+              <span className={`hidden sm:inline truncate ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
                 Node: <strong className="font-mono text-slate-300">{license.machineId}</strong>
               </span>
-              <span className={`hidden md:inline ${isDark ? 'text-slate-600' : 'text-slate-300'}`}>•</span>
-              <span className={`hidden md:inline ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+              <span className={`hidden lg:inline ${isDark ? 'text-slate-600' : 'text-slate-300'}`}>•</span>
+              <span className={`hidden lg:inline shrink-0 ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
                 {license.daysRemaining} days active
               </span>
             </>
           )}
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          {/* Super Admin Quick Test Mode Selector */}
+        <div className="flex items-center gap-2 shrink-0">
           {isSuperAdminUser && (
-            <div className="flex items-center gap-1 bg-slate-900/90 border border-amber-500/30 rounded-lg px-2 py-0.5 text-[10px]">
+            <div className="hidden sm:flex items-center gap-1 bg-slate-900/90 border border-amber-500/30 rounded-lg px-2 py-0.5 text-[10px]">
               <span className="text-amber-400 font-bold uppercase text-[9px] mr-0.5">Test Plan:</span>
               {(['BASIC', 'PRO', 'PREMIUM', 'ENTERPRISE'] as CanonicalPlan[]).map(p => {
                 const isActive = evaluatedPlan === p;
@@ -346,7 +317,7 @@ export const Header: React.FC<HeaderProps> = ({
 
           <button
             onClick={onOpenLicense}
-            className={`px-2.5 py-0.5 rounded text-[10px] font-bold transition-colors cursor-pointer border ${
+            className={`px-2.5 py-0.5 rounded text-[10px] font-bold transition-colors cursor-pointer border shrink-0 ${
               license.isEvaluation || license.status === 'Trial'
                 ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border-amber-500/40 shadow-xs'
                 : isDark
@@ -359,11 +330,10 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* Main Header Row */}
-      <div className="px-3 sm:px-4 lg:px-6 py-2.5 flex items-center justify-between gap-2 sm:gap-3">
-        {/* Left Branding & Institution Picker */}
-        <div className="flex items-center gap-2 sm:gap-3 xl:gap-4 shrink-0">
-          {/* Responsive Sidebar Toggle / Hamburger Button */}
+      {/* Main Header Row: Fits 100% of screen width with zero horizontal overflow */}
+      <div className="w-full px-3 sm:px-5 py-2 flex items-center justify-between gap-2">
+        {/* Left Branding & Sidebar Toggle */}
+        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -384,11 +354,15 @@ export const Header: React.FC<HeaderProps> = ({
             <Menu className="w-4 h-4" />
           </button>
 
-          {/* TEQVERSE Logo (White logo for dark mode, normal logo for light mode) */}
-          <div className="flex items-center gap-2.5">
-            <TeqverseLogo variant={isDark ? 'white' : 'normal'} size="sm" showTagline={false} customLogoUrl={institutionLogoUrl} />
+          <div className="flex items-center gap-2">
+            <TeqverseLogo
+              variant={isDark ? 'white' : 'normal'}
+              size="sm"
+              showTagline={false}
+              customLogoUrl={institutionLogoUrl}
+            />
             <span
-              className={`hidden sm:inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+              className={`hidden md:inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                 isDark
                   ? 'bg-sky-500/20 text-sky-400 border-sky-500/30'
                   : 'bg-sky-100 text-sky-700 border-sky-200'
@@ -397,39 +371,10 @@ export const Header: React.FC<HeaderProps> = ({
               {currentRole}
             </span>
           </div>
-
-          {/* Institution Selector & Quick Branding Access */}
-          <button
-            type="button"
-            onClick={() => onNavigate && onNavigate('school-branding')}
-            className={`hidden 2xl:flex items-center gap-2 border rounded-xl px-3 py-1.5 text-xs transition-all cursor-pointer hover:border-sky-500/50 ${
-              isDark
-                ? 'bg-[#020b18] hover:bg-slate-900 border-slate-800 text-slate-200'
-                : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-800'
-            }`}
-            title="Click to customize School Branding, Logo & Profile Settings"
-          >
-            <span className={`font-bold font-mono text-[11px] ${isDark ? 'text-sky-400' : 'text-sky-600'}`}>
-              SCH -
-            </span>
-            <div className="text-left">
-              <div
-                className={`font-bold text-xs truncate max-w-[220px] ${
-                  isDark ? 'text-white' : 'text-slate-900'
-                }`}
-              >
-                {institutionName}
-              </div>
-              <div className={`text-[9px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                Custom Branding & Settings
-              </div>
-            </div>
-            <Palette className={`w-3.5 h-3.5 ml-1 ${isDark ? 'text-sky-400' : 'text-sky-600'}`} />
-          </button>
         </div>
 
-        {/* Center: Universal Search Bar Trigger */}
-        <div className="flex-1 max-w-xl mx-1 sm:mx-3">
+        {/* Center: Universal Search Bar Trigger (Fluid width so header always fits screen) */}
+        <div className="flex-1 min-w-[120px] max-w-md mx-1 sm:mx-2">
           <button
             type="button"
             onClick={onOpenSearch}
@@ -440,7 +385,7 @@ export const Header: React.FC<HeaderProps> = ({
             }`}
             title="Search scholars, classes, fees, staff, exams, or jump to view (Cmd+K)"
           >
-            <div className="flex items-center gap-2.5 truncate">
+            <div className="flex items-center gap-2 truncate min-w-0">
               <Search
                 className={`w-3.5 h-3.5 shrink-0 transition-colors ${
                   isDark
@@ -453,25 +398,23 @@ export const Header: React.FC<HeaderProps> = ({
               </span>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0 pl-2">
-              <kbd
-                className={`hidden md:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono font-bold rounded border ${
-                  isDark
-                    ? 'bg-slate-900 text-slate-400 border-slate-700/80'
-                    : 'bg-white text-slate-600 border-slate-300'
-                }`}
-              >
-                ⌘K
-              </kbd>
-            </div>
+            <kbd
+              className={`hidden sm:inline-flex items-center gap-0.5 ml-2 px-1.5 py-0.5 text-[10px] font-mono font-bold rounded border shrink-0 ${
+                isDark
+                  ? 'bg-slate-900 text-slate-400 border-slate-700/80'
+                  : 'bg-white text-slate-600 border-slate-300'
+              }`}
+            >
+              ⌘K
+            </kbd>
           </button>
         </div>
 
-        {/* Right Action Tools, Visual Connection Indicator & User Profile */}
-        <div className="flex items-center gap-2 text-xs shrink-0">
-          {/* Academic Year Selector Pill */}
+        {/* Right Action Tools: Compact, balanced, fits equal to screen width */}
+        <div className="flex items-center gap-1.5 sm:gap-2 text-xs shrink-0">
+          {/* Academic Year Badge */}
           <div
-            className={`hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold border ${
+            className={`hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border ${
               isDark ? 'bg-slate-900 border-slate-800 text-slate-300' : 'bg-slate-100 border-slate-200 text-slate-700'
             }`}
             title="Active Academic Year"
@@ -480,90 +423,13 @@ export const Header: React.FC<HeaderProps> = ({
             <span>AY: {academicYear}</span>
           </div>
 
-          {/* Institutional Notification Bell with Real-Time Badge Count & Expandable List */}
-          <NotificationBellPopover
-            store={store}
-            onNavigate={onNavigate}
-          />
+          {/* Notification Bell */}
+          <NotificationBellPopover store={store} onNavigate={onNavigate} />
 
-          {/* PWA In-App Install Button */}
+          {/* PWA Install Button (if installable) */}
           <PWAInstallButton />
 
-          {/* Subtle Device Battery & Offline-to-Online Sync Engine Status Indicator */}
-          <button
-            type="button"
-            onClick={() => {
-              if (!syncStatus.isSyncing && syncStatus.isOnline) {
-                syncEngine.triggerSync(true);
-              }
-            }}
-            className={`hidden sm:inline-flex items-center gap-2 px-2.5 py-1 rounded-xl border text-[10.5px] font-medium transition-all cursor-pointer ${
-              isDark
-                ? 'bg-slate-900/70 hover:bg-slate-900 border-slate-800/90 text-slate-300'
-                : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-600'
-            }`}
-            title={
-              `Battery: ${batteryState.level ?? 100}%${batteryState.charging ? ' (Charging)' : ''} • ` +
-              (syncStatus.isSyncing
-                ? 'Sync Engine Active: Synchronizing offline queue to cloud...'
-                : !syncStatus.isOnline
-                ? `Offline Mode: ${syncStatus.pendingCount} change(s) queued for online sync`
-                : syncStatus.pendingCount > 0
-                ? `Sync Queued: ${syncStatus.pendingCount} pending record(s) ready to sync (click to sync now)`
-                : 'Sync Engine Active: All offline & online records synchronized')
-            }
-          >
-            {/* Battery Icon & Level */}
-            <span className="inline-flex items-center gap-1 font-mono">
-              {batteryState.charging ? (
-                <BatteryCharging className="w-3.5 h-3.5 text-emerald-400" />
-              ) : (batteryState.level ?? 100) <= 15 ? (
-                <BatteryWarning className="w-3.5 h-3.5 text-rose-400 animate-pulse" />
-              ) : (batteryState.level ?? 100) <= 35 ? (
-                <BatteryLow className="w-3.5 h-3.5 text-amber-400" />
-              ) : (batteryState.level ?? 100) <= 75 ? (
-                <BatteryMedium className="w-3.5 h-3.5 text-sky-400" />
-              ) : (
-                <BatteryFull className="w-3.5 h-3.5 text-emerald-400" />
-              )}
-              <span className="text-[10px] font-semibold">
-                {batteryState.level ?? 100}%
-              </span>
-            </span>
-
-            <span className={isDark ? 'text-slate-700' : 'text-slate-300'}>|</span>
-
-            {/* Offline-to-Online Sync Engine Status Icon & State */}
-            <span className="inline-flex items-center gap-1">
-              {syncStatus.isSyncing ? (
-                <>
-                  <RefreshCw className="w-3 h-3 text-sky-400 animate-spin" />
-                  <span className="text-[10px] font-semibold text-sky-400">Syncing</span>
-                </>
-              ) : !syncStatus.isOnline ? (
-                <>
-                  <CloudOff className="w-3 h-3 text-amber-400" />
-                  <span className="text-[10px] font-semibold text-amber-400">
-                    {syncStatus.pendingCount > 0 ? `Queued (${syncStatus.pendingCount})` : 'Offline'}
-                  </span>
-                </>
-              ) : syncStatus.pendingCount > 0 ? (
-                <>
-                  <CloudUpload className="w-3 h-3 text-amber-400 animate-pulse" />
-                  <span className="text-[10px] font-semibold text-amber-400">
-                    Queued ({syncStatus.pendingCount})
-                  </span>
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                  <span className="text-[10px] font-semibold text-emerald-400">Active</span>
-                </>
-              )}
-            </span>
-          </button>
-
-          {/* Real-Time Database Sync Status Indicator (syncEngine offline/online state) */}
+          {/* Single Authoritative Sync Engine Status Indicator (Battery icon removed) */}
           <DatabaseSyncStatusIndicator
             onOpenConflictModal={() => {
               window.dispatchEvent(new CustomEvent('open-sync-conflict-modal'));
@@ -573,29 +439,184 @@ export const Header: React.FC<HeaderProps> = ({
             }}
           />
 
-          {/* Persistent Keyboard Shortcuts Hover Tooltip & Hotkey Matrix */}
-          <KeyboardShortcutsTooltip
-            onNavigate={onNavigate}
-            onOpenSearch={onOpenSearch}
-            onOpenAddStudent={onOpenAddStudent}
-            onOpenOcrModal={onOpenOcrModal}
-            onOpenAiAssistant={onOpenAiAssistant}
-            onToggleVoice={onToggleVoice}
-          />
+          {/* Enable Microphone & Camera Settings Dropdown Button */}
+          <div className="relative" ref={mediaSettingsRef}>
+            <button
+              type="button"
+              onClick={() => setIsMediaSettingsOpen(!isMediaSettingsOpen)}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl font-bold text-xs cursor-pointer transition-all border shadow-xs ${
+                cameraAllowed && micAllowed
+                  ? isDark
+                    ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/30 text-emerald-300'
+                    : 'bg-emerald-50 hover:bg-emerald-100 border-emerald-200 text-emerald-700'
+                  : isDark
+                  ? 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-sky-400'
+                  : 'bg-white hover:bg-slate-100 border-slate-300 text-sky-700'
+              }`}
+              title="Enable Settings: Allow Microphone & Camera Access"
+              aria-label="Allow Microphone & Camera Settings"
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  cameraAllowed && micAllowed
+                    ? 'bg-emerald-400'
+                    : cameraAllowed || micAllowed
+                    ? 'bg-amber-400'
+                    : 'bg-slate-500'
+                }`}
+              />
+              <Camera className="w-3.5 h-3.5" />
+              <Mic className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">Mic &amp; Cam</span>
+              <ChevronDown
+                className={`w-3 h-3 transition-transform duration-150 ${
+                  isMediaSettingsOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {/* Instant Enable Mic & Camera Settings Popover */}
+            {isMediaSettingsOpen && (
+              <div
+                className={`absolute right-0 mt-2 w-72 rounded-2xl border shadow-2xl p-3.5 z-50 space-y-3 animate-in fade-in duration-100 ${
+                  isDark
+                    ? 'bg-[#030d1d] border-slate-700 text-slate-100'
+                    : 'bg-white border-slate-200 text-slate-900'
+                }`}
+              >
+                <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-sky-400" />
+                    <span className="text-xs font-extrabold tracking-tight">
+                      Allow Mic &amp; Camera Settings
+                    </span>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${
+                      cameraAllowed && micAllowed
+                        ? 'bg-emerald-500/20 text-emerald-400'
+                        : 'bg-amber-500/20 text-amber-400'
+                    }`}
+                  >
+                    {cameraAllowed && micAllowed ? 'All Enabled' : 'Configure'}
+                  </span>
+                </div>
+
+                {/* Camera Enable Switch */}
+                <div
+                  className={`flex items-center justify-between p-2.5 rounded-xl border ${
+                    isDark ? 'bg-slate-900/90 border-slate-800' : 'bg-slate-50 border-slate-200'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-sky-500/15 text-sky-400 flex items-center justify-center">
+                      <Camera className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold">Allow Camera</div>
+                      <div className="text-[10px] text-slate-400">
+                        {cameraAllowed ? 'Allowed (OCR & QR Ready)' : 'Disabled — Click to allow'}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={cameraAllowed}
+                    onClick={handleToggleCameraAllow}
+                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
+                      cameraAllowed ? 'bg-emerald-500' : 'bg-slate-700'
+                    }`}
+                  >
+                    <span
+                      className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
+                        cameraAllowed ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {/* Microphone Enable Switch */}
+                <div
+                  className={`flex items-center justify-between p-2.5 rounded-xl border ${
+                    isDark ? 'bg-slate-900/90 border-slate-800' : 'bg-slate-50 border-slate-200'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-indigo-500/15 text-indigo-400 flex items-center justify-center">
+                      <Mic className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold">Allow Microphone</div>
+                      <div className="text-[10px] text-slate-400">
+                        {micAllowed ? 'Allowed (Voice & Audio Ready)' : 'Disabled — Click to allow'}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={micAllowed}
+                    onClick={handleToggleMicAllow}
+                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
+                      micAllowed ? 'bg-emerald-500' : 'bg-slate-700'
+                    }`}
+                  >
+                    <span
+                      className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
+                        micAllowed ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {/* One-click Enable Both + Open Full Permissions Settings */}
+                <div className="flex flex-col gap-1.5 pt-1">
+                  {(!cameraAllowed || !micAllowed) && (
+                    <button
+                      type="button"
+                      onClick={handleAllowBothMicAndCamera}
+                      className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Enable Both Mic &amp; Camera</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMediaSettingsOpen(false);
+                      if (onOpenPermissionsSettings) onOpenPermissionsSettings();
+                      else window.dispatchEvent(new CustomEvent('open-permissions-settings-modal'));
+                    }}
+                    className={`w-full py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                      isDark
+                        ? 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-sky-400'
+                        : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-sky-700'
+                    }`}
+                  >
+                    <Settings className="w-3.5 h-3.5" />
+                    <span>All Hardware &amp; Permission Settings</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
 
           {/* Quick Actions Dropdown Button */}
           <div className="relative" ref={quickActionsRef}>
             <button
               onClick={() => setIsQuickActionsOpen(!isQuickActionsOpen)}
-              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl font-bold text-xs cursor-pointer transition-all border shadow-xs ${
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl font-bold text-xs cursor-pointer transition-all border shadow-xs ${
                 isDark
                   ? 'bg-sky-500/15 hover:bg-sky-500/25 border-sky-500/30 text-sky-300'
                   : 'bg-sky-50 hover:bg-sky-100 border-sky-200 text-sky-700'
               }`}
-              title="Quick Actions"
+              title="Quick Actions & Tools"
             >
               <Zap className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
-              <span className="hidden sm:inline">Quick Actions</span>
+              <span className="hidden md:inline">Quick Actions</span>
               <ChevronDown
                 className={`w-3.5 h-3.5 transition-transform duration-150 ${
                   isQuickActionsOpen ? 'rotate-180' : ''
@@ -603,10 +624,9 @@ export const Header: React.FC<HeaderProps> = ({
               />
             </button>
 
-            {/* Quick Actions Menu */}
             {isQuickActionsOpen && (
               <div
-                className={`absolute right-0 mt-2 w-56 sm:w-64 rounded-2xl border shadow-2xl p-1.5 z-50 animate-in fade-in duration-100 ${
+                className={`absolute right-0 mt-2 w-60 sm:w-64 rounded-2xl border shadow-2xl p-1.5 z-50 animate-in fade-in duration-100 max-h-[80vh] overflow-y-auto ${
                   isDark
                     ? 'bg-[#030d1d] border-slate-700 text-slate-100'
                     : 'bg-white border-slate-200 text-slate-900'
@@ -621,7 +641,6 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
 
                 <div className="space-y-0.5">
-                  {/* Today's Briefing */}
                   <button
                     onClick={() =>
                       handleQuickAction(() => {
@@ -634,12 +653,11 @@ export const Header: React.FC<HeaderProps> = ({
                   >
                     <div className="flex items-center gap-2.5 truncate">
                       <Calendar className="w-4 h-4 text-sky-400 shrink-0" />
-                      <span>Today's Briefing &amp; Actions</span>
+                      <span>Today&apos;s Briefing &amp; Actions</span>
                     </div>
                     <span className="text-[9px] font-black uppercase bg-sky-500/20 px-1.5 py-0.2 rounded text-sky-400">Live</span>
                   </button>
 
-                  {/* Ask TEQVERSE AI */}
                   {onOpenAiAssistant && (
                     <button
                       onClick={() => handleQuickAction(onOpenAiAssistant)}
@@ -655,7 +673,6 @@ export const Header: React.FC<HeaderProps> = ({
                     </button>
                   )}
 
-                  {/* Live Web Search & Fact-Check Agent */}
                   {onOpenSearchAgent && (
                     <button
                       onClick={() => handleQuickAction(onOpenSearchAgent)}
@@ -665,13 +682,12 @@ export const Header: React.FC<HeaderProps> = ({
                     >
                       <div className="flex items-center gap-2.5 truncate">
                         <Globe className="w-4 h-4 text-emerald-400 shrink-0" />
-                        <span>Live Web Search & Fact-Check</span>
+                        <span>Live Web Search &amp; Fact-Check</span>
                       </div>
                       <span className="text-[9px] font-black uppercase bg-emerald-500/20 px-1.5 py-0.2 rounded text-emerald-400">Live</span>
                     </button>
                   )}
 
-                  {/* Universal Document OCR */}
                   {onOpenOcrModal && (
                     <button
                       onClick={() => handleQuickAction(onOpenOcrModal)}
@@ -788,20 +804,6 @@ export const Header: React.FC<HeaderProps> = ({
                   <button
                     onClick={() =>
                       handleQuickAction(() => {
-                        if (onNavigate) onNavigate('meetings');
-                      })
-                    }
-                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-semibold cursor-pointer transition-colors ${
-                      isDark ? 'hover:bg-slate-900 text-slate-200' : 'hover:bg-slate-100 text-slate-800'
-                    }`}
-                  >
-                    <Calendar className="w-4 h-4 text-blue-500 shrink-0" />
-                    <span>Schedule School Meeting</span>
-                  </button>
-
-                  <button
-                    onClick={() =>
-                      handleQuickAction(() => {
                         if (onNavigate) onNavigate('school-branding');
                       })
                     }
@@ -810,40 +812,19 @@ export const Header: React.FC<HeaderProps> = ({
                     }`}
                   >
                     <Palette className="w-4 h-4 text-amber-500 shrink-0" />
-                    <span>School Branding & Custom Logo</span>
+                    <span>School Branding &amp; Custom Logo ({institutionName})</span>
                   </button>
 
-                  {/* No redundant sync option here, use the main indicator */}
-
                   <button
-                    onClick={() =>
-                      handleQuickAction(() => {
-                        window.dispatchEvent(new CustomEvent('open-about-modal'));
-                      })
-                    }
+                    onClick={() => handleQuickAction(onOpenFirstRun)}
                     className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-semibold cursor-pointer transition-colors ${
                       isDark ? 'hover:bg-slate-900 text-slate-200' : 'hover:bg-slate-100 text-slate-800'
                     }`}
                   >
-                    <Info className="w-4 h-4 text-sky-400 shrink-0" />
-                    <span>About TEQVERSE School ERP</span>
+                    <Upload className="w-4 h-4 text-sky-500 shrink-0" />
+                    <span>Import Bulk Student / ERP Data</span>
                   </button>
 
-                  <button
-                    onClick={() =>
-                      handleQuickAction(() => {
-                        window.dispatchEvent(new CustomEvent('open-disclaimer-modal'));
-                      })
-                    }
-                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-semibold cursor-pointer transition-colors ${
-                      isDark ? 'hover:bg-slate-900 text-slate-200' : 'hover:bg-slate-100 text-slate-800'
-                    }`}
-                  >
-                    <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-                    <span>Institutional EULA &amp; Legal</span>
-                  </button>
-
-                  {/* AI & OCR Control Panel Trigger */}
                   {onOpenAiControl && (
                     <button
                       onClick={() => handleQuickAction(onOpenAiControl)}
@@ -859,7 +840,6 @@ export const Header: React.FC<HeaderProps> = ({
                     </button>
                   )}
 
-                  {/* Voice Control Quick Action Trigger */}
                   {onToggleVoice && (
                     <button
                       onClick={() => handleQuickAction(onToggleVoice)}
@@ -879,7 +859,6 @@ export const Header: React.FC<HeaderProps> = ({
                     </button>
                   )}
 
-                  {/* Hardware & Permissions Settings Quick Action */}
                   <button
                     onClick={() =>
                       handleQuickAction(() => {
@@ -895,10 +874,9 @@ export const Header: React.FC<HeaderProps> = ({
                       <ShieldCheck className="w-4 h-4 text-sky-400 shrink-0" />
                       <span>Hardware &amp; Permissions Settings</span>
                     </div>
-                    <span className="text-[9px] uppercase tracking-wider bg-sky-500/20 px-1.5 py-0.2 rounded text-sky-400 font-bold">Sensors</span>
+                    <span className="text-[9px] uppercase tracking-wider bg-sky-500/20 px-1.5 py-0.2 rounded text-sky-400 font-bold">Mic/Cam</span>
                   </button>
 
-                  {/* Android APK Download Quick Action */}
                   <button
                     onClick={() =>
                       handleQuickAction(() => {
@@ -912,33 +890,23 @@ export const Header: React.FC<HeaderProps> = ({
                   >
                     <div className="flex items-center gap-2.5">
                       <Smartphone className="w-4 h-4 text-emerald-400 shrink-0" />
-                      <span>Download Android APK (v1.0.9)</span>
+                      <span>Download Android APK (v1.1.2)</span>
                     </div>
                     <span className="text-[9px] uppercase tracking-wider bg-emerald-500/20 px-1.5 py-0.2 rounded text-emerald-400 font-bold">APK</span>
                   </button>
 
-                  <div className={`my-1 border-t ${isDark ? 'border-slate-800' : 'border-slate-200'}`} />
-
                   <button
-                    onClick={() => handleQuickAction(toggleTheme)}
-                    className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-left text-xs font-semibold cursor-pointer transition-colors ${
-                      isDark ? 'hover:bg-slate-900 text-amber-300' : 'hover:bg-slate-100 text-sky-700'
+                    onClick={() =>
+                      handleQuickAction(() => {
+                        window.dispatchEvent(new CustomEvent('open-about-modal'));
+                      })
+                    }
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-semibold cursor-pointer transition-colors ${
+                      isDark ? 'hover:bg-slate-900 text-slate-200' : 'hover:bg-slate-100 text-slate-800'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5">
-                      {isDark ? (
-                        <>
-                          <Sun className="w-4 h-4 text-amber-400" />
-                          <span>Switch to Light Mode</span>
-                        </>
-                      ) : (
-                        <>
-                          <Moon className="w-4 h-4 text-sky-600" />
-                          <span>Switch to Dark Mode</span>
-                        </>
-                      )}
-                    </div>
-                    <kbd className="text-[10px] font-mono font-bold text-slate-400">Ctrl+⇧+D</kbd>
+                    <Info className="w-4 h-4 text-sky-400 shrink-0" />
+                    <span>About TEQVERSE School ERP</span>
                   </button>
                 </div>
               </div>
@@ -949,39 +917,11 @@ export const Header: React.FC<HeaderProps> = ({
           {onOpenAiAssistant && (
             <button
               onClick={onOpenAiAssistant}
-              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl font-bold text-xs cursor-pointer transition-all shadow-xs bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white shadow-sky-600/20"
-              title="TEQVERSE AI Assistant: Ask questions on attendance, fees, exams and operations"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl font-bold text-xs cursor-pointer transition-all shadow-xs bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white shadow-sky-600/20"
+              title="TEQVERSE AI Assistant"
             >
-              <Sparkles className="w-3.5 h-3.5 text-amber-300 animate-pulse" />
-              <span className="hidden sm:inline">TEQVERSE AI</span>
-            </button>
-          )}
-
-          {/* Live Google Search Agent & Fact-Checker Button */}
-          {onOpenSearchAgent && (
-            <button
-              onClick={onOpenSearchAgent}
-              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl font-bold text-xs cursor-pointer transition-all shadow-xs bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-emerald-600/20"
-              title="Live Web Search & Fact-Check: Real-time CBSE/State circulars, exam dates, syllabus updates and news"
-            >
-              <Globe className="w-3.5 h-3.5 text-emerald-200 animate-pulse" />
-              <span className="hidden sm:inline">Live Search</span>
-            </button>
-          )}
-
-          {/* Universal Document OCR Button */}
-          {onOpenOcrModal && (
-            <button
-              onClick={onOpenOcrModal}
-              className={`hidden md:flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl font-bold text-xs cursor-pointer transition-all shadow-xs border ${
-                isDark
-                  ? 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-200'
-                  : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-800'
-              }`}
-              title="Universal Document OCR: Aadhaar, TC, Marksheets & Invoices auto-fill"
-            >
-              <FileText className="w-3.5 h-3.5 text-sky-400" />
-              <span>OCR Scanner</span>
+              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+              <span className="hidden lg:inline">TEQVERSE AI</span>
             </button>
           )}
 
@@ -989,62 +929,24 @@ export const Header: React.FC<HeaderProps> = ({
           {onToggleVoice && (
             <button
               onClick={onToggleVoice}
-              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl font-bold text-xs cursor-pointer transition-all shadow-xs border ${
+              className={`p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl font-bold text-xs cursor-pointer transition-all shadow-xs border flex items-center gap-1 ${
                 isVoiceListening
                   ? 'bg-red-500/20 text-red-400 border-red-500/40 animate-pulse ring-1 ring-red-400/50'
                   : isDark
-                  ? 'bg-sky-500/10 hover:bg-sky-500/20 border-sky-500/30 text-sky-300'
-                  : 'bg-sky-50 hover:bg-sky-100 border-sky-200 text-sky-700'
+                  ? 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-sky-400'
+                  : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-sky-700'
               }`}
-              title="Voice Control: Speak commands like 'Open fees' or 'Add student' (Ctrl+Shift+V)"
+              title="Voice Control (Ctrl+Shift+V)"
               aria-label="Voice Control"
             >
-              <Mic className={`w-3.5 h-3.5 ${isVoiceListening ? 'text-red-400 animate-bounce' : 'text-sky-500'} shrink-0`} />
-              <span className="hidden sm:inline">{isVoiceListening ? 'Listening...' : 'Voice AI'}</span>
+              <Mic className={`w-3.5 h-3.5 ${isVoiceListening ? 'text-red-400 animate-bounce' : 'text-sky-400'}`} />
             </button>
           )}
-
-          {/* Integrated WireGuard VPN Tunnel Status Pill */}
-          <VpnStatusBar isDark={isDark} />
-
-          {/* Hardware & App Permissions Settings Button */}
-          <button
-            type="button"
-            onClick={() => {
-              if (onOpenPermissionsSettings) onOpenPermissionsSettings();
-              else window.dispatchEvent(new CustomEvent('open-permissions-settings-modal'));
-            }}
-            className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl font-bold text-xs cursor-pointer transition-all border shadow-xs ${
-              isDark
-                ? 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-sky-400 hover:text-sky-300'
-                : 'bg-white hover:bg-slate-100 border-slate-300 text-sky-600 hover:text-sky-700'
-            }`}
-            title="Hardware & Permissions Settings: Camera, Microphone, GPS, Notifications & Storage"
-            aria-label="Hardware & Permissions Settings"
-          >
-            <ShieldCheck className="w-3.5 h-3.5 text-sky-400" />
-            <span className="hidden lg:inline">Permissions</span>
-          </button>
-
-          {/* Download Android APK Release Button */}
-          <button
-            type="button"
-            onClick={() => {
-              if (onOpenApkModal) onOpenApkModal();
-              else window.dispatchEvent(new CustomEvent('open-apk-download-modal'));
-            }}
-            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl font-bold text-xs cursor-pointer transition-all shadow-xs bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/20"
-            title="Download TEQVERSE Android APK (v1.0.9)"
-            aria-label="Download Android APK"
-          >
-            <Smartphone className="w-3.5 h-3.5 text-white" />
-            <span className="hidden sm:inline">Android APK</span>
-          </button>
 
           {/* Theme Toggle Button */}
           <button
             onClick={toggleTheme}
-            className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl font-bold text-xs cursor-pointer transition-all border shadow-xs ${
+            className={`p-1.5 sm:p-2 rounded-xl border transition-all cursor-pointer ${
               isDark
                 ? 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-200 hover:text-white'
                 : 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-800'
@@ -1053,23 +955,17 @@ export const Header: React.FC<HeaderProps> = ({
             aria-label={`Switch to ${isDark ? 'Light' : 'Dark'} Mode`}
           >
             {isDark ? (
-              <>
-                <Sun className="w-3.5 h-3.5 text-amber-400" />
-                <span className="hidden sm:inline">Light</span>
-              </>
+              <Sun className="w-3.5 h-3.5 text-amber-400" />
             ) : (
-              <>
-                <Moon className="w-3.5 h-3.5 text-sky-600" />
-                <span className="hidden sm:inline">Dark</span>
-              </>
+              <Moon className="w-3.5 h-3.5 text-sky-600" />
             )}
           </button>
 
-          {/* Window Screen Fit & Fullscreen Toggle Button */}
+          {/* Fullscreen Toggle Button */}
           <button
             type="button"
             onClick={handleToggleFullscreen}
-            className={`hidden sm:flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl font-bold text-xs cursor-pointer transition-all border shadow-xs ${
+            className={`hidden sm:flex p-2 rounded-xl border transition-all cursor-pointer ${
               isDark
                 ? 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-300 hover:text-white'
                 : 'bg-white hover:bg-slate-100 border-slate-300 text-slate-700 hover:text-slate-900'
@@ -1078,32 +974,13 @@ export const Header: React.FC<HeaderProps> = ({
             aria-label="Toggle Fullscreen"
           >
             {isFullscreen ? (
-              <>
-                <Minimize2 className="w-3.5 h-3.5 text-sky-400" />
-                <span className="hidden xl:inline">Standard</span>
-              </>
+              <Minimize2 className="w-3.5 h-3.5 text-sky-400" />
             ) : (
-              <>
-                <Maximize2 className="w-3.5 h-3.5 text-sky-500" />
-                <span className="hidden xl:inline">Fit Screen</span>
-              </>
+              <Maximize2 className="w-3.5 h-3.5 text-sky-500" />
             )}
           </button>
 
-          {/* Import Data button */}
-          <button
-            onClick={onOpenFirstRun}
-            className={`hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold cursor-pointer transition-colors ${
-              isDark
-                ? 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-300'
-                : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
-            }`}
-          >
-            <Upload className="w-3.5 h-3.5 text-sky-500" />
-            <span>Import</span>
-          </button>
-
-          {/* Compact User Profile / Role Selector */}
+          {/* Compact User Role Selector */}
           {(() => {
             const shortRoleName = (r: string) => {
               if (r === 'Super Admin') return 'Admin';
