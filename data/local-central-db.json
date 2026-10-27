@@ -777,17 +777,17 @@
       "institution_id": "inst-teqverse-main",
       "username": "admin",
       "email": "admin@teqverse.in",
-      "password_hash": "scrypt$ce3c66412f14a4d46da6d2c398b517e7420a15e310b8505266f0156acfe022f45eff578bec248ef10cb4f144a064a528780443e4f98fb00249bd4682f093b832",
-      "password_salt": "0ee78a4d71cd9854127136b3043638d4",
+      "password_hash": "scrypt$7a96aae5536d21cdcb71edf0801b441de624531b2bf7b3cc73990ab6fda9827ab201a903f87e12621e4dc197d921b9c1c80b6b1e38fbb23678d84d08e5ce2dee",
+      "password_salt": "25af2b92772825f224c2c79e3df20877",
       "full_name": "Principal Dr. Rajesh Sharma",
       "role": "Super Admin",
       "phone": "+91 98765 43210",
       "designation": "Managing Director & Head of Institution",
       "status": "Active",
       "is_locked": false,
-      "failed_attempts": 3,
+      "failed_attempts": 0,
       "created_at": "2026-10-24T11:01:12.762Z",
-      "last_login_at": "2026-10-24T11:01:40.008Z"
+      "last_login_at": "2026-10-27T12:47:06.592Z"
     }
   ],
   "user_sessions": [
@@ -1556,6 +1556,17 @@
       "is_revoked": true,
       "expires_at": "2026-10-25T11:01:40.037Z",
       "created_at": "2026-10-24T11:01:40.038Z"
+    },
+    {
+      "id": "47804548-a7a2-4f0d-ae23-756eba9b8587",
+      "user_id": "usr-root-admin",
+      "institution_id": "inst-teqverse-main",
+      "token_hash": "369d2104ba0e628cfa28241707979ca58b8a847ae95b7028a79480cf9e806078",
+      "device_info": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+      "ip_address": "2401:4900:97dd:9b5a:5c29:d383:b848:4ebc",
+      "is_revoked": false,
+      "expires_at": "2026-10-28T12:47:06.597Z",
+      "created_at": "2026-10-27T12:47:06.597Z"
     }
   ],
   "roles": [],
@@ -7075,6 +7086,37 @@
       },
       "ip_address": "127.0.0.1",
       "timestamp": "2026-10-24T12:46:39.661Z"
+    },
+    {
+      "id": "aud-1793105211163-13e8e8",
+      "institution_id": "inst-teqverse-main",
+      "user_id": "usr-root-admin",
+      "username": "admin",
+      "event_type": "LOGIN_FAILED",
+      "actor_id": "usr-root-admin",
+      "actor_name": "Principal Dr. Rajesh Sharma",
+      "actor_role": "Super Admin",
+      "details": {
+        "reason": "Incorrect password",
+        "failedAttempts": 1
+      },
+      "ip_address": "2401:4900:97dd:9b5a:5c29:d383:b848:4ebc",
+      "timestamp": "2026-10-27T12:46:51.601Z"
+    },
+    {
+      "id": "aud-1793105226597-34e37e",
+      "institution_id": "inst-teqverse-main",
+      "user_id": "usr-root-admin",
+      "username": "admin",
+      "event_type": "LOGIN_SUCCESS",
+      "actor_id": "usr-root-admin",
+      "actor_name": "Principal Dr. Rajesh Sharma",
+      "actor_role": "Super Admin",
+      "details": {
+        "platform": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+      },
+      "ip_address": "2401:4900:97dd:9b5a:5c29:d383:b848:4ebc",
+      "timestamp": "2026-10-27T12:47:06.597Z"
     }
   ],
   "documents": [

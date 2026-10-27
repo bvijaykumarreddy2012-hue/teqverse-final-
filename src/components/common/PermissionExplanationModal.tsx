@@ -73,11 +73,13 @@ export const PermissionExplanationModal: React.FC<PermissionExplanationModalProp
       androidPermissionService.checkPermission(permissionType).then(res => {
         setCurrentState(res.state);
         if (res.state === 'granted') {
+          // Already granted - immediately trigger callback and close modal
           onGranted();
+          onClose();
         }
       });
     }
-  }, [isOpen, permissionType]);
+  }, [isOpen, permissionType, onGranted, onClose]);
 
   // Early return only AFTER all hooks have executed
   if (!isOpen) return null;
@@ -127,28 +129,33 @@ export const PermissionExplanationModal: React.FC<PermissionExplanationModalProp
         onClose();
       } else if (res.state === 'permanently_denied') {
         setCurrentState('permanently_denied');
-        setErrorMessage(res.message || 'Camera is turned off in System Settings.');
+        setErrorMessage(res.message || 'Permission is turned off in System Settings.');
         try {
           await androidPermissionService.openAppSettings();
         } catch (setErr: any) {
           setErrorMessage(`[ERR_SETTINGS] ${setErr?.message || setErr}`);
         }
       } else {
-        // If web media stream was denied or blocked by browser/iframe policy,
-        // automatically trigger the native camera capture picker so the user can take a photo
-        if (safeType === 'camera') {
-          setErrorMessage('Browser streaming is restricted in this tab. Opening device camera...');
-          if (cameraInputRef.current) {
-            cameraInputRef.current.click();
-          }
+        // Distinguish Native Android vs Web Browser
+        const isNative = typeof window !== 'undefined' && !!(window as any).Capacitor?.isNativePlatform?.();
+        if (isNative) {
+          setErrorMessage(res.message || 'Camera permission was not granted by Android.');
         } else {
-          setErrorMessage(res.message || 'Permission was not granted by browser or system.');
+          if (safeType === 'camera') {
+            setErrorMessage('Browser streaming is restricted in this tab. Opening device camera...');
+            if (cameraInputRef.current) {
+              cameraInputRef.current.click();
+            }
+          } else {
+            setErrorMessage(res.message || 'Permission was not granted by browser.');
+          }
         }
         if (onDenied) onDenied();
       }
     } catch (err: any) {
       console.warn('[PermissionModal] Request result notice:', err);
-      if (safeType === 'camera' && cameraInputRef.current) {
+      const isNative = typeof window !== 'undefined' && !!(window as any).Capacitor?.isNativePlatform?.();
+      if (!isNative && safeType === 'camera' && cameraInputRef.current) {
         setErrorMessage('Opening device camera...');
         cameraInputRef.current.click();
       } else {

@@ -15,8 +15,12 @@ import {
   Eye,
   Trash2,
   RefreshCw,
-  ArrowRight
+  ArrowRight,
+  Camera
 } from 'lucide-react';
+import { Camera as CapacitorCamera, CameraResultType, CameraSource } from '@capacitor/camera';
+import { Capacitor } from '@capacitor/core';
+import { androidPermissionService } from '../services/androidPermissionService';
 import { SchoolStoreData, OcrExtractedDocument, OcrExtractedField } from '../types';
 import {
   processUniversalDocumentOcr,
@@ -98,7 +102,54 @@ export const UniversalOcrIntelligenceModal: React.FC<UniversalOcrIntelligenceMod
   );
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraCaptureInputRef = useRef<HTMLInputElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+
+  const handleCameraCapture = async () => {
+    if (ocrState === 'PROCESSING') return;
+    setValidationWarning(null);
+    setErrorMessage(null);
+
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const perm = await androidPermissionService.checkPermission('camera');
+        if (perm.state !== 'granted') {
+          const req = await androidPermissionService.requestPermission('camera');
+          if (req.state !== 'granted') {
+            setErrorMessage('Camera permission was not granted by Android.');
+            return;
+          }
+        }
+
+        const photo = await CapacitorCamera.getPhoto({
+          quality: 90,
+          allowEditing: false,
+          resultType: CameraResultType.DataUrl,
+          source: CameraSource.Camera
+        });
+
+        if (photo.dataUrl) {
+          setPreviewDataUrl(photo.dataUrl);
+          setSelectedFileMeta({
+            name: `camera_ocr_${Date.now()}.jpg`,
+            size: Math.round(photo.dataUrl.length * 0.75),
+            type: 'image/jpeg',
+            base64: photo.dataUrl
+          });
+          setOcrState('FILE_SELECTED');
+        }
+      } catch (err: any) {
+        const msg = String(err?.message || err || '');
+        if (msg.toLowerCase().includes('cancel') || msg.toLowerCase().includes('user cancelled')) {
+          return;
+        }
+        console.error('[OCR Camera] Error:', err);
+        setErrorMessage(`Camera capture error: ${msg}`);
+      }
+    } else {
+      cameraCaptureInputRef.current?.click();
+    }
+  };
 
   // Sync initial student ID if store students change
   useEffect(() => {
@@ -434,6 +485,15 @@ export const UniversalOcrIntelligenceModal: React.FC<UniversalOcrIntelligenceMod
           onChange={handleFileChange}
           className="hidden"
         />
+        {/* Hidden Direct Camera Capture Input for Web/Fallback */}
+        <input
+          ref={cameraCaptureInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          onChange={handleFileChange}
+          className="hidden"
+        />
 
         {/* Body Content */}
         <div className="flex-1 p-6 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -479,26 +539,42 @@ export const UniversalOcrIntelligenceModal: React.FC<UniversalOcrIntelligenceMod
 
             {/* Document Selection Card / Dropzone */}
             {!selectedFileMeta ? (
-              <div
-                onClick={() => {
-                  if (ocrState !== 'PROCESSING') {
-                    fileInputRef.current?.click();
-                  }
-                }}
-                className="border-2 border-dashed border-sky-400/60 dark:border-sky-500/40 rounded-3xl p-6 text-center bg-sky-50/30 dark:bg-sky-950/20 hover:bg-sky-50/60 dark:hover:bg-sky-950/40 transition-all cursor-pointer group"
-              >
-                <div className="w-12 h-12 rounded-2xl bg-sky-500/10 text-sky-500 flex items-center justify-center mx-auto mb-3 group-hover:scale-110 transition-transform">
+              <div className="border-2 border-dashed border-sky-400/60 dark:border-sky-500/40 rounded-3xl p-5 text-center bg-sky-50/30 dark:bg-sky-950/20 transition-all space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-sky-500/10 text-sky-500 flex items-center justify-center mx-auto border border-sky-500/20">
                   <Upload className="w-6 h-6" />
                 </div>
-                <h4 className="text-xs font-black text-slate-900 dark:text-white">
-                  Upload Scanned Document or Photo
-                </h4>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                  PDF, JPG, PNG, WEBP or BMP (Up to 15 MB)
-                </p>
-                <span className="inline-block mt-3 px-3 py-1 rounded-lg text-[10px] font-bold bg-sky-600 text-white shadow-xs">
-                  Select File to Scan
-                </span>
+                <div>
+                  <h4 className="text-xs font-black text-slate-900 dark:text-white">
+                    Acquire Document to Scan
+                  </h4>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                    Snap live with camera or upload document (PDF, JPG, PNG up to 15 MB)
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleCameraCapture}
+                    disabled={ocrState === 'PROCESSING'}
+                    className="py-2.5 px-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-sky-600/20 active:scale-95 transition-all cursor-pointer"
+                  >
+                    <Camera className="w-4 h-4" />
+                    <span>Snap Photo</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (ocrState !== 'PROCESSING') {
+                        fileInputRef.current?.click();
+                      }
+                    }}
+                    disabled={ocrState === 'PROCESSING'}
+                    className="py-2.5 px-3 rounded-xl bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+                  >
+                    <Upload className="w-4 h-4" />
+                    <span>Upload File</span>
+                  </button>
+                </div>
               </div>
             ) : (
               /* Selected Document Preview Card */
@@ -543,12 +619,24 @@ export const UniversalOcrIntelligenceModal: React.FC<UniversalOcrIntelligenceMod
                 )}
 
                 {ocrState !== 'PROCESSING' && (
-                  <button
-                    onClick={() => fileInputRef.current?.click()}
-                    className="w-full py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-[11px] font-bold hover:bg-slate-50 transition-colors cursor-pointer"
-                  >
-                    Change File
-                  </button>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={handleCameraCapture}
+                      className="py-1.5 px-2 rounded-xl border border-sky-300 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/50 text-sky-600 dark:text-sky-400 text-[11px] font-bold hover:bg-sky-100 dark:hover:bg-sky-900/50 transition-colors cursor-pointer flex items-center justify-center gap-1"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>Retake Photo</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="py-1.5 px-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-[11px] font-bold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer flex items-center justify-center gap-1"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>Change File</span>
+                    </button>
+                  </div>
                 )}
               </div>
             )}

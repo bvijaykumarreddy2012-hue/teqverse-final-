@@ -172,6 +172,35 @@ export class AndroidPermissionService {
     return result;
   }
 
+  public async getDiagnostics(type: HardwarePermissionType = 'camera'): Promise<{
+    platform: string;
+    isNative: boolean;
+    permission: HardwarePermissionType;
+    state: PermissionState;
+    canAskAgain: boolean;
+    pluginAvailable: boolean;
+    errorCode?: string;
+    message?: string;
+  }> {
+    const isNat = isNative();
+    const plat = platform();
+    let pluginAvail = false;
+    if (type === 'camera') {
+      pluginAvail = typeof Camera !== 'undefined' && Boolean(Camera.checkPermissions);
+    }
+    const check = await this.checkPermissionInternal(type);
+    return {
+      platform: plat,
+      isNative: isNat,
+      permission: type,
+      state: check.state,
+      canAskAgain: check.canAskAgain,
+      pluginAvailable: pluginAvail,
+      errorCode: check.errorCode,
+      message: check.message
+    };
+  }
+
   private async checkPermissionInternal(
     type: HardwarePermissionType,
   ): Promise<PermissionCheckResult> {
@@ -184,9 +213,16 @@ export class AndroidPermissionService {
 
       if (type === 'camera') {
         if (isNative()) {
-          const response = await Camera.checkPermissions();
-          console.info('[Permissions] Camera.checkPermissions', response);
-          return resultFromPluginState(type, response.camera);
+          try {
+            const response = await Camera.checkPermissions();
+            console.info('[Permissions] Native Camera.checkPermissions response:', JSON.stringify(response));
+            const cameraState = response?.camera || 'prompt';
+            return resultFromPluginState(type, cameraState);
+          } catch (pluginErr) {
+            console.warn('[Permissions] Camera.checkPermissions exception:', pluginErr);
+            // Do not report an exception as a normal user denial
+            return failure(type, pluginErr, 'ERR_CAMERA_CHECK');
+          }
         }
         return this.checkWebMediaPermission(type, 'video');
       }
@@ -349,21 +385,44 @@ export class AndroidPermissionService {
 
       if (type === 'camera') {
         if (isNative()) {
-          // Request CAMERA only. Selecting an existing photo is a separate
-          // workflow and must not block camera access.
-          const response = await Camera.requestPermissions({
-            permissions: ['camera'],
-          });
-          console.info('[Permissions] Camera.requestPermissions result', response);
+          try {
+            // 1. Proactively check if Android already granted camera permission in OS Settings
+            const initialCheck = await Camera.checkPermissions();
+            console.info('[Permissions] Pre-request checkPermissions:', JSON.stringify(initialCheck));
+            if (initialCheck?.camera === 'granted') {
+              console.info('[Permissions] Camera already reported as granted by Android OS.');
+              return { permission: type, state: 'granted', canAskAgain: true };
+            }
 
-          const result = resultFromPluginState(type, response.camera);
-          if (result.state === 'denied') {
-            return {
-              ...result,
-              message: 'Android reports camera permission denied. If no system prompt appears, enable Camera in Android Settings > Apps > TEQVERSE ERP > Permissions.',
-            };
+            // 2. Request CAMERA permission explicitly
+            const response = await Camera.requestPermissions({
+              permissions: ['camera'],
+            });
+            console.info('[Permissions] Camera.requestPermissions result:', JSON.stringify(response));
+
+            const result = resultFromPluginState(type, response?.camera || 'prompt');
+            if (result.state === 'denied') {
+              return {
+                ...result,
+                message: 'Camera permission was denied. If Android did not display a prompt, enable Camera in Android Settings > Apps > TEQVERSE ERP > Permissions.',
+              };
+            }
+            return result;
+          } catch (reqErr) {
+            console.warn('[Permissions] Camera.requestPermissions threw exception:', reqErr);
+            // CRITICAL: Do NOT assume exception means permission was denied!
+            // Re-check Camera.checkPermissions() to confirm the ground-truth OS state.
+            try {
+              const postCheck = await Camera.checkPermissions();
+              if (postCheck?.camera === 'granted') {
+                console.info('[Permissions] OS verified camera is granted despite request exception.');
+                return { permission: type, state: 'granted', canAskAgain: true };
+              }
+            } catch {
+              // Ignore secondary check failure
+            }
+            return failure(type, reqErr, 'ERR_CAMERA_REQUEST');
           }
-          return result;
         }
 
         return this.requestWebMediaPermission(type, 'video');

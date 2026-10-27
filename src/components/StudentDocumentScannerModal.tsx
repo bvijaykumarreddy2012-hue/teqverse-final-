@@ -46,47 +46,108 @@ export const StudentDocumentScannerModal: React.FC<StudentDocumentScannerModalPr
     }
   }, [isOpen, initialStudent]);
 
-  const handleLaunchCamera = () => {
+  const [diagnostics, setDiagnostics] = useState<{
+    platform: string;
+    isNative: boolean;
+    permissionState?: string;
+    lastOperation?: string;
+    lastError?: string;
+  } | null>(null);
+
+  const handleLaunchCamera = async () => {
     setErrorMessage(null);
+    setDiagnostics(null);
+
+    // On web, direct file/camera capture via HTML5 capture="environment" bypasses WebRTC iframe restrictions
     if (!Capacitor.isNativePlatform()) {
-      // In web browsers, HTML5 capture="environment" uses the device's native camera directly without WebRTC permission blocks
       cameraCaptureRef.current?.click();
       return;
     }
-    checkAndCapture();
+
+    await checkAndCapture();
   };
 
   const checkAndCapture = async () => {
     setErrorMessage(null);
     try {
-      const status = await androidPermissionService.checkPermission('camera');
+      const status = await androidPermissionService.checkPermission('camera', 'student-document-scanner');
+      setDiagnostics({
+        platform: Capacitor.getPlatform(),
+        isNative: Capacitor.isNativePlatform(),
+        permissionState: status.state,
+        lastOperation: 'androidPermissionService.checkPermission'
+      });
+
       if (status.state === 'granted') {
+        // Permission is already granted by Android OS! Immediately launch the real camera
         await handleCapture();
       } else {
+        // Permission is prompt or denied - open explanation modal
         setIsPermissionModalOpen(true);
       }
-    } catch {
-      setIsPermissionModalOpen(true);
+    } catch (checkErr: any) {
+      console.warn('[Scanner] Camera check exception, attempting direct launch:', checkErr);
+      await handleCapture();
     }
   };
 
   const handleCapture = async () => {
     try {
+      console.info('[Scanner] Launching Capacitor Camera.getPhoto...');
+      setDiagnostics(prev => ({
+        ...prev,
+        platform: Capacitor.getPlatform(),
+        isNative: Capacitor.isNativePlatform(),
+        lastOperation: 'Camera.getPhoto'
+      }));
+
       const image = await Camera.getPhoto({
         quality: 90,
-        allowEditing: true,
+        // CRITICAL: allowEditing must be false on Android to avoid ActivityNotFoundException on com.android.camera.action.CROP
+        allowEditing: false,
         resultType: CameraResultType.DataUrl,
         source: CameraSource.Camera
       });
-      if (image.dataUrl) {
+
+      if (image?.dataUrl) {
         setCapturedImage(image.dataUrl);
         setErrorMessage(null);
+        setDiagnostics(prev => ({
+          ...prev,
+          lastOperation: 'Camera.getPhoto (SUCCESS)'
+        }));
       }
     } catch (err: any) {
-      console.warn('Camera capture error or cancelled:', err);
-      if (err?.message && !err.message.includes('cancelled') && !err.message.includes('canceled')) {
-        setErrorMessage('Camera access was not granted. You can select a photo or document directly from your device.');
+      console.warn('[Scanner] Camera capture error or user action:', err);
+      const errMsg = err?.message || String(err);
+
+      // 1. User simply cancelled or dismissed the camera app - not an error
+      if (
+        errMsg.toLowerCase().includes('cancel') ||
+        errMsg.toLowerCase().includes('closed') ||
+        errMsg.toLowerCase().includes('user cancelled')
+      ) {
+        return;
       }
+
+      // 2. Genuine OS permission denial
+      if (
+        errMsg.toLowerCase().includes('permission') ||
+        errMsg.toLowerCase().includes('denied')
+      ) {
+        setIsPermissionModalOpen(true);
+        return;
+      }
+
+      // 3. Plugin, Activity resolution, or storage exception - report accurately WITHOUT falsely claiming permission denial
+      setErrorMessage(`Camera capture notice: ${errMsg}. You can also snap a photo or choose a document directly below.`);
+      setDiagnostics(prev => ({
+        ...prev,
+        platform: Capacitor.getPlatform(),
+        isNative: Capacitor.isNativePlatform(),
+        lastOperation: 'Camera.getPhoto (FAILED)',
+        lastError: errMsg
+      }));
     }
   };
 
