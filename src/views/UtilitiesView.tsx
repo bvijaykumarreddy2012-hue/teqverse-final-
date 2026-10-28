@@ -24,7 +24,13 @@ import {
   Mic,
   MapPin,
   Settings,
-  ChevronRight
+  ChevronRight,
+  Calculator,
+  Trash2,
+  History,
+  RotateCcw,
+  Percent,
+  Equal
 } from 'lucide-react';
 import { SchoolStoreData, UserRole, StudentDocument, DocumentCategory } from '../types';
 import { apiClient } from '../services/apiClient';
@@ -38,14 +44,208 @@ interface UtilitiesViewProps {
   onNavigate: (tab: any) => void;
 }
 
+function safeEvaluateExpression(expr: string): { result?: number; error?: string } {
+  const sanitized = expr.replace(/\s+/g, '');
+  if (!sanitized) return { result: 0 };
+  if (!/^[-+*/.%0-9()]+$/.test(sanitized)) {
+    return { error: 'Invalid expression characters' };
+  }
+  const tokens: (number | string)[] = [];
+  let numBuffer = '';
+  for (let i = 0; i < sanitized.length; i++) {
+    const char = sanitized[i];
+    if (/[0-9.]/.test(char)) {
+      numBuffer += char;
+    } else if (char === '-' && (i === 0 || ['+', '-', '*', '/', '(', '%'].includes(sanitized[i - 1]))) {
+      numBuffer += char;
+    } else {
+      if (numBuffer) {
+        const parsed = Number(numBuffer);
+        if (isNaN(parsed)) return { error: 'Invalid number' };
+        tokens.push(parsed);
+        numBuffer = '';
+      }
+      tokens.push(char);
+    }
+  }
+  if (numBuffer) {
+    const parsed = Number(numBuffer);
+    if (isNaN(parsed)) return { error: 'Invalid number' };
+    tokens.push(parsed);
+  }
+
+  const outputQueue: (number | string)[] = [];
+  const opStack: string[] = [];
+  const precedence: Record<string, number> = { '+': 1, '-': 1, '*': 2, '/': 2, '%': 2 };
+
+  for (const token of tokens) {
+    if (typeof token === 'number') {
+      outputQueue.push(token);
+    } else if (token in precedence) {
+      while (
+        opStack.length > 0 &&
+        opStack[opStack.length - 1] in precedence &&
+        precedence[opStack[opStack.length - 1]] >= precedence[token]
+      ) {
+        outputQueue.push(opStack.pop()!);
+      }
+      opStack.push(token);
+    } else if (token === '(') {
+      opStack.push(token);
+    } else if (token === ')') {
+      while (opStack.length > 0 && opStack[opStack.length - 1] !== '(') {
+        outputQueue.push(opStack.pop()!);
+      }
+      if (opStack.length === 0) return { error: 'Mismatched parentheses' };
+      opStack.pop();
+    }
+  }
+  while (opStack.length > 0) {
+    const op = opStack.pop()!;
+    if (op === '(' || op === ')') return { error: 'Mismatched parentheses' };
+    outputQueue.push(op);
+  }
+
+  const evalStack: number[] = [];
+  for (const token of outputQueue) {
+    if (typeof token === 'number') {
+      evalStack.push(token);
+    } else {
+      if (evalStack.length < 2) return { error: 'Malformed expression' };
+      const b = evalStack.pop()!;
+      const a = evalStack.pop()!;
+      if (token === '+') evalStack.push(a + b);
+      else if (token === '-') evalStack.push(a - b);
+      else if (token === '*') evalStack.push(a * b);
+      else if (token === '/') {
+        if (b === 0) return { error: 'Cannot divide by zero' };
+        evalStack.push(a / b);
+      } else if (token === '%') {
+        if (b === 0) return { error: 'Cannot divide by zero' };
+        evalStack.push(a % b);
+      }
+    }
+  }
+  if (evalStack.length !== 1) return { error: 'Calculation error' };
+  const res = evalStack[0];
+  if (!isFinite(res)) return { error: 'Calculation resulted in infinity' };
+  return { result: Math.round(res * 1e10) / 1e10 };
+}
+
 export const UtilitiesView: React.FC<UtilitiesViewProps> = ({
   store,
   onUpdateStore,
   currentRole,
   onNavigate
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'ocr' | 'data_backup' | 'diagnostics' | 'permissions'>('ocr');
+  const [activeSubTab, setActiveSubTab] = useState<'ocr' | 'calculator' | 'data_backup' | 'diagnostics' | 'permissions'>('ocr');
   const [isPermissionsModalOpen, setIsPermissionsModalOpen] = useState(false);
+
+  // Campus Calculator State
+  const [calcInput, setCalcInput] = useState<string>('0');
+  const [calcExpression, setCalcExpression] = useState<string>('');
+  const [calcError, setCalcError] = useState<string | null>(null);
+  const [calcHistory, setCalcHistory] = useState<Array<{ id: string; expression: string; result: string; timestamp: string }>>(() => {
+    try {
+      const saved = localStorage.getItem('teqverse_calc_history');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const handleCalcAppend = (val: string) => {
+    setCalcError(null);
+    if (['+', '-', '*', '/', '%'].includes(val)) {
+      if (calcInput === '0' && val === '-') {
+        setCalcInput('-');
+        return;
+      }
+      setCalcExpression(prev => (prev ? `${prev} ${calcInput} ${val}` : `${calcInput} ${val}`));
+      setCalcInput('0');
+      return;
+    }
+
+    if (val === '.') {
+      if (!calcInput.includes('.')) {
+        setCalcInput(prev => prev + '.');
+      }
+      return;
+    }
+
+    setCalcInput(prev => (prev === '0' || prev === '-0' ? (prev.startsWith('-') ? `-${val}` : val) : prev + val));
+  };
+
+  const handleCalcClear = () => {
+    setCalcInput('0');
+    setCalcError(null);
+  };
+
+  const handleCalcAllClear = () => {
+    setCalcInput('0');
+    setCalcExpression('');
+    setCalcError(null);
+  };
+
+  const handleCalcBackspace = () => {
+    setCalcError(null);
+    setCalcInput(prev => {
+      if (prev.length <= 1 || (prev.length === 2 && prev.startsWith('-'))) return '0';
+      return prev.slice(0, -1);
+    });
+  };
+
+  const handleCalcToggleSign = () => {
+    setCalcError(null);
+    setCalcInput(prev => (prev.startsWith('-') ? prev.slice(1) : prev === '0' ? '0' : `-${prev}`));
+  };
+
+  const handleCalcEvaluate = () => {
+    const fullExpr = calcExpression ? `${calcExpression} ${calcInput}` : calcInput;
+    const { result, error } = safeEvaluateExpression(fullExpr);
+    if (error) {
+      setCalcError(error);
+      return;
+    }
+    const resultStr = String(result ?? 0);
+    const newEntry = {
+      id: `calc-${Date.now()}`,
+      expression: fullExpr,
+      result: resultStr,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    };
+    const updatedHistory = [newEntry, ...calcHistory.slice(0, 19)];
+    setCalcHistory(updatedHistory);
+    try {
+      localStorage.setItem('teqverse_calc_history', JSON.stringify(updatedHistory));
+    } catch {}
+    setCalcInput(resultStr);
+    setCalcExpression('');
+    setCalcError(null);
+  };
+
+  React.useEffect(() => {
+    if (activeSubTab !== 'calculator') return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].includes(e.key)) {
+        handleCalcAppend(e.key);
+      } else if (['+', '-', '*', '/'].includes(e.key)) {
+        handleCalcAppend(e.key);
+      } else if (e.key === '.') {
+        handleCalcAppend('.');
+      } else if (e.key === 'Enter' || e.key === '=') {
+        e.preventDefault();
+        handleCalcEvaluate();
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        handleCalcBackspace();
+      } else if (e.key === 'Escape') {
+        handleCalcAllClear();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeSubTab, calcInput, calcExpression]);
 
   // Real OCR State
   const [isProcessing, setIsProcessing] = useState(false);
@@ -214,6 +414,17 @@ export const UtilitiesView: React.FC<UtilitiesViewProps> = ({
           >
             <FileText className="w-3.5 h-3.5" />
             Document OCR
+          </button>
+          <button
+            onClick={() => setActiveSubTab('calculator')}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors flex items-center gap-1.5 ${
+              activeSubTab === 'calculator'
+                ? 'bg-white dark:bg-slate-800 text-teal-600 dark:text-teal-400 shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            }`}
+          >
+            <Calculator className="w-3.5 h-3.5" />
+            Campus Calculator
           </button>
           <button
             onClick={() => setActiveSubTab('data_backup')}
@@ -656,6 +867,353 @@ export const UtilitiesView: React.FC<UtilitiesViewProps> = ({
                   <span>Open Permissions Diagnostics</span>
                   <ChevronRight className="w-3.5 h-3.5" />
                 </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SUB-TAB: CAMPUS CALCULATOR */}
+      {activeSubTab === 'calculator' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Main Calculator Column */}
+          <div className="lg:col-span-7 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5 space-y-4 shadow-xs">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-700">
+              <div className="flex items-center gap-2">
+                <Calculator className="w-5 h-5 text-teal-600 dark:text-teal-400" />
+                <div>
+                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                    Campus Calculator &amp; Financial Estimator
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Arithmetic engine with school fee presets, staff daily wages, GST, and safe division handling.
+                  </p>
+                </div>
+              </div>
+              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
+                Keyboard Enabled
+              </span>
+            </div>
+
+            {/* Display Area */}
+            <div className="bg-slate-900 text-white rounded-xl p-4 shadow-inner space-y-1">
+              <div className="min-h-[20px] text-xs font-mono text-slate-400 text-right overflow-x-auto whitespace-nowrap">
+                {calcExpression || <span>&nbsp;</span>}
+              </div>
+              <div className="text-3xl font-mono font-bold text-right tracking-wider text-teal-300 overflow-x-auto whitespace-nowrap">
+                {calcInput}
+              </div>
+              {calcError && (
+                <div className="mt-2 py-1 px-2.5 rounded bg-rose-900/60 border border-rose-700/80 text-rose-200 text-xs font-medium flex items-center justify-between">
+                  <span>{calcError}</span>
+                  <button
+                    onClick={() => setCalcError(null)}
+                    className="text-rose-400 hover:text-white font-bold ml-2"
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* School Fee & Payroll Quick Presets */}
+            <div className="space-y-1.5">
+              <div className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                <Percent className="w-3.5 h-3.5 text-teal-500" />
+                <span>School Financial Presets:</span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const currentVal = parseFloat(calcInput) || 0;
+                    const calculated = +(currentVal * 1.18).toFixed(2);
+                    setCalcInput(String(calculated));
+                    setCalcError(null);
+                  }}
+                  title="Add 18% GST tax to current amount"
+                  className="px-2.5 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 dark:bg-teal-950/40 dark:hover:bg-teal-900/60 text-teal-700 dark:text-teal-300 text-xs font-semibold border border-teal-200 dark:border-teal-800 transition-colors"
+                >
+                  +18% GST
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const currentVal = parseFloat(calcInput) || 0;
+                    const calculated = +(currentVal * 0.90).toFixed(2);
+                    setCalcInput(String(calculated));
+                    setCalcError(null);
+                  }}
+                  title="Apply 10% Sibling/Merit Fee Concession"
+                  className="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 text-xs font-semibold border border-indigo-200 dark:border-indigo-800 transition-colors"
+                >
+                  -10% Concession
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const currentVal = parseFloat(calcInput) || 0;
+                    const calculated = +(currentVal / 12).toFixed(2);
+                    setCalcInput(String(calculated));
+                    setCalcError(null);
+                  }}
+                  title="Divide annual fee across 12 monthly terms"
+                  className="px-2.5 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/40 dark:hover:bg-sky-900/60 text-sky-700 dark:text-sky-300 text-xs font-semibold border border-sky-200 dark:border-sky-800 transition-colors"
+                >
+                  Annual ÷ 12
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const currentVal = parseFloat(calcInput) || 0;
+                    const calculated = +(currentVal / 30).toFixed(2);
+                    setCalcInput(String(calculated));
+                    setCalcError(null);
+                  }}
+                  title="Calculate staff daily wage from monthly salary (÷ 30)"
+                  className="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/60 text-amber-700 dark:text-amber-300 text-xs font-semibold border border-amber-200 dark:border-amber-800 transition-colors"
+                >
+                  Daily Wage (÷30)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const currentVal = parseFloat(calcInput) || 0;
+                    setCalcInput(String(Math.round(currentVal)));
+                    setCalcError(null);
+                  }}
+                  title="Round to nearest whole Rupee"
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-700/60 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold border border-slate-300 dark:border-slate-600 transition-colors"
+                >
+                  Round (₹)
+                </button>
+              </div>
+            </div>
+
+            {/* Keypad Grid */}
+            <div className="grid grid-cols-4 gap-2 pt-2">
+              {/* Row 1 */}
+              <button
+                type="button"
+                onClick={handleCalcAllClear}
+                className="py-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 font-bold text-sm border border-rose-200 dark:border-rose-800 transition-colors cursor-pointer"
+              >
+                AC
+              </button>
+              <button
+                type="button"
+                onClick={handleCalcClear}
+                className="py-3 rounded-lg bg-slate-100 dark:bg-slate-700/60 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-sm border border-slate-300 dark:border-slate-600 transition-colors cursor-pointer"
+              >
+                C
+              </button>
+              <button
+                type="button"
+                onClick={handleCalcBackspace}
+                className="py-3 rounded-lg bg-slate-100 dark:bg-slate-700/60 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-sm border border-slate-300 dark:border-slate-600 transition-colors cursor-pointer"
+                title="Backspace"
+              >
+                ⌫
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCalcAppend('/')}
+                className="py-3 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-base transition-colors shadow-xs cursor-pointer"
+              >
+                ÷
+              </button>
+
+              {/* Row 2 */}
+              <button
+                type="button"
+                onClick={() => handleCalcAppend('7')}
+                className="py-3 rounded-lg bg-white dark:bg-slate-700/40 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 font-bold text-base border border-slate-200 dark:border-slate-600 transition-colors cursor-pointer shadow-xs"
+              >
+                7
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCalcAppend('8')}
+                className="py-3 rounded-lg bg-white dark:bg-slate-700/40 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 font-bold text-base border border-slate-200 dark:border-slate-600 transition-colors cursor-pointer shadow-xs"
+              >
+                8
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCalcAppend('9')}
+                className="py-3 rounded-lg bg-white dark:bg-slate-700/40 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 font-bold text-base border border-slate-200 dark:border-slate-600 transition-colors cursor-pointer shadow-xs"
+              >
+                9
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCalcAppend('*')}
+                className="py-3 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-base transition-colors shadow-xs cursor-pointer"
+              >
+                ×
+              </button>
+
+              {/* Row 3 */}
+              <button
+                type="button"
+                onClick={() => handleCalcAppend('4')}
+                className="py-3 rounded-lg bg-white dark:bg-slate-700/40 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 font-bold text-base border border-slate-200 dark:border-slate-600 transition-colors cursor-pointer shadow-xs"
+              >
+                4
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCalcAppend('5')}
+                className="py-3 rounded-lg bg-white dark:bg-slate-700/40 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 font-bold text-base border border-slate-200 dark:border-slate-600 transition-colors cursor-pointer shadow-xs"
+              >
+                5
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCalcAppend('6')}
+                className="py-3 rounded-lg bg-white dark:bg-slate-700/40 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 font-bold text-base border border-slate-200 dark:border-slate-600 transition-colors cursor-pointer shadow-xs"
+              >
+                6
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCalcAppend('-')}
+                className="py-3 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-base transition-colors shadow-xs cursor-pointer"
+              >
+                −
+              </button>
+
+              {/* Row 4 */}
+              <button
+                type="button"
+                onClick={() => handleCalcAppend('1')}
+                className="py-3 rounded-lg bg-white dark:bg-slate-700/40 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 font-bold text-base border border-slate-200 dark:border-slate-600 transition-colors cursor-pointer shadow-xs"
+              >
+                1
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCalcAppend('2')}
+                className="py-3 rounded-lg bg-white dark:bg-slate-700/40 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 font-bold text-base border border-slate-200 dark:border-slate-600 transition-colors cursor-pointer shadow-xs"
+              >
+                2
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCalcAppend('3')}
+                className="py-3 rounded-lg bg-white dark:bg-slate-700/40 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 font-bold text-base border border-slate-200 dark:border-slate-600 transition-colors cursor-pointer shadow-xs"
+              >
+                3
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCalcAppend('+')}
+                className="py-3 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-base transition-colors shadow-xs cursor-pointer"
+              >
+                +
+              </button>
+
+              {/* Row 5 */}
+              <button
+                type="button"
+                onClick={handleCalcToggleSign}
+                className="py-3 rounded-lg bg-white dark:bg-slate-700/40 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 font-bold text-base border border-slate-200 dark:border-slate-600 transition-colors cursor-pointer shadow-xs"
+                title="Toggle positive/negative"
+              >
+                ±
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCalcAppend('0')}
+                className="py-3 rounded-lg bg-white dark:bg-slate-700/40 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 font-bold text-base border border-slate-200 dark:border-slate-600 transition-colors cursor-pointer shadow-xs"
+              >
+                0
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCalcAppend('.')}
+                className="py-3 rounded-lg bg-white dark:bg-slate-700/40 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 font-bold text-base border border-slate-200 dark:border-slate-600 transition-colors cursor-pointer shadow-xs"
+              >
+                .
+              </button>
+              <button
+                type="button"
+                onClick={handleCalcEvaluate}
+                className="py-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-base transition-colors shadow-md cursor-pointer flex items-center justify-center"
+              >
+                =
+              </button>
+            </div>
+          </div>
+
+          {/* Audit History & Shortcuts Column */}
+          <div className="lg:col-span-5 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5 space-y-4 shadow-xs flex flex-col">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-700">
+              <div className="flex items-center gap-2">
+                <History className="w-4 h-4 text-slate-600 dark:text-slate-400" />
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Calculation Audit Log
+                </h3>
+              </div>
+              {calcHistory.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCalcHistory([]);
+                    localStorage.removeItem('teqverse_calc_history');
+                  }}
+                  className="text-xs text-rose-500 hover:text-rose-600 flex items-center gap-1 transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Clear
+                </button>
+              )}
+            </div>
+
+            {calcHistory.length === 0 ? (
+              <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-slate-400 dark:text-slate-500">
+                <RotateCcw className="w-8 h-8 stroke-1 mb-2 opacity-50" />
+                <p className="text-xs font-medium">No calculation history yet.</p>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Perform calculations or click presets to build an audit trail.
+                </p>
+              </div>
+            ) : (
+              <div className="flex-1 overflow-y-auto space-y-2 max-h-[380px] pr-1">
+                {calcHistory.map(item => (
+                  <div
+                    key={item.id}
+                    onClick={() => {
+                      setCalcInput(item.result);
+                      setCalcError(null);
+                    }}
+                    className="p-2.5 rounded-lg border border-slate-100 dark:border-slate-700/60 bg-slate-50 dark:bg-slate-900/50 hover:bg-teal-50/50 dark:hover:bg-teal-950/30 hover:border-teal-300 dark:hover:border-teal-700 transition-colors cursor-pointer text-right group"
+                    title="Click to load result into calculator"
+                  >
+                    <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono mb-1">
+                      <span className="text-teal-600 dark:text-teal-400 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
+                        <Check className="w-3 h-3" /> Load
+                      </span>
+                      <span>{item.timestamp}</span>
+                    </div>
+                    <div className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate">
+                      {item.expression}
+                    </div>
+                    <div className="text-sm font-mono font-bold text-slate-800 dark:text-slate-200">
+                      = {item.result}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="pt-3 border-t border-slate-200 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400 space-y-1">
+              <p className="font-semibold text-slate-700 dark:text-slate-300">Quick Keyboard Keys:</p>
+              <div className="grid grid-cols-2 gap-1 text-[11px]">
+                <span><kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-700 font-mono text-[10px]">Enter</kbd> / <kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-700 font-mono text-[10px]">=</kbd> Evaluate</span>
+                <span><kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-700 font-mono text-[10px]">Esc</kbd> All Clear</span>
+                <span><kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-700 font-mono text-[10px]">⌫</kbd> Backspace</span>
+                <span><kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-700 font-mono text-[10px]">0-9</kbd>, <kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-700 font-mono text-[10px]">+-*/</kbd> Arithmetic</span>
               </div>
             </div>
           </div>

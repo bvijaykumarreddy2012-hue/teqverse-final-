@@ -20,6 +20,7 @@ export interface CreateUserPayload {
   linkedStudentIds?: string[];
   permissions?: RoleModulePermission[];
   requireActivation?: boolean;
+  password?: string;
 }
 
 class IdentityService {

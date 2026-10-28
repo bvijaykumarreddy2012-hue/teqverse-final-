@@ -5,12 +5,12 @@
   "versionCode": 113,
   "releaseDate": "2026-10-28",
   "downloadUrl": "/downloads/teqverse-school-erp-release.apk",
-  "fileSizeBytes": 3784820,
+  "fileSizeBytes": 3788916,
   "fileSizeMb": "3.61 MB",
   "minSdkVersion": 24,
   "minAndroidVersion": "7.0 (Nougat)+",
   "targetSdkVersion": 36,
-  "sha256Checksum": "c2bd12a745a00f9e7a8ae46e8c2a4b5f6e59c283668d4876a336a481f03c618a",
+  "sha256Checksum": "b1d881d6555fa69f48364d06edc6000dced10fbe5bec69e0846d5714e9c74ddc",
   "signingKeyType": "Android SDK apksigner RSA-2048 (v1 JAR + v2 + v3 Signed)",
   "windowsSetupUrl": "/downloads/TEQVERSE_School_ERP_Setup.exe",
   "windowsSetupSizeBytes": 2787620,
@@ -33,7 +33,7 @@
   "minSupportedVersionCode": 90,
   "schemaVersion": 6,
   "sourceCommit": "workspace-he",
-  "buildTimestamp": "2026-10-28T00:24:15.948Z",
+  "buildTimestamp": "2026-10-28T03:53:17.744Z",
   "releaseState": "RELEASED",
-  "sourceBuildFingerprint": "82559a35ebe50f6bca20a94a4e99543835df27486ed27abe3c39dbc18b1f553b"
+  "sourceBuildFingerprint": "3fa78434e7aa5040114a438c31a7bd553aa9df4f72ba5a02586763c4e204b34f"
 }

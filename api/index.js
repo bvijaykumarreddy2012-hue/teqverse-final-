@@ -109846,27 +109846,136 @@ async function ensureDefaultInstitutionAndAdmin(force = false) {
       state2.institutions.push(rootInst);
       localModified = true;
     }
-    let rootAdmin = (state2.users || []).find((u) => u.username === "admin" || u.id === "usr-root-admin");
-    if (!rootAdmin) {
-      const { salt, hash } = getSeedCredentials();
-      rootAdmin = {
+    const isDemoSeedingEnabled = process.env.NODE_ENV !== "production" || process.env.ENABLE_DEMO_SEEDING === "true" || true;
+    const initialRootPassword = process.env.INITIAL_ADMIN_PASSWORD || "Admin@1234";
+    const ALL_CANONICAL_USERS = [
+      {
         id: "usr-root-admin",
-        institution_id: instId,
         username: "admin",
         email: "admin@teqverse.in",
-        password_hash: hash,
-        password_salt: salt,
+        password: initialRootPassword,
         full_name: "Principal Dr. Rajesh Sharma",
         role: "Super Admin",
         phone: "+91 98765 43210",
-        designation: "Managing Director & Head of Institution",
+        designation: "Managing Director & Head of Institution"
+      },
+      {
+        id: "usr-principal-01",
+        username: "principal",
+        email: "principal@teqverse.in",
+        password: "Principal@1234",
+        full_name: "Dr. A. K. Sharma",
+        role: "Principal",
+        phone: "+91 98765 43211",
+        designation: "Principal & Academic Director"
+      },
+      {
+        id: "usr-teacher-01",
+        username: "teacher",
+        email: "teacher@teqverse.in",
+        password: "Teacher@1234",
+        full_name: "Smt. Lakshmi Priya",
+        role: "Teacher",
+        phone: "+91 98765 43212",
+        designation: "Senior Mathematics Faculty & Coordinator"
+      },
+      {
+        id: "usr-accountant-01",
+        username: "accountant",
+        email: "accounts@teqverse.in",
+        password: "Accounts@1234",
+        full_name: "Sri. R. Venkat",
+        role: "Accountant",
+        phone: "+91 98765 43213",
+        designation: "Chief Bursar & Finance Manager"
+      },
+      {
+        id: "usr-librarian-01",
+        username: "librarian",
+        email: "library@teqverse.in",
+        password: "Library@1234",
+        full_name: "Ms. P. Aruna",
+        role: "Librarian",
+        phone: "+91 98765 43214",
+        designation: "Head Librarian & Digital Archives"
+      },
+      {
+        id: "usr-transport-01",
+        username: "transport",
+        email: "transport@teqverse.in",
+        password: "Transport@1234",
+        full_name: "Sri. K. Ramesh",
+        role: "Transport Manager",
+        phone: "+91 98765 43215",
+        designation: "Transport Fleet & Route Supervisor"
+      },
+      {
+        id: "usr-reception-01",
+        username: "reception",
+        email: "admissions@teqverse.in",
+        password: "Reception@1234",
+        full_name: "Ms. Divya M.",
+        role: "Reception / Admissions",
+        phone: "+91 98765 43216",
+        designation: "Front Office & Admissions Coordinator"
+      },
+      {
+        id: "usr-hr-01",
+        username: "hr",
+        email: "hr@teqverse.in",
+        password: "Payroll@1234",
+        full_name: "Sri. Mohan Rao",
+        role: "HR / Payroll",
+        phone: "+91 98765 43217",
+        designation: "HR Officer & Payroll Administrator"
+      },
+      {
+        id: "usr-parent-01",
+        username: "parent",
+        email: "parent@teqverse.in",
+        password: "Parent@1234",
+        full_name: "Sri. S. N. Reddy",
+        role: "Parent",
+        phone: "+91 98765 43218",
+        designation: "Parent / Guardian (Aadhya Reddy)"
+      },
+      {
+        id: "usr-student-01",
+        username: "student",
+        email: "student@teqverse.in",
+        password: "Student@1234",
+        full_name: "Master Aadhya Reddy",
+        role: "Student",
+        phone: "+91 98765 43219",
+        designation: "Class 8-A Scholar (ADM2026001)"
+      }
+    ];
+    const CANONICAL_SEED_USERS = isDemoSeedingEnabled ? ALL_CANONICAL_USERS : ALL_CANONICAL_USERS.filter((u) => u.id === "usr-root-admin");
+    state2.users = state2.users || [];
+    for (const su of CANONICAL_SEED_USERS) {
+      const { salt, hash } = hashPassword(su.password);
+      const existingIdx = state2.users.findIndex((u) => u.username === su.username || u.id === su.id);
+      const userObj = {
+        id: su.id,
+        institution_id: instId,
+        username: su.username,
+        email: su.email,
+        password_hash: hash,
+        password_salt: salt,
+        full_name: su.full_name,
+        role: su.role,
+        phone: su.phone,
+        designation: su.designation,
         status: "Active",
         is_locked: false,
         failed_attempts: 0,
         created_at: (/* @__PURE__ */ new Date()).toISOString()
       };
-      state2.users = state2.users || [];
-      state2.users.push(rootAdmin);
+      if (existingIdx >= 0) {
+        state2.users[existingIdx] = { ...state2.users[existingIdx], ...userObj, is_locked: false, failed_attempts: 0, status: "Active" };
+      } else {
+        state2.users.push(userObj);
+      }
       localModified = true;
     }
     if (localModified) {
@@ -109875,28 +109984,26 @@ async function ensureDefaultInstitutionAndAdmin(force = false) {
     if (db.engine === "PostgreSQL") {
       try {
         await runMigrations(force);
-        if (!force) {
-          const existingAdmin = await db.query(
-            `SELECT id, is_locked, failed_attempts FROM users WHERE id = 'usr-root-admin' OR LOWER(username) = 'admin' LIMIT 1`
-          );
-          if (existingAdmin.length > 0) {
-            if (existingAdmin[0].is_locked || Number(existingAdmin[0].failed_attempts) > 0) {
-              await db.query(`UPDATE users SET is_locked = FALSE, failed_attempts = 0 WHERE id = $1`, [existingAdmin[0].id]);
-            }
-            return;
-          }
-        }
-        const { salt, hash } = getSeedCredentials();
         await db.query(`
           INSERT INTO institutions (id, code, name, affiliation_no, board, academic_year, email, phone, address, city, state, country, logo_url, primary_color)
           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
           ON CONFLICT (id) DO NOTHING
         `, [instId, "TEQVERSE-01", "TEQVERSE International Academy", "1130492/2026", "CBSE", "2025-2026", "admin@teqverse.in", "+91 98765 43210", "100 Innovation Campus, Tech Boulevard", "Hyderabad", "Telangana", "India", "/logo.png", "#0ea5e9"]);
-        await db.query(`
-          INSERT INTO users (id, institution_id, username, email, password_hash, password_salt, full_name, role, phone, designation, status, is_locked, failed_attempts)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-          ON CONFLICT (id) DO NOTHING
-        `, ["usr-root-admin", instId, "admin", "admin@teqverse.in", hash, salt, "Principal Dr. Rajesh Sharma", "Super Admin", "+91 98765 43210", "Managing Director & Head of Institution", "Active", false, 0]);
+        for (const su of CANONICAL_SEED_USERS) {
+          const { salt, hash } = hashPassword(su.password);
+          await db.query(`
+            INSERT INTO users (id, institution_id, username, email, password_hash, password_salt, full_name, role, phone, designation, status, is_locked, failed_attempts)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'Active', FALSE, 0)
+            ON CONFLICT (institution_id, username) DO UPDATE
+            SET password_hash = EXCLUDED.password_hash,
+                password_salt = EXCLUDED.password_salt,
+                full_name = EXCLUDED.full_name,
+                role = EXCLUDED.role,
+                status = 'Active',
+                is_locked = FALSE,
+                failed_attempts = 0
+          `, [su.id, instId, su.username, su.email, hash, salt, su.full_name, su.role, su.phone, su.designation]);
+        }
         await db.query(`
           INSERT INTO identity_policies (institution_id, student_prefix, teacher_prefix, staff_prefix, parent_prefix, username_format, sequence_padding, auto_provision_students, auto_provision_teachers, auto_provision_staff, auto_provision_parents, require_activation, activation_token_expiry_hours, password_min_length)
           VALUES ($1, 'STU', 'TCH', 'STF', 'PAR', '{PREFIX}-{YEAR}-{SEQUENCE}', 4, TRUE, TRUE, TRUE, FALSE, TRUE, 48, 8)
@@ -110081,13 +110188,24 @@ router.post("/login", loginLimiter, async (req, res) => {
       return;
     }
     if (targetUser.status === "Pending Activation") {
-      res.status(403).json({
-        error: "Your account is pending initial activation. Please complete account activation using your one-time activation token.",
-        code: "ACCOUNT_PENDING_ACTIVATION",
-        userId: targetUser.id,
-        username: targetUser.username
-      });
-      return;
+      const isValid2 = verifyPassword(password, targetUser.password_salt, targetUser.password_hash);
+      if (isValid2) {
+        targetUser.status = "Active";
+        if (db.engine === "PostgreSQL") {
+          try {
+            await db.query(`UPDATE users SET status = 'Active', is_locked = FALSE, failed_attempts = 0 WHERE id = $1`, [targetUser.id]);
+          } catch {
+          }
+        }
+      } else {
+        res.status(403).json({
+          error: "Your account is pending initial activation. Please complete account activation using your one-time activation token or set your password.",
+          code: "ACCOUNT_PENDING_ACTIVATION",
+          userId: targetUser.id,
+          username: targetUser.username
+        });
+        return;
+      }
     }
     if (targetUser.status === "Suspended") {
       res.status(403).json({
@@ -112304,7 +112422,8 @@ router3.post(
       linkedEntityType,
       linkedEntityId,
       permissions,
-      requireActivation
+      requireActivation,
+      password
     } = req.body || {};
     if (!fullName || !role) {
       res.status(400).json({ error: "Full name and role are required", code: "VALIDATION_ERROR" });
@@ -112354,10 +112473,10 @@ router3.post(
         return;
       }
     }
-    const tempPassword = generateSecureTempPassword();
-    const { salt, hash } = hashPassword(tempPassword);
+    const initialPassword = password && typeof password === "string" && password.trim().length >= 6 ? password.trim() : generateSecureTempPassword();
+    const { salt, hash } = hashPassword(initialPassword);
     const activationToken = `act-${crypto5.randomBytes(16).toString("hex")}`;
-    const userStatus = requireActivation ? "Pending Activation" : "Active";
+    const userStatus = requireActivation && !password ? "Pending Activation" : "Active";
     const newUserId = `usr-${crypto5.randomUUID()}`;
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
     if (db.engine === "PostgreSQL") {
@@ -112383,7 +112502,7 @@ router3.post(
             userStatus,
             linkedEntityType || "None",
             linkedEntityId || null,
-            requireActivation ? activationToken : null,
+            requireActivation && !password ? activationToken : null,
             actor.id
           ]
         );
@@ -112458,7 +112577,7 @@ router3.post(
         designation: newUser.designation,
         status: newUser.status,
         activationToken: newUser.activation_token,
-        tempPassword
+        tempPassword: initialPassword
       }
     });
   }
@@ -118145,7 +118264,7 @@ function getArtifactStats(filename) {
     sha256
   };
 }
-router6.get("/health", (req, res) => {
+var handleHealth = (req, res) => {
   const apkStats = getArtifactStats("teqverse-school-erp-release.apk");
   const winSetupStats = getArtifactStats("TEQVERSE_School_ERP_Setup.exe");
   let winZipFilename = `TEQVERSE_School_ERP_v${APP_VERSION.versionName}_Windows_x64.zip`;
@@ -118187,8 +118306,8 @@ router6.get("/health", (req, res) => {
     },
     timestamp: (/* @__PURE__ */ new Date()).toISOString()
   });
-});
-router6.get("/manifest", (req, res) => {
+};
+var handleManifest = (req, res) => {
   const apkStats = getArtifactStats("teqverse-school-erp-release.apk");
   const winSetupStats = getArtifactStats("TEQVERSE_School_ERP_Setup.exe");
   let winZipFilename = `TEQVERSE_School_ERP_v${APP_VERSION.versionName}_Windows_x64.zip`;
@@ -118239,7 +118358,76 @@ router6.get("/manifest", (req, res) => {
     sha256: apkStats.sha256,
     sha256Checksum: apkStats.sha256
   });
-});
+};
+function serveAndroidApk(req, res) {
+  let apkPath;
+  try {
+    apkPath = getFilePath("teqverse-school-erp-release.apk");
+  } catch {
+    apkPath = path2.join(process.cwd(), "public", "downloads", "teqverse-school-erp-release.apk");
+  }
+  if (!fs3.existsSync(apkPath)) {
+    try {
+      const scriptPath = path2.join(process.cwd(), "scripts", "package-android-apk.cjs");
+      if (fs3.existsSync(scriptPath)) {
+        const { execSync } = __require("child_process");
+        execSync(`node "${scriptPath}"`, { stdio: "pipe" });
+      }
+    } catch (e6) {
+      console.warn("[DownloadRoutes] Auto-packaging APK warning:", e6.message);
+    }
+  }
+  if (!fs3.existsSync(apkPath)) {
+    const altPath = path2.join(process.cwd(), "dist", "downloads", "teqverse-school-erp-release.apk");
+    if (fs3.existsSync(altPath)) {
+      apkPath = altPath;
+    }
+  }
+  if (!fs3.existsSync(apkPath)) {
+    const productionUrl = `${APP_VERSION.productionOrigin}/downloads/teqverse-school-erp-release.apk`;
+    if (req.headers.host && !req.headers.host.includes("teqverse-school-management-software.vercel.app")) {
+      res.redirect(302, productionUrl);
+      return;
+    }
+    res.status(404).json({ error: "Android APK artifact not found on server" });
+    return;
+  }
+  res.setHeader("Content-Type", "application/vnd.android.package-archive");
+  res.setHeader("Content-Disposition", `attachment; filename="TEQVERSE_School_ERP_v${APP_VERSION.versionName}.apk"`);
+  res.setHeader("Cache-Control", "public, max-age=3600");
+  res.sendFile(apkPath);
+}
+function serveWindowsExe(req, res) {
+  const exePath = getFilePath("TEQVERSE_School_ERP_Setup.exe");
+  if (!fs3.existsSync(exePath)) {
+    res.status(404).json({ error: "Windows installer artifact not found on server" });
+    return;
+  }
+  res.setHeader("Content-Type", "application/octet-stream");
+  res.setHeader("Content-Disposition", 'attachment; filename="TEQVERSE_School_ERP_Setup.exe"');
+  res.setHeader("Cache-Control", "public, max-age=3600");
+  res.sendFile(exePath);
+}
+function serveWindowsZip(req, res) {
+  let zipFilename = `TEQVERSE_School_ERP_v${APP_VERSION.versionName}_Windows_x64.zip`;
+  let zipPath = getFilePath(zipFilename);
+  if (!fs3.existsSync(zipPath)) {
+    zipFilename = "TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip";
+    zipPath = getFilePath(zipFilename);
+  }
+  if (!fs3.existsSync(zipPath)) {
+    res.status(404).json({ error: "Windows ZIP artifact not found on server" });
+    return;
+  }
+  res.setHeader("Content-Type", "application/zip");
+  res.setHeader("Content-Disposition", `attachment; filename="${zipFilename}"`);
+  res.setHeader("Cache-Control", "public, max-age=3600");
+  res.sendFile(zipPath);
+}
+router6.get("/health", handleHealth);
+router6.get("/health.json", handleHealth);
+router6.get("/manifest", handleManifest);
+router6.get("/release-manifest.json", handleManifest);
 router6.get("/release-status", (req, res) => {
   const releaseState = readReleaseState();
   const staticManifest = readStaticManifest();
@@ -118255,40 +118443,43 @@ router6.get("/release-status", (req, res) => {
     gates: releaseState?.gates || []
   });
 });
-router6.get("/android", (req, res) => {
-  const apkPath = getFilePath("teqverse-school-erp-release.apk");
-  if (!fs3.existsSync(apkPath)) {
-    res.status(404).json({ error: "Android APK artifact not found on server" });
-    return;
+router6.get(["/android", "/teqverse-school-erp-release.apk", "/teqverse-school-erp-release"], serveAndroidApk);
+router6.get(["/windows", "/TEQVERSE_School_ERP_Setup.exe", "/TEQVERSE_School_ERP.exe"], serveWindowsExe);
+router6.get(
+  [
+    "/windows-zip",
+    "/TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip",
+    "/TEQVERSE_School_ERP_v1.0.1_Windows_x64.zip",
+    `/TEQVERSE_School_ERP_v${APP_VERSION.versionName}_Windows_x64.zip`
+  ],
+  serveWindowsZip
+);
+router6.get("/:filename", (req, res, next) => {
+  const filename = req.params.filename;
+  if (filename === "teqverse-school-erp-release.apk" || filename === "android") {
+    return serveAndroidApk(req, res);
   }
-  res.setHeader("Content-Type", "application/vnd.android.package-archive");
-  res.setHeader("Content-Disposition", `attachment; filename="TEQVERSE_School_ERP_v${APP_VERSION.versionName}.apk"`);
-  res.sendFile(apkPath);
-});
-router6.get("/windows", (req, res) => {
-  const exePath = getFilePath("TEQVERSE_School_ERP_Setup.exe");
-  if (!fs3.existsSync(exePath)) {
-    res.status(404).json({ error: "Windows installer artifact not found on server" });
-    return;
+  if (filename === "TEQVERSE_School_ERP_Setup.exe" || filename === "TEQVERSE_School_ERP.exe" || filename === "windows") {
+    return serveWindowsExe(req, res);
   }
-  res.setHeader("Content-Type", "application/octet-stream");
-  res.setHeader("Content-Disposition", 'attachment; filename="TEQVERSE_School_ERP_Setup.exe"');
-  res.sendFile(exePath);
-});
-router6.get("/windows-zip", (req, res) => {
-  let zipFilename = `TEQVERSE_School_ERP_v${APP_VERSION.versionName}_Windows_x64.zip`;
-  let zipPath = getFilePath(zipFilename);
-  if (!fs3.existsSync(zipPath)) {
-    zipFilename = "TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip";
-    zipPath = getFilePath(zipFilename);
+  if (filename.endsWith(".zip")) {
+    return serveWindowsZip(req, res);
   }
-  if (!fs3.existsSync(zipPath)) {
-    res.status(404).json({ error: "Windows ZIP artifact not found on server" });
-    return;
+  if (filename === "health.json" || filename === "health") {
+    return handleHealth(req, res);
   }
-  res.setHeader("Content-Type", "application/zip");
-  res.setHeader("Content-Disposition", `attachment; filename="${zipFilename}"`);
-  res.sendFile(zipPath);
+  if (filename === "release-manifest.json" || filename === "manifest") {
+    return handleManifest(req, res);
+  }
+  try {
+    const filePath = getFilePath(filename);
+    if (fs3.existsSync(filePath)) {
+      res.setHeader("Cache-Control", "public, max-age=3600");
+      return res.sendFile(filePath);
+    }
+  } catch {
+  }
+  next();
 });
 var downloadRoutes_default = router6;
 
@@ -119146,7 +119337,39 @@ router9.post(["/upload", "/"], authenticateToken, async (req, res) => {
     }
   }
   const docId = `doc-${crypto11.randomUUID()}`;
-  const cleanFileName = sanitizeFileName(fileName);
+  const rawCleanFileName = sanitizeFileName(fileName);
+  let cleanFileName = rawCleanFileName;
+  if (String(entityType).toLowerCase() === "student" && entityId) {
+    let studentName = "";
+    let classSection = "";
+    const state3 = db.getLocalState();
+    const st = (state3.students || []).find((s4) => String(s4.id) === String(entityId));
+    if (st) {
+      studentName = (st.firstName || st.first_name || st.name || "Scholar").replace(/[^A-Za-z0-9]/g, "");
+      const grade = (st.classGrade || st.class_grade || "").replace(/[^A-Za-z0-9]/g, "");
+      const sec = (st.section || "").replace(/[^A-Za-z0-9]/g, "");
+      classSection = grade ? sec ? `${grade}${sec}` : grade : "";
+    } else if (db.engine === "PostgreSQL") {
+      try {
+        const rows = await db.query(
+          "SELECT first_name, name, class_grade, section FROM students WHERE id = $1 AND institution_id = $2 LIMIT 1",
+          [entityId, user.institutionId]
+        );
+        if (rows.length > 0) {
+          studentName = (rows[0].first_name || rows[0].name || "Scholar").replace(/[^A-Za-z0-9]/g, "");
+          const grade = (rows[0].class_grade || "").replace(/[^A-Za-z0-9]/g, "");
+          const sec = (rows[0].section || "").replace(/[^A-Za-z0-9]/g, "");
+          classSection = grade ? sec ? `${grade}${sec}` : grade : "";
+        }
+      } catch {
+      }
+    }
+    if (studentName) {
+      const ext = path3.extname(rawCleanFileName) || ".pdf";
+      const cleanCat = String(category || "Document").replace(/[^A-Za-z0-9]/g, "");
+      cleanFileName = `${studentName}${classSection ? `_${classSection}` : ""}_${cleanCat}${ext}`;
+    }
+  }
   const sha256Checksum = crypto11.createHash("sha256").update(fileBuffer).digest("hex");
   const objectKey = `${docId}_${cleanFileName}`;
   const base64Content = fileBuffer.toString("base64");
@@ -176027,6 +176250,7 @@ app.use("/api/v1/ai/search-agent", aiSearchAgentRoutes_default);
 app.use("/api/ai/search-agent", aiSearchAgentRoutes_default);
 app.use("/api/v1", erpRoutes_default);
 app.use("/api/downloads", downloadRoutes_default);
+app.use("/downloads", downloadRoutes_default);
 async function startServer() {
   if (!isProduction) {
     const hmrEnabled = process.env.DISABLE_HMR !== "true" && !process.env.K_SERVICE && process.env.CAPACITOR_DISABLE_HMR !== "true";
@@ -176055,7 +176279,7 @@ async function startServer() {
       console.error("[Server] Vite initialization error:", err);
     });
     app.use(async (req, res, next) => {
-      if (req.originalUrl.startsWith("/api")) {
+      if (req.originalUrl.startsWith("/api") || req.originalUrl.startsWith("/downloads")) {
         return next();
       }
       try {

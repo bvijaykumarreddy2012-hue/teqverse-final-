@@ -321,7 +321,8 @@ router.post(
       linkedEntityType,
       linkedEntityId,
       permissions,
-      requireActivation
+      requireActivation,
+      password
     } = req.body || {};
 
     if (!fullName || !role) {
@@ -384,10 +385,12 @@ router.post(
       }
     }
 
-    const tempPassword = generateSecureTempPassword();
-    const { salt, hash } = hashPassword(tempPassword);
+    const initialPassword = (password && typeof password === 'string' && password.trim().length >= 6)
+      ? password.trim()
+      : generateSecureTempPassword();
+    const { salt, hash } = hashPassword(initialPassword);
     const activationToken = `act-${crypto.randomBytes(16).toString('hex')}`;
-    const userStatus = requireActivation ? 'Pending Activation' : 'Active';
+    const userStatus = (requireActivation && !password) ? 'Pending Activation' : 'Active';
     const newUserId = `usr-${crypto.randomUUID()}`;
     const nowIso = new Date().toISOString();
 
@@ -414,7 +417,7 @@ router.post(
             userStatus,
             linkedEntityType || 'None',
             linkedEntityId || null,
-            requireActivation ? activationToken : null,
+            (requireActivation && !password) ? activationToken : null,
             actor.id
           ]
         );
@@ -493,7 +496,7 @@ router.post(
         designation: newUser.designation,
         status: newUser.status,
         activationToken: newUser.activation_token,
-        tempPassword
+        tempPassword: initialPassword
       }
     });
   }

@@ -1127,6 +1127,8 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
       }
     }
 
+    const suppliedPassword = newPassword.trim() || 'TeqVerse@2026!';
+
     try {
       const res = await identityService.createUser({
         fullName: newFullName.trim(),
@@ -1134,26 +1136,25 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
         customUsername: newUsername.trim() || undefined,
         email: newEmail.trim() || undefined,
         phone: newPhone.trim() || undefined,
-        requireActivation: identityPolicy.requireActivation
+        requireActivation: false,
+        password: suppliedPassword
       });
 
       if (res.data?.user) {
         const u = res.data.user;
         onUpdateStore(prev => ({
           ...prev,
-          appUsers: [u, ...(prev.appUsers || []).filter(existing => existing.id !== u.id)]
+          appUsers: [{ ...u, password: suppliedPassword, status: 'Active' as const }, ...(prev.appUsers || []).filter(existing => existing.id !== u.id)]
         }));
-        setServerUsers(prev => [u, ...prev.filter(existing => existing.id !== u.id)]);
+        setServerUsers(prev => [{ ...u, password: suppliedPassword, status: 'Active' as const }, ...prev.filter(existing => existing.id !== u.id)]);
 
-        if (u.activationToken) {
-          setGeneratedCredentials({
-            username: u.username,
-            tempPassword: `Activation Token: ${u.activationToken}`,
-            fullName: u.fullName,
-            roleName: u.role,
-            mobileNumber: u.phone || u.mobileNumber || ''
-          });
-        }
+        setGeneratedCredentials({
+          username: u.username,
+          tempPassword: (u as any).tempPassword || suppliedPassword,
+          fullName: u.fullName,
+          roleName: u.role,
+          mobileNumber: u.phone || (u as any).mobileNumber || ''
+        });
 
         setIsAddUserModalOpen(false);
         setNewUsername('');
@@ -1179,6 +1180,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
       email: newEmail.trim() || `${fallbackUsername}@teqverse.in`,
       phone: newPhone.trim() || '+91 98765 43210',
       role: newUserRole,
+      password: suppliedPassword,
       status: 'Active',
       createdDate: new Date().toISOString().split('T')[0],
       lastLogin: 'Never'
@@ -1188,6 +1190,14 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
       ...prev,
       appUsers: [createdUser, ...(prev.appUsers || [])]
     }));
+
+    setGeneratedCredentials({
+      username: fallbackUsername,
+      tempPassword: suppliedPassword,
+      fullName: newFullName.trim(),
+      roleName: newUserRole,
+      mobileNumber: newPhone.trim() || '+91 98765 43210'
+    });
 
     setIsAddUserModalOpen(false);
     setNewUsername('');

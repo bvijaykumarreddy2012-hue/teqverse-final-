@@ -441,7 +441,9 @@ router.post(['/upload', '/'], authenticateToken, async (req: AuthenticatedReques
     entityId = null,
     fileName,
     mimeType,
-    accessScope = 'INSTITUTION'
+    accessScope = 'INSTITUTION',
+    studentName: bodyStudentName,
+    classSection: bodyClassSection
   } = req.body || {};
 
   if (!fileName || !mimeType) {
@@ -483,7 +485,53 @@ router.post(['/upload', '/'], authenticateToken, async (req: AuthenticatedReques
   }
 
   const docId = `doc-${crypto.randomUUID()}`;
-  const cleanFileName = sanitizeFileName(fileName);
+  const rawCleanFileName = sanitizeFileName(fileName);
+
+  // Requirement 7: Standardized naming (e.g. Vijay_5B_Aadhaar.jpg) with anti-path-traversal protection
+  let cleanFileName = rawCleanFileName;
+  if (String(entityType).toLowerCase() === 'student') {
+    let studentName = String(bodyStudentName || req.body.customStudentName || req.body.student_name || '').trim();
+    let classSection = String(bodyClassSection || req.body.classGrade || '').trim();
+
+    if (entityId) {
+      const state = db.getLocalState();
+      const st = (state.students || []).find((s: any) => String(s.id) === String(entityId));
+      if (st) {
+        if (!studentName) studentName = st.firstName || st.first_name || st.name || '';
+        if (!classSection) {
+          const grade = (st.classGrade || st.class_grade || '').replace(/[^A-Za-z0-9]/g, '');
+          const sec = (st.section || '').replace(/[^A-Za-z0-9]/g, '');
+          classSection = grade ? (sec ? `${grade}${sec}` : grade) : '';
+        }
+      } else if (db.engine === 'PostgreSQL') {
+        try {
+          const rows = await db.query(
+            'SELECT first_name, name, class_grade, section FROM students WHERE id = $1 AND institution_id = $2 LIMIT 1',
+            [entityId, user.institutionId]
+          );
+          if (rows.length > 0) {
+            if (!studentName) studentName = rows[0].first_name || rows[0].name || '';
+            if (!classSection) {
+              const grade = (rows[0].class_grade || '').replace(/[^A-Za-z0-9]/g, '');
+              const sec = (rows[0].section || '').replace(/[^A-Za-z0-9]/g, '');
+              classSection = grade ? (sec ? `${grade}${sec}` : grade) : '';
+            }
+          }
+        } catch {
+          // Fallback
+        }
+      }
+    }
+
+    if (studentName) {
+      const cleanStudent = studentName.split(' ')[0].replace(/[^A-Za-z0-9]/g, '');
+      const cleanSec = classSection.replace(/[^A-Za-z0-9]/g, '');
+      const cleanCat = String(category || 'Document').replace(/[^A-Za-z0-9]/g, '');
+      const ext = path.extname(rawCleanFileName) || '.jpg';
+      cleanFileName = `${cleanStudent}${cleanSec ? `_${cleanSec}` : ''}_${cleanCat}${ext}`;
+    }
+  }
+
   const sha256Checksum = crypto.createHash('sha256').update(fileBuffer).digest('hex');
   const objectKey = `${docId}_${cleanFileName}`;
   const base64Content = fileBuffer.toString('base64');

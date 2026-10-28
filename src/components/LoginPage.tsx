@@ -78,6 +78,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isForgotModalOpen, setIsForgotModalOpen] = useState(false);
+  const [isRoleCredentialsModalOpen, setIsRoleCredentialsModalOpen] = useState(false);
 
   // One-Time Account Activation Modal State
   const [isActivateModalOpen, setIsActivateModalOpen] = useState(false);
@@ -509,6 +510,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           </button>
 
           <button
+            type="button"
+            onClick={() => setIsRoleCredentialsModalOpen(true)}
+            className={`transition-colors cursor-pointer flex items-center gap-1.5 font-bold px-2.5 py-1 rounded-lg border text-xs ${
+              isDark
+                ? 'bg-sky-500/15 border-sky-500/40 text-sky-300 hover:bg-sky-500/25'
+                : 'bg-sky-50 border-sky-300 text-sky-800 hover:bg-sky-100'
+            }`}
+          >
+            <KeyRound className="w-3.5 h-3.5 text-sky-400" />
+            <span>Role Credentials</span>
+          </button>
+
+          <button
             onClick={() => setIsForgotModalOpen(true)}
             className={`transition-colors cursor-pointer flex items-center gap-1 font-medium ${
               isDark ? 'text-slate-400 hover:text-white' : 'text-slate-600 hover:text-slate-900'
@@ -863,8 +877,24 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               </button>
             </form>
 
+            {/* Quick Fill Role Credentials Shortcut */}
+            <div className="mt-2.5 text-center">
+              <button
+                type="button"
+                onClick={() => setIsRoleCredentialsModalOpen(true)}
+                className={`w-full py-1.5 px-3 rounded-xl border text-[11px] font-bold cursor-pointer flex items-center justify-center gap-1.5 transition-colors ${
+                  isDark
+                    ? 'bg-slate-900/80 hover:bg-slate-800 border-slate-700/80 text-sky-400'
+                    : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-sky-700'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>Quick Role Credentials (10 Roles)</span>
+              </button>
+            </div>
+
             {/* School Administration Support Notice */}
-            <div className={`mt-4 pt-3 border-t text-center text-[11px] ${
+            <div className={`mt-3 pt-2.5 border-t text-center text-[11px] ${
               isDark ? 'border-slate-800/80 text-slate-400' : 'border-slate-200/90 text-slate-500'
             }`}>
               <span>Need help signing in? </span>
@@ -877,7 +907,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               >
                 Contact School Administration
               </button>
-          </div>
+            </div>
         </div>
       </div>
 
@@ -1098,6 +1128,111 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* 10 Institutional Role Credentials Reference Modal */}
+      {isRoleCredentialsModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-150">
+          <div className={`border rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl relative overflow-hidden ${
+            isDark ? 'bg-slate-900 border-slate-700 text-slate-100' : 'bg-white border-slate-200 text-slate-900'
+          }`}>
+            <div className={`flex items-center justify-between p-4 border-b ${isDark ? 'border-slate-800 bg-slate-950/40' : 'border-slate-200 bg-slate-50'}`}>
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-400 flex items-center justify-center">
+                  <KeyRound className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold">Standard Institutional Role Credentials</h3>
+                  <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                    Pre-seeded test credentials for all 10 canonical school roles (School ID: <span className="font-mono text-sky-400 font-bold">TV-SCH-2026</span>)
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsRoleCredentialsModalOpen(false)}
+                className={`p-1.5 rounded-lg cursor-pointer ${isDark ? 'text-slate-400 hover:text-white hover:bg-slate-800' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'}`}
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 overflow-y-auto space-y-2.5 text-xs flex-1">
+              <div className={`p-2.5 rounded-xl border flex items-center justify-between text-[11px] ${
+                isDark ? 'bg-sky-950/30 border-sky-800/60 text-sky-300' : 'bg-sky-50 border-sky-200 text-sky-800'
+              }`}>
+                <span>Click <strong>Apply &amp; Fill</strong> on any role to immediately populate the login form.</span>
+                <span className="font-mono text-[10.5px] px-2 py-0.5 rounded bg-sky-500/20 font-bold">Active in DB</span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {[
+                  { role: 'Super Admin', username: 'admin', password: 'Admin@1234', desc: 'Managing Director & Head of Institution', badge: 'bg-rose-500/15 text-rose-400 border-rose-500/30' },
+                  { role: 'Principal', username: 'principal', password: 'Principal@1234', desc: 'Principal & Academic Director', badge: 'bg-indigo-500/15 text-indigo-400 border-indigo-500/30' },
+                  { role: 'Teacher', username: 'teacher', password: 'Teacher@1234', desc: 'Senior Mathematics Faculty & Coordinator', badge: 'bg-blue-500/15 text-blue-400 border-blue-500/30' },
+                  { role: 'Accountant', username: 'accountant', password: 'Accounts@1234', desc: 'Chief Bursar & Finance Manager', badge: 'bg-amber-500/15 text-amber-400 border-amber-500/30' },
+                  { role: 'Librarian', username: 'librarian', password: 'Library@1234', desc: 'Head Librarian & Digital Archives', badge: 'bg-purple-500/15 text-purple-400 border-purple-500/30' },
+                  { role: 'Transport Manager', username: 'transport', password: 'Transport@1234', desc: 'Transport Fleet & Route Supervisor', badge: 'bg-orange-500/15 text-orange-400 border-orange-500/30' },
+                  { role: 'Reception / Admissions', username: 'reception', password: 'Reception@1234', desc: 'Front Office & Admissions Coordinator', badge: 'bg-teal-500/15 text-teal-400 border-teal-500/30' },
+                  { role: 'HR / Payroll', username: 'hr', password: 'Payroll@1234', desc: 'HR Officer & Payroll Administrator', badge: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' },
+                  { role: 'Parent', username: 'parent', password: 'Parent@1234', desc: 'Parent / Guardian (Aadhya Reddy)', badge: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/30' },
+                  { role: 'Student', username: 'student', password: 'Student@1234', desc: 'Class 8-A Scholar (ADM2026001)', badge: 'bg-violet-500/15 text-violet-400 border-violet-500/30' },
+                ].map(r => (
+                  <div
+                    key={r.username}
+                    className={`p-3 rounded-xl border flex flex-col justify-between gap-2 transition-all ${
+                      isDark ? 'bg-slate-950/70 border-slate-800 hover:border-slate-700' : 'bg-slate-50 border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-1 mb-1">
+                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border uppercase ${r.badge}`}>
+                          {r.role}
+                        </span>
+                        <span className="font-mono text-[10.5px] font-bold text-sky-400">
+                          {r.username}
+                        </span>
+                      </div>
+                      <p className={`text-[10.5px] leading-tight mb-1.5 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                        {r.desc}
+                      </p>
+                      <div className="flex items-center justify-between text-[11px] font-mono">
+                        <span className={isDark ? 'text-slate-500' : 'text-slate-400'}>Password:</span>
+                        <span className="font-semibold text-emerald-400">{r.password}</span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSchoolId('TV-SCH-2026');
+                        setUsername(r.username);
+                        setPassword(r.password);
+                        setErrorMessage(null);
+                        setIsRoleCredentialsModalOpen(false);
+                      }}
+                      className="w-full py-1.5 px-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-[11px] cursor-pointer flex items-center justify-center gap-1 transition-colors"
+                    >
+                      <span>Apply &amp; Fill</span>
+                      <ArrowRight className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className={`p-3 border-t text-center text-[11px] flex items-center justify-between ${isDark ? 'border-slate-800 bg-slate-950/40 text-slate-400' : 'border-slate-200 bg-slate-50 text-slate-500'}`}>
+              <span>School ID: <strong>TV-SCH-2026</strong> (or TEQVERSE-01)</span>
+              <button
+                type="button"
+                onClick={() => setIsRoleCredentialsModalOpen(false)}
+                className="px-3 py-1 rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-800 text-[11px] cursor-pointer font-bold"
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}
