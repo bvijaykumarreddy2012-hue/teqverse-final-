@@ -35,9 +35,7 @@ export function triggerBlobDownload(blob: Blob, filename = 'TEQVERSE_School_ERP_
 const CANDIDATE_APK_URLS = [
   '/api/downloads/android',
   '/downloads/teqverse-school-erp-release.apk',
-  '/api/downloads/teqverse-school-erp-release.apk',
-  `${APP_VERSION.productionOrigin}/downloads/teqverse-school-erp-release.apk`,
-  `${APP_VERSION.productionOrigin}/api/downloads/android`
+  '/api/downloads/teqverse-school-erp-release.apk'
 ];
 
 function hasValidZipApkMagicBytes(bytes: Uint8Array): boolean {
