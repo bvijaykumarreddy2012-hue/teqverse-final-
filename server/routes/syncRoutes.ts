@@ -305,6 +305,14 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
           });
           continue;
         }
+      } else if (
+        op.entityType === 'permission_settings' ||
+        op.entityType === 'admission_enquiry' ||
+        op.entityType === 'homework_assignment' ||
+        op.entityType === 'support_ticket'
+      ) {
+        // Authenticated institutional users are permitted to sync device permission settings,
+        // admission enquiries, homework assignments, and support tickets for their tenant.
       } else {
         results.rejected.push({
           operationId: op.operationId,
@@ -355,6 +363,10 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
       else if (op.entityType === 'class') localCollection = state.classes;
       else if (op.entityType === 'exam') localCollection = state.exams;
       else if (op.entityType === 'exam_mark') localCollection = state.exam_marks;
+      else if (op.entityType === 'permission_settings') localCollection = (state as any).permission_settings || [];
+      else if (op.entityType === 'admission_enquiry') localCollection = (state as any).admission_enquiries || [];
+      else if (op.entityType === 'homework_assignment') localCollection = (state as any).homework_assignments || [];
+      else if (op.entityType === 'support_ticket') localCollection = (state as any).support_tickets || [];
 
       const anyLocalRecord = localCollection.find((item: any) => item.id === op.recordId);
       if (anyLocalRecord) {

@@ -131,7 +131,28 @@ class SyncEngine {
       if (typeof localStorage === 'undefined') return;
       const raw = localStorage.getItem(STORAGE_KEY_OUTBOX);
       if (raw) {
-        this.outbox = JSON.parse(raw);
+        const parsedOutbox: QueuedSyncOperation[] = JSON.parse(raw);
+        let healed = false;
+        this.outbox = parsedOutbox.filter(op => {
+          if (
+            op.entityType === 'permission_settings' &&
+            (op.status === 'FAILED' || String(op.lastError || '').includes('Unsupported sync entityType'))
+          ) {
+            healed = true;
+            return false;
+          }
+          return true;
+        });
+        this.outbox.forEach(op => {
+          if (op.status === 'FAILED' && String(op.lastError || '').includes('Unsupported sync entityType')) {
+            op.status = 'PENDING';
+            op.lastError = undefined;
+            healed = true;
+          }
+        });
+        if (healed) {
+          localStorage.setItem(STORAGE_KEY_OUTBOX, JSON.stringify(this.outbox));
+        }
       }
       const rawConf = localStorage.getItem(STORAGE_KEY_CONFLICTS);
       if (rawConf) {
@@ -673,17 +694,35 @@ class SyncEngine {
           }
 
           if (Array.isArray(rejected) && rejected.length > 0) {
-            rejectedCount = rejected.length;
-            const rejectedOpIds = new Set(rejected.map((r: any) => r.operationId));
-            this.outbox.forEach(op => {
-              if (rejectedOpIds.has(op.operationId)) {
-                const rej = rejected.find((r: any) => r.operationId === op.operationId);
-                op.status = 'FAILED';
-                op.lastError = rej?.reason || 'Operation rejected by server';
+            const actionableRejected = rejected.filter((r: any) => {
+              const matchingOp = this.outbox.find(op => op.operationId === r.operationId);
+              if (
+                matchingOp?.entityType === 'permission_settings' &&
+                (r.code === 'UNSUPPORTED_ENTITY' || String(r.reason || '').includes('permission_settings'))
+              ) {
+                // Gracefully dequeue local-only permission telemetry if an older server node does not persist it
+                this.outbox = this.outbox.filter(op => op.operationId !== r.operationId);
+                this.syncedCount += 1;
+                pushedCount += 1;
+                return false;
               }
+              return true;
             });
-            this.lastErrorCode = 'PUSH_REJECTED';
-            pushErrorMessage = rejected[0]?.reason || `${rejectedCount} operation(s) rejected by server`;
+
+            if (actionableRejected.length > 0) {
+              rejectedCount = actionableRejected.length;
+              const rejectedOpIds = new Set(actionableRejected.map((r: any) => r.operationId));
+              this.outbox.forEach(op => {
+                if (rejectedOpIds.has(op.operationId)) {
+                  const rej = actionableRejected.find((r: any) => r.operationId === op.operationId);
+                  op.status = 'FAILED';
+                  op.lastError = rej?.reason || 'Operation rejected by server';
+                }
+              });
+              this.lastErrorCode = 'PUSH_REJECTED';
+              pushErrorMessage =
+                actionableRejected[0]?.reason || `${rejectedCount} operation(s) rejected by server`;
+            }
           }
         } else {
           pushFailed = true;

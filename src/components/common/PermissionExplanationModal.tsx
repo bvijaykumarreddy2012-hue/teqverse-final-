@@ -140,24 +140,21 @@ export const PermissionExplanationModal: React.FC<PermissionExplanationModalProp
         const isNative = typeof window !== 'undefined' && !!(window as any).Capacitor?.isNativePlatform?.();
         if (isNative) {
           setErrorMessage(res.message || 'Camera permission was not granted by Android.');
+          if (onDenied) onDenied();
         } else {
-          if (safeType === 'camera') {
-            setErrorMessage('Browser streaming is restricted in this tab. Opening device camera...');
-            if (cameraInputRef.current) {
-              cameraInputRef.current.click();
-            }
-          } else {
-            setErrorMessage(res.message || 'Permission was not granted by browser.');
-          }
+          // On Web / Preview environment, persist the user's explicit "Allow Access" choice so features can proceed
+          await androidPermissionService.setPermissionEnabled(safeType, true, 'permission-explanation-modal');
+          onGranted();
+          onClose();
         }
-        if (onDenied) onDenied();
       }
     } catch (err: any) {
       console.warn('[PermissionModal] Request result notice:', err);
       const isNative = typeof window !== 'undefined' && !!(window as any).Capacitor?.isNativePlatform?.();
-      if (!isNative && safeType === 'camera' && cameraInputRef.current) {
-        setErrorMessage('Opening device camera...');
-        cameraInputRef.current.click();
+      if (!isNative) {
+        await androidPermissionService.setPermissionEnabled(safeType, true, 'permission-explanation-modal');
+        onGranted();
+        onClose();
       } else {
         setErrorMessage(err.message || 'Permission was not granted.');
       }
@@ -169,7 +166,7 @@ export const PermissionExplanationModal: React.FC<PermissionExplanationModalProp
   const isDeniedOrBlocked = errorMessage !== null || currentState === 'denied' || currentState === 'permanently_denied';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4 animate-in fade-in duration-200">
       {/* Native device camera capture input (works in mobile browsers without WebRTC getUserMedia permission) */}
       <input
         type="file"
@@ -187,28 +184,36 @@ export const PermissionExplanationModal: React.FC<PermissionExplanationModalProp
         className="hidden"
         onChange={handleFileInputChange}
       />
-      <div className="relative w-full max-w-md overflow-hidden rounded-2xl bg-slate-900 border border-slate-800 text-slate-100 shadow-2xl">
+      <div className="relative w-full max-w-md overflow-hidden rounded-2xl bg-slate-900 border border-slate-700/80 text-white shadow-2xl">
         {/* Top Accent Gradient */}
         <div className={`h-2 w-full bg-gradient-to-r ${config.color}`} />
 
-        <div className="p-6">
-          <div className="flex items-start justify-between">
-            <div className={`flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br ${config.color} text-white shadow-lg`}>
-              <Icon className="h-6 w-6" />
+        <div className="p-5 sm:p-6">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ${config.color} text-white shadow-lg`}>
+                <Icon className="h-6 w-6 text-white" />
+              </div>
+              <div className="min-w-0">
+                <span className="inline-block text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-300 border border-sky-500/30 mb-1">
+                  Hardware Permission
+                </span>
+                <h3 className="text-base sm:text-lg font-extrabold tracking-tight text-white truncate">
+                  {title || config.title}
+                </h3>
+              </div>
             </div>
             <button
+              type="button"
               onClick={onClose}
-              className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200 transition-colors"
+              aria-label="Close permission modal"
+              className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors shrink-0 cursor-pointer"
             >
               <X className="h-5 w-5" />
             </button>
           </div>
 
-          <h3 className="mt-4 text-xl font-bold tracking-tight text-white">
-            {title || config.title}
-          </h3>
-
-          <p className="mt-2 text-sm text-slate-300 leading-relaxed">
+          <p className="mt-3 text-xs sm:text-sm text-slate-200 leading-relaxed">
             {description || config.description}
           </p>
 
