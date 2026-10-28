@@ -14,5 +14,13 @@
 	{
 		"pkg": "@capacitor/push-notifications",
 		"classpath": "com.capacitorjs.plugins.pushnotifications.PushNotificationsPlugin"
+	},
+	{
+		"pkg": "TeqversePermissions",
+		"classpath": "in.teqverse.erp.permissions.TeqversePermissionsPlugin"
+	},
+	{
+		"pkg": "TeqverseVpn",
+		"classpath": "in.teqverse.erp.vpn.TeqverseVpnPlugin"
 	}
 ]

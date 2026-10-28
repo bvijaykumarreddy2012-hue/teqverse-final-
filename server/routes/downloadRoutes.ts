@@ -156,7 +156,7 @@ function getArtifactStats(filename: string) {
   };
 }
 
-router.get('/health', (req: Request, res: Response): void => {
+const handleHealth = (req: Request, res: Response): void => {
   const apkStats = getArtifactStats('teqverse-school-erp-release.apk');
   const winSetupStats = getArtifactStats('TEQVERSE_School_ERP_Setup.exe');
   let winZipFilename = `TEQVERSE_School_ERP_v${APP_VERSION.versionName}_Windows_x64.zip`;
@@ -199,9 +199,9 @@ router.get('/health', (req: Request, res: Response): void => {
     },
     timestamp: new Date().toISOString()
   });
-});
+};
 
-router.get('/manifest', (req: Request, res: Response): void => {
+const handleManifest = (req: Request, res: Response): void => {
   const apkStats = getArtifactStats('teqverse-school-erp-release.apk');
   const winSetupStats = getArtifactStats('TEQVERSE_School_ERP_Setup.exe');
   let winZipFilename = `TEQVERSE_School_ERP_v${APP_VERSION.versionName}_Windows_x64.zip`;
@@ -253,7 +253,86 @@ router.get('/manifest', (req: Request, res: Response): void => {
     sha256: apkStats.sha256,
     sha256Checksum: apkStats.sha256
   });
-});
+};
+
+function serveAndroidApk(req: Request, res: Response): void {
+  let apkPath: string;
+  try {
+    apkPath = getFilePath('teqverse-school-erp-release.apk');
+  } catch {
+    apkPath = path.join(process.cwd(), 'public', 'downloads', 'teqverse-school-erp-release.apk');
+  }
+
+  if (!fs.existsSync(apkPath)) {
+    // Attempt automatic self-healing build if script exists
+    try {
+      const scriptPath = path.join(process.cwd(), 'scripts', 'package-android-apk.cjs');
+      if (fs.existsSync(scriptPath)) {
+        const { execSync } = require('child_process');
+        execSync(`node "${scriptPath}"`, { stdio: 'pipe' });
+      }
+    } catch (e: any) {
+      console.warn('[DownloadRoutes] Auto-packaging APK warning:', e.message);
+    }
+  }
+
+  if (!fs.existsSync(apkPath)) {
+    const altPath = path.join(process.cwd(), 'dist', 'downloads', 'teqverse-school-erp-release.apk');
+    if (fs.existsSync(altPath)) {
+      apkPath = altPath;
+    }
+  }
+
+  if (!fs.existsSync(apkPath)) {
+    // If running in isolated serverless node without bundled APK, redirect to production mirror
+    const productionUrl = `${APP_VERSION.productionOrigin}/downloads/teqverse-school-erp-release.apk`;
+    if (req.headers.host && !req.headers.host.includes('teqverse-school-management-software.vercel.app')) {
+      res.redirect(302, productionUrl);
+      return;
+    }
+    res.status(404).json({ error: 'Android APK artifact not found on server' });
+    return;
+  }
+
+  res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+  res.setHeader('Content-Disposition', `attachment; filename="TEQVERSE_School_ERP_v${APP_VERSION.versionName}.apk"`);
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.sendFile(apkPath);
+}
+
+function serveWindowsExe(req: Request, res: Response): void {
+  const exePath = getFilePath('TEQVERSE_School_ERP_Setup.exe');
+  if (!fs.existsSync(exePath)) {
+    res.status(404).json({ error: 'Windows installer artifact not found on server' });
+    return;
+  }
+  res.setHeader('Content-Type', 'application/octet-stream');
+  res.setHeader('Content-Disposition', 'attachment; filename="TEQVERSE_School_ERP_Setup.exe"');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.sendFile(exePath);
+}
+
+function serveWindowsZip(req: Request, res: Response): void {
+  let zipFilename = `TEQVERSE_School_ERP_v${APP_VERSION.versionName}_Windows_x64.zip`;
+  let zipPath = getFilePath(zipFilename);
+  if (!fs.existsSync(zipPath)) {
+    zipFilename = 'TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip';
+    zipPath = getFilePath(zipFilename);
+  }
+  if (!fs.existsSync(zipPath)) {
+    res.status(404).json({ error: 'Windows ZIP artifact not found on server' });
+    return;
+  }
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', `attachment; filename="${zipFilename}"`);
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.sendFile(zipPath);
+}
+
+router.get('/health', handleHealth);
+router.get('/health.json', handleHealth);
+router.get('/manifest', handleManifest);
+router.get('/release-manifest.json', handleManifest);
 
 router.get('/release-status', (req: Request, res: Response): void => {
   const releaseState = readReleaseState();
@@ -271,42 +350,45 @@ router.get('/release-status', (req: Request, res: Response): void => {
   });
 });
 
-router.get('/android', (req: Request, res: Response): void => {
-  const apkPath = getFilePath('teqverse-school-erp-release.apk');
-  if (!fs.existsSync(apkPath)) {
-    res.status(404).json({ error: 'Android APK artifact not found on server' });
-    return;
-  }
-  res.setHeader('Content-Type', 'application/vnd.android.package-archive');
-  res.setHeader('Content-Disposition', `attachment; filename="TEQVERSE_School_ERP_v${APP_VERSION.versionName}.apk"`);
-  res.sendFile(apkPath);
-});
+router.get(['/android', '/teqverse-school-erp-release.apk', '/teqverse-school-erp-release'], serveAndroidApk);
+router.get(['/windows', '/TEQVERSE_School_ERP_Setup.exe', '/TEQVERSE_School_ERP.exe'], serveWindowsExe);
+router.get(
+  [
+    '/windows-zip',
+    '/TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip',
+    '/TEQVERSE_School_ERP_v1.0.1_Windows_x64.zip',
+    `/TEQVERSE_School_ERP_v${APP_VERSION.versionName}_Windows_x64.zip`
+  ],
+  serveWindowsZip
+);
 
-router.get('/windows', (req: Request, res: Response): void => {
-  const exePath = getFilePath('TEQVERSE_School_ERP_Setup.exe');
-  if (!fs.existsSync(exePath)) {
-    res.status(404).json({ error: 'Windows installer artifact not found on server' });
-    return;
+router.get('/:filename', (req: Request, res: Response, next) => {
+  const filename = req.params.filename;
+  if (filename === 'teqverse-school-erp-release.apk' || filename === 'android') {
+    return serveAndroidApk(req, res);
   }
-  res.setHeader('Content-Type', 'application/octet-stream');
-  res.setHeader('Content-Disposition', 'attachment; filename="TEQVERSE_School_ERP_Setup.exe"');
-  res.sendFile(exePath);
-});
-
-router.get('/windows-zip', (req: Request, res: Response): void => {
-  let zipFilename = `TEQVERSE_School_ERP_v${APP_VERSION.versionName}_Windows_x64.zip`;
-  let zipPath = getFilePath(zipFilename);
-  if (!fs.existsSync(zipPath)) {
-    zipFilename = 'TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip';
-    zipPath = getFilePath(zipFilename);
+  if (filename === 'TEQVERSE_School_ERP_Setup.exe' || filename === 'TEQVERSE_School_ERP.exe' || filename === 'windows') {
+    return serveWindowsExe(req, res);
   }
-  if (!fs.existsSync(zipPath)) {
-    res.status(404).json({ error: 'Windows ZIP artifact not found on server' });
-    return;
+  if (filename.endsWith('.zip')) {
+    return serveWindowsZip(req, res);
   }
-  res.setHeader('Content-Type', 'application/zip');
-  res.setHeader('Content-Disposition', `attachment; filename="${zipFilename}"`);
-  res.sendFile(zipPath);
+  if (filename === 'health.json' || filename === 'health') {
+    return handleHealth(req, res);
+  }
+  if (filename === 'release-manifest.json' || filename === 'manifest') {
+    return handleManifest(req, res);
+  }
+  try {
+    const filePath = getFilePath(filename);
+    if (fs.existsSync(filePath)) {
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      return res.sendFile(filePath);
+    }
+  } catch {
+    // Next
+  }
+  next();
 });
 
 export default router;

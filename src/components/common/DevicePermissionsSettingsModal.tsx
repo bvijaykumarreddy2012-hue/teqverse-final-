@@ -220,7 +220,7 @@ export const DevicePermissionsSettingsModal: React.FC<DevicePermissionsSettingsM
       cameraCheck = {
         camera: String(camRes?.camera ?? 'unknown'),
         photos: String((camRes as any)?.photos ?? 'unknown'),
-        raw: { ...(camRes as Record<string, unknown>) }
+        raw: { ...(camRes as unknown as Record<string, unknown>) }
       };
     } catch (err: any) {
       cameraCheck = {
@@ -242,7 +242,7 @@ export const DevicePermissionsSettingsModal: React.FC<DevicePermissionsSettingsM
       geolocationCheck = {
         location: String(geoRes?.location ?? 'unknown'),
         coarseLocation: String((geoRes as any)?.coarseLocation ?? 'unknown'),
-        raw: { ...(geoRes as Record<string, unknown>) }
+        raw: { ...(geoRes as unknown as Record<string, unknown>) }
       };
     } catch (err: any) {
       geolocationCheck = {

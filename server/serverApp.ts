@@ -163,6 +163,7 @@ app.use('/api/v1/ai/search-agent', aiSearchAgentRoutes);
 app.use('/api/ai/search-agent', aiSearchAgentRoutes);
 app.use('/api/v1', erpRoutes);
 app.use('/api/downloads', downloadRoutes);
+app.use('/downloads', downloadRoutes);
 
 // ==========================================
 // 3. FULL-STACK FRONTEND MOUNTING
@@ -209,7 +210,7 @@ async function startServer() {
       });
 
     app.use(async (req: Request, res: Response, next: express.NextFunction) => {
-      if (req.originalUrl.startsWith('/api')) {
+      if (req.originalUrl.startsWith('/api') || req.originalUrl.startsWith('/downloads')) {
         return next();
       }
       try {

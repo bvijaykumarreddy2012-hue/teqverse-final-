@@ -108182,6 +108182,8 @@ ALTER TABLE students ADD COLUMN IF NOT EXISTS father_name VARCHAR(256);
 ALTER TABLE students ADD COLUMN IF NOT EXISTS mother_phone VARCHAR(64);
 ALTER TABLE students ADD COLUMN IF NOT EXISTS mother_name VARCHAR(256);
 ALTER TABLE students ADD COLUMN IF NOT EXISTS emergency_contact VARCHAR(64);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS student_id VARCHAR(64);
+UPDATE students SET student_id = id WHERE student_id IS NULL;
 
 -- 9. Staff
 CREATE TABLE IF NOT EXISTS staff (
@@ -109141,6 +109143,7 @@ var DEFAULT_ROLE_PERMISSIONS = {
     today: ["view", "print", "export"],
     students: ["view", "create", "edit", "print", "export"],
     admissions: ["view", "create", "edit", "print", "export"],
+    "parent-portal": ["view", "create", "edit", "print", "export"],
     classes: ["view", "create", "edit", "print", "export"],
     attendance: ["view", "create", "edit", "approve", "print", "export"],
     timetable: ["view", "create", "edit", "print", "export"],
@@ -109176,6 +109179,7 @@ var DEFAULT_ROLE_PERMISSIONS = {
     utilities: ["view"],
     "school-branding": ["view"],
     "subscription-license": ["view"],
+    "integrations-support": ["view", "create", "edit"],
     "lan-offline": ["view"]
   },
   "Vice Principal": {
@@ -109183,6 +109187,7 @@ var DEFAULT_ROLE_PERMISSIONS = {
     today: ["view", "print"],
     students: ["view", "create", "edit", "print", "export"],
     admissions: ["view", "create", "edit"],
+    "parent-portal": ["view", "create", "edit"],
     classes: ["view", "create", "edit", "print"],
     attendance: ["view", "create", "edit", "approve", "print"],
     timetable: ["view", "create", "edit", "print"],
@@ -109227,6 +109232,7 @@ var DEFAULT_ROLE_PERMISSIONS = {
     dashboard: ["view"],
     today: ["view"],
     students: ["view", "print"],
+    "parent-portal": ["view", "create", "edit"],
     classes: ["view"],
     attendance: ["view", "create", "edit", "print"],
     timetable: ["view", "print"],
@@ -109241,6 +109247,7 @@ var DEFAULT_ROLE_PERMISSIONS = {
     dashboard: ["view"],
     today: ["view"],
     students: ["view", "print"],
+    "parent-portal": ["view", "create", "edit"],
     classes: ["view"],
     attendance: ["view", "create", "edit", "print", "export"],
     timetable: ["view", "print"],
@@ -109291,6 +109298,7 @@ var DEFAULT_ROLE_PERMISSIONS = {
     today: ["view", "print"],
     students: ["view", "create", "edit", "print", "export"],
     admissions: ["view", "create", "edit", "print", "export"],
+    "parent-portal": ["view", "create", "edit"],
     classes: ["view", "create", "edit", "print"],
     attendance: ["view", "create", "edit", "print", "export"],
     staff: ["view", "create", "edit", "print", "export"],
@@ -109300,6 +109308,7 @@ var DEFAULT_ROLE_PERMISSIONS = {
     meetings: ["view", "create", "edit", "print"],
     events: ["view", "create", "edit", "print"],
     certificates: ["view", "create", "print"],
+    "integrations-support": ["view", "create"],
     requests: ["view", "create", "edit", "print", "export"]
   },
   "Admin": {
@@ -109319,6 +109328,7 @@ var DEFAULT_ROLE_PERMISSIONS = {
     dashboard: ["view"],
     today: ["view"],
     students: ["view"],
+    "parent-portal": ["view", "create"],
     attendance: ["view"],
     timetable: ["view"],
     exams: ["view", "print"],
@@ -109336,6 +109346,7 @@ var DEFAULT_ROLE_PERMISSIONS = {
     dashboard: ["view"],
     today: ["view"],
     students: ["view"],
+    "parent-portal": ["view", "create"],
     attendance: ["view"],
     timetable: ["view"],
     exams: ["view", "print"],
@@ -110773,6 +110784,7 @@ router2.post("/push", authenticateToken, async (req, res) => {
           });
           continue;
         }
+      } else if (op2.entityType === "permission_settings" || op2.entityType === "admission_enquiry" || op2.entityType === "homework_assignment" || op2.entityType === "support_ticket") {
       } else {
         results.rejected.push({
           operationId: op2.operationId,
@@ -110818,6 +110830,10 @@ router2.post("/push", authenticateToken, async (req, res) => {
       else if (op2.entityType === "class") localCollection = state2.classes;
       else if (op2.entityType === "exam") localCollection = state2.exams;
       else if (op2.entityType === "exam_mark") localCollection = state2.exam_marks;
+      else if (op2.entityType === "permission_settings") localCollection = state2.permission_settings || [];
+      else if (op2.entityType === "admission_enquiry") localCollection = state2.admission_enquiries || [];
+      else if (op2.entityType === "homework_assignment") localCollection = state2.homework_assignments || [];
+      else if (op2.entityType === "support_ticket") localCollection = state2.support_tickets || [];
       const anyLocalRecord = localCollection.find((item) => item.id === op2.recordId);
       if (anyLocalRecord) {
         if (anyLocalRecord.institution_id && anyLocalRecord.institution_id !== user.institutionId) {
@@ -111563,6 +111579,26 @@ router2.post("/push", authenticateToken, async (req, res) => {
           state2.students[sIdx].fee_balance = Math.max(0, Number(state2.students[sIdx].fee_balance || 0) - amt);
           state2.students[sIdx].updated_at = nowIso;
         }
+      } else if (op2.entityType === "permission_settings" || op2.entityType === "admission_enquiry" || op2.entityType === "homework_assignment" || op2.entityType === "support_ticket") {
+        const collectionKey = op2.entityType === "permission_settings" ? "permission_settings" : op2.entityType === "admission_enquiry" ? "admission_enquiries" : op2.entityType === "homework_assignment" ? "homework_assignments" : "support_tickets";
+        if (!Array.isArray(state2[collectionKey])) {
+          state2[collectionKey] = [];
+        }
+        const list2 = state2[collectionKey];
+        const idx = list2.findIndex(
+          (item) => item.id === op2.recordId && item.institution_id === user.institutionId
+        );
+        const rec = {
+          ...idx !== -1 ? list2[idx] : {},
+          ...op2.payload || {},
+          id: op2.recordId,
+          institution_id: user.institutionId,
+          version: serverVersion,
+          created_at: idx !== -1 ? list2[idx].created_at : nowIso,
+          updated_at: nowIso
+        };
+        if (idx !== -1) list2[idx] = rec;
+        else list2.unshift(rec);
       }
       state2.sync_operations_log.push({
         operation_id: op2.operationId,
@@ -111696,6 +111732,29 @@ router2.get("/pull", authenticateToken, async (req, res) => {
         nonDeletedStudents: Number(studentCounts[0]?.non_deleted || 0),
         activeStudents: Number(studentCounts[0]?.active || 0)
       };
+      const [syncExtRows] = await Promise.all([
+        db.query(
+          `SELECT entity_type, record_id, payload, processed_at
+             FROM sync_operations_log
+             WHERE institution_id = $1
+               AND entity_type IN ('permission_settings', 'admission_enquiry', 'homework_assignment', 'support_ticket')
+               AND processed_at > $2
+             ORDER BY processed_at DESC`,
+          [user.institutionId, sinceTimestamp]
+        ).catch(() => [])
+      ]);
+      const extractLatestByType = (t8) => {
+        const seen = /* @__PURE__ */ new Set();
+        const out = [];
+        for (const r6 of syncExtRows || []) {
+          if (r6.entity_type === t8 && !seen.has(r6.record_id)) {
+            seen.add(r6.record_id);
+            const p3 = typeof r6.payload === "string" ? JSON.parse(r6.payload) : r6.payload;
+            out.push({ ...p3, id: r6.record_id, updated_at: r6.processed_at });
+          }
+        }
+        return out;
+      };
       const deltaPayload = {
         students: students.map(mapDeltaStudent),
         staff,
@@ -111709,6 +111768,10 @@ router2.get("/pull", authenticateToken, async (req, res) => {
         serviceRequests,
         documentRequests,
         payrollRecords,
+        permissionSettings: extractLatestByType("permission_settings"),
+        admissionEnquiries: extractLatestByType("admission_enquiry"),
+        homeworkAssignments: extractLatestByType("homework_assignment"),
+        supportTickets: extractLatestByType("support_ticket"),
         deletedIds,
         authoritativeCounts
       };
@@ -111756,6 +111819,10 @@ router2.get("/pull", authenticateToken, async (req, res) => {
     serviceRequests: filterSince(state2.service_requests),
     documentRequests: filterSince(state2.document_requests),
     payrollRecords: filterSince(state2.payroll_records),
+    permissionSettings: filterSince(state2.permission_settings || []),
+    admissionEnquiries: filterSince(state2.admission_enquiries || []),
+    homeworkAssignments: filterSince(state2.homework_assignments || []),
+    supportTickets: filterSince(state2.support_tickets || []),
     deletedIds: {
       students: deletedOpsLocal.filter((d5) => d5.entity_type === "student").map((d5) => d5.record_id),
       staff: deletedOpsLocal.filter((d5) => d5.entity_type === "staff").map((d5) => d5.record_id),
@@ -112890,13 +112957,13 @@ var identityRoutes_default = router3;
 var version_default = {
   appName: "TEQVERSE School Management ERP",
   appId: "in.teqverse.erp",
-  versionName: "1.0.9",
-  versionCode: 109,
+  versionName: "1.1.3",
+  versionCode: 113,
   apiCompatVersion: "v1",
   minSupportedVersionCode: 90,
-  schemaVersion: 5,
-  minSdkVersion: 23,
-  targetSdkVersion: 34,
+  schemaVersion: 6,
+  minSdkVersion: 24,
+  targetSdkVersion: 36,
   canonicalBranch: "main",
   productionOrigin: "https://teqverse-school-management-software.vercel.app"
 };
@@ -117171,7 +117238,7 @@ router5.get("/students/:id/lifecycle", authenticateToken, async (req, res) => {
   if (db.engine === "PostgreSQL") {
     try {
       const studentRows = await db.query(
-        `SELECT * FROM students WHERE (id = $1 OR student_id = $1) AND institution_id = $2`,
+        `SELECT * FROM students WHERE (id = $1 OR student_id = $1 OR admission_no = $1) AND institution_id = $2`,
         [studentId, user.institutionId]
       );
       if (studentRows.length === 0) {
@@ -117179,14 +117246,24 @@ router5.get("/students/:id/lifecycle", authenticateToken, async (req, res) => {
         return;
       }
       const student2 = mapPgStudentToClient(studentRows[0]);
-      const schemes = await db.query(
-        `SELECT * FROM student_schemes WHERE student_id = $1 AND institution_id = $2 ORDER BY created_at DESC`,
-        [student2.id, user.institutionId]
-      );
-      const issuedItems = await db.query(
-        `SELECT * FROM student_issued_items WHERE student_id = $1 AND institution_id = $2 ORDER BY issue_date_time DESC`,
-        [student2.id, user.institutionId]
-      );
+      let schemes = [];
+      try {
+        schemes = await db.query(
+          `SELECT * FROM student_schemes WHERE student_id = $1 AND institution_id = $2 ORDER BY created_at DESC`,
+          [student2.id, user.institutionId]
+        );
+      } catch {
+        schemes = [];
+      }
+      let issuedItems = [];
+      try {
+        issuedItems = await db.query(
+          `SELECT * FROM student_issued_items WHERE student_id = $1 AND institution_id = $2 ORDER BY created_at DESC`,
+          [student2.id, user.institutionId]
+        );
+      } catch {
+        issuedItems = [];
+      }
       let payments2 = [];
       try {
         payments2 = await db.query(
@@ -175952,13 +176029,22 @@ app.use("/api/v1", erpRoutes_default);
 app.use("/api/downloads", downloadRoutes_default);
 async function startServer() {
   if (!isProduction) {
-    const hmrEnabled = process.env.DISABLE_HMR !== "true" && !process.env.K_SERVICE;
+    const hmrEnabled = process.env.DISABLE_HMR !== "true" && !process.env.K_SERVICE && process.env.CAPACITOR_DISABLE_HMR !== "true";
+    httpServer.on("upgrade", (_req, socket) => {
+      socket.on("error", () => {
+      });
+    });
     const vitePkg = "vite";
     const viteReadyPromise = import(vitePkg).then(
       ({ createServer: createViteServer }) => createViteServer({
         server: {
           middlewareMode: true,
-          hmr: hmrEnabled ? { server: httpServer } : false
+          cors: true,
+          hmr: hmrEnabled ? {
+            server: httpServer,
+            overlay: false,
+            timeout: 3e4
+          } : false
         },
         appType: "spa"
       })
