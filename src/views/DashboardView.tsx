@@ -80,6 +80,7 @@ interface DashboardViewProps {
   onRoleChange: (role: UserRole) => void;
   onUpdateStore?: (updater: (prev: SchoolStoreData) => SchoolStoreData) => void;
   onOpenApkModal?: () => void;
+  isSuperAdminUser?: boolean;
 }
 
 const DEFAULT_WIDGETS: DashboardWidgetConfig[] = [
@@ -178,7 +179,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   currentRole,
   onRoleChange,
   onUpdateStore,
-  onOpenApkModal
+  onOpenApkModal,
+  isSuperAdminUser = true
 }) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
@@ -297,6 +299,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             currentRole={currentRole}
             onRoleChange={onRoleChange}
             onOpenApkModal={onOpenApkModal}
+            isSuperAdminUser={isSuperAdminUser}
           />
         );
 
@@ -478,7 +481,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         );
 
       case 'quick-actions-widget':
-        return <QuickActionsWidget onNavigate={onNavigate} />;
+        return <QuickActionsWidget store={store} currentRole={currentRole} onNavigate={onNavigate} />;
 
       case 'revenue-trend-chart':
         return (
@@ -871,7 +874,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </button>
 
           {/* Switch Role View Pills - Only visible to Super Admin */}
-          {currentRole === 'Super Admin' && (
+          {isSuperAdminUser && currentRole === 'Super Admin' && (
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className={`text-[10px] font-bold uppercase tracking-wider mr-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                 ROLE:
@@ -1039,6 +1042,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Role-Based Quick Actions Floating Hub with Show/Hide Toggle */}
       <QuickActionsFloatingMenu
+        store={store}
         currentRole={currentRole}
         onNavigate={onNavigate}
       />

@@ -20,8 +20,6 @@ import {
   Calendar,
   Printer,
   Smartphone,
-  Mic,
-  Camera,
   Palette,
   Info,
   ShieldCheck,
@@ -36,7 +34,7 @@ import { NavItemKey } from './Sidebar';
 import { DatabaseSyncStatusIndicator } from './DatabaseSyncStatusIndicator';
 import { NotificationBellPopover } from './NotificationBellPopover';
 import { PWAInstallButton } from './PWAInstallButton';
-import { androidPermissionService } from '../services/androidPermissionService';
+import { hasPermission } from '../services/permissionService';
 import {
   getActiveEvaluatedPlan,
   getPreviewPlan,
@@ -110,61 +108,8 @@ export const Header: React.FC<HeaderProps> = ({
   const { theme, toggleTheme } = useTheme();
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isQuickActionsOpen, setIsQuickActionsOpen] = useState(false);
-  const [isMediaSettingsOpen, setIsMediaSettingsOpen] = useState(false);
   const quickActionsRef = useRef<HTMLDivElement>(null);
-  const mediaSettingsRef = useRef<HTMLDivElement>(null);
   const rolesList = availableRoles && availableRoles.length > 0 ? availableRoles : ['Super Admin'];
-
-  // Live Camera & Microphone permission states for quick header enable controls
-  const [cameraAllowed, setCameraAllowed] = useState<boolean>(() =>
-    androidPermissionService.isPermissionEnabled('camera')
-  );
-  const [micAllowed, setMicAllowed] = useState<boolean>(() =>
-    androidPermissionService.isPermissionEnabled('microphone')
-  );
-
-  const refreshMediaPermissions = async () => {
-    try {
-      const [camRes, micRes] = await Promise.all([
-        androidPermissionService.checkPermission('camera', 'header-status'),
-        androidPermissionService.checkPermission('microphone', 'header-status')
-      ]);
-      setCameraAllowed(camRes.state === 'granted');
-      setMicAllowed(micRes.state === 'granted');
-    } catch {
-      // Ignore check error
-    }
-  };
-
-  useEffect(() => {
-    refreshMediaPermissions();
-    const handlePermUpdated = () => {
-      refreshMediaPermissions();
-    };
-    window.addEventListener('teqverse_permissions_updated', handlePermUpdated);
-    return () => window.removeEventListener('teqverse_permissions_updated', handlePermUpdated);
-  }, []);
-
-  const handleToggleCameraAllow = async () => {
-    const next = !cameraAllowed;
-    setCameraAllowed(next);
-    await androidPermissionService.setPermissionEnabled('camera', next, 'header-quick-toggle');
-  };
-
-  const handleToggleMicAllow = async () => {
-    const next = !micAllowed;
-    setMicAllowed(next);
-    await androidPermissionService.setPermissionEnabled('microphone', next, 'header-quick-toggle');
-  };
-
-  const handleAllowBothMicAndCamera = async () => {
-    setCameraAllowed(true);
-    setMicAllowed(true);
-    await Promise.all([
-      androidPermissionService.setPermissionEnabled('camera', true, 'header-quick-toggle'),
-      androidPermissionService.setPermissionEnabled('microphone', true, 'header-quick-toggle')
-    ]);
-  };
 
   const handleToggleFullscreen = () => {
     if (!document.fullscreenElement) {
@@ -201,9 +146,6 @@ export const Header: React.FC<HeaderProps> = ({
     const handleClickOutside = (e: MouseEvent) => {
       if (quickActionsRef.current && !quickActionsRef.current.contains(e.target as Node)) {
         setIsQuickActionsOpen(false);
-      }
-      if (mediaSettingsRef.current && !mediaSettingsRef.current.contains(e.target as Node)) {
-        setIsMediaSettingsOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -439,170 +381,7 @@ export const Header: React.FC<HeaderProps> = ({
             }}
           />
 
-          {/* Enable Microphone & Camera Settings Dropdown Button */}
-          <div className="relative" ref={mediaSettingsRef}>
-            <button
-              type="button"
-              onClick={() => setIsMediaSettingsOpen(!isMediaSettingsOpen)}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl font-bold text-xs cursor-pointer transition-all border shadow-xs ${
-                cameraAllowed && micAllowed
-                  ? isDark
-                    ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/30 text-emerald-300'
-                    : 'bg-emerald-50 hover:bg-emerald-100 border-emerald-200 text-emerald-700'
-                  : isDark
-                  ? 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-sky-400'
-                  : 'bg-white hover:bg-slate-100 border-slate-300 text-sky-700'
-              }`}
-              title="Enable Settings: Allow Microphone & Camera Access"
-              aria-label="Allow Microphone & Camera Settings"
-            >
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  cameraAllowed && micAllowed
-                    ? 'bg-emerald-400'
-                    : cameraAllowed || micAllowed
-                    ? 'bg-amber-400'
-                    : 'bg-slate-500'
-                }`}
-              />
-              <Camera className="w-3.5 h-3.5" />
-              <Mic className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">Mic &amp; Cam</span>
-              <ChevronDown
-                className={`w-3 h-3 transition-transform duration-150 ${
-                  isMediaSettingsOpen ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
 
-            {/* Instant Enable Mic & Camera Settings Popover */}
-            {isMediaSettingsOpen && (
-              <div
-                className={`absolute right-0 mt-2 w-72 rounded-2xl border shadow-2xl p-3.5 z-50 space-y-3 animate-in fade-in duration-100 ${
-                  isDark
-                    ? 'bg-[#030d1d] border-slate-700 text-slate-100'
-                    : 'bg-white border-slate-200 text-slate-900'
-                }`}
-              >
-                <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">
-                  <div className="flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-sky-400" />
-                    <span className="text-xs font-extrabold tracking-tight">
-                      Allow Mic &amp; Camera Settings
-                    </span>
-                  </div>
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${
-                      cameraAllowed && micAllowed
-                        ? 'bg-emerald-500/20 text-emerald-400'
-                        : 'bg-amber-500/20 text-amber-400'
-                    }`}
-                  >
-                    {cameraAllowed && micAllowed ? 'All Enabled' : 'Configure'}
-                  </span>
-                </div>
-
-                {/* Camera Enable Switch */}
-                <div
-                  className={`flex items-center justify-between p-2.5 rounded-xl border ${
-                    isDark ? 'bg-slate-900/90 border-slate-800' : 'bg-slate-50 border-slate-200'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-lg bg-sky-500/15 text-sky-400 flex items-center justify-center">
-                      <Camera className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold">Allow Camera</div>
-                      <div className="text-[10px] text-slate-400">
-                        {cameraAllowed ? 'Allowed (OCR & QR Ready)' : 'Disabled — Click to allow'}
-                      </div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={cameraAllowed}
-                    onClick={handleToggleCameraAllow}
-                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
-                      cameraAllowed ? 'bg-emerald-500' : 'bg-slate-700'
-                    }`}
-                  >
-                    <span
-                      className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
-                        cameraAllowed ? 'translate-x-5' : 'translate-x-0'
-                      }`}
-                    />
-                  </button>
-                </div>
-
-                {/* Microphone Enable Switch */}
-                <div
-                  className={`flex items-center justify-between p-2.5 rounded-xl border ${
-                    isDark ? 'bg-slate-900/90 border-slate-800' : 'bg-slate-50 border-slate-200'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-lg bg-indigo-500/15 text-indigo-400 flex items-center justify-center">
-                      <Mic className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold">Allow Microphone</div>
-                      <div className="text-[10px] text-slate-400">
-                        {micAllowed ? 'Allowed (Voice & Audio Ready)' : 'Disabled — Click to allow'}
-                      </div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={micAllowed}
-                    onClick={handleToggleMicAllow}
-                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
-                      micAllowed ? 'bg-emerald-500' : 'bg-slate-700'
-                    }`}
-                  >
-                    <span
-                      className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
-                        micAllowed ? 'translate-x-5' : 'translate-x-0'
-                      }`}
-                    />
-                  </button>
-                </div>
-
-                {/* One-click Enable Both + Open Full Permissions Settings */}
-                <div className="flex flex-col gap-1.5 pt-1">
-                  {(!cameraAllowed || !micAllowed) && (
-                    <button
-                      type="button"
-                      onClick={handleAllowBothMicAndCamera}
-                      className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Enable Both Mic &amp; Camera</span>
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsMediaSettingsOpen(false);
-                      if (onOpenPermissionsSettings) onOpenPermissionsSettings();
-                      else window.dispatchEvent(new CustomEvent('open-permissions-settings-modal'));
-                    }}
-                    className={`w-full py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                      isDark
-                        ? 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-sky-400'
-                        : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-sky-700'
-                    }`}
-                  >
-                    <Settings className="w-3.5 h-3.5" />
-                    <span>All Hardware &amp; Permission Settings</span>
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
 
           {/* Quick Actions Dropdown Button */}
           <div className="relative" ref={quickActionsRef}>
@@ -703,58 +482,67 @@ export const Header: React.FC<HeaderProps> = ({
                     </button>
                   )}
 
-                  <button
-                    onClick={() =>
-                      handleQuickAction(() => {
-                        if (onNavigate) onNavigate('students');
-                        if (onOpenAddStudent) onOpenAddStudent();
-                        window.dispatchEvent(new CustomEvent('open-add-student'));
-                      })
-                    }
-                    className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-left text-xs font-semibold cursor-pointer transition-colors ${
-                      isDark ? 'hover:bg-slate-900 text-slate-200' : 'hover:bg-slate-100 text-slate-800'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 truncate">
-                      <Plus className="w-4 h-4 text-sky-500 shrink-0" />
-                      <span>Admit New Scholar</span>
-                    </div>
-                    <kbd className="text-[10px] font-mono font-bold text-slate-400">Ctrl+N</kbd>
-                  </button>
+                  {/* Quick Action Item 1: Admit New Scholar */}
+                  {hasPermission(store, currentRole, 'students', 'create') && (
+                    <button
+                      onClick={() =>
+                        handleQuickAction(() => {
+                          if (onNavigate) onNavigate('students');
+                          if (onOpenAddStudent) onOpenAddStudent();
+                          window.dispatchEvent(new CustomEvent('open-add-student'));
+                        })
+                      }
+                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-left text-xs font-semibold cursor-pointer transition-colors ${
+                        isDark ? 'hover:bg-slate-900 text-slate-200' : 'hover:bg-slate-100 text-slate-800'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 truncate">
+                        <Plus className="w-4 h-4 text-sky-500 shrink-0" />
+                        <span>Admit New Scholar</span>
+                      </div>
+                      <kbd className="text-[10px] font-mono font-bold text-slate-400">Ctrl+N</kbd>
+                    </button>
+                  )}
 
-                  <button
-                    onClick={() =>
-                      handleQuickAction(() => {
-                        if (onNavigate) onNavigate('attendance');
-                      })
-                    }
-                    className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-left text-xs font-semibold cursor-pointer transition-colors ${
-                      isDark ? 'hover:bg-slate-900 text-slate-200' : 'hover:bg-slate-100 text-slate-800'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 truncate">
-                      <CalendarCheck className="w-4 h-4 text-emerald-500 shrink-0" />
-                      <span>Mark Daily Roll Call</span>
-                    </div>
-                    <kbd className="text-[10px] font-mono font-bold text-slate-400">Ctrl+⇧+A</kbd>
-                  </button>
+                  {/* Quick Action Item 2: Mark Daily Roll Call */}
+                  {hasPermission(store, currentRole, 'attendance', 'view') && (
+                    <button
+                      onClick={() =>
+                        handleQuickAction(() => {
+                          if (onNavigate) onNavigate('attendance');
+                        })
+                      }
+                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-left text-xs font-semibold cursor-pointer transition-colors ${
+                        isDark ? 'hover:bg-slate-900 text-slate-200' : 'hover:bg-slate-100 text-slate-800'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 truncate">
+                        <CalendarCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+                        <span>Mark Daily Roll Call</span>
+                      </div>
+                      <kbd className="text-[10px] font-mono font-bold text-slate-400">Ctrl+⇧+A</kbd>
+                    </button>
+                  )}
 
-                  <button
-                    onClick={() =>
-                      handleQuickAction(() => {
-                        if (onNavigate) onNavigate('fees');
-                      })
-                    }
-                    className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-left text-xs font-semibold cursor-pointer transition-colors ${
-                      isDark ? 'hover:bg-slate-900 text-slate-200' : 'hover:bg-slate-100 text-slate-800'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 truncate">
-                      <CreditCard className="w-4 h-4 text-amber-500 shrink-0" />
-                      <span>Collect Fee Payment</span>
-                    </div>
-                    <kbd className="text-[10px] font-mono font-bold text-slate-400">Ctrl+⇧+F</kbd>
-                  </button>
+                  {/* Quick Action Item 3: Collect Fee Payment */}
+                  {hasPermission(store, currentRole, 'fees', 'view') && (
+                    <button
+                      onClick={() =>
+                        handleQuickAction(() => {
+                          if (onNavigate) onNavigate('fees');
+                        })
+                      }
+                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-left text-xs font-semibold cursor-pointer transition-colors ${
+                        isDark ? 'hover:bg-slate-900 text-slate-200' : 'hover:bg-slate-100 text-slate-800'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 truncate">
+                        <CreditCard className="w-4 h-4 text-amber-500 shrink-0" />
+                        <span>Collect Fee Payment</span>
+                      </div>
+                      <kbd className="text-[10px] font-mono font-bold text-slate-400">Ctrl+⇧+F</kbd>
+                    </button>
+                  )}
 
                   <button
                     onClick={() =>
@@ -773,59 +561,72 @@ export const Header: React.FC<HeaderProps> = ({
                     <kbd className="text-[10px] font-mono font-bold text-slate-400">Ctrl+P</kbd>
                   </button>
 
-                  <button
-                    onClick={() =>
-                      handleQuickAction(() => {
-                        if (onNavigate) onNavigate('id-cards');
-                      })
-                    }
-                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-semibold cursor-pointer transition-colors ${
-                      isDark ? 'hover:bg-slate-900 text-slate-200' : 'hover:bg-slate-100 text-slate-800'
-                    }`}
-                  >
-                    <Award className="w-4 h-4 text-purple-500 shrink-0" />
-                    <span>Generate ID Cards</span>
-                  </button>
+                  {/* Generate ID Cards */}
+                  {hasPermission(store, currentRole, 'id-cards', 'view') && (
+                    <button
+                      onClick={() =>
+                        handleQuickAction(() => {
+                          if (onNavigate) onNavigate('id-cards');
+                        })
+                      }
+                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-semibold cursor-pointer transition-colors ${
+                        isDark ? 'hover:bg-slate-900 text-slate-200' : 'hover:bg-slate-100 text-slate-800'
+                      }`}
+                    >
+                      <Award className="w-4 h-4 text-purple-500 shrink-0" />
+                      <span>Generate ID Cards</span>
+                    </button>
+                  )}
 
-                  <button
-                    onClick={() =>
-                      handleQuickAction(() => {
-                        if (onNavigate) onNavigate('certificates');
-                      })
-                    }
-                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-semibold cursor-pointer transition-colors ${
-                      isDark ? 'hover:bg-slate-900 text-slate-200' : 'hover:bg-slate-100 text-slate-800'
-                    }`}
-                  >
-                    <FileText className="w-4 h-4 text-teal-500 shrink-0" />
-                    <span>Issue Transfer Certificate (TC)</span>
-                  </button>
+                  {/* Issue Transfer Certificate */}
+                  {hasPermission(store, currentRole, 'certificates', 'view') && (
+                    <button
+                      onClick={() =>
+                        handleQuickAction(() => {
+                          if (onNavigate) onNavigate('certificates');
+                        })
+                      }
+                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-semibold cursor-pointer transition-colors ${
+                        isDark ? 'hover:bg-slate-900 text-slate-200' : 'hover:bg-slate-100 text-slate-800'
+                      }`}
+                    >
+                      <FileText className="w-4 h-4 text-teal-500 shrink-0" />
+                      <span>Issue Transfer Certificate (TC)</span>
+                    </button>
+                  )}
 
-                  <button
-                    onClick={() =>
-                      handleQuickAction(() => {
-                        if (onNavigate) onNavigate('school-branding');
-                      })
-                    }
-                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-semibold cursor-pointer transition-colors ${
-                      isDark ? 'hover:bg-slate-900 text-slate-200' : 'hover:bg-slate-100 text-slate-800'
-                    }`}
-                  >
-                    <Palette className="w-4 h-4 text-amber-500 shrink-0" />
-                    <span>School Branding &amp; Custom Logo ({institutionName})</span>
-                  </button>
+                  {/* Admin-only branding */}
+                  {(isSuperAdminUser || currentRole === 'Super Admin' || currentRole === 'School Admin') && (
+                    <button
+                      onClick={() =>
+                        handleQuickAction(() => {
+                          if (onNavigate) onNavigate('school-branding');
+                        })
+                      }
+                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-semibold cursor-pointer transition-colors ${
+                        isDark ? 'hover:bg-slate-900 text-slate-200' : 'hover:bg-slate-100 text-slate-800'
+                      }`}
+                    >
+                      <Palette className="w-4 h-4 text-amber-500 shrink-0" />
+                      <span>School Branding &amp; Custom Logo ({institutionName})</span>
+                    </button>
+                  )}
 
-                  <button
-                    onClick={() => handleQuickAction(onOpenFirstRun)}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-semibold cursor-pointer transition-colors ${
-                      isDark ? 'hover:bg-slate-900 text-slate-200' : 'hover:bg-slate-100 text-slate-800'
-                    }`}
-                  >
-                    <Upload className="w-4 h-4 text-sky-500 shrink-0" />
-                    <span>Import Bulk Student / ERP Data</span>
-                  </button>
+                  {/* Admin-only data import */}
+                  {(isSuperAdminUser || currentRole === 'Super Admin' || currentRole === 'School Admin') && (
+                    <button
+                      onClick={() => handleQuickAction(onOpenFirstRun)}
+                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-semibold cursor-pointer transition-colors ${
+                        isDark ? 'hover:bg-slate-900 text-slate-200' : 'hover:bg-slate-100 text-slate-800'
+                      }`}
+                    >
+                      <Upload className="w-4 h-4 text-sky-500 shrink-0" />
+                      <span>Import Bulk Student / ERP Data</span>
+                    </button>
+                  )}
 
-                  {onOpenAiControl && (
+                  {/* Admin-only AI Control Panel */}
+                  {(isSuperAdminUser || currentRole === 'Super Admin' || currentRole === 'School Admin') && onOpenAiControl && (
                     <button
                       onClick={() => handleQuickAction(onOpenAiControl)}
                       className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-left text-xs font-semibold cursor-pointer transition-colors ${
@@ -839,43 +640,6 @@ export const Header: React.FC<HeaderProps> = ({
                       <span className="text-[9px] uppercase tracking-wider bg-sky-500/20 px-1.5 py-0.2 rounded text-sky-400 font-bold">Admin</span>
                     </button>
                   )}
-
-                  {onToggleVoice && (
-                    <button
-                      onClick={() => handleQuickAction(onToggleVoice)}
-                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-left text-xs font-bold cursor-pointer transition-colors ${
-                        isVoiceListening
-                          ? 'bg-red-500/15 text-red-400'
-                          : isDark
-                          ? 'hover:bg-slate-900 text-sky-400'
-                          : 'hover:bg-sky-50 text-sky-700'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <Mic className={`w-4 h-4 ${isVoiceListening ? 'text-red-400 animate-bounce' : 'text-sky-500'} shrink-0`} />
-                        <span>{isVoiceListening ? 'Stop Voice Control' : 'Voice-Controlled Navigation'}</span>
-                      </div>
-                      <kbd className="text-[10px] font-mono font-bold text-slate-400">Ctrl+⇧+V</kbd>
-                    </button>
-                  )}
-
-                  <button
-                    onClick={() =>
-                      handleQuickAction(() => {
-                        if (onOpenPermissionsSettings) onOpenPermissionsSettings();
-                        else window.dispatchEvent(new CustomEvent('open-permissions-settings-modal'));
-                      })
-                    }
-                    className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-left text-xs font-semibold cursor-pointer transition-colors ${
-                      isDark ? 'hover:bg-slate-900 text-sky-400' : 'hover:bg-slate-100 text-sky-700'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <ShieldCheck className="w-4 h-4 text-sky-400 shrink-0" />
-                      <span>Hardware &amp; Permissions Settings</span>
-                    </div>
-                    <span className="text-[9px] uppercase tracking-wider bg-sky-500/20 px-1.5 py-0.2 rounded text-sky-400 font-bold">Mic/Cam</span>
-                  </button>
 
                   <button
                     onClick={() =>
@@ -922,24 +686,6 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <Sparkles className="w-3.5 h-3.5 text-amber-300" />
               <span className="hidden lg:inline">TEQVERSE AI</span>
-            </button>
-          )}
-
-          {/* Voice AI Control Button */}
-          {onToggleVoice && (
-            <button
-              onClick={onToggleVoice}
-              className={`p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl font-bold text-xs cursor-pointer transition-all shadow-xs border flex items-center gap-1 ${
-                isVoiceListening
-                  ? 'bg-red-500/20 text-red-400 border-red-500/40 animate-pulse ring-1 ring-red-400/50'
-                  : isDark
-                  ? 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-sky-400'
-                  : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-sky-700'
-              }`}
-              title="Voice Control (Ctrl+Shift+V)"
-              aria-label="Voice Control"
-            >
-              <Mic className={`w-3.5 h-3.5 ${isVoiceListening ? 'text-red-400 animate-bounce' : 'text-sky-400'}`} />
             </button>
           )}
 

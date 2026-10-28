@@ -19,9 +19,13 @@ import {
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { NavItemKey } from './Sidebar';
+import { SchoolStoreData, UserRole } from '../types';
+import { hasPermission } from '../services/permissionService';
 
 interface QuickActionsWidgetProps {
   onNavigate: (tab: NavItemKey) => void;
+  store?: SchoolStoreData;
+  currentRole?: UserRole;
 }
 
 interface QuickActionItem {
@@ -42,7 +46,7 @@ interface QuickActionItem {
   onClick?: () => void;
 }
 
-export const QuickActionsWidget: React.FC<QuickActionsWidgetProps> = ({ onNavigate }) => {
+export const QuickActionsWidget: React.FC<QuickActionsWidgetProps> = ({ onNavigate, store, currentRole }) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
   const [selectedCategory, setSelectedCategory] = useState<'All' | 'Frequent' | 'Academics' | 'Finance' | 'Operations'>('All');
@@ -199,7 +203,8 @@ export const QuickActionsWidget: React.FC<QuickActionsWidgetProps> = ({ onNaviga
   ];
 
   const filteredActions = actions.filter(
-    a => selectedCategory === 'All' || a.category === selectedCategory
+    a => (selectedCategory === 'All' || a.category === selectedCategory) &&
+         (!store || !currentRole || hasPermission(store, currentRole, a.tab, 'view'))
   );
 
   return (
@@ -216,7 +221,7 @@ export const QuickActionsWidget: React.FC<QuickActionsWidgetProps> = ({ onNaviga
           </div>
           <div>
             <h3 className={`text-sm font-extrabold uppercase tracking-wider ${isDark ? 'text-white' : 'text-slate-900'}`}>
-              Administrator Quick Actions
+              {currentRole && currentRole !== 'Super Admin' && currentRole !== 'School Admin' ? `${currentRole} Quick Actions` : 'Administrator Quick Actions'}
             </h3>
             <p className="text-[11px] text-slate-400">
               One-click direct workflows for frequently executed institutional tasks

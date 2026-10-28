@@ -11,6 +11,7 @@ import { InAppUpdateChecker } from './components/InAppUpdateChecker';
 import { APP_VERSION } from './version';
 
 import { DashboardView } from './views/DashboardView';
+import { DashboardRouter } from './views/dashboards/DashboardRouter';
 import { TodayDashboardView } from './views/TodayDashboardView';
 import { AiDocumentIntelligenceView } from './views/AiDocumentIntelligenceView';
 import { StudentsView } from './views/StudentsView';
@@ -1076,13 +1077,15 @@ function AppContent() {
 
       case 'dashboard':
         return (
-          <DashboardView
+          <DashboardRouter
             store={store}
             license={license}
             onNavigate={tab => setCurrentTab(tab)}
             currentRole={currentRole}
             onRoleChange={setCurrentRole}
             onUpdateStore={handleUpdateStore}
+            onOpenApkModal={() => setIsApkModalOpen(true)}
+            isSuperAdminUser={loggedInRole === 'Super Admin' || loggedInRole === 'School Admin'}
           />
         );
 
@@ -1560,6 +1563,7 @@ function AppContent() {
             onNavigate={tab => setCurrentTab(tab)}
             currentRole={currentRole}
             onRoleChange={setCurrentRole}
+            isSuperAdminUser={loggedInRole === 'Super Admin' || loggedInRole === 'School Admin'}
           />
         );
     }

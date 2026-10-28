@@ -33,6 +33,7 @@ import { ModuleIcon } from './common/ModuleIcon';
 import { ModuleLauncher } from './common/ModuleLauncher';
 import { StakeholderPortalSelector } from './common/StakeholderPortalSelector';
 import { PlatformCapabilitiesBanner } from './common/PlatformCapabilitiesBanner';
+import { hasPermission } from '../services/permissionService';
 
 interface ReferenceDashboardOverviewProps {
   store: SchoolStoreData;
@@ -40,6 +41,7 @@ interface ReferenceDashboardOverviewProps {
   currentRole: UserRole;
   onRoleChange: (role: UserRole) => void;
   onOpenApkModal?: () => void;
+  isSuperAdminUser?: boolean;
 }
 
 export const ReferenceDashboardOverview: React.FC<ReferenceDashboardOverviewProps> = ({
@@ -47,7 +49,8 @@ export const ReferenceDashboardOverview: React.FC<ReferenceDashboardOverviewProp
   onNavigate,
   currentRole,
   onRoleChange,
-  onOpenApkModal
+  onOpenApkModal,
+  isSuperAdminUser = true
 }) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
@@ -132,7 +135,7 @@ export const ReferenceDashboardOverview: React.FC<ReferenceDashboardOverviewProp
     }
   ];
 
-  // 5. Six Quick Action Launchers matching reference image
+  // 5. Six Quick Action Launchers matching reference image filtered by role permission
   const quickLauncherItems = [
     { key: 'students' as NavItemKey, label: 'Students', color: 'blue' as const },
     { key: 'attendance' as NavItemKey, label: 'Attendance', color: 'green' as const },
@@ -140,7 +143,7 @@ export const ReferenceDashboardOverview: React.FC<ReferenceDashboardOverviewProp
     { key: 'exams' as NavItemKey, label: 'Exams', color: 'purple' as const },
     { key: 'staff' as NavItemKey, label: 'Staff', color: 'pink' as const },
     { key: 'advanced-reports' as NavItemKey, label: 'Reports', color: 'teal' as const }
-  ];
+  ].filter(item => hasPermission(store, currentRole, item.key, 'view'));
 
   return (
     <div className="space-y-6">
@@ -491,13 +494,15 @@ export const ReferenceDashboardOverview: React.FC<ReferenceDashboardOverviewProp
       <ModuleLauncher onNavigate={onNavigate} />
 
       {/* ========================================================
-          5. "FOR EVERY STAKEHOLDER" ROLE-BASED WORKSPACE SELECTOR
+          5. "FOR EVERY STAKEHOLDER" ROLE-BASED WORKSPACE SELECTOR (ONLY SUPER ADMIN)
           ======================================================== */}
-      <StakeholderPortalSelector
-        currentRole={currentRole}
-        onRoleChange={onRoleChange}
-        onNavigate={onNavigate}
-      />
+      {(isSuperAdminUser && (currentRole === 'Super Admin' || currentRole === 'School Admin')) && (
+        <StakeholderPortalSelector
+          currentRole={currentRole}
+          onRoleChange={onRoleChange}
+          onNavigate={onNavigate}
+        />
+      )}
 
       {/* ========================================================
           6. "PLATFORM CAPABILITIES" BOTTOM FEATURE BANNER

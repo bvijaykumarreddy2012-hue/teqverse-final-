@@ -548,7 +548,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         }`}>
           {!isCollapsed ? (
             <>
-              {onOpenAiAssistant && (
+              {onOpenAiAssistant && hasPermission(store, currentRole, 'teqverse-ai', 'view') && (
                 <button
                   type="button"
                   onClick={() => {
@@ -567,7 +567,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </button>
               )}
 
-              {onOpenBiometricModal && (
+              {onOpenBiometricModal && hasPermission(store, currentRole, 'attendance', 'view') && (
                 <button
                   type="button"
                   onClick={() => {
@@ -588,7 +588,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </button>
               )}
 
-              {onOpenBulkWizard && (
+              {onOpenBulkWizard && (currentRole === 'Super Admin' || currentRole === 'School Admin' || currentRole === 'Principal' || currentRole === 'Admin' || currentRole === 'Administrative Officer') && (
                 <button
                   type="button"
                   onClick={() => {
@@ -611,7 +611,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </>
           ) : (
             <div className="flex flex-col items-center gap-2">
-              {onOpenAiAssistant && (
+              {onOpenAiAssistant && hasPermission(store, currentRole, 'teqverse-ai', 'view') && (
                 <button
                   type="button"
                   onClick={onOpenAiAssistant}
@@ -621,7 +621,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <ModuleIcon name="teqverse-ai" size="xs" shadow={false} />
                 </button>
               )}
-              {onOpenBiometricModal && (
+              {onOpenBiometricModal && hasPermission(store, currentRole, 'attendance', 'view') && (
                 <button
                   type="button"
                   onClick={onOpenBiometricModal}

@@ -28,11 +28,13 @@ import {
   HeartHandshake
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
-import { UserRole } from '../types';
+import { UserRole, SchoolStoreData } from '../types';
 import { NavItemKey } from './Sidebar';
+import { hasPermission } from '../services/permissionService';
 
 interface QuickActionsFloatingMenuProps {
   currentRole: UserRole;
+  store?: SchoolStoreData;
   onNavigate: (tab: NavItemKey) => void;
   onOpenTeqverseAi?: () => void;
 }
@@ -58,6 +60,7 @@ interface FloatingActionItem {
 
 export const QuickActionsFloatingMenu: React.FC<QuickActionsFloatingMenuProps> = ({
   currentRole,
+  store,
   onNavigate,
   onOpenTeqverseAi
 }) => {
@@ -341,9 +344,10 @@ export const QuickActionsFloatingMenu: React.FC<QuickActionsFloatingMenuProps> =
     }
   ];
 
-  // Filter actions based on active logged-in role
+  // Filter actions based on active logged-in role & module permission
   const roleFilteredActions = allActions.filter(act => {
-    if (currentRole === 'Super Admin' || currentRole === 'Principal') return true;
+    if (store && currentRole && !hasPermission(store, currentRole, act.tab, 'view')) return false;
+    if (currentRole === 'Super Admin' || currentRole === 'School Admin' || currentRole === 'Principal') return true;
     if (!act.roles) return true;
     return act.roles.some(r => r.toLowerCase() === currentRole.toLowerCase());
   });
