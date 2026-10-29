@@ -598,6 +598,14 @@ async function buildGenuineAndroidApk() {
   }
   console.log('[1/7] Running `npx cap sync android`...');
   execSync('npx cap sync android', { stdio: 'inherit', cwd: rootDir });
+  // Website installers and the previously built APK belong in the web download area,
+  // not inside the Android app itself. Excluding them prevents recursive APK embedding
+  // (which can inflate a local APK from tens of MB to 150+ MB) while preserving dist/downloads.
+  const nativeDownloadsDir = path.join(capPublicDir, 'downloads');
+  if (fs.existsSync(nativeDownloadsDir)) {
+    fs.rmSync(nativeDownloadsDir, { recursive: true, force: true });
+    console.log('[APK size guard] Excluded website-only downloads from the native APK assets.');
+  }
 
   // Ensure custom in-tree native plugins (TeqversePermissionsPlugin & TeqverseVpnPlugin) are declared in capacitor.plugins.json
   const capPluginsPath = path.join(rootDir, 'android', 'app', 'src', 'main', 'assets', 'capacitor.plugins.json');
