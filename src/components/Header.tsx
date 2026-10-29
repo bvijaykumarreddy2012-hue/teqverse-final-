@@ -101,7 +101,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenOcrModal,
   onOpenAiControl,
   availableRoles,
-  isSuperAdminUser = true,
+  isSuperAdminUser = false,
   onToggleSidebar,
   onToggleMobileMenu
 }) => {
