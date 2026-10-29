@@ -10,7 +10,7 @@ on:
       - 'docs/**'
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-apk-${{ github.ref }}
@@ -58,6 +58,31 @@ jobs:
       - name: Install JavaScript dependencies
         run: npm install --no-audit --no-fund
 
+      - name: Configure stable Android release signing
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [[ -n "$ANDROID_KEYSTORE_BASE64" && -n "$ANDROID_KEYSTORE_PASSWORD" && -n "$ANDROID_KEY_ALIAS" && -n "$ANDROID_KEY_PASSWORD" ]]; then
+            KEYSTORE_PATH="$RUNNER_TEMP/teqverse-release.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            test -s "$KEYSTORE_PATH"
+            {
+              echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH"
+              echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD"
+              echo "ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS"
+              echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD"
+              echo "ANDROID_SIGNING_CONFIGURED=true"
+            } >> "$GITHUB_ENV"
+            echo "Stable Android signing key configured."
+          else
+            echo "ANDROID_SIGNING_CONFIGURED=false" >> "$GITHUB_ENV"
+            echo "::warning::Stable signing secrets are not configured. An APK artifact can be generated, but it will not be published as an update release because it may not update existing installations."
+          fi
+
       - name: TypeScript check
         run: npx tsc --noEmit
 
@@ -73,6 +98,27 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug assembleRelease
 
+      - name: Enforce 50 MiB release APK size budget
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          apks=(android/app/build/outputs/apk/release/*.apk)
+          if (( ${#apks[@]} == 0 )); then
+            echo "::error::Gradle produced no release APK."
+            exit 1
+          fi
+          max_bytes=$((50 * 1024 * 1024))
+          for apk in "${apks[@]}"; do
+            size_bytes=$(stat -c%s "$apk")
+            size_mib=$(awk -v s="$size_bytes" 'BEGIN { printf "%.2f", s / 1048576 }')
+            echo "$apk: $size_mib MiB"
+            if (( size_bytes > max_bytes )); then
+              echo "::error::$(basename "$apk") exceeds the 50 MiB release target."
+              exit 1
+            fi
+          done
+
       - name: Upload APK files
         uses: actions/upload-artifact@v4
         with:
@@ -82,3 +128,21 @@ jobs:
             android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 90
+
+      - name: Publish signed APK as the latest GitHub release
+        if: env.ANDROID_SIGNING_CONFIGURED == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: auto-build-${{ github.run_number }}
+          name: TEQVERSE School ERP automatic build ${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          body: |
+            Automatically built from the `main` branch.
+            Source commit: ${{ github.sha }}
+            This release is published only when the stable Android signing key is configured.
+          files: android/app/build/outputs/apk/release/*.apk
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
