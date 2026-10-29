@@ -210,7 +210,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     setIsFirstTimeModalOpen(false);
     setSuccessMessage('Account activation and password setup successful! Logging you in...');
     setTimeout(() => {
-      onLogin((firstTimeUser.role as UserRole) || 'Super Admin', firstTimeUser.username, schoolId);
+      const firstTimeRole = typeof firstTimeUser.role === 'string' ? firstTimeUser.role.trim() : '';
+      if (!firstTimeRole) {
+        setErrorMessage('This account does not have an assigned role. Ask your school administrator to assign a role before signing in.');
+        return;
+      }
+      onLogin(firstTimeRole as UserRole, firstTimeUser.username, schoolId);
     }, 400);
   };
 
@@ -278,7 +283,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           );
         } catch {}
         const serverUser = apiRes.data.user;
-        const assignedRole: UserRole = (serverUser?.role as UserRole) || 'Super Admin';
+        const serverRole = typeof serverUser?.role === 'string' ? serverUser.role.trim() : '';
+        if (!serverRole) {
+          apiClient.setToken(null);
+          setIsLoading(false);
+          setErrorMessage('The server authenticated this account but did not return an assigned role. Ask your school administrator to correct the account role before signing in.');
+          return;
+        }
+        const assignedRole: UserRole = serverRole as UserRole;
         setSuccessMessage(`Authenticated successfully as ${assignedRole}`);
 
         setTimeout(() => {
@@ -384,7 +396,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             );
           } catch {}
           apiClient.setToken(null);
-          const assignedRole: UserRole = targetUser.role as UserRole;
+          const localRole = typeof targetUser.role === 'string' ? targetUser.role.trim() : '';
+          if (!localRole) {
+            setErrorMessage('This local account does not have an assigned role. Ask your school administrator to assign a role before signing in.');
+            return;
+          }
+          const assignedRole: UserRole = localRole as UserRole;
           setSuccessMessage('Authenticated in Offline Mode (tap Sync when online to synchronize with cloud).');
           setTimeout(() => {
             if (isMountedRef.current) {
