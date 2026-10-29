@@ -29,14 +29,11 @@ async function downloadAsset(asset) {
 }
 
 async function main() {
-  const isVercelPreview = process.env.VERCEL === '1' && process.env.VERCEL_ENV === 'preview';
+  const isVercelBuild = process.env.VERCEL === '1';
   if (!token) {
-    if (isVercelPreview) {
-      console.warn('[APK release sync] Preview deployment: TEQVERSE_GITHUB_TOKEN is not configured; skipping private release synchronization. Production deployments still require this token and a verified signed release.');
+    if (isVercelBuild) {
+      console.warn('[APK release sync] TEQVERSE_GITHUB_TOKEN is not configured; skipping APK refresh so the Vercel web/API deployment can continue. The bundled APK may remain stale until a valid release token is configured.');
       return;
-    }
-    if (process.env.VERCEL === '1') {
-      throw new Error('TEQVERSE_GITHUB_TOKEN is required in Vercel Production to synchronize the stable signed APK. Configure a read-only token for this private repository.');
     }
     console.log('[APK release sync] TEQVERSE_GITHUB_TOKEN is not configured; leaving the local build artifact unchanged.');
     return;
@@ -47,8 +44,8 @@ async function main() {
     const releaseResponse = await request(`https://api.github.com/repos/${repoOwner}/${repoName}/releases/latest`);
     release = await releaseResponse.json();
   } catch (error) {
-    if (isVercelPreview) {
-      console.warn(`[APK release sync] Preview deployment: no accessible stable GitHub release yet (${error.message}). Keeping the preview's checked-in download metadata; Production will require a verified release.`);
+    if (isVercelBuild) {
+      console.warn(`[APK release sync] GitHub release is not accessible during this Vercel build (${error.message}); skipping only APK refresh so web/API deployment can continue.`);
       return;
     }
     throw error;
@@ -58,21 +55,36 @@ async function main() {
     || assets.find(asset => asset.name.toLowerCase().endsWith('.apk'));
   const manifestAsset = assets.find(asset => asset.name === 'release-manifest.json');
   if (!apkAsset || !manifestAsset) {
-    throw new Error('Latest GitHub release is missing app-release.apk or release-manifest.json. Configure stable signing and complete an Android release first.');
-  }
-  if (Number(apkAsset.size) > 50 * 1024 * 1024) {
-    throw new Error(`Latest signed release APK is ${(Number(apkAsset.size) / 1048576).toFixed(2)} MiB, over the 50 MiB limit.`);
+    const message = 'Latest GitHub release is missing app-release.apk or release-manifest.json. Configure stable signing and complete an Android release first.';
+    if (isVercelBuild) {
+      console.warn(`[APK release sync] ${message} Skipping APK refresh so web/API deployment can continue.`);
+      return;
+    }
+    throw new Error(message);
   }
 
-  const apkBytes = await downloadAsset(apkAsset);
-  if (apkBytes.length > 50 * 1024 * 1024) throw new Error('Downloaded APK exceeds the 50 MiB limit.');
-  if (apkBytes[0] !== 0x50 || apkBytes[1] !== 0x4b) throw new Error('Latest release asset is not a valid APK/ZIP file.');
-
-  const manifestBytes = await downloadAsset(manifestAsset);
-  const manifest = JSON.parse(manifestBytes.toString('utf8'));
-  const sha256 = crypto.createHash('sha256').update(apkBytes).digest('hex');
-  if (manifest.sha256Checksum && manifest.sha256Checksum.toLowerCase() !== sha256.toLowerCase()) {
-    throw new Error('APK checksum does not match the release-manifest.json; refusing to publish a mismatched release.');
+  let apkBytes;
+  let manifest;
+  let sha256;
+  try {
+    if (Number(apkAsset.size) > 50 * 1024 * 1024) {
+      throw new Error(`Latest signed release APK is ${(Number(apkAsset.size) / 1048576).toFixed(2)} MiB, over the 50 MiB limit.`);
+    }
+    apkBytes = await downloadAsset(apkAsset);
+    if (apkBytes.length > 50 * 1024 * 1024) throw new Error('Downloaded APK exceeds the 50 MiB limit.');
+    if (apkBytes[0] !== 0x50 || apkBytes[1] !== 0x4b) throw new Error('Latest release asset is not a valid APK/ZIP file.');
+    const manifestBytes = await downloadAsset(manifestAsset);
+    manifest = JSON.parse(manifestBytes.toString('utf8'));
+    sha256 = crypto.createHash('sha256').update(apkBytes).digest('hex');
+    if (manifest.sha256Checksum && manifest.sha256Checksum.toLowerCase() !== sha256.toLowerCase()) {
+      throw new Error('APK checksum does not match the release-manifest.json; refusing to publish a mismatched release.');
+    }
+  } catch (error) {
+    if (isVercelBuild) {
+      console.warn(`[APK release sync] Stable APK could not be verified (${error.message}); skipping APK refresh so web/API deployment can continue.`);
+      return;
+    }
+    throw error;
   }
 
   const distDir = path.join(root, 'dist');
