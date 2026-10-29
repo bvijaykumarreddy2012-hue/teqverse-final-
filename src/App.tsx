@@ -222,13 +222,15 @@ function AppContent() {
     };
   }, []);
 
-  // Enforce that if currentRole is not in available roles, fallback to Super Admin
+  // Keep the active UI role tied to the authenticated identity.
+  // The configured custom-role list is not authoritative for built-in roles;
+  // never promote a user to Super Admin just because their role is absent.
   useEffect(() => {
-    const roles = store.roles && store.roles.length > 0 ? store.roles.map(r => r.name) : ['Super Admin'];
-    if (!roles.includes(currentRole)) {
-      setCurrentRole('Super Admin');
+    const canSwitchRole = loggedInRole === 'Super Admin' || loggedInRole === 'School Admin';
+    if (!canSwitchRole && currentRole !== loggedInRole) {
+      setCurrentRole(loggedInRole);
     }
-  }, [store.roles, currentRole]);
+  }, [loggedInRole, currentRole]);
 
   // Android Hardware Back Button & Mobile Drawer Navigation Handler
   useEffect(() => {
