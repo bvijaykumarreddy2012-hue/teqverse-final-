@@ -105,7 +105,7 @@ async function getCallerStudents(user: {
   if (db.engine === 'PostgreSQL') {
     try {
       const sRows = await db.query(
-        'SELECT * FROM students WHERE institution_id = $1 AND id = ANY($2::text[])',
+        'SELECT * FROM students WHERE institution_id = $1 AND (id = ANY($2::text[]) OR student_id = ANY($2::text[]) OR admission_no = ANY($2::text[]))',
         [user.institutionId, ids]
       );
       if (sRows.length > 0) return sRows;
@@ -114,9 +114,12 @@ async function getCallerStudents(user: {
     }
   }
 
-  return (state.students || []).filter(
-    (s: any) => s.institution_id === user.institutionId && ids.includes(String(s.id))
-  );
+  return (state.students || []).filter((s: any) => {
+    const linkedKeys = [s.id, s.student_id, s.studentId, s.admission_no, s.admissionNo]
+      .filter(Boolean).map((value: any) => String(value));
+    return String(s.institution_id || s.institutionId || '') === user.institutionId &&
+      linkedKeys.some((key: string) => ids.includes(key));
+  });
 }
 
 async function checkJoinEligibility(
@@ -465,7 +468,7 @@ router.get('/:id/invites', authenticateToken, async (req: AuthenticatedRequest, 
   if (db.engine === 'PostgreSQL') {
     try {
       invites = await db.query(
-        `SELECT id, invitee_type, invitee_id, invitee_name, invitee_email, invitee_phone,
+        `SELECT id, invitee_type, invitee_id, source_entity_id, invitee_name, invitee_email, invitee_phone,
                 class_grade, section, invite_status, accepted_at, created_at
          FROM meeting_invites
          WHERE institution_id = $1 AND meeting_id = $2
@@ -481,7 +484,7 @@ router.get('/:id/invites', authenticateToken, async (req: AuthenticatedRequest, 
     invites = (state.meeting_invites || []).filter(
       (invite: any) => invite.institution_id === user.institutionId && invite.meeting_id === meetingId
     ).map((invite: any) => ({
-      id: invite.id, invitee_type: invite.invitee_type, invitee_id: invite.invitee_id,
+      id: invite.id, invitee_type: invite.invitee_type, invitee_id: invite.invitee_id, source_entity_id: invite.source_entity_id,
       invitee_name: invite.invitee_name, invitee_email: invite.invitee_email,
       invitee_phone: invite.invitee_phone, class_grade: invite.class_grade,
       section: invite.section, invite_status: invite.invite_status,
@@ -523,6 +526,8 @@ router.post('/:id/invites', authenticateToken, async (req: AuthenticatedRequest,
   for (const requestedInvitee of requested) {
     const inviteeType = String(requestedInvitee?.entityType || '').toLowerCase();
     const inviteeId = String(requestedInvitee?.entityId || '').trim();
+    const requestedAdmissionNo = String(requestedInvitee?.admissionNo || '').trim();
+    const requestedEmployeeId = String(requestedInvitee?.employeeId || '').trim();
     if (!['student', 'staff'].includes(inviteeType) || !inviteeId || inviteeId.length > 64) {
       res.status(400).json({ error: 'Each invitee requires a valid entityType and entityId.', code: 'INVITEE_INVALID' });
       return;
@@ -538,14 +543,21 @@ router.post('/:id/invites', authenticateToken, async (req: AuthenticatedRequest,
           ? await db.query(
               `SELECT id, first_name, last_name, admission_no, class_grade, section, parent_name, parent_phone, parent_email
                FROM students
-               WHERE institution_id = $1 AND id = $2 AND COALESCE(is_deleted, FALSE) = FALSE
+               WHERE institution_id = $1
+                 AND COALESCE(is_deleted, FALSE) = FALSE
+                 AND (($2 <> '' AND id = $2) OR ($3 <> '' AND admission_no = $3))
+               ORDER BY CASE WHEN id = $2 THEN 0 ELSE 1 END
                LIMIT 1`,
-              [user.institutionId, inviteeId]
+              [user.institutionId, inviteeId, requestedAdmissionNo]
             )
           : await db.query(
               `SELECT id, name, emp_id, role, designation, department, phone, email
-               FROM staff WHERE institution_id = $1 AND id = $2 LIMIT 1`,
-              [user.institutionId, inviteeId]
+               FROM staff
+               WHERE institution_id = $1
+                 AND (($2 <> '' AND id = $2) OR ($3 <> '' AND emp_id = $3))
+               ORDER BY CASE WHEN id = $2 THEN 0 ELSE 1 END
+               LIMIT 1`,
+              [user.institutionId, inviteeId, requestedEmployeeId]
             );
         person = rows[0] || null;
       } catch (err: any) {
@@ -554,16 +566,23 @@ router.post('/:id/invites', authenticateToken, async (req: AuthenticatedRequest,
       }
     } else {
       const records = inviteeType === 'student' ? (state.students || []) : (state.staff || []);
-      person = records.find((entry: any) =>
-        String(entry.id || entry.studentId || entry.staffId || '') === inviteeId &&
-        String(entry.institution_id || entry.institutionId || user.institutionId) === user.institutionId
-      ) || null;
+      person = records.find((entry: any) => {
+        const ids = [entry.id, entry.studentId, entry.student_id, entry.staffId, entry.staff_id]
+          .filter(Boolean).map((value: any) => String(value));
+        const naturalKeys = inviteeType === 'student'
+          ? [entry.admissionNo, entry.admission_no]
+          : [entry.empId, entry.emp_id, entry.employeeId, entry.employee_id];
+        const requestedNaturalKey = inviteeType === 'student' ? requestedAdmissionNo : requestedEmployeeId;
+        return (ids.includes(inviteeId) || Boolean(requestedNaturalKey && naturalKeys.some((value: any) => String(value || '').trim() === requestedNaturalKey))) &&
+          String(entry.institution_id || entry.institutionId || user.institutionId) === user.institutionId;
+      }) || null;
     }
     if (!person) {
       res.status(404).json({ error: `Selected ${inviteeType} '${inviteeId}' was not found in this institution. Refresh the directory and try again.`, code: 'INVITEE_NOT_FOUND' });
       return;
     }
 
+    const resolvedInviteeId = String(person.id || person.studentId || person.student_id || person.staffId || person.staff_id || inviteeId).trim();
     const first = String(person.first_name || person.firstName || '').trim();
     const last = String(person.last_name || person.lastName || '').trim();
     const inviteeName = inviteeType === 'student'
@@ -582,7 +601,7 @@ router.post('/:id/invites', authenticateToken, async (req: AuthenticatedRequest,
     const nowIso = new Date().toISOString();
     const inviteRecord: any = {
       id: `minv-${crypto.randomUUID()}`, institution_id: user.institutionId, meeting_id: meetingId,
-      invitee_type: inviteeType, invitee_id: inviteeId, invitee_name: inviteeName,
+      invitee_type: inviteeType, invitee_id: resolvedInviteeId, source_entity_id: inviteeId, invitee_name: inviteeName,
       invitee_email: inviteeEmail, invitee_phone: inviteePhone, class_grade: classGrade,
       section, invite_token_hash: inviteTokenHash, invite_status: 'PENDING',
       created_by_user_id: user.id, accepted_at: null, created_at: nowIso, updated_at: nowIso
@@ -592,19 +611,20 @@ router.post('/:id/invites', authenticateToken, async (req: AuthenticatedRequest,
       try {
         const rows = await db.query(
           `INSERT INTO meeting_invites (
-             id, institution_id, meeting_id, invitee_type, invitee_id, invitee_name,
+             id, institution_id, meeting_id, invitee_type, invitee_id, source_entity_id, invitee_name,
              invitee_email, invitee_phone, class_grade, section, invite_token_hash,
              invite_status, created_by_user_id, created_at, updated_at
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'PENDING',$12,NOW(),NOW())
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'PENDING',$13,NOW(),NOW())
            ON CONFLICT (institution_id, meeting_id, invitee_type, invitee_id) DO UPDATE SET
+             source_entity_id = CASE WHEN EXCLUDED.source_entity_id = EXCLUDED.invitee_id THEN meeting_invites.source_entity_id ELSE EXCLUDED.source_entity_id END,
              invitee_name = EXCLUDED.invitee_name, invitee_email = EXCLUDED.invitee_email,
              invitee_phone = EXCLUDED.invitee_phone, class_grade = EXCLUDED.class_grade,
              section = EXCLUDED.section, invite_token_hash = EXCLUDED.invite_token_hash,
              invite_status = 'PENDING', accepted_at = NULL, updated_at = NOW()
-           RETURNING id, invitee_type, invitee_id, invitee_name, invitee_email, invitee_phone,
+           RETURNING id, invitee_type, invitee_id, source_entity_id, invitee_name, invitee_email, invitee_phone,
                      class_grade, section, invite_status, created_at`,
           [inviteRecord.id, inviteRecord.institution_id, inviteRecord.meeting_id, inviteRecord.invitee_type,
-           inviteRecord.invitee_id, inviteRecord.invitee_name, inviteRecord.invitee_email, inviteRecord.invitee_phone,
+           inviteRecord.invitee_id, inviteRecord.source_entity_id, inviteRecord.invitee_name, inviteRecord.invitee_email, inviteRecord.invitee_phone,
            inviteRecord.class_grade, inviteRecord.section, inviteRecord.invite_token_hash, inviteRecord.created_by_user_id]
         );
         Object.assign(inviteRecord, rows[0] || {});
@@ -616,16 +636,24 @@ router.post('/:id/invites', authenticateToken, async (req: AuthenticatedRequest,
 
     const localIndex = state.meeting_invites.findIndex((entry: any) =>
       entry.institution_id === user.institutionId && entry.meeting_id === meetingId &&
-      entry.invitee_type === inviteeType && String(entry.invitee_id) === inviteeId
+      entry.invitee_type === inviteeType && String(entry.invitee_id) === resolvedInviteeId
     );
-    if (localIndex >= 0) state.meeting_invites[localIndex] = inviteRecord;
-    else state.meeting_invites.unshift(inviteRecord);
+    if (localIndex >= 0) {
+      const previousInvite = state.meeting_invites[localIndex];
+      if (String(inviteRecord.source_entity_id) === resolvedInviteeId && previousInvite.source_entity_id) {
+        inviteRecord.source_entity_id = previousInvite.source_entity_id;
+      }
+      state.meeting_invites[localIndex] = { ...previousInvite, ...inviteRecord };
+    } else {
+      state.meeting_invites.unshift(inviteRecord);
+    }
     db.saveLocalState();
 
     const query = new URLSearchParams({ tab: 'meetings', meetingId, inviteToken });
     createdInvites.push({
-      id: inviteRecord.id, inviteeType, inviteeId, inviteeName, inviteeEmail, inviteePhone,
+      id: inviteRecord.id, inviteeType, inviteeId: resolvedInviteeId, inviteeName, inviteeEmail, inviteePhone,
       classGrade, section, inviteStatus: 'PENDING',
+      sourceEntityId: inviteRecord.source_entity_id || inviteeId,
       inviteUrl: `${origin}/?${query.toString()}`
     });
   }
@@ -652,7 +680,7 @@ router.post('/:id/join', authenticateToken, async (req: AuthenticatedRequest, re
     if (db.engine === 'PostgreSQL') {
       try {
         const rows = await db.query(
-          `SELECT id, institution_id, meeting_id, invitee_type, invitee_id, invite_status
+          `SELECT id, institution_id, meeting_id, invitee_type, invitee_id, source_entity_id, invite_status
            FROM meeting_invites
            WHERE institution_id = $1 AND meeting_id = $2 AND invite_token_hash = $3
            LIMIT 1`,
@@ -685,7 +713,10 @@ router.post('/:id/join', authenticateToken, async (req: AuthenticatedRequest, re
         return;
       }
       const linkedStudents = await getCallerStudents(user);
-      if (!linkedStudents.some((student: any) => String(student.id) === String(validatedInvite.invitee_id))) {
+      if (!linkedStudents.some((student: any) => {
+        const linkedIds = [student.id, student.student_id, student.studentId].filter(Boolean).map((value: any) => String(value));
+        return linkedIds.includes(String(validatedInvite.invitee_id)) || linkedIds.includes(String(validatedInvite.source_entity_id || ''));
+      })) {
         res.status(403).json({ error: 'This invitation belongs to a different student or guardian account.', code: 'INVITE_TARGET_MISMATCH' });
         return;
       }
@@ -727,7 +758,7 @@ router.post('/:id/join', authenticateToken, async (req: AuthenticatedRequest, re
           // Fall back to the institution-scoped local user mapping above.
         }
       }
-      if (!linkedStaffIds.has(String(validatedInvite.invitee_id))) {
+      if (!linkedStaffIds.has(String(validatedInvite.invitee_id)) && !linkedStaffIds.has(String(validatedInvite.source_entity_id || ''))) {
         res.status(403).json({ error: 'This invitation belongs to a different staff account.', code: 'INVITE_TARGET_MISMATCH' });
         return;
       }

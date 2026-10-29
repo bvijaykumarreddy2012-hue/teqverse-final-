@@ -536,6 +536,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
       const entityId = String(student.id || student.studentId || '').trim();
       return {
         key: `student:${entityId}`, entityType: 'student' as const, entityId,
+        admissionNo: String(student.admissionNo || student.admission_no || '').trim(), employeeId: '',
         name: `${student.firstName || student.first_name || ''} ${student.lastName || student.last_name || ''}`.trim() || 'Student',
         detail: `${student.admissionNo || student.admission_no || 'No admission number'} • ${student.classGrade || student.class_grade || 'Class'}-${student.section || '-'}`,
         email: student.parentEmail || student.parent_email || '', phone: student.parentPhone || student.parent_phone || student.fatherPhone || student.father_phone || '',
@@ -546,6 +547,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
       const entityId = String(person.id || person.staffId || person.staff_id || '').trim();
       return {
         key: `staff:${entityId}`, entityType: 'staff' as const, entityId,
+        admissionNo: '', employeeId: String(person.empId || person.emp_id || person.employeeId || person.employee_id || '').trim(),
         name: String(person.name || person.fullName || person.full_name || `${person.firstName || ''} ${person.lastName || ''}`.trim() || 'Staff member'),
         detail: [person.designation || person.role || 'Staff', person.department || person.empId || person.emp_id].filter(Boolean).join(' • '),
         email: person.email || '', phone: person.phone || person.mobile || '', classGrade: '', section: ''
@@ -756,7 +758,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
     setInviteNotice(null);
     try {
       const res = await apiClient.post(`/api/v1/meetings/${activeLiveSession.meetingId}/invites`, {
-        invitees: selected.map(person => ({ entityType: person.entityType, entityId: person.entityId }))
+        invitees: selected.map(person => ({ entityType: person.entityType, entityId: person.entityId, admissionNo: person.admissionNo, employeeId: person.employeeId }))
       });
       if (!Array.isArray(res?.data?.invites)) {
         throw new Error(res?.error || 'The server did not return invitation links.');
@@ -765,8 +767,8 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
       setMeetingInvites(previous => {
         const merged = [...previous];
         for (const invite of created) {
-          const key = `${invite.inviteeType}:${invite.inviteeId}`;
-          const index = merged.findIndex(item => `${item.inviteeType || item.invitee_type}:${item.inviteeId || item.invitee_id}` === key);
+          const key = `${invite.inviteeType || invite.invitee_type}:${invite.sourceEntityId || invite.source_entity_id || invite.inviteeId || invite.invitee_id}`;
+          const index = merged.findIndex(item => `${item.inviteeType || item.invitee_type}:${item.sourceEntityId || item.source_entity_id || item.inviteeId || item.invitee_id}` === key);
           if (index >= 0) merged[index] = { ...merged[index], ...invite };
           else merged.unshift(invite);
         }

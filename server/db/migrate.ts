@@ -749,6 +749,7 @@ const NEW_TABLE_DDLS = [
     meeting_id VARCHAR(64) NOT NULL REFERENCES virtual_meetings(id) ON DELETE CASCADE,
     invitee_type VARCHAR(32) NOT NULL CHECK (invitee_type IN ('student', 'staff')),
     invitee_id VARCHAR(64) NOT NULL,
+    source_entity_id VARCHAR(64),
     invitee_name VARCHAR(256) NOT NULL,
     invitee_email VARCHAR(256),
     invitee_phone VARCHAR(64),
@@ -1099,7 +1100,8 @@ const COLUMN_PATCH_STATEMENTS = [
   "ALTER TABLE sync_conflicts ADD COLUMN IF NOT EXISTS resolution_strategy VARCHAR(64)",
   "ALTER TABLE sync_conflicts ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMP WITH TIME ZONE",
   "CREATE UNIQUE INDEX IF NOT EXISTS uk_meeting_user ON meeting_participants (meeting_id, user_id)",
-  ...NEW_TABLE_DDLS
+  ...NEW_TABLE_DDLS,
+  "ALTER TABLE meeting_invites ADD COLUMN IF NOT EXISTS source_entity_id VARCHAR(64)"
 ];
 
 async function applyColumnPatches(): Promise<void> {
@@ -1144,6 +1146,9 @@ export async function runMigrations(force = false): Promise<void> {
           existing[0]?.emp_hist_tbl &&
           existing[0]?.has_doc_base64
         ) {
+          // A complete core schema may still lack newer optional feature tables.
+          // Run idempotent patches so meeting_invites and similar additions are ensured.
+          await applyColumnPatches();
           return;
         }
         if (existing[0]?.users_tbl && existing[0]?.reqs_tbl) {
