@@ -1,5 +1,7 @@
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
+const { pathToFileURL } = require('url');
 
 async function invokeHandler(handler, { url, method = 'GET', headers = {}, body = undefined }) {
   return new Promise((resolve, reject) => {
@@ -71,12 +73,13 @@ async function smokeTestApiBundle() {
 
   try {
     // Copy api/index.js to an isolated /tmp directory with no node_modules to simulate Vercel serverless container
-    const isolatedDir = '/tmp/teqverse-vercel-smoke-test';
+    const isolatedDir = path.join(os.tmpdir(), 'teqverse-vercel-smoke-test');
     fs.mkdirSync(path.join(isolatedDir, 'api'), { recursive: true });
     fs.copyFileSync(path.resolve(__dirname, '..', 'api', 'index.js'), path.join(isolatedDir, 'api', 'index.js'));
     fs.writeFileSync(path.join(isolatedDir, 'package.json'), JSON.stringify({ type: 'module' }));
 
-    const { default: handler } = await import(path.join(isolatedDir, 'api', 'index.js'));
+    const isolatedHandlerPath = path.join(isolatedDir, 'api', 'index.js');
+    const { default: handler } = await import(pathToFileURL(isolatedHandlerPath).href);
     if (typeof handler !== 'function') {
       throw new Error('Default export from api/index.js is not a function');
     }
