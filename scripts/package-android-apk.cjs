@@ -93,7 +93,9 @@ function computeBuildInputsFingerprint(rootDir) {
     'android/app/src/main/res/xml/network_security_config.xml',
     'android/app/src/main/assets/capacitor.config.json',
     'android/app/src/main/assets/capacitor.plugins.json',
-    'android/app/src/main/assets/public/index.html'
+    'android/app/src/main/assets/public/index.html',
+    'scripts/package-android-apk.cjs',
+    'scripts/generate-android-branding.cjs'
   ];
 
   for (const relPath of trackedFiles) {
@@ -661,6 +663,7 @@ async function buildGenuineAndroidApk() {
   if (
     fs.existsSync(finalApkPath) &&
     fs.statSync(finalApkPath).size > 100000 &&
+    fs.statSync(finalApkPath).size <= 50 * 1024 * 1024 &&
     process.env.FORCE_REBUILD_APK !== 'true' &&
     previousFingerprint &&
     previousFingerprint === currentFingerprint
@@ -724,6 +727,10 @@ async function buildGenuineAndroidApk() {
   const sha256 = crypto.createHash('sha256').update(apkBuffer).digest('hex');
   const sizeBytes = apkBuffer.length;
   const sizeMb = `${(sizeBytes / (1024 * 1024)).toFixed(2)} MB`;
+  const maxApkBytes = 50 * 1024 * 1024;
+  if (sizeBytes > maxApkBytes) {
+    throw new Error(`Built APK is ${sizeMb}; the release size limit is 50 MiB. Website-only downloads are excluded from native assets; inspect remaining APK contents before release.`);
+  }
 
   // Synchronize release-manifest.json and downloads/health.json with actual built APK artifact stats
   const sourceCommit =
