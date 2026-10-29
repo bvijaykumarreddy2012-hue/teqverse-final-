@@ -743,6 +743,26 @@ CREATE INDEX IF NOT EXISTS idx_staff_leaves_date ON staff_leaves(institution_id,
 `;
 
 const NEW_TABLE_DDLS = [
+  `CREATE TABLE IF NOT EXISTS meeting_invites (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    meeting_id VARCHAR(64) NOT NULL REFERENCES virtual_meetings(id) ON DELETE CASCADE,
+    invitee_type VARCHAR(32) NOT NULL CHECK (invitee_type IN ('student', 'staff')),
+    invitee_id VARCHAR(64) NOT NULL,
+    invitee_name VARCHAR(256) NOT NULL,
+    invitee_email VARCHAR(256),
+    invitee_phone VARCHAR(64),
+    class_grade VARCHAR(64),
+    section VARCHAR(32),
+    invite_token_hash VARCHAR(64) NOT NULL UNIQUE,
+    invite_status VARCHAR(32) NOT NULL DEFAULT 'PENDING',
+    created_by_user_id VARCHAR(64) NOT NULL,
+    accepted_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_meeting_invitee UNIQUE (institution_id, meeting_id, invitee_type, invitee_id)
+  )`,
+  "CREATE INDEX IF NOT EXISTS idx_meeting_invites_institution_meeting ON meeting_invites(institution_id, meeting_id)",
   `CREATE TABLE IF NOT EXISTS service_requests (
     id VARCHAR(64) PRIMARY KEY,
     institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,

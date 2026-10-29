@@ -32,7 +32,11 @@ import {
   HardDrive,
   Camera,
   RefreshCw,
-  Repeat
+  Repeat,
+  UserPlus,
+  Link2,
+  Copy,
+  Share2
 } from 'lucide-react';
 import { Meeting, SchoolStoreData } from '../types';
 import { useTheme } from '../context/ThemeContext';
@@ -40,6 +44,7 @@ import { apiClient } from '../services/apiClient';
 import { DocumentViewerModal } from '../components/DocumentViewerModal';
 import { PermissionExplanationModal } from '../components/common/PermissionExplanationModal';
 import { androidPermissionService, HardwarePermissionType } from '../services/androidPermissionService';
+import { APP_VERSION } from '../version';
 
 interface MeetingsViewProps {
   store: SchoolStoreData;
@@ -93,6 +98,16 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
   const [virtualMeetings, setVirtualMeetings] = useState<any[]>([]);
   const [activeLiveSession, setActiveLiveSession] = useState<any | null>(null);
   const [liveAttendance, setLiveAttendance] = useState<any[]>([]);
+  const [isInvitePanelOpen, setIsInvitePanelOpen] = useState(false);
+  const [inviteEntityType, setInviteEntityType] = useState<'student' | 'staff'>('student');
+  const [inviteSearchQuery, setInviteSearchQuery] = useState('');
+  const [inviteClassFilter, setInviteClassFilter] = useState('All');
+  const [inviteSectionFilter, setInviteSectionFilter] = useState('All');
+  const [selectedInviteeKeys, setSelectedInviteeKeys] = useState<string[]>([]);
+  const [meetingInvites, setMeetingInvites] = useState<any[]>([]);
+  const [isSavingInvites, setIsSavingInvites] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [inviteNotice, setInviteNotice] = useState<string | null>(null);
   const [isMicMuted, setIsMicMuted] = useState(false);
   const [isCameraOff, setIsCameraOff] = useState(false);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
@@ -104,6 +119,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
   const localStreamRef = useRef<MediaStream | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
   const studioCanvasIntervalRef = useRef<number | null>(null);
+  const autoJoinInviteRef = useRef<string>('');
 
   // Document Vault State
   const [vaultDocs, setVaultDocs] = useState<any[]>([]);
@@ -504,6 +520,51 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
     return store.students.find(s => s.id === selectedStudentId);
   }, [store.students, selectedStudentId]);
 
+  const inviteClassOptions = useMemo(() => Array.from(new Set(
+    (store.students || []).map(student => String(student.classGrade || '').trim()).filter(Boolean)
+  )).sort((a, b) => a.localeCompare(b)), [store.students]);
+
+  const inviteSectionOptions = useMemo(() => Array.from(new Set(
+    (store.students || [])
+      .filter(student => inviteClassFilter === 'All' || String(student.classGrade || '') === inviteClassFilter)
+      .map(student => String(student.section || '').trim())
+      .filter(Boolean)
+  )).sort((a, b) => a.localeCompare(b)), [store.students, inviteClassFilter]);
+
+  const allInviteCandidates = useMemo(() => {
+    const students = (store.students || []).map((student: any) => {
+      const entityId = String(student.id || student.studentId || '').trim();
+      return {
+        key: `student:${entityId}`, entityType: 'student' as const, entityId,
+        name: `${student.firstName || student.first_name || ''} ${student.lastName || student.last_name || ''}`.trim() || 'Student',
+        detail: `${student.admissionNo || student.admission_no || 'No admission number'} • ${student.classGrade || student.class_grade || 'Class'}-${student.section || '-'}`,
+        email: student.parentEmail || student.parent_email || '', phone: student.parentPhone || student.parent_phone || student.fatherPhone || student.father_phone || '',
+        classGrade: String(student.classGrade || student.class_grade || ''), section: String(student.section || '')
+      };
+    }).filter((student: any) => student.entityId);
+    const staff = (store.staff || []).map((person: any) => {
+      const entityId = String(person.id || person.staffId || person.staff_id || '').trim();
+      return {
+        key: `staff:${entityId}`, entityType: 'staff' as const, entityId,
+        name: String(person.name || person.fullName || person.full_name || `${person.firstName || ''} ${person.lastName || ''}`.trim() || 'Staff member'),
+        detail: [person.designation || person.role || 'Staff', person.department || person.empId || person.emp_id].filter(Boolean).join(' • '),
+        email: person.email || '', phone: person.phone || person.mobile || '', classGrade: '', section: ''
+      };
+    }).filter((person: any) => person.entityId);
+    return [...students, ...staff];
+  }, [store.students, store.staff]);
+
+  const filteredInviteCandidates = useMemo(() => {
+    const query = inviteSearchQuery.trim().toLowerCase();
+    return allInviteCandidates.filter(person => {
+      if (person.entityType !== inviteEntityType) return false;
+      if (inviteEntityType === 'student' && inviteClassFilter !== 'All' && person.classGrade !== inviteClassFilter) return false;
+      if (inviteEntityType === 'student' && inviteSectionFilter !== 'All' && person.section !== inviteSectionFilter) return false;
+      if (!query) return true;
+      return [person.name, person.detail, person.email, person.phone, person.entityId].some(value => String(value || '').toLowerCase().includes(query));
+    });
+  }, [allInviteCandidates, inviteEntityType, inviteSearchQuery, inviteClassFilter, inviteSectionFilter]);
+
   const formattedTimeRange = useMemo(() => {
     const format12h = (time24: string) => {
       const [hStr, mStr] = (time24 || '10:00').split(':');
@@ -641,13 +702,116 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
     setLiveStatusBanner('Instant Live Video, Audio & Screen Sharing session started.');
   };
 
-  const handleJoinVirtualClassroom = async (meetingId: string) => {
+  const makeMeetingInviteUrl = (meetingId: string, inviteToken?: string) => {
+    const origin = String(APP_VERSION.productionOrigin || window.location.origin).replace(/\/+$/, '');
+    const params = new URLSearchParams({ tab: 'meetings', meetingId });
+    if (inviteToken) params.set('inviteToken', inviteToken);
+    return `${origin}/?${params.toString()}`;
+  };
+
+  const copyMeetingLink = async (url: string, label = 'Meeting link') => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setInviteNotice(`${label} copied to clipboard.`);
+      setLiveStatusBanner(`${label} copied. Share it with the invited participants.`);
+      setInviteError(null);
+    } catch {
+      window.prompt(`Copy ${label.toLowerCase()}:`, url);
+    }
+  };
+
+  const shareMeetingLink = async (url: string, title = 'TEQVERSE Live Meeting') => {
+    try {
+      if (typeof navigator.share === 'function') {
+        await navigator.share({ title, text: `Join ${title} in TEQVERSE School ERP`, url });
+      } else {
+        await copyMeetingLink(url, 'Meeting link');
+      }
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') await copyMeetingLink(url, 'Meeting link');
+    }
+  };
+
+  const loadMeetingInvites = async (meetingId: string) => {
+    try {
+      const res = await apiClient.get(`/api/v1/meetings/${meetingId}/invites`);
+      if (Array.isArray(res?.data?.invites)) setMeetingInvites(res.data.invites);
+    } catch {
+      // The invite list is host-only; room joining must still work for participants.
+    }
+  };
+
+  const handleAddSelectedInvitees = async () => {
+    if (!activeLiveSession?.meetingId) {
+      setInviteError('Start or join a live meeting before adding participants.');
+      return;
+    }
+    const selected = allInviteCandidates.filter(person => selectedInviteeKeys.includes(person.key));
+    if (!selected.length) {
+      setInviteError('Select at least one student or staff member.');
+      return;
+    }
+    setIsSavingInvites(true);
+    setInviteError(null);
+    setInviteNotice(null);
+    try {
+      const res = await apiClient.post(`/api/v1/meetings/${activeLiveSession.meetingId}/invites`, {
+        invitees: selected.map(person => ({ entityType: person.entityType, entityId: person.entityId }))
+      });
+      if (!Array.isArray(res?.data?.invites)) {
+        throw new Error(res?.error || 'The server did not return invitation links.');
+      }
+      const created = res.data.invites;
+      setMeetingInvites(previous => {
+        const merged = [...previous];
+        for (const invite of created) {
+          const key = `${invite.inviteeType}:${invite.inviteeId}`;
+          const index = merged.findIndex(item => `${item.inviteeType || item.invitee_type}:${item.inviteeId || item.invitee_id}` === key);
+          if (index >= 0) merged[index] = { ...merged[index], ...invite };
+          else merged.unshift(invite);
+        }
+        return merged;
+      });
+      setSelectedInviteeKeys([]);
+      setInviteNotice(`${created.length} invitation link(s) generated. Copy or share the link beside each person.`);
+      setLiveStatusBanner(`${created.length} participant invitation link(s) created.`);
+    } catch (err: any) {
+      setInviteError(err?.message || 'Could not add participants. Check your connection and permissions.');
+    } finally {
+      setIsSavingInvites(false);
+    }
+  };
+
+  const handleRegenerateInviteLink = async (invite: any) => {
+    if (!activeLiveSession?.meetingId) return;
+    const entityType = String(invite.inviteeType || invite.invitee_type || '').toLowerCase();
+    const entityId = String(invite.inviteeId || invite.invitee_id || '').trim();
+    if (!entityType || !entityId) return;
+    setIsSavingInvites(true);
+    setInviteError(null);
+    try {
+      const res = await apiClient.post(`/api/v1/meetings/${activeLiveSession.meetingId}/invites`, { invitees: [{ entityType, entityId }] });
+      const refreshed = res?.data?.invites?.[0];
+      if (!refreshed?.inviteUrl) throw new Error(res?.error || 'Unable to regenerate the invitation link.');
+      setMeetingInvites(previous => previous.map(item =>
+        String(item.inviteeId || item.invitee_id) === entityId && String(item.inviteeType || item.invitee_type).toLowerCase() === entityType
+          ? { ...item, ...refreshed } : item
+      ));
+      await copyMeetingLink(refreshed.inviteUrl, `Invite link for ${refreshed.inviteeName || invite.invitee_name || 'participant'}`);
+    } catch (err: any) {
+      setInviteError(err?.message || 'Unable to regenerate the invitation link.');
+    } finally {
+      setIsSavingInvites(false);
+    }
+  };
+
+  const handleJoinVirtualClassroom = async (meetingId: string, inviteToken?: string) => {
     setLiveErrorBanner(null);
     setLiveStatusBanner(null);
     setActiveTab('live-classroom');
 
     try {
-      const res = await apiClient.post(`/api/v1/meetings/${meetingId}/join`, {});
+      const res = await apiClient.post(`/api/v1/meetings/${meetingId}/join`, inviteToken ? { inviteToken } : {});
       if (res?.data?.joinToken) {
         setActiveLiveSession(res.data);
         setLiveStatusBanner(`Joined Live Room '${res.data.roomName}' as ${res.data.participantRole}`);
@@ -656,6 +820,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
         if (attRes?.data?.participants) {
           setLiveAttendance(attRes.data.participants);
         }
+        void loadMeetingInvites(meetingId);
         loadCloudMeetingsAndDocs();
       } else {
         setLiveErrorBanner(res?.error || 'Unable to join virtual classroom session.');
@@ -664,6 +829,18 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
       setLiveErrorBanner(err.message || 'Failed to join virtual classroom.');
     }
   };
+
+  useEffect(() => {
+    if (activeTab !== 'live-classroom' || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const meetingId = params.get('meetingId');
+    const inviteToken = params.get('inviteToken') || undefined;
+    if (!meetingId) return;
+    const linkKey = `${meetingId}:${inviteToken || ''}`;
+    if (autoJoinInviteRef.current === linkKey) return;
+    autoJoinInviteRef.current = linkKey;
+    void handleJoinVirtualClassroom(meetingId, inviteToken);
+  }, [activeTab]);
 
   const handleLeaveVirtualClassroom = async () => {
     if (!activeLiveSession) return;
@@ -1009,6 +1186,32 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
                 <div className="flex items-center gap-2 flex-wrap">
                   <button
                     type="button"
+                    onClick={() => void copyMeetingLink(makeMeetingInviteUrl(activeLiveSession.meetingId), 'Meeting link')}
+                    className="px-3 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-600 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Link2 className="w-3.5 h-3.5" />
+                    Invite Link
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void shareMeetingLink(makeMeetingInviteUrl(activeLiveSession.meetingId), activeLiveSession.roomName || 'TEQVERSE Live Meeting')}
+                    className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    Share Link
+                  </button>
+                  {(activeLiveSession.permissions?.canEndMeeting || activeLiveSession.participantRole === 'HOST' || activeLiveSession.participantRole === 'HOST_MODERATOR') && (
+                    <button
+                      type="button"
+                      onClick={() => { setIsInvitePanelOpen(value => !value); setInviteError(null); setInviteNotice(null); }}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      Add Participants
+                    </button>
+                  )}
+                  <button
+                    type="button"
                     onClick={handleToggleMic}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
                       isMicMuted ? 'bg-rose-600 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
@@ -1060,6 +1263,88 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
                   )}
                 </div>
               </div>
+
+              {isInvitePanelOpen && (
+                <div className="rounded-xl border border-slate-700 bg-slate-900 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-sm font-bold text-white flex items-center gap-2"><UserPlus className="w-4 h-4 text-emerald-400" /> Add meeting participants</h4>
+                      <p className="text-[11px] text-slate-400 mt-1">Search students or staff, filter by class and section, select people, then generate private invite links.</p>
+                    </div>
+                    <button type="button" onClick={() => setIsInvitePanelOpen(false)} className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400" aria-label="Close participant panel"><X className="w-4 h-4" /></button>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
+                    <select value={inviteEntityType} onChange={e => { setInviteEntityType(e.target.value as 'student' | 'staff'); setInviteSearchQuery(''); }} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white">
+                      <option value="student">Students / Parents</option>
+                      <option value="staff">Staff / Teachers</option>
+                    </select>
+                    {inviteEntityType === 'student' && (
+                      <select value={inviteClassFilter} onChange={e => { setInviteClassFilter(e.target.value); setInviteSectionFilter('All'); }} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white">
+                        <option value="All">All Classes</option>
+                        {inviteClassOptions.map(className => <option key={className} value={className}>{className}</option>)}
+                      </select>
+                    )}
+                    {inviteEntityType === 'student' && (
+                      <select value={inviteSectionFilter} onChange={e => setInviteSectionFilter(e.target.value)} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white">
+                        <option value="All">All Sections</option>
+                        {inviteSectionOptions.map(section => <option key={section} value={section}>{section}</option>)}
+                      </select>
+                    )}
+                    <div className="relative md:col-span-1">
+                      <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-500" />
+                      <input value={inviteSearchQuery} onChange={e => setInviteSearchQuery(e.target.value)} placeholder={inviteEntityType === 'student' ? 'Search name, admission no...' : 'Search staff name, ID...'} className="w-full rounded-lg border border-slate-700 bg-slate-950 pl-9 pr-3 py-2 text-xs text-white placeholder:text-slate-500 outline-none focus:border-sky-500" />
+                    </div>
+                  </div>
+                  <div className="max-h-56 overflow-y-auto rounded-lg border border-slate-800 divide-y divide-slate-800">
+                    {filteredInviteCandidates.length === 0 ? (
+                      <div className="p-4 text-center text-xs text-slate-400">No matching {inviteEntityType === 'student' ? 'students' : 'staff'} found in the local directory.</div>
+                    ) : filteredInviteCandidates.map(person => (
+                      <label key={person.key} className="flex items-center gap-3 px-3 py-2.5 cursor-pointer hover:bg-slate-800/70">
+                        <input type="checkbox" checked={selectedInviteeKeys.includes(person.key)} onChange={e => setSelectedInviteeKeys(current => e.target.checked ? [...new Set([...current, person.key])] : current.filter(key => key !== person.key))} className="h-4 w-4 accent-emerald-500" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-xs font-semibold text-white truncate">{person.name}</span>
+                          <span className="block text-[10px] text-slate-400 truncate">{person.detail}</span>
+                          {(person.email || person.phone) && <span className="block text-[10px] text-slate-500 truncate">{[person.email, person.phone].filter(Boolean).join(' • ')}</span>}
+                        </span>
+                        <span className="rounded-full bg-sky-500/10 px-2 py-0.5 text-[10px] text-sky-300">{person.entityType === 'student' ? 'STUDENT' : 'STAFF'}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-400">{selectedInviteeKeys.length} selected</span>
+                    <div className="flex items-center gap-2">
+                      <button type="button" disabled={isSavingInvites} onClick={() => setSelectedInviteeKeys([])} className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-50">Clear</button>
+                      <button type="button" disabled={isSavingInvites || selectedInviteeKeys.length === 0} onClick={() => void handleAddSelectedInvitees()} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50 inline-flex items-center gap-1.5">
+                        <UserPlus className="w-3.5 h-3.5" /> {isSavingInvites ? 'Adding...' : 'Add Selected & Generate Links'}
+                      </button>
+                    </div>
+                  </div>
+                  {inviteError && <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">{inviteError}</div>}
+                  {inviteNotice && <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-xs text-emerald-300">{inviteNotice}</div>}
+                  {meetingInvites.length > 0 && (
+                    <div className="space-y-2 pt-1">
+                      <div className="text-xs font-bold text-slate-200">Invite list ({meetingInvites.length})</div>
+                      {meetingInvites.map((invite: any) => {
+                        const inviteeType = String(invite.inviteeType || invite.invitee_type || 'student').toLowerCase();
+                        const inviteeId = String(invite.inviteeId || invite.invitee_id || '');
+                        const inviteeName = invite.inviteeName || invite.invitee_name || 'Participant';
+                        return (
+                          <div key={`${inviteeType}:${inviteeId}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950 px-3 py-2">
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-white truncate">{inviteeName}</div>
+                              <div className="text-[10px] text-slate-400">{inviteeType === 'student' ? `${invite.classGrade || invite.class_grade || 'Student'}${invite.section || invite.section === '' ? ` • Section ${invite.section || '-'}` : ''}` : 'Staff / Teacher'} • {invite.inviteStatus || invite.invite_status || 'PENDING'}</div>
+                            </div>
+                            <button type="button" disabled={isSavingInvites} onClick={() => invite.inviteUrl ? void copyMeetingLink(invite.inviteUrl, `Invite link for ${inviteeName}`) : void handleRegenerateInviteLink(invite)} className="inline-flex items-center gap-1.5 rounded-lg bg-sky-700 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-sky-600 disabled:opacity-50">
+                              <Copy className="w-3.5 h-3.5" /> {invite.inviteUrl ? 'Copy Invite Link' : 'Generate Link'}
+                            </button>
+                            {invite.inviteUrl && <button type="button" onClick={() => void shareMeetingLink(invite.inviteUrl, `TEQVERSE invitation for ${inviteeName}`)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] font-bold text-slate-200 hover:bg-slate-800"><Share2 className="w-3.5 h-3.5" /> Share</button>}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                 <div className="lg:col-span-2 rounded-xl bg-slate-900 border border-slate-800 overflow-hidden relative flex flex-col items-center justify-center min-h-[260px] text-center">

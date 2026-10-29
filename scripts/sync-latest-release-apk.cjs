@@ -29,16 +29,30 @@ async function downloadAsset(asset) {
 }
 
 async function main() {
+  const isVercelPreview = process.env.VERCEL === '1' && process.env.VERCEL_ENV === 'preview';
   if (!token) {
+    if (isVercelPreview) {
+      console.warn('[APK release sync] Preview deployment: TEQVERSE_GITHUB_TOKEN is not configured; skipping private release synchronization. Production deployments still require this token and a verified signed release.');
+      return;
+    }
     if (process.env.VERCEL === '1') {
-      throw new Error('TEQVERSE_GITHUB_TOKEN is required in Vercel to publish the stable signed APK. Add a read-only token for this private repository.');
+      throw new Error('TEQVERSE_GITHUB_TOKEN is required in Vercel Production to synchronize the stable signed APK. Configure a read-only token for this private repository.');
     }
     console.log('[APK release sync] TEQVERSE_GITHUB_TOKEN is not configured; leaving the local build artifact unchanged.');
     return;
   }
 
-  const releaseResponse = await request(`https://api.github.com/repos/${repoOwner}/${repoName}/releases/latest`);
-  const release = await releaseResponse.json();
+  let release;
+  try {
+    const releaseResponse = await request(`https://api.github.com/repos/${repoOwner}/${repoName}/releases/latest`);
+    release = await releaseResponse.json();
+  } catch (error) {
+    if (isVercelPreview) {
+      console.warn(`[APK release sync] Preview deployment: no accessible stable GitHub release yet (${error.message}). Keeping the preview's checked-in download metadata; Production will require a verified release.`);
+      return;
+    }
+    throw error;
+  }
   const assets = Array.isArray(release.assets) ? release.assets : [];
   const apkAsset = assets.find(asset => asset.name === 'app-release.apk')
     || assets.find(asset => asset.name.toLowerCase().endsWith('.apk'));

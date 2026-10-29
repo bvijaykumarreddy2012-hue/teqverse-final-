@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { db } from '../db/connection';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth';
 import { broadcastSyncEvent } from './syncRoutes';
+import { APP_VERSION } from '../../src/version';
 
 const router = Router();
 
@@ -445,12 +446,296 @@ router.put('/:id', authenticateToken, async (req: AuthenticatedRequest, res: Res
 });
 
 // ============================================================================
+// 4. MEETING INVITATIONS — HOST-ONLY INVITE LINKS
+// ============================================================================
+router.get('/:id/invites', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  if (!isHostRole(user.role)) {
+    res.status(403).json({ error: 'Only meeting hosts or school staff can manage invitations.', code: 'FORBIDDEN_HOST_ONLY' });
+    return;
+  }
+  const meetingId = req.params.id;
+  const meeting = await fetchMeetingById(meetingId);
+  if (!meeting || meeting.institution_id !== user.institutionId) {
+    res.status(404).json({ error: 'Meeting not found.', code: 'MEETING_NOT_FOUND' });
+    return;
+  }
+
+  let invites: any[] = [];
+  if (db.engine === 'PostgreSQL') {
+    try {
+      invites = await db.query(
+        `SELECT id, invitee_type, invitee_id, invitee_name, invitee_email, invitee_phone,
+                class_grade, section, invite_status, accepted_at, created_at
+         FROM meeting_invites
+         WHERE institution_id = $1 AND meeting_id = $2
+         ORDER BY created_at DESC`,
+        [user.institutionId, meetingId]
+      );
+    } catch (err: any) {
+      res.status(500).json({ error: `Unable to load meeting invitations: ${err.message}`, code: 'INVITE_LIST_FAILED' });
+      return;
+    }
+  } else {
+    const state = db.getLocalState();
+    invites = (state.meeting_invites || []).filter(
+      (invite: any) => invite.institution_id === user.institutionId && invite.meeting_id === meetingId
+    ).map((invite: any) => ({
+      id: invite.id, invitee_type: invite.invitee_type, invitee_id: invite.invitee_id,
+      invitee_name: invite.invitee_name, invitee_email: invite.invitee_email,
+      invitee_phone: invite.invitee_phone, class_grade: invite.class_grade,
+      section: invite.section, invite_status: invite.invite_status,
+      accepted_at: invite.accepted_at, created_at: invite.created_at
+    }));
+  }
+  res.json({ success: true, meetingId, invites });
+});
+
+router.post('/:id/invites', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  if (!isHostRole(user.role)) {
+    res.status(403).json({ error: 'Only meeting hosts or school staff can invite participants.', code: 'FORBIDDEN_HOST_ONLY' });
+    return;
+  }
+  const meetingId = req.params.id;
+  const meeting = await fetchMeetingById(meetingId);
+  if (!meeting || meeting.institution_id !== user.institutionId) {
+    res.status(404).json({ error: 'Meeting not found.', code: 'MEETING_NOT_FOUND' });
+    return;
+  }
+  if (['ENDED', 'CANCELLED'].includes(String(meeting.status || '').toUpperCase())) {
+    res.status(409).json({ error: 'This meeting has ended or was cancelled. Create a new meeting to send invitations.', code: 'MEETING_NOT_INVITABLE' });
+    return;
+  }
+
+  const requested = Array.isArray(req.body?.invitees) ? req.body.invitees : [];
+  if (!requested.length || requested.length > 100) {
+    res.status(400).json({ error: 'Select between 1 and 100 participants.', code: 'INVITEE_COUNT_INVALID' });
+    return;
+  }
+
+  const origin = String(process.env.PUBLIC_APP_ORIGIN || APP_VERSION.productionOrigin || 'https://teqverse-school-management-software.vercel.app').replace(/\/+$/, '');
+  const state = db.getLocalState();
+  if (!Array.isArray(state.meeting_invites)) state.meeting_invites = [];
+  const seen = new Set<string>();
+  const createdInvites: any[] = [];
+
+  for (const requestedInvitee of requested) {
+    const inviteeType = String(requestedInvitee?.entityType || '').toLowerCase();
+    const inviteeId = String(requestedInvitee?.entityId || '').trim();
+    if (!['student', 'staff'].includes(inviteeType) || !inviteeId || inviteeId.length > 64) {
+      res.status(400).json({ error: 'Each invitee requires a valid entityType and entityId.', code: 'INVITEE_INVALID' });
+      return;
+    }
+    const dedupeKey = `${inviteeType}:${inviteeId}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+
+    let person: any = null;
+    if (db.engine === 'PostgreSQL') {
+      try {
+        const rows = inviteeType === 'student'
+          ? await db.query(
+              `SELECT id, first_name, last_name, admission_no, class_grade, section, parent_name, parent_phone, parent_email
+               FROM students
+               WHERE institution_id = $1 AND id = $2 AND COALESCE(is_deleted, FALSE) = FALSE
+               LIMIT 1`,
+              [user.institutionId, inviteeId]
+            )
+          : await db.query(
+              `SELECT id, name, emp_id, role, designation, department, phone, email
+               FROM staff WHERE institution_id = $1 AND id = $2 LIMIT 1`,
+              [user.institutionId, inviteeId]
+            );
+        person = rows[0] || null;
+      } catch (err: any) {
+        res.status(500).json({ error: `Unable to resolve invitee from the institution directory: ${err.message}`, code: 'INVITEE_LOOKUP_FAILED' });
+        return;
+      }
+    } else {
+      const records = inviteeType === 'student' ? (state.students || []) : (state.staff || []);
+      person = records.find((entry: any) =>
+        String(entry.id || entry.studentId || entry.staffId || '') === inviteeId &&
+        String(entry.institution_id || entry.institutionId || user.institutionId) === user.institutionId
+      ) || null;
+    }
+    if (!person) {
+      res.status(404).json({ error: `Selected ${inviteeType} '${inviteeId}' was not found in this institution. Refresh the directory and try again.`, code: 'INVITEE_NOT_FOUND' });
+      return;
+    }
+
+    const first = String(person.first_name || person.firstName || '').trim();
+    const last = String(person.last_name || person.lastName || '').trim();
+    const inviteeName = inviteeType === 'student'
+      ? `${first} ${last}`.trim() || String(person.name || person.fullName || 'Student')
+      : String(person.name || person.full_name || person.fullName || 'Staff member');
+    const inviteeEmail = String(inviteeType === 'student'
+      ? (person.parent_email || person.parentEmail || '')
+      : (person.email || '')).trim() || null;
+    const inviteePhone = String(inviteeType === 'student'
+      ? (person.parent_phone || person.parentPhone || person.father_phone || person.fatherPhone || '')
+      : (person.phone || '')).trim() || null;
+    const classGrade = inviteeType === 'student' ? String(person.class_grade || person.classGrade || '').trim() || null : null;
+    const section = inviteeType === 'student' ? String(person.section || '').trim() || null : null;
+    const inviteToken = crypto.randomBytes(32).toString('hex');
+    const inviteTokenHash = crypto.createHash('sha256').update(inviteToken).digest('hex');
+    const nowIso = new Date().toISOString();
+    const inviteRecord: any = {
+      id: `minv-${crypto.randomUUID()}`, institution_id: user.institutionId, meeting_id: meetingId,
+      invitee_type: inviteeType, invitee_id: inviteeId, invitee_name: inviteeName,
+      invitee_email: inviteeEmail, invitee_phone: inviteePhone, class_grade: classGrade,
+      section, invite_token_hash: inviteTokenHash, invite_status: 'PENDING',
+      created_by_user_id: user.id, accepted_at: null, created_at: nowIso, updated_at: nowIso
+    };
+
+    if (db.engine === 'PostgreSQL') {
+      try {
+        const rows = await db.query(
+          `INSERT INTO meeting_invites (
+             id, institution_id, meeting_id, invitee_type, invitee_id, invitee_name,
+             invitee_email, invitee_phone, class_grade, section, invite_token_hash,
+             invite_status, created_by_user_id, created_at, updated_at
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'PENDING',$12,NOW(),NOW())
+           ON CONFLICT (institution_id, meeting_id, invitee_type, invitee_id) DO UPDATE SET
+             invitee_name = EXCLUDED.invitee_name, invitee_email = EXCLUDED.invitee_email,
+             invitee_phone = EXCLUDED.invitee_phone, class_grade = EXCLUDED.class_grade,
+             section = EXCLUDED.section, invite_token_hash = EXCLUDED.invite_token_hash,
+             invite_status = 'PENDING', accepted_at = NULL, updated_at = NOW()
+           RETURNING id, invitee_type, invitee_id, invitee_name, invitee_email, invitee_phone,
+                     class_grade, section, invite_status, created_at`,
+          [inviteRecord.id, inviteRecord.institution_id, inviteRecord.meeting_id, inviteRecord.invitee_type,
+           inviteRecord.invitee_id, inviteRecord.invitee_name, inviteRecord.invitee_email, inviteRecord.invitee_phone,
+           inviteRecord.class_grade, inviteRecord.section, inviteRecord.invite_token_hash, inviteRecord.created_by_user_id]
+        );
+        Object.assign(inviteRecord, rows[0] || {});
+      } catch (err: any) {
+        res.status(500).json({ error: `Unable to save participant invitation: ${err.message}`, code: 'INVITE_SAVE_FAILED' });
+        return;
+      }
+    }
+
+    const localIndex = state.meeting_invites.findIndex((entry: any) =>
+      entry.institution_id === user.institutionId && entry.meeting_id === meetingId &&
+      entry.invitee_type === inviteeType && String(entry.invitee_id) === inviteeId
+    );
+    if (localIndex >= 0) state.meeting_invites[localIndex] = inviteRecord;
+    else state.meeting_invites.unshift(inviteRecord);
+    db.saveLocalState();
+
+    const query = new URLSearchParams({ tab: 'meetings', meetingId, inviteToken });
+    createdInvites.push({
+      id: inviteRecord.id, inviteeType, inviteeId, inviteeName, inviteeEmail, inviteePhone,
+      classGrade, section, inviteStatus: 'PENDING',
+      inviteUrl: `${origin}/?${query.toString()}`
+    });
+  }
+
+  broadcastSyncEvent(user.institutionId, {
+    type: 'ENTITY_MUTATED', entityType: 'meeting_invite', recordId: meetingId,
+    action: 'CREATE', actorId: user.id, actorName: user.fullName || user.username
+  });
+  res.status(201).json({ success: true, meetingId, invites: createdInvites, count: createdInvites.length });
+});
+
+// ============================================================================
 // 4. JOIN LIVE CLASS / VIRTUAL MEETING (TOKEN GENERATION & ATTENDANCE LOG)
 // ============================================================================
 router.post('/:id/join', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const meetingId = req.params.id;
   const meeting = await fetchMeetingById(meetingId);
+  const rawInviteToken = String(req.body?.inviteToken || '').trim();
+  let validatedInvite: any = null;
+
+  if (rawInviteToken) {
+    const inviteTokenHash = crypto.createHash('sha256').update(rawInviteToken).digest('hex');
+    if (db.engine === 'PostgreSQL') {
+      try {
+        const rows = await db.query(
+          `SELECT id, institution_id, meeting_id, invitee_type, invitee_id, invite_status
+           FROM meeting_invites
+           WHERE institution_id = $1 AND meeting_id = $2 AND invite_token_hash = $3
+           LIMIT 1`,
+          [user.institutionId, meetingId, inviteTokenHash]
+        );
+        validatedInvite = rows[0] || null;
+      } catch (err: any) {
+        res.status(500).json({ error: `Invitation verification failed: ${err.message}`, code: 'INVITE_VALIDATION_FAILED' });
+        return;
+      }
+    } else {
+      const state = db.getLocalState();
+      validatedInvite = (state.meeting_invites || []).find((invite: any) =>
+        invite.institution_id === user.institutionId && invite.meeting_id === meetingId &&
+        invite.invite_token_hash === inviteTokenHash
+      ) || null;
+    }
+
+    if (!validatedInvite || ['REVOKED', 'CANCELLED'].includes(String(validatedInvite.invite_status || '').toUpperCase())) {
+      res.status(403).json({ error: 'This meeting invitation link is invalid or no longer active.', code: 'INVALID_INVITE_TOKEN' });
+      return;
+    }
+
+    // Invitation tokens are participant-specific for both students and staff.
+    const inviteeType = String(validatedInvite.invitee_type || '').toLowerCase();
+    const userRole = String(user.role || '').toLowerCase();
+    if (inviteeType === 'student') {
+      if (userRole !== 'student' && userRole !== 'parent') {
+        res.status(403).json({ error: 'This invitation is intended for the selected student or linked guardian.', code: 'INVITE_TARGET_MISMATCH' });
+        return;
+      }
+      const linkedStudents = await getCallerStudents(user);
+      if (!linkedStudents.some((student: any) => String(student.id) === String(validatedInvite.invitee_id))) {
+        res.status(403).json({ error: 'This invitation belongs to a different student or guardian account.', code: 'INVITE_TARGET_MISMATCH' });
+        return;
+      }
+    } else if (inviteeType === 'staff') {
+      const state = db.getLocalState();
+      const linkedStaffIds = new Set<string>([String(user.id)]);
+      const localUser = (state.users || []).find((entry: any) =>
+        String(entry.id) === String(user.id) && String(entry.institution_id || entry.institutionId || user.institutionId) === user.institutionId
+      );
+      if (localUser) {
+        const entityType = String(localUser.linked_entity_type || localUser.linkedEntityType || '').toLowerCase();
+        const entityId = localUser.linked_entity_id || localUser.linkedEntityId;
+        if (entityId && ['staff', 'teacher', 'employee', 'class teacher'].includes(entityType)) linkedStaffIds.add(String(entityId));
+        for (const key of ['staff_id', 'staffId', 'employee_id', 'employeeId']) {
+          if (localUser[key]) linkedStaffIds.add(String(localUser[key]));
+        }
+      }
+      const linkedStaffRecord = (state.staff || []).find((entry: any) =>
+        String(entry.user_id || entry.userId || entry.app_user_id || entry.appUserId || '') === String(user.id) &&
+        String(entry.institution_id || entry.institutionId || user.institutionId) === user.institutionId
+      );
+      if (linkedStaffRecord) {
+        for (const key of ['id', 'staffId', 'staff_id']) {
+          if (linkedStaffRecord[key]) linkedStaffIds.add(String(linkedStaffRecord[key]));
+        }
+      }
+      if (db.engine === 'PostgreSQL') {
+        try {
+          const linkedRows = await db.query(
+            'SELECT linked_entity_type, linked_entity_id FROM users WHERE id = $1 AND institution_id = $2 LIMIT 1',
+            [user.id, user.institutionId]
+          );
+          const linked = linkedRows[0];
+          const entityType = String(linked?.linked_entity_type || '').toLowerCase();
+          if (linked?.linked_entity_id && ['staff', 'teacher', 'employee', 'class teacher'].includes(entityType)) {
+            linkedStaffIds.add(String(linked.linked_entity_id));
+          }
+        } catch {
+          // Fall back to the institution-scoped local user mapping above.
+        }
+      }
+      if (!linkedStaffIds.has(String(validatedInvite.invitee_id))) {
+        res.status(403).json({ error: 'This invitation belongs to a different staff account.', code: 'INVITE_TARGET_MISMATCH' });
+        return;
+      }
+    } else {
+      res.status(403).json({ error: 'Unsupported invitation recipient type.', code: 'INVITE_TARGET_MISMATCH' });
+      return;
+    }
+  }
 
   const eligibility = await checkJoinEligibility(meeting, user);
   if (!eligibility.allowed) {
@@ -472,6 +757,28 @@ router.post('/:id/join', authenticateToken, async (req: AuthenticatedRequest, re
   });
 
   const nowIso = new Date().toISOString();
+
+  if (validatedInvite && (String(user.role).toLowerCase() === 'student' || String(user.role).toLowerCase() === 'parent')) {
+    if (db.engine === 'PostgreSQL') {
+      try {
+        await db.query(
+          `UPDATE meeting_invites SET invite_status = 'ACCEPTED', accepted_at = COALESCE(accepted_at, NOW()), updated_at = NOW()
+           WHERE id = $1 AND institution_id = $2 AND meeting_id = $3`,
+          [validatedInvite.id, user.institutionId, meeting.id]
+        );
+      } catch (err: any) {
+        console.warn('[MeetingRoutes] Could not mark invite accepted:', err.message);
+      }
+    }
+    const localState = db.getLocalState();
+    const localInvite = (localState.meeting_invites || []).find((invite: any) => invite.id === validatedInvite.id);
+    if (localInvite) {
+      localInvite.invite_status = 'ACCEPTED';
+      localInvite.accepted_at = localInvite.accepted_at || nowIso;
+      localInvite.updated_at = nowIso;
+      db.saveLocalState();
+    }
+  }
 
   // If Host joins a SCHEDULED meeting, transition status to LIVE
   if (participantRole === 'HOST' && meeting.status === 'SCHEDULED') {

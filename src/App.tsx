@@ -958,10 +958,17 @@ function AppContent() {
     setSessionExpiredMessage(null);
     resetTimer();
 
-    // Automatically trigger secure VPN tunnel establishment upon successful login
-    vpnService.connect().catch((vpnErr) => {
-      console.warn('[VPN] Auto-tunnel establishment on login notice:', vpnErr);
-    });
+    // Cloud API and live meetings work over standard HTTPS without requiring a VPN.
+    // Keep automatic VPN connection opt-in; the VPN module remains available for schools that need it.
+    try {
+      if (localStorage.getItem('teqverse_vpn_autoconnect') === 'true') {
+        vpnService.connect().catch((vpnErr) => {
+          console.warn('[VPN] Optional auto-tunnel establishment notice:', vpnErr);
+        });
+      }
+    } catch {
+      // Missing storage permission must never block the login flow.
+    }
 
     // Initialize Firebase Cloud Messaging push notifications for mobile/PWA
     fcmService.initialize().catch((fcmErr) => {
@@ -974,7 +981,11 @@ function AppContent() {
     try {
       const urlParams = new URLSearchParams(window.location.search);
       const deepLink = urlParams.get('tab') as NavItemKey | null;
-      if (deepLink && hasPermission(store, role, deepLink, 'view')) {
+      const isMeetingInvite = Boolean(urlParams.get('meetingId') && urlParams.get('inviteToken'));
+      if (isMeetingInvite) {
+        // The backend validates the one-time invitation token and tenant before joining.
+        targetTab = 'meetings';
+      } else if (deepLink && hasPermission(store, role, deepLink, 'view')) {
         targetTab = deepLink;
       } else if (hasPermission(store, role, 'dashboard', 'view')) {
         targetTab = 'dashboard';
@@ -1001,14 +1012,25 @@ function AppContent() {
     setCurrentTab('dashboard');
   };
 
-  // Automatically enforce view permissions if active role or tab changes
+  // A valid invite deep link may open the meeting shell; the server validates the token and role.
+  const hasMeetingInviteDeepLink = (() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return Boolean(params.get('meetingId') && params.get('inviteToken'));
+    } catch {
+      return false;
+    }
+  })();
+
+  // Automatically enforce view permissions if active role or tab changes, except a tokenized meeting invite.
   useEffect(() => {
-    if (isAuthenticated && !hasPermission(store, currentRole, currentTab, 'view')) {
+    if (isAuthenticated && !hasPermission(store, currentRole, currentTab, 'view') &&
+        !(currentTab === 'meetings' && hasMeetingInviteDeepLink)) {
       const candidateTabs: NavItemKey[] = ['dashboard', 'students', 'fees', 'attendance', 'accounts', 'classes', 'library', 'transport'];
       const firstPermitted = candidateTabs.find(tab => hasPermission(store, currentRole, tab, 'view')) || 'dashboard';
       setCurrentTab(firstPermitted);
     }
-  }, [currentRole, currentTab, isAuthenticated, store]);
+  }, [currentRole, currentTab, isAuthenticated, store, hasMeetingInviteDeepLink]);
 
   // If application integrity or tamper protection is triggered, show safe non-destructive TamperLockScreen
   if (tamperState.isLocked) {
