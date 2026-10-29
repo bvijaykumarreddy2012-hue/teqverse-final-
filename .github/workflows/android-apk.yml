@@ -83,6 +83,9 @@ jobs:
             echo "::warning::Stable signing secrets are not configured. An APK artifact can be generated, but it will not be published as an update release because it may not update existing installations."
           fi
 
+      - name: Generate unique Android version code for this build
+        run: node scripts/set-ci-build-version.cjs
+
       - name: TypeScript check
         run: npx tsc --noEmit
 
@@ -97,6 +100,9 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug assembleRelease
+
+      - name: Finalize APK checksum and release metadata
+        run: node scripts/finalize-android-release.cjs
 
       - name: Enforce 50 MiB release APK size budget
         shell: bash
@@ -140,9 +146,25 @@ jobs:
             Automatically built from the `main` branch.
             Source commit: ${{ github.sha }}
             This release is published only when the stable Android signing key is configured.
-          files: android/app/build/outputs/apk/release/*.apk
+          files: |
+            android/app/build/outputs/apk/release/*.apk
+            public/release-manifest.json
+            public/downloads/health.json
           fail_on_unmatched_files: true
           generate_release_notes: true
           make_latest: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Trigger Vercel deployment after the signed APK is published
+        if: env.ANDROID_SIGNING_CONFIGURED == 'true'
+        shell: bash
+        env:
+          VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+        run: |
+          if [[ -n "$VERCEL_DEPLOY_HOOK_URL" ]]; then
+            curl --fail --silent --show-error --request POST "$VERCEL_DEPLOY_HOOK_URL"
+            echo "Triggered Vercel deployment for the newly published signed APK."
+          else
+            echo "::warning::VERCEL_DEPLOY_HOOK_URL is not configured. Vercel Git integration may have deployed before the APK was released; configure a deploy hook for automatic APK-to-site synchronization."
+          fi
