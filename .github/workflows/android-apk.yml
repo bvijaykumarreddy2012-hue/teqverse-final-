@@ -19,6 +19,8 @@ concurrency:
 jobs:
   build-apk:
     name: Build TEQVERSE School ERP APK
+    # These signing secrets are stored in this GitHub Environment.
+    environment: ANDROID_KEYSTORE_BASE64
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
