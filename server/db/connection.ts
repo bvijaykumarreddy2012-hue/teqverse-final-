@@ -44,6 +44,7 @@ interface LocalStoreState {
   documents: any[];
   virtual_meetings: any[];
   meeting_participants: any[];
+  meeting_invites: any[];
   service_requests?: any[];
   request_replies?: any[];
   document_requests?: any[];
@@ -153,7 +154,8 @@ class DatabaseAdapter {
           user_audit_events: Array.isArray(parsed.user_audit_events) ? parsed.user_audit_events : [],
           documents: Array.isArray(parsed.documents) ? parsed.documents : [],
           virtual_meetings: Array.isArray(parsed.virtual_meetings) ? parsed.virtual_meetings : [],
-          meeting_participants: Array.isArray(parsed.meeting_participants) ? parsed.meeting_participants : []
+          meeting_participants: Array.isArray(parsed.meeting_participants) ? parsed.meeting_participants : [],
+          meeting_invites: Array.isArray(parsed.meeting_invites) ? parsed.meeting_invites : []
         };
         return this.localState;
       }
@@ -189,7 +191,8 @@ class DatabaseAdapter {
       user_audit_events: [],
       documents: [],
       virtual_meetings: [],
-      meeting_participants: []
+      meeting_participants: [],
+      meeting_invites: []
     };
     this.saveLocalState();
     return this.localState;

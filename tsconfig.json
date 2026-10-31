@@ -4,7 +4,10 @@
     "experimentalDecorators": true,
     "useDefineForClassFields": false,
     "module": "ESNext",
-    "types": ["vite/client", "vite-plugin-pwa/client"],
+    "types": [
+      "vite/client",
+      "vite-plugin-pwa/client"
+    ],
     "lib": [
       "ES2022",
       "DOM",
@@ -30,6 +33,10 @@
     "dist",
     "dist-server",
     "data/backups",
-    "android"
+    "android",
+    "**/MEETING_LOCATOR_*",
+    "**/TEQVERSE_MEETING_REVIEW_*",
+    "**/MEETING_DIAGNOSTIC_*",
+    "**/teqverse-school-management-erp.zip~1"
   ]
 }
