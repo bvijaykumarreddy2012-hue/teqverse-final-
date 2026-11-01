@@ -541,12 +541,11 @@ router.post('/:id/invites', authenticateToken, async (req: AuthenticatedRequest,
       try {
         const rows = inviteeType === 'student'
           ? await db.query(
-              `SELECT id, first_name, last_name, admission_no, class_grade, section, parent_name, parent_phone, parent_email
+              `SELECT id, student_id, first_name, last_name, admission_no, class_grade, section, parent_name, parent_phone, parent_email, COALESCE(is_deleted, FALSE) AS is_deleted
                FROM students
                WHERE institution_id = $1
-                 AND COALESCE(is_deleted, FALSE) = FALSE
-                 AND (($2 <> '' AND id = $2) OR ($3 <> '' AND admission_no = $3))
-               ORDER BY CASE WHEN id = $2 THEN 0 ELSE 1 END
+                 AND (($2 <> '' AND (id = $2 OR student_id = $2)) OR ($3 <> '' AND admission_no = $3))
+               ORDER BY CASE WHEN id = $2 THEN 0 WHEN student_id = $2 THEN 1 ELSE 2 END
                LIMIT 1`,
               [user.institutionId, inviteeId, requestedAdmissionNo]
             )
@@ -579,6 +578,13 @@ router.post('/:id/invites', authenticateToken, async (req: AuthenticatedRequest,
     }
     if (!person) {
       res.status(404).json({ error: `Selected ${inviteeType} '${inviteeId}' was not found in this institution. Refresh the directory and try again.`, code: 'INVITEE_NOT_FOUND' });
+      return;
+    }
+    if (inviteeType === 'student' && Boolean(person.is_deleted || person.isDeleted)) {
+      res.status(409).json({
+        error: `Student '${person.admission_no || inviteeId}' is archived or deleted and cannot receive meeting invitations. Refresh the directory and select an active student.`,
+        code: 'STUDENT_NOT_INVITABLE'
+      });
       return;
     }
 
