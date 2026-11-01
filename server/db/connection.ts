@@ -77,9 +77,19 @@ class DatabaseAdapter {
   }
 
   private init() {
-    const dbUrl = process.env.DATABASE_URL;
+    const dbUrl = String(process.env.DATABASE_URL || '').trim();
+    const mustUsePostgres =
+      Boolean(process.env.VERCEL) ||
+      (process.env.NODE_ENV === 'production' && process.env.ALLOW_LOCAL_FALLBACK !== 'true');
+    const isPostgresUrl = /^postgres(?:ql)?:\/\//i.test(dbUrl);
 
-    if (dbUrl && dbUrl.startsWith('postgres')) {
+    // Vercel and production deployments must never silently use ephemeral local files as the
+    // authoritative database. Offline LocalPersistence remains available to desktop/dev builds.
+    if (mustUsePostgres && (!dbUrl || !isPostgresUrl)) {
+      throw new Error('DATABASE_URL must be a valid PostgreSQL connection string in production. LocalPersistence fallback is disabled.');
+    }
+
+    if (dbUrl && isPostgresUrl) {
       try {
         const useSsl =
           process.env.DB_SSL === 'true' ||
@@ -97,16 +107,17 @@ class DatabaseAdapter {
         console.log('[DB] Configured PostgreSQL database engine (authoritative cloud pool)');
         return;
       } catch (err) {
+        if (mustUsePostgres) {
+          throw new Error(`Production PostgreSQL pool initialization failed: ${err instanceof Error ? err.message : 'Unknown error'}`);
+        }
         console.warn('[DB Warning] PostgreSQL pool creation failed:', err instanceof Error ? err.message : 'Unknown error');
       }
-    } else if (process.env.NODE_ENV === 'production') {
-      console.warn('[DB Warning] DATABASE_URL environment variable is not set or invalid in production environment. Operating in LocalPersistence mode.');
     }
 
-    // Default: Local durable file persistence (offline desktop, dev, or fallback)
+    // LocalPersistence is intentionally limited to offline desktop and non-production development.
     this.engine = 'LocalPersistence';
     this.loadLocalState();
-    console.log('[DB] Initialized LocalPersistence engine (Zero-dependency durable offline data layer)');
+    console.log('[DB] Initialized LocalPersistence engine (offline desktop/development mode)');
   }
 
   private loadLocalState(): LocalStoreState {
