@@ -77,7 +77,7 @@ export async function ensureDefaultInstitutionAndAdmin(force = false): Promise<v
       localModified = true;
     }
 
-    const isDemoSeedingEnabled = process.env.NODE_ENV !== 'production' || process.env.ENABLE_DEMO_SEEDING === 'true';
+    const isDemoSeedingEnabled = process.env.NODE_ENV !== 'production';
     const initialRootPassword = process.env.INITIAL_ADMIN_PASSWORD || 'Admin@1234';
 
     const ALL_CANONICAL_USERS = [
