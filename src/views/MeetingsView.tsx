@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import {
   Users,
   Plus,
@@ -104,6 +104,10 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
   const [inviteClassFilter, setInviteClassFilter] = useState('All');
   const [inviteSectionFilter, setInviteSectionFilter] = useState('All');
   const [selectedInviteeKeys, setSelectedInviteeKeys] = useState<string[]>([]);
+  const [inviteDirectoryStudents, setInviteDirectoryStudents] = useState<any[]>([]);
+  const [inviteDirectoryLoaded, setInviteDirectoryLoaded] = useState(false);
+  const [isRefreshingInviteDirectory, setIsRefreshingInviteDirectory] = useState(false);
+  const [inviteDirectoryError, setInviteDirectoryError] = useState<string | null>(null);
   const [meetingInvites, setMeetingInvites] = useState<any[]>([]);
   const [isSavingInvites, setIsSavingInvites] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
@@ -503,6 +507,34 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
     loadCloudMeetingsAndDocs();
   }, []);
 
+  // Meeting invitations must use the institution-scoped server directory, not a possibly stale page cache.
+  const refreshInviteDirectory = useCallback(async () => {
+    setIsRefreshingInviteDirectory(true);
+    setInviteDirectoryLoaded(false);
+    setInviteDirectoryError(null);
+    setInviteDirectoryStudents([]);
+    setSelectedInviteeKeys(current => current.filter(key => !key.startsWith('student:')));
+    try {
+      const response = await apiClient.fetchStudents();
+      const students = response?.data?.students;
+      if (!Array.isArray(students)) {
+        throw new Error(response?.error || 'The server did not return a valid student directory.');
+      }
+      setInviteDirectoryStudents(students);
+      setInviteDirectoryLoaded(true);
+    } catch (err: any) {
+      setInviteDirectoryError(err?.message || 'Unable to refresh the institution student directory.');
+    } finally {
+      setIsRefreshingInviteDirectory(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isInvitePanelOpen && inviteEntityType === 'student') {
+      void refreshInviteDirectory();
+    }
+  }, [isInvitePanelOpen, inviteEntityType, refreshInviteDirectory]);
+
   // Dynamic sections for selected class
   const classSections = useMemo(() => {
     const cls = store.classes.find(c => c.name === selectedClass);
@@ -521,19 +553,21 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
   }, [store.students, selectedStudentId]);
 
   const inviteClassOptions = useMemo(() => Array.from(new Set(
-    (store.students || []).map(student => String(student.classGrade || '').trim()).filter(Boolean)
-  )).sort((a, b) => a.localeCompare(b)), [store.students]);
+    inviteDirectoryStudents.map(student => String(student.classGrade || student.class_grade || '').trim()).filter(Boolean)
+  )).sort((a, b) => a.localeCompare(b)), [inviteDirectoryStudents]);
 
   const inviteSectionOptions = useMemo(() => Array.from(new Set(
-    (store.students || [])
-      .filter(student => inviteClassFilter === 'All' || String(student.classGrade || '') === inviteClassFilter)
+    inviteDirectoryStudents
+      .filter(student => inviteClassFilter === 'All' || String(student.classGrade || student.class_grade || '') === inviteClassFilter)
       .map(student => String(student.section || '').trim())
       .filter(Boolean)
-  )).sort((a, b) => a.localeCompare(b)), [store.students, inviteClassFilter]);
+  )).sort((a, b) => a.localeCompare(b)), [inviteDirectoryStudents, inviteClassFilter]);
 
   const allInviteCandidates = useMemo(() => {
-    const students = (store.students || []).map((student: any) => {
-      const entityId = String(student.id || student.studentId || '').trim();
+    const students = (inviteDirectoryLoaded ? inviteDirectoryStudents : [])
+      .filter((student: any) => !Boolean(student.isDeleted || student.is_deleted))
+      .map((student: any) => {
+      const entityId = String(student.studentId || student.student_id || student.id || '').trim();
       return {
         key: `student:${entityId}`, entityType: 'student' as const, entityId,
         admissionNo: String(student.admissionNo || student.admission_no || '').trim(), employeeId: '',
@@ -554,7 +588,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
       };
     }).filter((person: any) => person.entityId);
     return [...students, ...staff];
-  }, [store.students, store.staff]);
+  }, [inviteDirectoryStudents, inviteDirectoryLoaded, store.staff]);
 
   const filteredInviteCandidates = useMemo(() => {
     const query = inviteSearchQuery.trim().toLowerCase();
@@ -1273,7 +1307,15 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
                       <h4 className="text-sm font-bold text-white flex items-center gap-2"><UserPlus className="w-4 h-4 text-emerald-400" /> Add meeting participants</h4>
                       <p className="text-[11px] text-slate-400 mt-1">Search students or staff, filter by class and section, select people, then generate private invite links.</p>
                     </div>
-                    <button type="button" onClick={() => setIsInvitePanelOpen(false)} className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400" aria-label="Close participant panel"><X className="w-4 h-4" /></button>
+                    <div className="flex items-center gap-2">
+                      {inviteEntityType === 'student' && (
+                        <button type="button" disabled={isRefreshingInviteDirectory} onClick={() => void refreshInviteDirectory()} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] font-semibold text-slate-300 hover:bg-slate-800 disabled:opacity-50">
+                          <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingInviteDirectory ? 'animate-spin' : ''}`} />
+                          {isRefreshingInviteDirectory ? 'Refreshing...' : 'Refresh directory'}
+                        </button>
+                      )}
+                      <button type="button" onClick={() => setIsInvitePanelOpen(false)} className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400" aria-label="Close participant panel"><X className="w-4 h-4" /></button>
+                    </div>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
                     <select value={inviteEntityType} onChange={e => { setInviteEntityType(e.target.value as 'student' | 'staff'); setInviteSearchQuery(''); }} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white">
@@ -1298,8 +1340,12 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
                     </div>
                   </div>
                   <div className="max-h-56 overflow-y-auto rounded-lg border border-slate-800 divide-y divide-slate-800">
-                    {filteredInviteCandidates.length === 0 ? (
-                      <div className="p-4 text-center text-xs text-slate-400">No matching {inviteEntityType === 'student' ? 'students' : 'staff'} found in the local directory.</div>
+                    {inviteEntityType === 'student' && isRefreshingInviteDirectory ? (
+                      <div className="p-4 text-center text-xs text-slate-400">Loading the latest student directory from this institution...</div>
+                    ) : inviteEntityType === 'student' && !inviteDirectoryLoaded ? (
+                      <div className="p-4 text-center text-xs text-rose-300">{inviteDirectoryError || 'Student directory is not loaded. Use Refresh directory to try again.'}</div>
+                    ) : filteredInviteCandidates.length === 0 ? (
+                      <div className="p-4 text-center text-xs text-slate-400">No matching {inviteEntityType === 'student' ? 'students' : 'staff'} found in the institution directory.</div>
                     ) : filteredInviteCandidates.map(person => (
                       <label key={person.key} className="flex items-center gap-3 px-3 py-2.5 cursor-pointer hover:bg-slate-800/70">
                         <input type="checkbox" checked={selectedInviteeKeys.includes(person.key)} onChange={e => setSelectedInviteeKeys(current => e.target.checked ? [...new Set([...current, person.key])] : current.filter(key => key !== person.key))} className="h-4 w-4 accent-emerald-500" />
@@ -1316,7 +1362,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
                     <span className="text-[11px] text-slate-400">{selectedInviteeKeys.length} selected</span>
                     <div className="flex items-center gap-2">
                       <button type="button" disabled={isSavingInvites} onClick={() => setSelectedInviteeKeys([])} className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-50">Clear</button>
-                      <button type="button" disabled={isSavingInvites || selectedInviteeKeys.length === 0} onClick={() => void handleAddSelectedInvitees()} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50 inline-flex items-center gap-1.5">
+                      <button type="button" disabled={isSavingInvites || isRefreshingInviteDirectory || (inviteEntityType === 'student' && !inviteDirectoryLoaded) || selectedInviteeKeys.length === 0} onClick={() => void handleAddSelectedInvitees()} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50 inline-flex items-center gap-1.5">
                         <UserPlus className="w-3.5 h-3.5" /> {isSavingInvites ? 'Adding...' : 'Add Selected & Generate Links'}
                       </button>
                     </div>
