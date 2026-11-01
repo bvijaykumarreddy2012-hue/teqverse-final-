@@ -20,7 +20,11 @@ export interface AuthenticatedRequest extends Request {
   user?: AuthenticatedUser;
 }
 
-const JWT_SECRET = process.env.JWT_SECRET || 'TEQVERSE_ENTERPRISE_ERP_OFFLINE_SECRET_KEY_2026';
+const configuredJwtSecret = String(process.env.JWT_SECRET || '').trim();
+if (process.env.NODE_ENV === 'production' && configuredJwtSecret.length < 32) {
+  throw new Error('JWT_SECRET must be configured with at least 32 characters before starting in production.');
+}
+const JWT_SECRET = configuredJwtSecret || 'TEQVERSE_ENTERPRISE_ERP_OFFLINE_SECRET_KEY_2026';
 
 // 1. Password Hashing & Salt Verification (scrypt with PBKDF2-SHA512 backward compatibility)
 const SCRYPT_PARAMS = { N: 16384, r: 8, p: 1, maxmem: 32 * 1024 * 1024 };
