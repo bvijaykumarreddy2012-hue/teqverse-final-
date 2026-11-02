@@ -379,6 +379,10 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
   const [isAddUserModalOpen, setIsAddUserModalOpen] = useState(false);
   const [isAddRoleModalOpen, setIsAddRoleModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<AppUser | null>(null);
+  const [selectedLinkStaffId, setSelectedLinkStaffId] = useState('');
+  const [isLinkingDirectoryRecord, setIsLinkingDirectoryRecord] = useState(false);
+  const [directoryLinkMessage, setDirectoryLinkMessage] = useState<string | null>(null);
+  const [directoryLinkError, setDirectoryLinkError] = useState<string | null>(null);
   const [editingRole, setEditingRole] = useState<CustomRole | null>(null);
   const [selectedAuditRole, setSelectedAuditRole] = useState<CustomRole | null>(null);
 
@@ -387,8 +391,51 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
   const [newFullName, setNewFullName] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newPhone, setNewPhone] = useState('');
+  const [newUserDesignation, setNewUserDesignation] = useState('');
   const [newPassword, setNewPassword] = useState(() => (import.meta as any).env?.VITE_DEMO_PASSWORD || 'TeqVerse@2026!');
   const [newUserRole, setNewUserRole] = useState<string>('Super Admin');
+  const [newStaffDirectorySearch, setNewStaffDirectorySearch] = useState('');
+  const [newStaffDirectoryType, setNewStaffDirectoryType] = useState<'All' | 'Teacher' | 'Staff'>('All');
+  const [newStaffDirectoryDepartmentFilter, setNewStaffDirectoryDepartmentFilter] = useState('All');
+  const [newStaffDirectoryDesignationFilter, setNewStaffDirectoryDesignationFilter] = useState('All');
+  const [selectedNewStaffDirectoryId, setSelectedNewStaffDirectoryId] = useState('');
+  const [newDirectorySelectionError, setNewDirectorySelectionError] = useState<string | null>(null);
+  const [pendingEditDirectoryLinkId, setPendingEditDirectoryLinkId] = useState('');
+  const [isSavingUserEdit, setIsSavingUserEdit] = useState(false);
+  const [userEditError, setUserEditError] = useState<string | null>(null);
+
+  // Staff directory records available for account creation and account linking.
+  const staffDirectoryLinkOptions = useMemo(() => (
+    (store.staff || []).map((person: any) => {
+      const staffText = [
+        person.staffType, person.staff_type, person.type, person.role, person.designation
+      ].filter(Boolean).join(' ').toLowerCase();
+      const isTeacher = Boolean(person.isTeacher || person.is_teacher) ||
+        /teacher|teaching|faculty|professor|lecturer|instructor|educator|academic staff|\btgt\b|\bpgt\b/.test(staffText);
+      return {
+        id: String(person.id || person.staffId || person.staff_id || '').trim(),
+        linkedEntityType: isTeacher ? 'Teacher' as const : 'Staff' as const,
+        name: String(person.name || person.fullName || person.full_name || `${person.firstName || ''} ${person.lastName || ''}`.trim() || 'Staff member').trim(),
+        employeeId: String(person.empId || person.emp_id || person.employeeId || person.employee_id || '').trim(),
+        designation: String(person.designation || person.role || '').trim(),
+        department: String(person.department || '').trim(),
+        email: String(person.email || '').trim(),
+        phone: String(person.phone || person.mobile || person.mobileNumber || '').trim(),
+        status: String(person.status || person.employmentStatus || person.employment_status || 'Active'),
+        isDeleted: Boolean(person.isDeleted || person.is_deleted || person.deleted)
+      };
+    }).filter((person: any) => Boolean(person.id) && !person.isDeleted)
+  ), [store.staff]);
+
+  React.useEffect(() => {
+    setSelectedLinkStaffId(
+      String((editingUser as any)?.linkedEntityId || (editingUser as any)?.linked_entity_id || pendingEditDirectoryLinkId || '')
+    );
+    setPendingEditDirectoryLinkId('');
+    setDirectoryLinkMessage(null);
+    setDirectoryLinkError(null);
+    setUserEditError(null);
+  }, [editingUser?.id]);
 
   // Mobile Role Creation & Mandatory Permission Matrix State
   const [isMobileRoleModalOpen, setIsMobileRoleModalOpen] = useState(false);
@@ -484,6 +531,49 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
     return Array.from(map.values());
   }, [serverUsers, store.appUsers]);
 
+  const newStaffDirectoryChoices = useMemo(() => {
+    const normalizedPhone = (value: any) => String(value || '').replace(/[^0-9]/g, '');
+    return staffDirectoryLinkOptions.map((person: any) => {
+      const linkedUser = appUsers.find(user => {
+        const userType = String((user as any).linkedEntityType || (user as any).linked_entity_type || '').toLowerCase();
+        const userId = String((user as any).linkedEntityId || (user as any).linked_entity_id || '');
+        const sameLink = userType === person.linkedEntityType.toLowerCase() && userId === person.id;
+        const sameEmail = Boolean(person.email && String(user.email || '').trim().toLowerCase() === person.email.toLowerCase());
+        const samePhone = Boolean(person.phone && normalizedPhone(user.phone) && normalizedPhone(user.phone) === normalizedPhone(person.phone));
+        const loginRole = String(user.role || '').toLowerCase();
+        return sameLink || (
+          ['teacher', 'staff'].includes(loginRole) && (sameEmail || samePhone)
+        );
+      }) || null;
+      const unavailable = ['inactive', 'suspended', 'terminated', 'resigned', 'deactivated'].includes(String(person.status || 'Active').toLowerCase());
+      return { ...person, linkedUser, isUnavailable: unavailable };
+    });
+  }, [staffDirectoryLinkOptions, appUsers]);
+
+  const filteredNewStaffDirectoryChoices = useMemo(() => {
+    const query = newStaffDirectorySearch.trim().toLowerCase();
+    return newStaffDirectoryChoices.filter((person: any) => {
+      if (newStaffDirectoryType !== 'All' && person.linkedEntityType !== newStaffDirectoryType) return false;
+      if (person.isDeleted) return false;
+      if (query) {
+        const haystack = [
+          person.name, person.employeeId, person.department, person.designation,
+          person.email, person.phone, person.id, person.linkedEntityType
+        ].join(' ').toLowerCase();
+        if (!haystack.includes(query)) return false;
+      }
+      if (newStaffDirectoryDepartmentFilter !== 'All' && person.department !== newStaffDirectoryDepartmentFilter) return false;
+      if (newStaffDirectoryDesignationFilter !== 'All' && person.designation !== newStaffDirectoryDesignationFilter) return false;
+      return true;
+    });
+  }, [newStaffDirectoryChoices, newStaffDirectoryType, newStaffDirectorySearch, newStaffDirectoryDepartmentFilter, newStaffDirectoryDesignationFilter]);
+
+  const selectedNewStaffDirectoryRecord = useMemo(
+    () => newStaffDirectoryChoices.find((person: any) => person.id === selectedNewStaffDirectoryId) || null,
+    [newStaffDirectoryChoices, selectedNewStaffDirectoryId]
+  );
+
+
   // Default system roles template if store roles are incomplete
   const defaultStandardRoles: CustomRole[] = useMemo(() => [
     {
@@ -508,6 +598,31 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
         const isFinance = ['fees', 'accounts', 'students', 'dashboard'].includes(m.key);
         return {
           module: m.key, label: m.label, view: isFinance, create: ['fees', 'accounts'].includes(m.key), edit: ['fees', 'accounts'].includes(m.key), delete: false, print: isFinance, export: isFinance, import: false, approve: false, manage: false, configure: false
+        };
+      })
+    },
+    {
+      id: 'role-staff',
+      name: 'Staff',
+      description: 'Standard non-teaching staff access. Directory-linked account with least-privilege access to staff, attendance, meetings and service requests.',
+      isSystem: false,
+      isActive: true,
+      createdAt: '2026-01-01',
+      permissions: ALL_MODULES.map(m => {
+        const canView = ['dashboard', 'staff', 'attendance', 'meetings', 'requests'].includes(m.key);
+        return {
+          module: m.key,
+          label: m.label,
+          view: canView,
+          create: ['attendance', 'requests'].includes(m.key),
+          edit: ['attendance', 'requests'].includes(m.key),
+          delete: false,
+          print: ['staff', 'attendance'].includes(m.key),
+          export: false,
+          import: false,
+          approve: false,
+          manage: false,
+          configure: false
         };
       })
     },
@@ -1112,98 +1227,140 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
     return `${prefix}.${currentYear}.${String(count).padStart(padding, '0')}`;
   }, [identityPolicy, newUserRole, appUsers]);
 
-  const handleCreateUser = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newFullName.trim()) {
-      alert('Please enter user full name.');
+  const handleCloseCreateUserModal = () => {
+    setIsAddUserModalOpen(false);
+    setSelectedNewStaffDirectoryId('');
+    setNewStaffDirectorySearch('');
+    setNewStaffDirectoryType('All');
+    setNewStaffDirectoryDepartmentFilter('All');
+    setNewStaffDirectoryDesignationFilter('All');
+    setNewDirectorySelectionError(null);
+    setNewUsername('');
+    setNewFullName('');
+    setNewEmail('');
+    setNewPhone('');
+    setNewUserDesignation('');
+    setNewUserRole('Staff');
+  };
+
+  const handleSelectNewStaffDirectoryRecord = (person: any) => {
+    setNewDirectorySelectionError(null);
+    if (person.linkedUser) {
+      setIsAddUserModalOpen(false);
+      setPendingEditDirectoryLinkId(person.id);
+      setEditingUser(person.linkedUser);
       return;
     }
 
+    setSelectedNewStaffDirectoryId(person.id);
+    setNewUserRole(person.linkedEntityType);
+    setNewFullName(person.name);
+    setNewEmail(person.email || '');
+    setNewPhone(person.phone || '');
+    setNewUserDesignation(person.designation || person.linkedEntityType);
+    // Let the server generate a unique login ID from the selected person's name/role.
+    setNewUsername('');
+    setNewDirectorySelectionError(null);
+  };
+
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setNewDirectorySelectionError(null);
+
+    if (!newFullName.trim()) {
+      setNewDirectorySelectionError('Select an existing directory record or enter a full name.');
+      return;
+    }
     if (newUsername.trim()) {
       const check = validateUsername(newUsername.trim());
       if (!check.valid) {
-        alert(`Invalid Username: ${check.error || 'Please enter a valid username.'}`);
+        setNewDirectorySelectionError(`Invalid Username: ${check.error || 'Please enter a valid username.'}`);
         return;
       }
     }
 
+    const linkedDirectoryRecord = selectedNewStaffDirectoryRecord;
+    const normalizedRole = newUserRole.trim().toLowerCase();
+    if (['teacher', 'staff'].includes(normalizedRole) && !linkedDirectoryRecord) {
+      setNewDirectorySelectionError('Select an existing Teacher or Staff record from the directory before creating this login.');
+      return;
+    }
+    if (linkedDirectoryRecord?.linkedUser) {
+      setNewDirectorySelectionError('This directory record already has a login. Select it again to open that existing account for editing.');
+      return;
+    }
+    if (linkedDirectoryRecord?.isUnavailable) {
+      setNewDirectorySelectionError('This staff directory record is inactive or separated and cannot receive a new login.');
+      return;
+    }
+    if (linkedDirectoryRecord && newUserRole !== linkedDirectoryRecord.linkedEntityType) {
+      setNewDirectorySelectionError(`The selected directory record requires the ${linkedDirectoryRecord.linkedEntityType} role.`);
+      return;
+    }
+
     const suppliedPassword = newPassword.trim() || 'TeqVerse@2026!';
+    const matchedRole = customRoles.find(role => role.name.toLowerCase() === newUserRole.toLowerCase());
 
     try {
-      const res = await identityService.createUser({
+      const response = await identityService.createUser({
         fullName: newFullName.trim(),
         role: newUserRole,
         customUsername: newUsername.trim() || undefined,
         email: newEmail.trim() || undefined,
         phone: newPhone.trim() || undefined,
+        designation: newUserDesignation.trim() || linkedDirectoryRecord?.designation || newUserRole,
+        linkedEntityType: linkedDirectoryRecord?.linkedEntityType,
+        linkedEntityId: linkedDirectoryRecord?.id,
+        permissions: matchedRole?.permissions,
         requireActivation: false,
         password: suppliedPassword
       });
 
-      if (res.data?.user) {
-        const u = res.data.user;
-        onUpdateStore(prev => ({
-          ...prev,
-          appUsers: [{ ...u, password: suppliedPassword, status: 'Active' as const }, ...(prev.appUsers || []).filter(existing => existing.id !== u.id)]
-        }));
-        setServerUsers(prev => [{ ...u, password: suppliedPassword, status: 'Active' as const }, ...prev.filter(existing => existing.id !== u.id)]);
-
-        setGeneratedCredentials({
-          username: u.username,
-          tempPassword: (u as any).tempPassword || suppliedPassword,
-          fullName: u.fullName,
-          roleName: u.role,
-          mobileNumber: u.phone || (u as any).mobileNumber || ''
-        });
-
-        setIsAddUserModalOpen(false);
-        setNewUsername('');
-        setNewFullName('');
-        setNewEmail('');
-        setNewPhone('');
-        return;
+      const created = response.data?.user;
+      if (!created) {
+        throw new Error(response.error || 'The server did not confirm creation of this user account.');
       }
-      if (res.error) {
-        alert(`Account Provisioning Failed: ${res.error}`);
-        return;
-      }
-    } catch (err: any) {
-      console.warn('Server user creation failed, saving to local store:', err);
+
+      const createdUser: AppUser = {
+        ...created,
+        linkedEntityType: linkedDirectoryRecord?.linkedEntityType || (created as any).linkedEntityType,
+        linkedEntityId: linkedDirectoryRecord?.id || (created as any).linkedEntityId,
+        designation: newUserDesignation.trim() || linkedDirectoryRecord?.designation || created.designation,
+        password: suppliedPassword,
+        status: 'Active' as const
+      };
+      onUpdateStore(prev => ({
+        ...prev,
+        appUsers: [createdUser, ...(prev.appUsers || []).filter(existing => existing.id !== createdUser.id)]
+      }));
+      setServerUsers(prev => [createdUser, ...prev.filter(existing => existing.id !== createdUser.id)]);
+
+      setGeneratedCredentials({
+        username: createdUser.username,
+        tempPassword: (created as any).tempPassword || suppliedPassword,
+        fullName: createdUser.fullName,
+        roleName: createdUser.role,
+        mobileNumber: createdUser.phone || ''
+      });
+
+      setIsAddUserModalOpen(false);
+      setSelectedNewStaffDirectoryId('');
+      setNewStaffDirectorySearch('');
+      setNewStaffDirectoryType('All');
+      setNewStaffDirectoryDepartmentFilter('All');
+      setNewStaffDirectoryDesignationFilter('All');
+      setNewDirectorySelectionError(null);
+      setNewUsername('');
+      setNewFullName('');
+      setNewEmail('');
+      setNewPhone('');
+      setNewUserDesignation('');
+      setNewUserRole('Staff');
+    } catch (error: any) {
+      // Account provisioning is authoritative on the server. Never create a
+      // local-only fallback login that cannot receive real notifications.
+      setNewDirectorySelectionError(error?.message || 'Account provisioning failed. No local-only login was created.');
     }
-
-    // Local fallback
-    const fallbackUsername = newUsername.trim().toLowerCase() || autoGeneratedUsernamePreview.toLowerCase();
-    const createdUser: AppUser = {
-      id: `usr-${Date.now()}`,
-      username: fallbackUsername,
-      fullName: newFullName.trim(),
-      email: newEmail.trim() || `${fallbackUsername}@teqverse.in`,
-      phone: newPhone.trim() || '+91 98765 43210',
-      role: newUserRole,
-      password: suppliedPassword,
-      status: 'Active',
-      createdDate: new Date().toISOString().split('T')[0],
-      lastLogin: 'Never'
-    };
-
-    onUpdateStore(prev => ({
-      ...prev,
-      appUsers: [createdUser, ...(prev.appUsers || [])]
-    }));
-
-    setGeneratedCredentials({
-      username: fallbackUsername,
-      tempPassword: suppliedPassword,
-      fullName: newFullName.trim(),
-      roleName: newUserRole,
-      mobileNumber: newPhone.trim() || '+91 98765 43210'
-    });
-
-    setIsAddUserModalOpen(false);
-    setNewUsername('');
-    setNewFullName('');
-    setNewEmail('');
-    setNewPhone('');
   };
 
   const handlePreviewBulk = async () => {
@@ -1283,16 +1440,108 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
     }
   };
 
-  const handleUpdateUser = (e: React.FormEvent) => {
+  const handleLinkExistingUserToDirectory = async () => {
+    if (!editingUser) return;
+    const role = String(editingUser.role || '').trim().toLowerCase();
+    const linkedEntityType = role === 'teacher' ? 'Teacher' : role === 'staff' ? 'Staff' : null;
+    if (!linkedEntityType) {
+      setDirectoryLinkError('Only an account with the Teacher or Staff role can be linked to a staff directory record.');
+      return;
+    }
+    if (!selectedLinkStaffId) {
+      setDirectoryLinkError('Select the correct person from the staff directory first.');
+      return;
+    }
+
+    setIsLinkingDirectoryRecord(true);
+    setDirectoryLinkMessage(null);
+    setDirectoryLinkError(null);
+    try {
+      const response = await identityService.linkUserToDirectory(
+        editingUser.id,
+        linkedEntityType,
+        selectedLinkStaffId
+      );
+      if (!response.data?.success) {
+        setDirectoryLinkError(response.error || 'The login account could not be linked. Check its role and directory record.');
+        return;
+      }
+
+      const updatedUser = {
+        ...editingUser,
+        linkedEntityType,
+        linkedEntityId: selectedLinkStaffId,
+        linked_entity_type: linkedEntityType,
+        linked_entity_id: selectedLinkStaffId
+      } as AppUser;
+      setEditingUser(updatedUser);
+      setServerUsers(current => current.map(user => user.id === editingUser.id ? updatedUser : user));
+      onUpdateStore(prev => ({
+        ...prev,
+        appUsers: (prev.appUsers || []).map(user => user.id === editingUser.id ? updatedUser : user)
+      }));
+      setDirectoryLinkMessage(response.data.message || 'Existing login successfully linked to the staff directory record.');
+    } catch (error: any) {
+      setDirectoryLinkError(error?.message || 'Failed to link the existing login to the staff directory.');
+    } finally {
+      setIsLinkingDirectoryRecord(false);
+    }
+  };
+
+  const handleUpdateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingUser) return;
 
-    onUpdateStore(prev => ({
-      ...prev,
-      appUsers: (prev.appUsers || []).map(u => (u.id === editingUser.id ? editingUser : u))
-    }));
+    setIsSavingUserEdit(true);
+    setUserEditError(null);
+    try {
+      const profileResponse = await identityService.updateProfile(editingUser.id, {
+        fullName: String(editingUser.fullName || '').trim(),
+        email: String(editingUser.email || '').trim(),
+        phone: String((editingUser as any).phone || '').trim(),
+        designation: String((editingUser as any).designation || '').trim()
+      });
+      if (!profileResponse.data?.success) {
+        throw new Error(profileResponse.error || 'The server did not save the user profile.');
+      }
 
-    setEditingUser(null);
+      const originalUser = appUsers.find(user => user.id === editingUser.id);
+      if (originalUser && String(originalUser.role) !== String(editingUser.role)) {
+        const roleResponse = await identityService.updateRole(editingUser.id, {
+          role: editingUser.role,
+          roleId: (editingUser as any).roleId,
+          permissions: (editingUser as any).permissions,
+          designation: String((editingUser as any).designation || '')
+        });
+        if (!roleResponse.data?.success) {
+          throw new Error(roleResponse.error || 'The server did not save the assigned role.');
+        }
+      }
+
+      if (originalUser && String(originalUser.status || 'Active') !== String(editingUser.status || 'Active')) {
+        const statusResponse = await identityService.updateStatus(
+          editingUser.id,
+          editingUser.status as 'Active' | 'Suspended' | 'Deactivated',
+          'Updated from User Management edit form'
+        );
+        if (!statusResponse.data?.success) {
+          throw new Error(statusResponse.error || 'The server did not save the account status.');
+        }
+      }
+
+      const refreshedUsers = await identityService.getUsers();
+      const updatedUser = refreshedUsers.find(user => user.id === editingUser.id) || editingUser;
+      if (refreshedUsers.length) setServerUsers(refreshedUsers);
+      onUpdateStore(prev => ({
+        ...prev,
+        appUsers: (prev.appUsers || []).map(user => user.id === editingUser.id ? updatedUser : user)
+      }));
+      setEditingUser(null);
+    } catch (error: any) {
+      setUserEditError(error?.message || 'Failed to save user changes.');
+    } finally {
+      setIsSavingUserEdit(false);
+    }
   };
 
   const handleDeleteUser = (userId: string) => {
@@ -1947,7 +2196,18 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
           </button>
           <button
             onClick={() => {
-              setNewUserRole(customRoles[0]?.name || 'Super Admin');
+              setNewUserRole('Staff');
+              setSelectedNewStaffDirectoryId('');
+              setNewStaffDirectorySearch('');
+              setNewStaffDirectoryType('All');
+              setNewStaffDirectoryDepartmentFilter('All');
+              setNewStaffDirectoryDesignationFilter('All');
+              setNewDirectorySelectionError(null);
+              setNewUsername('');
+              setNewFullName('');
+              setNewEmail('');
+              setNewPhone('');
+              setNewUserDesignation('');
               setIsAddUserModalOpen(true);
             }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs shadow-md shadow-sky-500/30 cursor-pointer transition-all"
@@ -3086,7 +3346,18 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
               <button
                 type="button"
                 onClick={() => {
-                  setNewUserRole(customRoles[0]?.name || 'Super Admin');
+                  setNewUserRole('Staff');
+              setSelectedNewStaffDirectoryId('');
+              setNewStaffDirectorySearch('');
+              setNewStaffDirectoryType('All');
+              setNewStaffDirectoryDepartmentFilter('All');
+              setNewStaffDirectoryDesignationFilter('All');
+              setNewDirectorySelectionError(null);
+              setNewUsername('');
+              setNewFullName('');
+              setNewEmail('');
+              setNewPhone('');
+              setNewUserDesignation('');
                   setIsAddUserModalOpen(true);
                 }}
                 className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs cursor-pointer flex items-center gap-1.5 shrink-0 shadow-xs"
@@ -3814,25 +4085,137 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
       {/* Modal: Create Staff User */}
       {isAddUserModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-2xl p-5 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <UserPlus className="w-5 h-5 text-sky-600" />
                 Create Staff User Account
               </h3>
-              <button onClick={() => setIsAddUserModalOpen(false)} className="p-1 text-slate-400">
+              <button onClick={handleCloseCreateUserModal} className="p-1 text-slate-400">
                 <X className="w-4 h-4" />
               </button>
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="rounded-xl border border-sky-200 dark:border-sky-900 bg-sky-50/70 dark:bg-sky-950/25 p-3">
+                <div className="text-[11px] font-bold text-sky-800 dark:text-sky-200">Select existing staff directory data</div>
+                <p className="text-[10px] text-sky-700 dark:text-sky-300 mt-0.5">
+                  Search by employee name, employee ID, department, designation, email or phone. Selecting a record fills the account form from existing data.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-[1fr_150px] gap-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input type="search" value={newStaffDirectorySearch}
+                    onChange={event => setNewStaffDirectorySearch(event.target.value)}
+                    placeholder="Filter staff name, employee ID, department, designation, email or phone..."
+                    className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl outline-none focus:border-sky-500" />
+                </div>
+                <select value={newStaffDirectoryType}
+                  onChange={event => setNewStaffDirectoryType(event.target.value as 'All' | 'Teacher' | 'Staff')}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl">
+                  <option value="All">All Teachers & Staff</option>
+                  <option value="Teacher">Teachers only</option>
+                  <option value="Staff">Non-teaching Staff</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <select value={newStaffDirectoryDepartmentFilter}
+                  onChange={event => {
+                    setNewStaffDirectoryDepartmentFilter(event.target.value);
+                    setNewStaffDirectoryDesignationFilter('All');
+                  }}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl">
+                  <option value="All">All Departments</option>
+                  {Array.from(new Set(newStaffDirectoryChoices.map((person: any) => person.department).filter(Boolean))).sort().map((value: any) => (
+                    <option key={value} value={value}>{value}</option>
+                  ))}
+                </select>
+                <select value={newStaffDirectoryDesignationFilter}
+                  onChange={event => setNewStaffDirectoryDesignationFilter(event.target.value)}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl">
+                  <option value="All">All Designations</option>
+                  {Array.from(new Set(newStaffDirectoryChoices
+                    .filter((person: any) => newStaffDirectoryDepartmentFilter === 'All' || person.department === newStaffDirectoryDepartmentFilter)
+                    .map((person: any) => person.designation).filter(Boolean))).sort().map((value: any) => (
+                      <option key={value} value={value}>{value}</option>
+                    ))}
+                </select>
+              </div>
+              <div className="flex items-center justify-between text-[10px] text-slate-500">
+                <span>{filteredNewStaffDirectoryChoices.length} matching directory record(s)</span>
+                <span>Choose a record to auto-fill</span>
+              </div>
+              <div className="max-h-48 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
+                {filteredNewStaffDirectoryChoices.length === 0 ? (
+                  <div className="p-4 text-center text-[11px] text-slate-500">
+                    No matching staff records. Add the person to the Staff Directory first or adjust the filters.
+                  </div>
+                ) : filteredNewStaffDirectoryChoices.map((person: any) => {
+                  const selected = selectedNewStaffDirectoryId === person.id;
+                  return (
+                    <button key={person.id} type="button"
+                      disabled={person.isUnavailable && !person.linkedUser}
+                      onClick={() => handleSelectNewStaffDirectoryRecord(person)}
+                      className={`w-full px-3 py-2.5 text-left flex items-center gap-3 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60 disabled:opacity-50 disabled:cursor-not-allowed ${selected ? 'bg-sky-50 dark:bg-sky-950/30 ring-1 ring-inset ring-sky-500' : ''}`}>
+                      <span className="w-8 h-8 rounded-lg bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300 flex items-center justify-center shrink-0">
+                        {person.linkedEntityType === 'Teacher' ? <UserCheck className="w-4 h-4" /> : <Building className="w-4 h-4" />}
+                      </span>
+                      <span className="flex-1 min-w-0">
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs font-bold text-slate-900 dark:text-white truncate">{person.name}</span>
+                          <span className="text-[9px] rounded-full px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">{person.linkedEntityType}</span>
+                          {person.linkedUser
+                            ? <span className="text-[9px] rounded-full px-1.5 py-0.5 bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">LOGIN EXISTS · EDIT</span>
+                            : person.isUnavailable
+                              ? <span className="text-[9px] rounded-full px-1.5 py-0.5 bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300">{person.status.toUpperCase()}</span>
+                              : <span className="text-[9px] rounded-full px-1.5 py-0.5 bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300">AVAILABLE</span>}
+                        </span>
+                        <span className="block text-[10px] text-slate-500 truncate mt-0.5">
+                          {[person.employeeId || 'No employee ID', person.designation, person.department].filter(Boolean).join(' · ')}
+                        </span>
+                        <span className="block text-[10px] text-slate-400 truncate mt-0.5">
+                          {[person.email, person.phone].filter(Boolean).join(' · ') || 'No email or phone saved'}
+                        </span>
+                      </span>
+                      {selected ? <CheckCircle2 className="w-4 h-4 text-sky-600 shrink-0" /> : <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+              {selectedNewStaffDirectoryRecord && !selectedNewStaffDirectoryRecord.linkedUser && (
+                <div className="rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/25 px-3 py-2 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300">Selected existing directory record</div>
+                    <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">{selectedNewStaffDirectoryRecord.name} · {selectedNewStaffDirectoryRecord.linkedEntityType}</div>
+                    <div className="text-[10px] text-slate-500">Name, contact, designation and linked directory ID are filled from the record.</div>
+                  </div>
+                  <button type="button" onClick={() => {
+                    setSelectedNewStaffDirectoryId('');
+                    setNewFullName('');
+                    setNewEmail('');
+                    setNewPhone('');
+                    setNewUserDesignation('');
+                    setNewUsername('');
+                    setNewDirectorySelectionError(null);
+                    setNewUserRole('Staff');
+                  }} className="text-[10px] font-bold text-rose-600 dark:text-rose-400 shrink-0">Clear</button>
+                </div>
+              )}
+              {newDirectorySelectionError && (
+                <div className="rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/30 px-3 py-2 text-[11px] text-rose-700 dark:text-rose-300">
+                  {newDirectorySelectionError}
+                </div>
+              )}
             </div>
 
             <form onSubmit={handleCreateUser} className="space-y-3 text-xs">
               <div>
                 <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Username (Login ID) *
+                  Username (Login ID) <span className="text-slate-400 font-normal">— leave blank to auto-generate</span>
                 </label>
                 <input
                   type="text"
-                  required
                   value={newUsername}
                   onChange={e => setNewUsername(e.target.value)}
                   placeholder="e.g. j.sharma, accounts.lead"
@@ -3848,6 +4231,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                   type="text"
                   required
                   value={newFullName}
+                  readOnly={Boolean(selectedNewStaffDirectoryRecord)}
                   onChange={e => setNewFullName(e.target.value)}
                   placeholder="e.g. Mrs. Jayashree Sundaram"
                   className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none"
@@ -3861,10 +4245,13 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                   </label>
                   <select
                     value={newUserRole}
+                    disabled={Boolean(selectedNewStaffDirectoryRecord)}
                     onChange={e => setNewUserRole(e.target.value)}
                     className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none font-medium"
                   >
-                    {customRoles.map(r => (
+                    <option value="Teacher">Teacher</option>
+                    <option value="Staff">Staff</option>
+                    {customRoles.filter(r => !['teacher', 'staff'].includes(r.name.toLowerCase())).map(r => (
                       <option key={r.id} value={r.name}>
                         {r.name}
                       </option>
@@ -3886,6 +4273,15 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                 </div>
               </div>
 
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Department / Designation</label>
+                <input type="text" value={newUserDesignation}
+                  onChange={e => setNewUserDesignation(e.target.value)}
+                  placeholder="e.g. Accounts & Treasury"
+                  readOnly={Boolean(selectedNewStaffDirectoryRecord)}
+                  className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none" />
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
@@ -3894,6 +4290,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                   <input
                     type="email"
                     value={newEmail}
+                    readOnly={Boolean(selectedNewStaffDirectoryRecord?.email)}
                     onChange={e => setNewEmail(e.target.value)}
                     placeholder="staff@teqverse.in"
                     className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none"
@@ -3906,6 +4303,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                   <input
                     type="text"
                     value={newPhone}
+                    readOnly={Boolean(selectedNewStaffDirectoryRecord?.phone)}
                     onChange={e => setNewPhone(e.target.value)}
                     placeholder="+91 98765 43210"
                     className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none"
@@ -3916,7 +4314,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
-                  onClick={() => setIsAddUserModalOpen(false)}
+                  onClick={handleCloseCreateUserModal}
                   className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold cursor-pointer"
                 >
                   Cancel
@@ -3925,7 +4323,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                   type="submit"
                   className="px-4 py-2 rounded-xl bg-sky-600 text-white font-bold cursor-pointer hover:bg-sky-500"
                 >
-                  Create User Account
+                  {selectedNewStaffDirectoryRecord ? 'Create Linked Login Account' : 'Create User Account'}
                 </button>
               </div>
             </form>
@@ -3933,77 +4331,167 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
         </div>
       )}
 
-      {/* Modal: Edit User */}
+      {/* Modal: Edit User — same core fields as creation plus account management options */}
       {editingUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b">
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Edit User Account (@{editingUser.username})
-              </h3>
-              <button onClick={() => setEditingUser(null)} className="p-1 text-slate-400">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/70 backdrop-blur-sm">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-2xl p-5 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Edit User Account
+                </h3>
+                <p className="text-[10px] text-slate-500 mt-0.5">Edit the same account details used during creation, plus status, directory linking and security actions.</p>
+              </div>
+              <button type="button" onClick={() => setEditingUser(null)} className="p-1 text-slate-400">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <form onSubmit={handleUpdateUser} className="space-y-3 text-xs">
               <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Full Name
-                </label>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Username (Login ID)</label>
+                <input
+                  type="text"
+                  readOnly
+                  value={editingUser.username || ''}
+                  className="w-full border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-950/70 text-slate-500 rounded-xl px-3 py-2 outline-none font-mono"
+                />
+                <p className="text-[10px] text-slate-500 mt-1">Login ID is kept fixed to protect existing sign-in references.</p>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Full Name *</label>
                 <input
                   type="text"
                   required
-                  value={editingUser.fullName}
+                  value={editingUser.fullName || ''}
                   onChange={e => setEditingUser({ ...editingUser, fullName: e.target.value })}
                   className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Role
-                  </label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Assigned Role *</label>
                   <select
                     value={editingUser.role}
                     onChange={e => setEditingUser({ ...editingUser, role: e.target.value })}
                     className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none font-medium"
                   >
-                    {customRoles.map(r => (
-                      <option key={r.id} value={r.name}>
-                        {r.name}
-                      </option>
-                    ))}
+                    {!customRoles.some(role => role.name === editingUser.role) && <option value={editingUser.role}>{editingUser.role}</option>}
+                    {customRoles.map(role => <option key={role.id} value={role.name}>{role.name}</option>)}
                   </select>
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Status
-                  </label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Account Status *</label>
                   <select
-                    value={editingUser.status}
+                    value={editingUser.status === 'Inactive' ? 'Suspended' : editingUser.status || 'Active'}
                     onChange={e => setEditingUser({ ...editingUser, status: e.target.value as any })}
                     className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none font-medium"
                   >
                     <option value="Active">Active</option>
-                    <option value="Inactive">Inactive / Suspended</option>
+                    <option value="Suspended">Suspended / Inactive</option>
+                    <option value="Deactivated">Deactivated</option>
+                    <option value="Pending Activation">Pending Activation</option>
                   </select>
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Official Email</label>
+                  <input
+                    type="email"
+                    value={editingUser.email || ''}
+                    onChange={e => setEditingUser({ ...editingUser, email: e.target.value })}
+                    className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Phone Number</label>
+                  <input
+                    type="text"
+                    value={(editingUser as any).phone || ''}
+                    onChange={e => setEditingUser({ ...editingUser, phone: e.target.value } as AppUser)}
+                    className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none"
+                  />
+                </div>
+              </div>
+
               <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Email</label>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Department / Designation</label>
                 <input
-                  type="email"
-                  value={editingUser.email}
-                  onChange={e => setEditingUser({ ...editingUser, email: e.target.value })}
+                  type="text"
+                  value={(editingUser as any).designation || ''}
+                  onChange={e => setEditingUser({ ...editingUser, designation: e.target.value } as AppUser)}
                   className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <div className="font-bold text-slate-800 dark:text-slate-200">Directory link & account relationship</div>
+                    <p className="text-[10px] text-slate-500 mt-0.5">Attach this existing login to the correct Teacher/Staff directory record. No duplicate account is created.</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleResetPassword(editingUser.id, editingUser.username)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-indigo-200 dark:border-indigo-900 text-indigo-600 dark:text-indigo-300 font-bold hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" /> Reset Password
+                  </button>
+                </div>
+                {['teacher', 'staff'].includes(String(editingUser.role || '').toLowerCase()) ? (
+                  <>
+                    <select
+                      value={selectedLinkStaffId}
+                      onChange={e => {
+                        setSelectedLinkStaffId(e.target.value);
+                        setDirectoryLinkMessage(null);
+                        setDirectoryLinkError(null);
+                      }}
+                      className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none"
+                    >
+                      <option value="">Select Teacher / Staff directory record</option>
+                      {staffDirectoryLinkOptions.filter((person: any) => person.linkedEntityType.toLowerCase() === String(editingUser.role).toLowerCase()).map((person: any) => (
+                        <option key={person.id} value={person.id}>
+                          {person.name}{person.employeeId ? ` · ${person.employeeId}` : ''}{person.designation ? ` · ${person.designation}` : ''}{person.department ? ` · ${person.department}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[10px] text-slate-500">
+                        {(editingUser as any).linkedEntityId || (editingUser as any).linked_entity_id
+                          ? `Currently linked ID: ${(editingUser as any).linkedEntityId || (editingUser as any).linked_entity_id}`
+                          : 'Currently not linked'}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={!selectedLinkStaffId || isLinkingDirectoryRecord}
+                        onClick={() => void handleLinkExistingUserToDirectory()}
+                        className="px-3 py-2 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-500 disabled:opacity-50"
+                      >
+                        {isLinkingDirectoryRecord ? 'Linking...' : 'Link Existing Account'}
+                      </button>
+                    </div>
+                    {directoryLinkMessage && <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">{directoryLinkMessage}</p>}
+                    {directoryLinkError && <p className="text-[10px] text-rose-600 dark:text-rose-400 font-semibold">{directoryLinkError}</p>}
+                    {staffDirectoryLinkOptions.length === 0 && <p className="text-[10px] text-amber-600 dark:text-amber-400">No staff directory records are loaded. Refresh the directory and reopen this account.</p>}
+                  </>
+                ) : (
+                  <p className="text-[10px] text-slate-500">Directory linking is available for Teacher and Staff login roles.</p>
+                )}
+              </div>
+
+              {userEditError && (
+                <div className="rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/30 px-3 py-2 text-[11px] text-rose-700 dark:text-rose-300">
+                  {userEditError}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setEditingUser(null)}
@@ -4013,9 +4501,10 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl bg-sky-600 text-white font-bold cursor-pointer hover:bg-sky-500"
+                  disabled={isSavingUserEdit}
+                  className="px-4 py-2 rounded-xl bg-sky-600 text-white font-bold cursor-pointer hover:bg-sky-500 disabled:opacity-50"
                 >
-                  Save Changes
+                  {isSavingUserEdit ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>

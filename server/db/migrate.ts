@@ -1116,6 +1116,23 @@ async function applyColumnPatches(): Promise<void> {
   }
 }
 
+async function verifyRequiredSchema(): Promise<void> {
+  const rows = await db.query(`
+    SELECT
+      to_regclass('public.institutions') AS institutions_tbl,
+      to_regclass('public.users') AS users_tbl,
+      to_regclass('public.service_requests') AS service_requests_tbl
+  `);
+  const missingTables: string[] = [];
+  if (!rows[0]?.institutions_tbl) missingTables.push('institutions');
+  if (!rows[0]?.users_tbl) missingTables.push('users');
+  if (!rows[0]?.service_requests_tbl) missingTables.push('service_requests');
+
+  if (missingTables.length > 0) {
+    throw new Error(`PostgreSQL schema bootstrap incomplete; missing public tables: ${missingTables.join(', ')}`);
+  }
+}
+
 let schemaBootstrapPromise: Promise<void> | null = null;
 
 export async function runMigrations(force = false): Promise<void> {
@@ -1132,6 +1149,7 @@ export async function runMigrations(force = false): Promise<void> {
       if (!force) {
         const existing = await db.query(
           `SELECT
+             to_regclass('public.institutions') AS institutions_tbl,
              to_regclass('public.users') AS users_tbl,
              to_regclass('public.service_requests') AS reqs_tbl,
              to_regclass('public.staff_employment_history') AS emp_hist_tbl,
@@ -1141,6 +1159,7 @@ export async function runMigrations(force = false): Promise<void> {
              ) AS has_doc_base64`
         );
         if (
+          existing[0]?.institutions_tbl &&
           existing[0]?.users_tbl &&
           existing[0]?.reqs_tbl &&
           existing[0]?.emp_hist_tbl &&
@@ -1151,7 +1170,7 @@ export async function runMigrations(force = false): Promise<void> {
           await applyColumnPatches();
           return;
         }
-        if (existing[0]?.users_tbl && existing[0]?.reqs_tbl) {
+        if (existing[0]?.institutions_tbl && existing[0]?.users_tbl && existing[0]?.reqs_tbl) {
           await applyColumnPatches();
           return;
         }
@@ -1180,7 +1199,14 @@ export async function runMigrations(force = false): Promise<void> {
       }
       await applyColumnPatches();
     }
-  })();
+
+    // Do not report a successful migration when a partially initialized database
+    // is still missing tables required by authentication and identity routes.
+    await verifyRequiredSchema();
+  })().catch((err: any) => {
+    schemaBootstrapPromise = null;
+    throw err;
+  });
 
   return schemaBootstrapPromise;
 }

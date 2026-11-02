@@ -363,6 +363,137 @@ router.post(
     const username = uValidation.normalized;
     const state = db.getLocalState();
 
+    // Teacher/Staff logins created from this screen must point to an existing
+    // institution-owned directory record. Never create an unlinked duplicate.
+    const normalizedDirectoryType = String(linkedEntityType || '').trim();
+    const normalizedDirectoryId = String(linkedEntityId || '').trim();
+    if (['Teacher', 'Staff'].includes(normalizedDirectoryType) || ['Teacher', 'Staff'].includes(String(role))) {
+      if (!normalizedDirectoryId || normalizedDirectoryType !== String(role)) {
+        res.status(400).json({
+          error: 'Select an existing Teacher or Staff directory record and use its matching login role.',
+          code: 'STAFF_DIRECTORY_LINK_REQUIRED'
+        });
+        return;
+      }
+
+      if (db.engine === 'PostgreSQL') {
+        const directoryRows = await db.query(
+          'SELECT id, name, status, email, phone FROM staff WHERE id = $1 AND institution_id = $2 LIMIT 1',
+          [normalizedDirectoryId, actor.institutionId]
+        );
+        if (!directoryRows.length) {
+          res.status(404).json({
+            error: 'Selected Teacher/Staff record does not exist in this institution. Refresh the staff directory.',
+            code: 'STAFF_DIRECTORY_RECORD_NOT_FOUND'
+          });
+          return;
+        }
+        const directoryStatus = String(directoryRows[0].status || 'Active').toLowerCase();
+        if (['inactive', 'suspended', 'terminated', 'resigned', 'deactivated'].includes(directoryStatus)) {
+          res.status(409).json({
+            error: 'Inactive or separated staff records cannot receive a new login account.',
+            code: 'STAFF_DIRECTORY_RECORD_INACTIVE'
+          });
+          return;
+        }
+        const duplicateLink = await db.query(
+          `SELECT id, username FROM users
+           WHERE institution_id = $1
+             AND linked_entity_id = $2
+             AND LOWER(COALESCE(linked_entity_type, '')) = LOWER($3)
+             AND COALESCE(is_active, TRUE) = TRUE
+             AND LOWER(COALESCE(status, 'Active')) NOT IN ('inactive', 'suspended', 'deactivated')
+           LIMIT 1`,
+          [actor.institutionId, normalizedDirectoryId, normalizedDirectoryType]
+        );
+        if (duplicateLink.length) {
+          res.status(409).json({
+            error: `This directory record already has a login account ('${duplicateLink[0].username}'). Open that account for editing instead.`,
+            code: 'STAFF_DIRECTORY_ALREADY_LINKED',
+            existingUserId: duplicateLink[0].id
+          });
+          return;
+        }
+        const contactEmail = String(email || '').trim().toLowerCase();
+        const contactPhone = String(phone || '').replace(/[^0-9]/g, '');
+        const duplicateContact = await db.query(
+          `SELECT id, username FROM users
+           WHERE institution_id = $1
+             AND LOWER(role) IN ('teacher', 'staff')
+             AND COALESCE(is_active, TRUE) = TRUE
+             AND LOWER(COALESCE(status, 'Active')) NOT IN ('inactive', 'suspended', 'deactivated')
+             AND (
+               ($2 <> '' AND LOWER(TRIM(COALESCE(email, ''))) = $2)
+               OR ($3 <> '' AND regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g') = $3)
+             )
+           LIMIT 1`,
+          [actor.institutionId, contactEmail, contactPhone]
+        );
+        if (duplicateContact.length) {
+          res.status(409).json({
+            error: `This email/phone already belongs to staff login '${duplicateContact[0].username}'. Edit or link that existing account instead.`,
+            code: 'STAFF_LOGIN_CONTACT_ALREADY_EXISTS',
+            existingUserId: duplicateContact[0].id
+          });
+          return;
+        }
+      } else {
+        const directoryRecord = (state.staff || []).find((person: any) =>
+          String(person.id || person.staffId || person.staff_id || '') === normalizedDirectoryId &&
+          String(person.institution_id || person.institutionId || actor.institutionId) === String(actor.institutionId)
+        );
+        if (!directoryRecord) {
+          res.status(404).json({
+            error: 'Selected Teacher/Staff record does not exist in this institution. Refresh the staff directory.',
+            code: 'STAFF_DIRECTORY_RECORD_NOT_FOUND'
+          });
+          return;
+        }
+        const directoryStatus = String(directoryRecord.status || 'Active').toLowerCase();
+        if (['inactive', 'suspended', 'terminated', 'resigned', 'deactivated'].includes(directoryStatus)) {
+          res.status(409).json({
+            error: 'Inactive or separated staff records cannot receive a new login account.',
+            code: 'STAFF_DIRECTORY_RECORD_INACTIVE'
+          });
+          return;
+        }
+        const duplicateLink = (state.users || []).find((account: any) =>
+          String(account.institution_id || account.institutionId) === String(actor.institutionId) &&
+          String(account.linked_entity_id || account.linkedEntityId || '') === normalizedDirectoryId &&
+          String(account.linked_entity_type || account.linkedEntityType || '').toLowerCase() === normalizedDirectoryType.toLowerCase() &&
+          account.is_active !== false &&
+          !['inactive', 'suspended', 'deactivated'].includes(String(account.status || 'Active').toLowerCase())
+        );
+        if (duplicateLink) {
+          res.status(409).json({
+            error: `This directory record already has a login account ('${duplicateLink.username}'). Open that account for editing instead.`,
+            code: 'STAFF_DIRECTORY_ALREADY_LINKED',
+            existingUserId: duplicateLink.id
+          });
+          return;
+        }
+        const contactEmail = String(email || '').trim().toLowerCase();
+        const contactPhone = String(phone || '').replace(/[^0-9]/g, '');
+        const duplicateContact = (state.users || []).find((account: any) => {
+          if (String(account.institution_id || account.institutionId) !== String(actor.institutionId)) return false;
+          if (!['teacher', 'staff'].includes(String(account.role || '').toLowerCase())) return false;
+          if (account.is_active === false || ['inactive', 'suspended', 'deactivated'].includes(String(account.status || 'Active').toLowerCase())) return false;
+          const accountEmail = String(account.email || '').trim().toLowerCase();
+          const accountPhone = String(account.phone || '').replace(/[^0-9]/g, '');
+          return Boolean(contactEmail && accountEmail === contactEmail) ||
+            Boolean(contactPhone && accountPhone === contactPhone);
+        });
+        if (duplicateContact) {
+          res.status(409).json({
+            error: `This email/phone already belongs to staff login '${duplicateContact.username}'. Edit or link that existing account instead.`,
+            code: 'STAFF_LOGIN_CONTACT_ALREADY_EXISTS',
+            existingUserId: duplicateContact.id
+          });
+          return;
+        }
+      }
+    }
+
     // Check duplicate in PostgreSQL or LocalState
     if (db.engine === 'PostgreSQL') {
       const existing = await db.query(
@@ -496,7 +627,9 @@ router.post(
         designation: newUser.designation,
         status: newUser.status,
         activationToken: newUser.activation_token,
-        tempPassword: initialPassword
+        tempPassword: initialPassword,
+        linkedEntityType: newUser.linked_entity_type,
+        linkedEntityId: newUser.linked_entity_id
       }
     });
   }
@@ -694,7 +827,153 @@ router.post(
   }
 );
 
-// 5. PUT /api/v1/identity/users/:userId/status
+// 5. PUT /api/v1/identity/users/:userId/profile
+// Persist editable account profile fields while keeping credentials server-managed.
+router.put(
+  '/users/:userId/profile',
+  authenticateToken,
+  requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const actor = req.user!;
+    const userId = String(req.params.userId || '').trim();
+    const fullName = String(req.body?.fullName || '').trim();
+    const email = String(req.body?.email || '').trim();
+    const phone = String(req.body?.phone || '').trim();
+    const designation = String(req.body?.designation || '').trim();
+
+    if (!userId || !fullName) {
+      res.status(400).json({ error: 'A valid user ID and full name are required.', code: 'PROFILE_FIELDS_REQUIRED' });
+      return;
+    }
+    if (fullName.length > 256 || email.length > 256 || phone.length > 64 || designation.length > 128) {
+      res.status(400).json({ error: 'One or more profile fields exceed the allowed length.', code: 'PROFILE_FIELD_TOO_LONG' });
+      return;
+    }
+
+    try {
+      let targetRole = '';
+      if (db.engine === 'PostgreSQL') {
+        const rows = await db.query(
+          'SELECT role FROM users WHERE id = $1 AND institution_id = $2 LIMIT 1',
+          [userId, actor.institutionId]
+        );
+        if (!rows.length) {
+          res.status(404).json({ error: 'User account was not found in this institution.', code: 'USER_NOT_FOUND' });
+          return;
+        }
+        targetRole = String(rows[0].role || '');
+        if (actor.role !== 'Super Admin' && targetRole === 'Super Admin') {
+          res.status(403).json({ error: 'Only a Super Admin can edit a Super Admin account.', code: 'FORBIDDEN_TARGET_ROLE' });
+          return;
+        }
+        if (actor.role === 'Principal' && ['School Admin', 'Admin'].includes(targetRole)) {
+          res.status(403).json({ error: 'Principals cannot edit School Admin or Admin accounts.', code: 'FORBIDDEN_TARGET_ROLE' });
+          return;
+        }
+
+        const updated = await db.query(
+          `UPDATE users
+           SET full_name = $1, email = $2, phone = $3, designation = $4, updated_at = CURRENT_TIMESTAMP
+           WHERE id = $5 AND institution_id = $6
+           RETURNING id, username, full_name, email, phone, role, designation, status, linked_entity_type, linked_entity_id`,
+          [fullName, email, phone, designation, userId, actor.institutionId]
+        );
+        const user = updated[0];
+        const state = db.getLocalState();
+        if (!Array.isArray(state.user_audit_events)) state.user_audit_events = [];
+        state.user_audit_events.unshift({
+          id: `uae-${crypto.randomUUID()}`,
+          institution_id: actor.institutionId,
+          user_id: userId,
+          event_type: 'USER_PROFILE_UPDATED',
+          actor_id: actor.id,
+          actor_name: actor.fullName,
+          actor_role: actor.role,
+          details: { fullName, email, phone, designation },
+          ip_address: getClientIp(req),
+          timestamp: new Date().toISOString()
+        });
+        db.saveLocalState();
+        res.json({
+          success: true,
+          message: 'User profile updated successfully.',
+          user: {
+            id: user.id,
+            username: user.username,
+            fullName: user.full_name,
+            email: user.email,
+            phone: user.phone,
+            role: user.role,
+            designation: user.designation,
+            status: user.status,
+            linkedEntityType: user.linked_entity_type,
+            linkedEntityId: user.linked_entity_id
+          }
+        });
+        return;
+      }
+
+      const state = db.getLocalState();
+      const target = (state.users || []).find((entry: any) =>
+        String(entry.id) === userId &&
+        String(entry.institution_id || entry.institutionId) === String(actor.institutionId)
+      );
+      if (!target) {
+        res.status(404).json({ error: 'User account was not found in this institution.', code: 'USER_NOT_FOUND' });
+        return;
+      }
+      targetRole = String(target.role || '');
+      if (actor.role !== 'Super Admin' && targetRole === 'Super Admin') {
+        res.status(403).json({ error: 'Only a Super Admin can edit a Super Admin account.', code: 'FORBIDDEN_TARGET_ROLE' });
+        return;
+      }
+      if (actor.role === 'Principal' && ['School Admin', 'Admin'].includes(targetRole)) {
+        res.status(403).json({ error: 'Principals cannot edit School Admin or Admin accounts.', code: 'FORBIDDEN_TARGET_ROLE' });
+        return;
+      }
+      target.full_name = fullName;
+      target.fullName = fullName;
+      target.email = email;
+      target.phone = phone;
+      target.designation = designation;
+      target.updated_at = new Date().toISOString();
+      if (!Array.isArray(state.user_audit_events)) state.user_audit_events = [];
+      state.user_audit_events.unshift({
+        id: `uae-${crypto.randomUUID()}`,
+        institution_id: actor.institutionId,
+        user_id: userId,
+        event_type: 'USER_PROFILE_UPDATED',
+        actor_id: actor.id,
+        actor_name: actor.fullName,
+        actor_role: actor.role,
+        details: { fullName, email, phone, designation },
+        ip_address: getClientIp(req),
+        timestamp: new Date().toISOString()
+      });
+      db.saveLocalState();
+      res.json({
+        success: true,
+        message: 'User profile updated successfully.',
+        user: {
+          id: target.id,
+          username: target.username,
+          fullName,
+          email,
+          phone,
+          role: target.role,
+          designation,
+          status: target.status,
+          linkedEntityType: target.linked_entity_type || target.linkedEntityType,
+          linkedEntityId: target.linked_entity_id || target.linkedEntityId
+        }
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed to update user profile.', details: err.message, code: 'PROFILE_UPDATE_FAILED' });
+    }
+  }
+);
+
+// 6. PUT /api/v1/identity/users/:userId/status
 router.put(
   '/users/:userId/status',
   authenticateToken,
@@ -791,7 +1070,188 @@ router.put(
   }
 );
 
-// 6. PUT /api/v1/identity/users/:userId/role
+// 6. PUT /api/v1/identity/users/:userId/link-directory
+// Link an existing login to its real staff directory record without creating a duplicate account.
+router.put(
+  '/users/:userId/link-directory',
+  authenticateToken,
+  requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const actor = req.user!;
+    const userId = String(req.params.userId || '').trim();
+    const linkedEntityType = String(req.body?.linkedEntityType || '').trim();
+    const linkedEntityId = String(req.body?.linkedEntityId || '').trim();
+    const normalizedType = linkedEntityType.toLowerCase();
+
+    if (!userId || !['teacher', 'staff'].includes(normalizedType) || !linkedEntityId) {
+      res.status(400).json({
+        error: 'Choose an existing Teacher or Staff login and a directory record.',
+        code: 'DIRECTORY_LINK_INPUT_INVALID'
+      });
+      return;
+    }
+
+    if (userId === actor.id) {
+      res.status(403).json({ error: 'You cannot change the directory link on your own account.', code: 'FORBIDDEN_SELF_LINK' });
+      return;
+    }
+
+    try {
+      let account: any = null;
+      let directoryRecord: any = null;
+
+      if (db.engine === 'PostgreSQL') {
+        const accounts = await db.query(
+          `SELECT id, username, role, status, COALESCE(is_active, TRUE) AS is_active
+           FROM users WHERE id = $1 AND institution_id = $2 LIMIT 1`,
+          [userId, actor.institutionId]
+        );
+        account = accounts[0] || null;
+        if (!account) {
+          res.status(404).json({ error: 'Login account was not found in this institution.', code: 'USER_NOT_FOUND' });
+          return;
+        }
+        if (!account.is_active || ['inactive', 'suspended', 'deactivated'].includes(String(account.status || '').toLowerCase())) {
+          res.status(409).json({ error: 'Activate this login account before linking it to a staff record.', code: 'USER_NOT_ACTIVE' });
+          return;
+        }
+        if (String(account.role || '').toLowerCase() !== normalizedType) {
+          res.status(409).json({
+            error: `The login role is ${account.role}. Select a ${linkedEntityType} login account or correct the role first.`,
+            code: 'USER_ROLE_DIRECTORY_TYPE_MISMATCH'
+          });
+          return;
+        }
+
+        const records = await db.query(
+          `SELECT id, name, emp_id, email, phone
+           FROM staff WHERE id = $1 AND institution_id = $2 LIMIT 1`,
+          [linkedEntityId, actor.institutionId]
+        );
+        directoryRecord = records[0] || null;
+        if (!directoryRecord) {
+          res.status(404).json({ error: 'Selected staff directory record was not found in this institution.', code: 'STAFF_DIRECTORY_RECORD_NOT_FOUND' });
+          return;
+        }
+
+        const duplicate = await db.query(
+          `SELECT id, username FROM users
+           WHERE institution_id = $1
+             AND id <> $2
+             AND linked_entity_id = $3
+             AND LOWER(COALESCE(linked_entity_type, '')) = $4
+             AND COALESCE(is_active, TRUE) = TRUE
+           LIMIT 1`,
+          [actor.institutionId, userId, linkedEntityId, normalizedType]
+        );
+        if (duplicate.length > 0) {
+          res.status(409).json({
+            error: `This directory record is already linked to login '${duplicate[0].username}'.`,
+            code: 'STAFF_DIRECTORY_ALREADY_LINKED'
+          });
+          return;
+        }
+
+        await db.query(
+          `UPDATE users
+           SET linked_entity_type = $1, linked_entity_id = $2, updated_at = CURRENT_TIMESTAMP
+           WHERE id = $3 AND institution_id = $4`,
+          [linkedEntityType, linkedEntityId, userId, actor.institutionId]
+        );
+      } else {
+        const state = db.getLocalState();
+        const users = state.users || [];
+        account = users.find((entry: any) =>
+          String(entry.id) === userId &&
+          String(entry.institution_id || entry.institutionId) === String(actor.institutionId)
+        );
+        if (!account) {
+          res.status(404).json({ error: 'Login account was not found in this institution.', code: 'USER_NOT_FOUND' });
+          return;
+        }
+        if (account.is_active === false || ['inactive', 'suspended', 'deactivated'].includes(String(account.status || '').toLowerCase())) {
+          res.status(409).json({ error: 'Activate this login account before linking it to a staff record.', code: 'USER_NOT_ACTIVE' });
+          return;
+        }
+        if (String(account.role || '').toLowerCase() !== normalizedType) {
+          res.status(409).json({
+            error: `The login role is ${account.role}. Select a ${linkedEntityType} login account or correct the role first.`,
+            code: 'USER_ROLE_DIRECTORY_TYPE_MISMATCH'
+          });
+          return;
+        }
+        directoryRecord = (state.staff || []).find((entry: any) =>
+          String(entry.id || entry.staffId || entry.staff_id || '') === linkedEntityId &&
+          String(entry.institution_id || entry.institutionId || actor.institutionId) === String(actor.institutionId)
+        );
+        if (!directoryRecord) {
+          res.status(404).json({ error: 'Selected staff directory record was not found in this institution.', code: 'STAFF_DIRECTORY_RECORD_NOT_FOUND' });
+          return;
+        }
+        const duplicate = users.find((entry: any) =>
+          String(entry.id) !== userId &&
+          String(entry.institution_id || entry.institutionId) === String(actor.institutionId) &&
+          String(entry.linked_entity_id || entry.linkedEntityId || '') === linkedEntityId &&
+          String(entry.linked_entity_type || entry.linkedEntityType || '').toLowerCase() === normalizedType &&
+          entry.is_active !== false
+        );
+        if (duplicate) {
+          res.status(409).json({
+            error: `This directory record is already linked to login '${duplicate.username}'.`,
+            code: 'STAFF_DIRECTORY_ALREADY_LINKED'
+          });
+          return;
+        }
+        account.linked_entity_type = linkedEntityType;
+        account.linkedEntityType = linkedEntityType;
+        account.linked_entity_id = linkedEntityId;
+        account.linkedEntityId = linkedEntityId;
+        account.updated_at = new Date().toISOString();
+        db.saveLocalState();
+      }
+
+      const state = db.getLocalState();
+      if (!Array.isArray(state.user_audit_events)) state.user_audit_events = [];
+      state.user_audit_events.unshift({
+        id: `uae-${crypto.randomUUID()}`,
+        institution_id: actor.institutionId,
+        user_id: userId,
+        event_type: 'USER_DIRECTORY_LINKED',
+        actor_id: actor.id,
+        actor_name: actor.fullName,
+        actor_role: actor.role,
+        details: {
+          linkedEntityType,
+          linkedEntityId,
+          directoryName: directoryRecord?.name || directoryRecord?.full_name || '',
+          message: `Linked login ${account.username} to the ${linkedEntityType} directory record.`
+        },
+        ip_address: getClientIp(req),
+        timestamp: new Date().toISOString()
+      });
+      db.saveLocalState();
+
+      res.json({
+        success: true,
+        message: `Login '${account.username}' is now linked to ${directoryRecord?.name || 'the selected'} ${linkedEntityType} directory record.`,
+        user: {
+          id: userId,
+          linkedEntityType,
+          linkedEntityId,
+          directoryName: directoryRecord?.name || directoryRecord?.full_name || ''
+        }
+      });
+    } catch (err: any) {
+      res.status(500).json({
+        error: 'Failed to link the login account to the staff directory record.',
+        code: 'DIRECTORY_LINK_FAILED',
+        details: err.message
+      });
+    }
+  }
+);
+
+// 7. PUT /api/v1/identity/users/:userId/role
 router.put(
   '/users/:userId/role',
   authenticateToken,

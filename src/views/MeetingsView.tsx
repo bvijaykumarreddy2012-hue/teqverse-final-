@@ -809,8 +809,24 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
         return merged;
       });
       setSelectedInviteeKeys([]);
-      setInviteNotice(`${created.length} invitation link(s) generated. Copy or share the link beside each person.`);
-      setLiveStatusBanner(`${created.length} participant invitation link(s) created.`);
+      const recipientCount = created.reduce((total: number, invite: any) =>
+        total + Number(invite.notificationRecipientCount ?? invite.notifiedAccountCount ?? 0), 0);
+      const queuedCount = created.reduce((total: number, invite: any) =>
+        total + Number(invite.notificationQueuedCount ?? 0), 0);
+      const lookupFailed = created.some((invite: any) => invite.notificationStatus === 'LOOKUP_FAILED');
+      const missingLogin = created.some((invite: any) => invite.notificationStatus === 'NO_LOGIN_ACCOUNT');
+      const saveFailed = created.some((invite: any) => ['SAVE_FAILED', 'PARTIAL_FAILURE'].includes(String(invite.notificationStatus || '').toUpperCase()));
+
+      if (lookupFailed) {
+        setInviteError(`${created.length} invitation link(s) were created, but the server could not resolve the recipient login account. Check the backend logs and staff account link.`);
+      } else if (missingLogin) {
+        setInviteError(`${created.length} invitation link(s) were created, but no active Teacher/Staff login matched the selected directory record, email or phone. The link alone will not create a bell notification; link the correct account in User Management.`);
+      } else if (saveFailed || queuedCount < recipientCount) {
+        setInviteError(`${created.length} invitation link(s) were created. ${queuedCount} backend notification(s) were saved for ${recipientCount} matched login account(s); some notification records could not be saved. Check the backend logs.`);
+      } else {
+        setInviteNotice(`${created.length} invitation link(s) generated and ${queuedCount} real backend notification(s) saved for ${recipientCount} login account(s). Android push delivery still requires a registered device token and valid Firebase server credentials.`);
+      }
+      setLiveStatusBanner(`${created.length} participant invitation link(s) created; ${queuedCount} backend notification(s) saved.`);
     } catch (err: any) {
       setInviteError(err?.message || 'Could not add participants. Check your connection and permissions.');
     } finally {
@@ -1376,11 +1392,23 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
                         const inviteeType = String(invite.inviteeType || invite.invitee_type || 'student').toLowerCase();
                         const inviteeId = String(invite.inviteeId || invite.invitee_id || '');
                         const inviteeName = invite.inviteeName || invite.invitee_name || 'Participant';
+                        const notificationStatus = String(invite.notificationStatus || '').toUpperCase();
+                        const notificationDetail =
+                          notificationStatus === 'QUEUED'
+                            ? `Backend notification saved for ${Number(invite.notificationQueuedCount || 0)} account(s)`
+                            : notificationStatus === 'NO_LOGIN_ACCOUNT'
+                              ? 'No matching login account — invitation link only'
+                              : notificationStatus === 'LOOKUP_FAILED'
+                                ? 'Recipient account lookup failed'
+                                : notificationStatus === 'SAVE_FAILED' || notificationStatus === 'PARTIAL_FAILURE'
+                                  ? 'Backend notification save failed'
+                                  : '';
                         return (
                           <div key={`${inviteeType}:${inviteeId}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950 px-3 py-2">
                             <div className="min-w-0">
                               <div className="text-xs font-semibold text-white truncate">{inviteeName}</div>
                               <div className="text-[10px] text-slate-400">{inviteeType === 'student' ? `${invite.classGrade || invite.class_grade || 'Student'}${invite.section || invite.section === '' ? ` • Section ${invite.section || '-'}` : ''}` : 'Staff / Teacher'} • {invite.inviteStatus || invite.invite_status || 'PENDING'}</div>
+                              {notificationDetail && <div className={`mt-1 text-[10px] font-semibold ${notificationStatus === 'QUEUED' ? 'text-emerald-400' : 'text-amber-300'}`}>{notificationDetail}</div>}
                             </div>
                             <button type="button" disabled={isSavingInvites} onClick={() => invite.inviteUrl ? void copyMeetingLink(invite.inviteUrl, `Invite link for ${inviteeName}`) : void handleRegenerateInviteLink(invite)} className="inline-flex items-center gap-1.5 rounded-lg bg-sky-700 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-sky-600 disabled:opacity-50">
                               <Copy className="w-3.5 h-3.5" /> {invite.inviteUrl ? 'Copy Invite Link' : 'Generate Link'}

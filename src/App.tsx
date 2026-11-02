@@ -143,6 +143,10 @@ function AppContent() {
 
   // 15-minute Inactivity Auto-Logout Security System
   const handleAutoLogout = React.useCallback(() => {
+    // Deactivate the current FCM token before the session is cleared.
+    void fcmService.deactivateCurrentDevice().catch((error) => {
+      console.warn('[FCM] Automatic logout token cleanup notice:', error);
+    });
     setIsAuthenticated(false);
     setCurrentTab('dashboard');
     setSessionExpiredMessage(
@@ -203,6 +207,9 @@ function AppContent() {
   // Allow Sync Engine UI to request cloud re-authentication while preserving queued outbox records
   useEffect(() => {
     const handleReauthRequested = () => {
+      void fcmService.deactivateCurrentDevice().catch((error) => {
+        console.warn('[FCM] Re-authentication token cleanup notice:', error);
+      });
       setIsAuthenticated(false);
       setSessionExpiredMessage(
         'Cloud Authentication Required: Please sign in to synchronize your queued outbox records with the authoritative cloud database.'
@@ -1000,6 +1007,13 @@ function AppContent() {
   };
 
   const handleLogout = async () => {
+    // Deactivate the current FCM token while the authenticated API session is still valid.
+    try {
+      await fcmService.deactivateCurrentDevice();
+    } catch (pushLogoutError) {
+      console.warn('[FCM] Device-token logout cleanup notice:', pushLogoutError);
+    }
+
     // Secure VPN Shutdown workflow: Disconnect VPN tunnel to release private lease
     try {
       await vpnService.disconnect();

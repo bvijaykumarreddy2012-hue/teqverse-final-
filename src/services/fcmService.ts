@@ -23,6 +23,7 @@ const isFirebaseMessagingEnabled =
 export class FcmService {
   private static instance: FcmService;
   private isInitialized = false;
+  private deviceToken: string | null = null;
 
   public static getInstance(): FcmService {
     if (!FcmService.instance) {
@@ -31,9 +32,32 @@ export class FcmService {
     return FcmService.instance;
   }
 
-  public async initialize(): Promise<void> {
-    if (this.isInitialized) return;
+  private async registerDeviceTokenForCurrentUser(token: string): Promise<void> {
+    const normalizedToken = String(token || '').trim();
+    if (!normalizedToken) return;
+    this.deviceToken = normalizedToken;
+    if (!apiClient.getToken()) return;
 
+    await apiClient.post('/api/v1/notifications/device-token', {
+      token: normalizedToken,
+      platform: 'android',
+      appId: 'in.teqverse.erp'
+    });
+  }
+
+  /**
+   * Called before logout while the current user's API session is still valid.
+   * The token is retained in memory so the next account signed in on this
+   * physical device can safely claim it during initialize().
+   */
+  public async deactivateCurrentDevice(): Promise<void> {
+    if (!this.deviceToken || !apiClient.getToken()) return;
+    await apiClient.post('/api/v1/notifications/device-token/deactivate', {
+      token: this.deviceToken
+    });
+  }
+
+  public async initialize(): Promise<void> {
     try {
       const isCapacitor =
         typeof window !== 'undefined' &&
@@ -52,6 +76,19 @@ export class FcmService {
         return;
       }
 
+      // Re-register the cached physical-device token after account switches.
+      // The server transfers its active ownership to the account in the current session.
+      if (this.isInitialized) {
+        if (this.deviceToken) {
+          try {
+            await this.registerDeviceTokenForCurrentUser(this.deviceToken);
+          } catch (e) {
+            console.warn('[FCM] Device token refresh for current account failed:', e);
+          }
+        }
+        return;
+      }
+
       const permStatus = await PushNotifications.requestPermissions();
       if (permStatus.receive !== 'granted') {
         console.warn('[FCM] Push notification permission not granted by user.');
@@ -62,13 +99,8 @@ export class FcmService {
       await PushNotifications.addListener('registration', async (token) => {
         const masked = token.value ? `${token.value.slice(0, 8)}...` : 'undefined';
         console.log('[FCM] Device push registration token received:', masked);
-
         try {
-          await apiClient.post('/api/v1/notifications/device-token', {
-            token: token.value,
-            platform: 'android',
-            appId: 'in.teqverse.erp'
-          });
+          await this.registerDeviceTokenForCurrentUser(token.value);
         } catch (e) {
           console.warn('[FCM] Failed to register device token with backend:', e);
         }
@@ -80,14 +112,51 @@ export class FcmService {
 
       await PushNotifications.addListener('pushNotificationReceived', (notification) => {
         console.log('[FCM] Push notification received in foreground:', notification.title);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('teqverse_notification_received'));
+        }
       });
 
       await PushNotifications.addListener('pushNotificationActionPerformed', (notification) => {
         console.log('[FCM] Push notification action performed:', notification.notification?.title);
-        const data = notification.notification.data;
-        if (data?.route && typeof window !== 'undefined') {
+        const data = notification.notification.data || {};
+        if (typeof window === 'undefined') return;
+
+        if (data.meetingId && data.inviteToken) {
+          const inviteUrl = String(data.inviteUrl || data.actionUrl || '');
+          if (inviteUrl) {
+            try {
+              const target = new URL(inviteUrl, window.location.origin);
+              if (target.origin === window.location.origin) {
+                window.history.replaceState({}, '', `${target.pathname}${target.search}${target.hash}`);
+              }
+            } catch {}
+          }
+          window.dispatchEvent(new CustomEvent('teqverse_navigate', { detail: { route: 'meetings' } }));
+          window.setTimeout(() => {
+            window.dispatchEvent(new CustomEvent('teqverse_open_meeting_invite', {
+              detail: {
+                meetingId: data.meetingId,
+                inviteToken: data.inviteToken,
+                inviteUrl
+              }
+            }));
+          }, 220);
+          return;
+        }
+
+        if (data.actionUrl) {
+          try {
+            const target = new URL(data.actionUrl, window.location.origin);
+            if (target.origin === window.location.origin) {
+              window.history.replaceState({}, '', `${target.pathname}${target.search}${target.hash}`);
+            }
+          } catch {}
+        }
+        if (data?.route) {
           window.dispatchEvent(new CustomEvent('teqverse_navigate', { detail: { route: data.route } }));
         }
+        window.dispatchEvent(new CustomEvent('teqverse_notification_received'));
       });
 
       // This is called only in builds explicitly configured with Firebase.

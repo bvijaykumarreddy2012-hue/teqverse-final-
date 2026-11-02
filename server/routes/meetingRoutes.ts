@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { db } from '../db/connection';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth';
 import { broadcastSyncEvent } from './syncRoutes';
+import { createInAppNotification } from './serviceRequestRoutes';
 import { APP_VERSION } from '../../src/version';
 
 const router = Router();
@@ -656,11 +657,184 @@ router.post('/:id/invites', authenticateToken, async (req: AuthenticatedRequest,
     db.saveLocalState();
 
     const query = new URLSearchParams({ tab: 'meetings', meetingId, inviteToken });
+    const inviteUrl = `${origin}/?${query.toString()}`;
+
+    // Resolve login accounts that represent the invited directory record.
+    // Students notify both their student login and linked guardian accounts;
+    // teacher/staff invitations notify only the matching staff login.
+    let notificationRecipients: Array<{ id: string; role: string }> = [];
+    let recipientLookupFailed = false;
+    if (db.engine === 'PostgreSQL') {
+      try {
+        if (inviteeType === 'student') {
+          const studentIds = Array.from(new Set([
+            resolvedInviteeId,
+            String(person.student_id || '').trim()
+          ].filter(Boolean)));
+          notificationRecipients = await db.query(
+            `SELECT id, role
+             FROM users
+             WHERE institution_id = $1
+               AND is_active = TRUE
+               AND COALESCE(is_locked, FALSE) = FALSE
+               AND (
+                 (
+                   LOWER(role) = 'student'
+                   AND (
+                     student_id = ANY($2::text[])
+                     OR linked_entity_id = ANY($2::text[])
+                   )
+                 )
+                 OR (
+                   LOWER(role) = 'parent'
+                   AND (
+                     linked_entity_id = ANY($2::text[])
+                     OR COALESCE(linked_student_ids, '[]'::jsonb) ?| $2::text[]
+                   )
+                 )
+               )`,
+            [user.institutionId, studentIds]
+          );
+        } else {
+          // Resolve staff accounts using the directory link first, then exact
+          // institution-scoped email/phone matches for older accounts created
+          // before directory linking was enforced.
+          const staffLinkKeys = Array.from(new Set([
+            resolvedInviteeId,
+            String(person.id || '').trim(),
+            String(person.emp_id || person.employee_id || '').trim(),
+            requestedEmployeeId
+          ].filter(Boolean)));
+          const staffEmail = String(person.email || '').trim().toLowerCase();
+          const staffPhoneDigits = String(person.phone || '').replace(/[^0-9]/g, '');
+          notificationRecipients = await db.query(
+            `SELECT id, role
+             FROM users
+             WHERE institution_id = $1
+               AND COALESCE(is_active, TRUE) = TRUE
+               AND COALESCE(is_locked, FALSE) = FALSE
+               AND LOWER(COALESCE(status, 'Active')) NOT IN ('deactivated', 'suspended', 'inactive')
+               AND LOWER(role) IN ('teacher', 'staff')
+               AND (
+                 linked_entity_id = ANY($2::text[])
+                 OR ($3 <> '' AND LOWER(TRIM(COALESCE(email, ''))) = $3)
+                 OR ($4 <> '' AND regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g') = $4)
+               )
+             ORDER BY CASE
+               WHEN linked_entity_id = ANY($2::text[]) THEN 0
+               WHEN $3 <> '' AND LOWER(TRIM(COALESCE(email, ''))) = $3 THEN 1
+               ELSE 2
+             END
+             LIMIT 1`,
+            [user.institutionId, staffLinkKeys, staffEmail, staffPhoneDigits]
+          );
+        }
+      } catch (recipientErr: any) {
+        recipientLookupFailed = true;
+        console.warn('[MeetingInvites] Unable to resolve recipient login accounts:', recipientErr.message);
+      }
+    } else {
+      const localUsers = (state.users || []).filter((account: any) =>
+        String(account.institution_id || account.institutionId) === String(user.institutionId) &&
+        account.status !== 'Deactivated' &&
+        !Boolean(account.isLocked || account.is_locked)
+      );
+      if (inviteeType === 'student') {
+        const studentIds = new Set([
+          resolvedInviteeId,
+          String(person.student_id || '').trim()
+        ].filter(Boolean));
+        notificationRecipients = localUsers.filter((account: any) => {
+          const role = String(account.role || '').toLowerCase();
+          const linkedType = String(account.linkedEntityType || account.linked_entity_type || '').toLowerCase();
+          const linkedId = String(account.linkedEntityId || account.linked_entity_id || account.student_id || account.studentId || '');
+          const linkedChildrenRaw = account.linkedStudentIds || account.linked_student_ids || [];
+          let linkedChildren: string[] = [];
+          if (Array.isArray(linkedChildrenRaw)) linkedChildren = linkedChildrenRaw.map(String);
+          else if (typeof linkedChildrenRaw === 'string') {
+            try {
+              const parsed = JSON.parse(linkedChildrenRaw);
+              if (Array.isArray(parsed)) linkedChildren = parsed.map(String);
+            } catch {}
+          }
+          return (role === 'student' && studentIds.has(linkedId)) ||
+            (role === 'parent' && (studentIds.has(linkedId) || linkedChildren.some(id => studentIds.has(id))));
+        }).map((account: any) => ({ id: String(account.id), role: String(account.role) }));
+      } else {
+        const staffLinkKeys = new Set([
+          resolvedInviteeId,
+          String(person.id || '').trim(),
+          String(person.emp_id || person.employee_id || '').trim(),
+          requestedEmployeeId
+        ].filter(Boolean));
+        const staffEmail = String(person.email || '').trim().toLowerCase();
+        const staffPhoneDigits = String(person.phone || '').replace(/[^0-9]/g, '');
+        notificationRecipients = localUsers.filter((account: any) => {
+          const role = String(account.role || '').toLowerCase();
+          if (!['teacher', 'staff'].includes(role)) return false;
+          const linkedId = String(account.linkedEntityId || account.linked_entity_id || '');
+          const email = String(account.email || '').trim().toLowerCase();
+          const phoneDigits = String(account.phone || '').replace(/[^0-9]/g, '');
+          return staffLinkKeys.has(linkedId) ||
+            Boolean(staffEmail && email === staffEmail) ||
+            Boolean(staffPhoneDigits && phoneDigits === staffPhoneDigits);
+        }).map((account: any) => ({ id: String(account.id), role: String(account.role) }));
+      }
+    }
+
+    const notificationRecipientsById = new Map(
+      notificationRecipients.map(recipient => [String(recipient.id), recipient])
+    );
+    let notificationQueuedCount = 0;
+    for (const recipient of notificationRecipientsById.values()) {
+      try {
+        await createInAppNotification({
+          institutionId: user.institutionId,
+          recipientUserId: recipient.id,
+          recipientRole: recipient.role,
+          title: `Live meeting invitation: ${meeting.title}`,
+          body: `You have been invited to ${meeting.title} on ${meeting.scheduled_date || meeting.scheduledDate || 'the scheduled date'} at ${meeting.scheduled_time || meeting.scheduledTime || 'the scheduled time'}.`,
+          category: 'MEETING_INVITE',
+          priority: 'HIGH',
+          actionUrl: inviteUrl,
+          dataPayload: {
+            type: 'MEETING_INVITE',
+            meetingId,
+            meetingTitle: meeting.title,
+            inviteId: inviteRecord.id,
+            inviteeType,
+            inviteeId: resolvedInviteeId,
+            inviteToken,
+            inviteUrl,
+            classGrade,
+            section
+          }
+        });
+        notificationQueuedCount += 1;
+      } catch (notificationErr: any) {
+        console.warn('[MeetingInvites] Invitation was saved but a recipient notification could not be persisted:', notificationErr.message);
+      }
+    }
+
+    const notificationStatus = recipientLookupFailed
+      ? 'LOOKUP_FAILED'
+      : notificationRecipientsById.size === 0
+        ? 'NO_LOGIN_ACCOUNT'
+        : notificationQueuedCount === notificationRecipientsById.size
+          ? 'QUEUED'
+          : notificationQueuedCount > 0
+            ? 'PARTIAL_FAILURE'
+            : 'SAVE_FAILED';
+
     createdInvites.push({
       id: inviteRecord.id, inviteeType, inviteeId: resolvedInviteeId, inviteeName, inviteeEmail, inviteePhone,
       classGrade, section, inviteStatus: 'PENDING',
       sourceEntityId: inviteRecord.source_entity_id || inviteeId,
-      inviteUrl: `${origin}/?${query.toString()}`
+      inviteUrl,
+      notifiedAccountCount: notificationRecipientsById.size,
+      notificationRecipientCount: notificationRecipientsById.size,
+      notificationQueuedCount,
+      notificationStatus
     });
   }
 
