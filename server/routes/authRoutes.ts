@@ -26,6 +26,17 @@ let defaultSeedPromise: Promise<void> | null = null;
 
 // Seed default institution & admin if database is blank
 export async function ensureDefaultInstitutionAndAdmin(force = false): Promise<void> {
+  // Production must never silently create/reset demo credentials during serverless cold starts.
+  // A one-time root-admin bootstrap requires an explicit flag and a strong supplied password.
+  if (process.env.NODE_ENV === 'production') {
+    const bootstrapEnabled = process.env.ENABLE_PRODUCTION_ADMIN_BOOTSTRAP === 'true';
+    const bootstrapPassword = String(process.env.INITIAL_ADMIN_PASSWORD || '');
+    if (!bootstrapEnabled) return;
+    if (bootstrapPassword.length < 16) {
+      throw new Error('Production admin bootstrap requires INITIAL_ADMIN_PASSWORD with at least 16 characters.');
+    }
+  }
+
   if (defaultSeedPromise && !force) {
     return defaultSeedPromise;
   }
@@ -66,7 +77,7 @@ export async function ensureDefaultInstitutionAndAdmin(force = false): Promise<v
       localModified = true;
     }
 
-    const isDemoSeedingEnabled = process.env.NODE_ENV !== 'production' || process.env.ENABLE_DEMO_SEEDING === 'true' || true;
+    const isDemoSeedingEnabled = process.env.NODE_ENV !== 'production';
     const initialRootPassword = process.env.INITIAL_ADMIN_PASSWORD || 'Admin@1234';
 
     const ALL_CANONICAL_USERS = [
@@ -224,14 +235,7 @@ export async function ensureDefaultInstitutionAndAdmin(force = false): Promise<v
           await db.query(`
             INSERT INTO users (id, institution_id, username, email, password_hash, password_salt, full_name, role, phone, designation, status, is_locked, failed_attempts)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'Active', FALSE, 0)
-            ON CONFLICT (institution_id, username) DO UPDATE
-            SET password_hash = EXCLUDED.password_hash,
-                password_salt = EXCLUDED.password_salt,
-                full_name = EXCLUDED.full_name,
-                role = EXCLUDED.role,
-                status = 'Active',
-                is_locked = FALSE,
-                failed_attempts = 0
+            ON CONFLICT (institution_id, username) DO NOTHING
           `, [su.id, instId, su.username, su.email, hash, salt, su.full_name, su.role, su.phone, su.designation]);
         }
 
