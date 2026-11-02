@@ -26,6 +26,17 @@ let defaultSeedPromise: Promise<void> | null = null;
 
 // Seed default institution & admin if database is blank
 export async function ensureDefaultInstitutionAndAdmin(force = false): Promise<void> {
+  // Never create or reset default/demo credentials automatically in production.
+  // A one-time root-admin bootstrap requires an explicit flag and a strong supplied password.
+  if (process.env.NODE_ENV === 'production') {
+    const bootstrapEnabled = process.env.ENABLE_PRODUCTION_ADMIN_BOOTSTRAP === 'true';
+    const bootstrapPassword = String(process.env.INITIAL_ADMIN_PASSWORD || '');
+    if (!bootstrapEnabled) return;
+    if (bootstrapPassword.length < 16) {
+      throw new Error('Production admin bootstrap requires INITIAL_ADMIN_PASSWORD with at least 16 characters.');
+    }
+  }
+
   if (defaultSeedPromise && !force) {
     return defaultSeedPromise;
   }
@@ -66,7 +77,7 @@ export async function ensureDefaultInstitutionAndAdmin(force = false): Promise<v
       localModified = true;
     }
 
-    const isDemoSeedingEnabled = process.env.NODE_ENV !== 'production' || process.env.ENABLE_DEMO_SEEDING === 'true' || true;
+    const isDemoSeedingEnabled = process.env.NODE_ENV !== 'production' || process.env.ENABLE_DEMO_SEEDING === 'true';
     const initialRootPassword = process.env.INITIAL_ADMIN_PASSWORD || 'Admin@1234';
 
     const ALL_CANONICAL_USERS = [
