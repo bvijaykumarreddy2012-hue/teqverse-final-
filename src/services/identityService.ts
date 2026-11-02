@@ -91,6 +91,25 @@ class IdentityService {
   }
 
   /**
+   * Update editable identity/profile fields for an existing login.
+   * Passwords are never returned or overwritten by this endpoint.
+   */
+  public async updateProfile(
+    userId: string,
+    payload: {
+      fullName: string;
+      email?: string;
+      phone?: string;
+      designation?: string;
+    }
+  ): Promise<ApiResponse<{ success: boolean; message: string; user: AppUser }>> {
+    return apiClient.put(
+      `/api/v1/identity/users/${encodeURIComponent(userId)}/profile`,
+      payload
+    );
+  }
+
+  /**
    * Update user role and permissions
    */
   public async updateRole(
