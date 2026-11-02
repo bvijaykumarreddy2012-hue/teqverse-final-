@@ -4256,77 +4256,118 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
         </div>
       )}
 
-      {/* Modal: Edit User */}
+      {/* Modal: Edit User — same core fields as creation plus account management options */}
       {editingUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b">
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Edit User Account (@{editingUser.username})
-              </h3>
-              <button onClick={() => setEditingUser(null)} className="p-1 text-slate-400">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/70 backdrop-blur-sm">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-2xl p-5 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Edit User Account
+                </h3>
+                <p className="text-[10px] text-slate-500 mt-0.5">Edit the same account details used during creation, plus status, directory linking and security actions.</p>
+              </div>
+              <button type="button" onClick={() => setEditingUser(null)} className="p-1 text-slate-400">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <form onSubmit={handleUpdateUser} className="space-y-3 text-xs">
               <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Full Name
-                </label>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Username (Login ID)</label>
+                <input
+                  type="text"
+                  readOnly
+                  value={editingUser.username || ''}
+                  className="w-full border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-950/70 text-slate-500 rounded-xl px-3 py-2 outline-none font-mono"
+                />
+                <p className="text-[10px] text-slate-500 mt-1">Login ID is kept fixed to protect existing sign-in references.</p>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Full Name *</label>
                 <input
                   type="text"
                   required
-                  value={editingUser.fullName}
+                  value={editingUser.fullName || ''}
                   onChange={e => setEditingUser({ ...editingUser, fullName: e.target.value })}
                   className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Role
-                  </label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Assigned Role *</label>
                   <select
                     value={editingUser.role}
                     onChange={e => setEditingUser({ ...editingUser, role: e.target.value })}
                     className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none font-medium"
                   >
-                    {customRoles.map(r => (
-                      <option key={r.id} value={r.name}>
-                        {r.name}
-                      </option>
-                    ))}
+                    {!customRoles.some(role => role.name === editingUser.role) && <option value={editingUser.role}>{editingUser.role}</option>}
+                    {customRoles.map(role => <option key={role.id} value={role.name}>{role.name}</option>)}
                   </select>
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Status
-                  </label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Account Status *</label>
                   <select
-                    value={editingUser.status}
+                    value={editingUser.status === 'Inactive' ? 'Suspended' : editingUser.status || 'Active'}
                     onChange={e => setEditingUser({ ...editingUser, status: e.target.value as any })}
                     className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none font-medium"
                   >
                     <option value="Active">Active</option>
-                    <option value="Inactive">Inactive / Suspended</option>
+                    <option value="Suspended">Suspended / Inactive</option>
+                    <option value="Deactivated">Deactivated</option>
+                    <option value="Pending Activation">Pending Activation</option>
                   </select>
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Official Email</label>
+                  <input
+                    type="email"
+                    value={editingUser.email || ''}
+                    onChange={e => setEditingUser({ ...editingUser, email: e.target.value })}
+                    className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Phone Number</label>
+                  <input
+                    type="text"
+                    value={(editingUser as any).phone || ''}
+                    onChange={e => setEditingUser({ ...editingUser, phone: e.target.value } as AppUser)}
+                    className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none"
+                  />
+                </div>
+              </div>
+
               <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Email</label>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Department / Designation</label>
                 <input
-                  type="email"
-                  value={editingUser.email}
-                  onChange={e => setEditingUser({ ...editingUser, email: e.target.value })}
+                  type="text"
+                  value={(editingUser as any).designation || ''}
+                  onChange={e => setEditingUser({ ...editingUser, designation: e.target.value } as AppUser)}
                   className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none"
                 />
               </div>
-              <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Link existing login to staff directory</label>
+
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <div className="font-bold text-slate-800 dark:text-slate-200">Directory link & account relationship</div>
+                    <p className="text-[10px] text-slate-500 mt-0.5">Attach this existing login to the correct Teacher/Staff directory record. No duplicate account is created.</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleResetPassword(editingUser.id, editingUser.username)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-indigo-200 dark:border-indigo-900 text-indigo-600 dark:text-indigo-300 font-bold hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" /> Reset Password
+                  </button>
+                </div>
                 {['teacher', 'staff'].includes(String(editingUser.role || '').toLowerCase()) ? (
                   <>
                     <select
@@ -4339,16 +4380,13 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                       className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none"
                     >
                       <option value="">Select Teacher / Staff directory record</option>
-                      {staffDirectoryLinkOptions.map((person: any) => (
+                      {staffDirectoryLinkOptions.filter((person: any) => person.linkedEntityType.toLowerCase() === String(editingUser.role).toLowerCase()).map((person: any) => (
                         <option key={person.id} value={person.id}>
-                          {person.name}{person.employeeId ? ` · ${person.employeeId}` : ''}{person.designation ? ` · ${person.designation}` : ''}
+                          {person.name}{person.employeeId ? ` · ${person.employeeId}` : ''}{person.designation ? ` · ${person.designation}` : ''}{person.department ? ` · ${person.department}` : ''}
                         </option>
                       ))}
                     </select>
-                    <p className="text-[10px] text-slate-500 mt-1">
-                      This links the current login account. It does not create another login or change its password.
-                    </p>
-                    <div className="flex flex-wrap items-center justify-between gap-2 mt-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[10px] text-slate-500">
                         {(editingUser as any).linkedEntityId || (editingUser as any).linked_entity_id
                           ? `Currently linked ID: ${(editingUser as any).linkedEntityId || (editingUser as any).linked_entity_id}`
@@ -4363,16 +4401,22 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                         {isLinkingDirectoryRecord ? 'Linking...' : 'Link Existing Account'}
                       </button>
                     </div>
-                    {directoryLinkMessage && <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold mt-2">{directoryLinkMessage}</p>}
-                    {directoryLinkError && <p className="text-[10px] text-rose-600 dark:text-rose-400 font-semibold mt-2">{directoryLinkError}</p>}
-                    {staffDirectoryLinkOptions.length === 0 && <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-2">No staff directory records are loaded. Refresh the staff directory and reopen this account.</p>}
+                    {directoryLinkMessage && <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">{directoryLinkMessage}</p>}
+                    {directoryLinkError && <p className="text-[10px] text-rose-600 dark:text-rose-400 font-semibold">{directoryLinkError}</p>}
+                    {staffDirectoryLinkOptions.length === 0 && <p className="text-[10px] text-amber-600 dark:text-amber-400">No staff directory records are loaded. Refresh the directory and reopen this account.</p>}
                   </>
                 ) : (
                   <p className="text-[10px] text-slate-500">Directory linking is available for Teacher and Staff login roles.</p>
                 )}
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t">
+              {userEditError && (
+                <div className="rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/30 px-3 py-2 text-[11px] text-rose-700 dark:text-rose-300">
+                  {userEditError}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setEditingUser(null)}
@@ -4382,9 +4426,10 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl bg-sky-600 text-white font-bold cursor-pointer hover:bg-sky-500"
+                  disabled={isSavingUserEdit}
+                  className="px-4 py-2 rounded-xl bg-sky-600 text-white font-bold cursor-pointer hover:bg-sky-500 disabled:opacity-50"
                 >
-                  Save Changes
+                  {isSavingUserEdit ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>
