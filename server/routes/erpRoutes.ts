@@ -2689,25 +2689,71 @@ router.delete('/exam-marks/:id', authenticateToken, requireRole('Super Admin', '
 // ==========================================
 router.get('/audit-logs', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
+  const page = Math.max(1, Math.min(100000, Number.parseInt(String(req.query.page || '1'), 10) || 1));
+  const limit = Math.max(1, Math.min(100, Number.parseInt(String(req.query.limit || '50'), 10) || 50));
+  const offset = (page - 1) * limit;
+  const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 120) : '';
+  const category = typeof req.query.category === 'string' ? req.query.category.trim().slice(0, 64) : '';
+  const action = typeof req.query.action === 'string' ? req.query.action.trim().slice(0, 32) : '';
+  const from = typeof req.query.from === 'string' ? req.query.from : '';
+  const to = typeof req.query.to === 'string' ? req.query.to : '';
+  const validDate = (value: string) => !value || /^\d{4}-\d{2}-\d{2}$/.test(value);
+
+  if (!validDate(from) || !validDate(to)) {
+    res.status(400).json({ error: 'Date filters must use YYYY-MM-DD format' });
+    return;
+  }
 
   if (db.engine === 'PostgreSQL') {
     try {
+      const clauses = ['institution_id = $1'];
+      const params: any[] = [user.institutionId];
+      const add = (value: any): string => {
+        params.push(value);
+        return '$' + params.length;
+      };
+      if (search) {
+        const p = add('%' + search + '%');
+        clauses.push('(actor_name ILIKE ' + p + ' OR action ILIKE ' + p + ' OR category ILIKE ' + p + ' OR details ILIKE ' + p + ')');
+      }
+      if (category) clauses.push('category = ' + add(category));
+      if (action) clauses.push('action = ' + add(action));
+      if (from) clauses.push('timestamp >= ' + add(from) + '::date');
+      if (to) clauses.push('timestamp < (' + add(to) + '::date + 1)');
+      const where = clauses.join(' AND ');
+      const countRows = await db.query('SELECT COUNT(*)::int AS total FROM audit_logs WHERE ' + where, params);
+      const total = Number(countRows[0]?.total || 0);
       const rows = await db.query(
-        'SELECT * FROM audit_logs WHERE institution_id = $1 ORDER BY timestamp DESC LIMIT 200',
-        [user.institutionId]
+        'SELECT id, action, category, actor_id, actor_name, actor_role, details, ip_address, timestamp FROM audit_logs WHERE ' +
+        where + ' ORDER BY timestamp DESC LIMIT ' + add(limit) + ' OFFSET ' + add(offset),
+        params
       );
-      res.json({ logs: rows });
+      res.json({ logs: rows, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } });
       return;
     } catch (err: any) {
       console.error('[ERP Routes] PostgreSQL audit logs query error:', err.message);
-      res.status(500).json({ error: 'Database error fetching audit logs', details: err.message });
+      res.status(500).json({ error: 'Database error fetching audit logs' });
       return;
     }
   }
 
   const state = db.getLocalState();
-  const logs = state.audit_logs.filter((l: any) => (l.institution_id || l.institutionId) === user.institutionId);
-  res.json({ logs });
+  let logs = (Array.isArray(state.audit_logs) ? state.audit_logs : []).filter((l: any) =>
+    (l.institution_id || l.institutionId) === user.institutionId
+  );
+  if (search) {
+    const needle = search.toLowerCase();
+    logs = logs.filter((l: any) =>
+      [l.actor_name, l.action, l.category, l.details].some(v => String(v || '').toLowerCase().includes(needle))
+    );
+  }
+  if (category) logs = logs.filter((l: any) => l.category === category);
+  if (action) logs = logs.filter((l: any) => l.action === action);
+  if (from) logs = logs.filter((l: any) => new Date(l.timestamp).getTime() >= new Date(from + 'T00:00:00.000Z').getTime());
+  if (to) logs = logs.filter((l: any) => new Date(l.timestamp).getTime() < new Date(to + 'T00:00:00.000Z').getTime() + 86400000);
+  logs.sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+  const total = logs.length;
+  res.json({ logs: logs.slice(offset, offset + limit), pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } });
 });
 
 // ==========================================

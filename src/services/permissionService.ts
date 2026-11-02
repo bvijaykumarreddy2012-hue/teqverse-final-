@@ -57,6 +57,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     'school-branding': ['view'],
     'subscription-license': ['view'],
     'integrations-support': ['view', 'create', 'edit'],
+    'audit-history': ['view', 'export'],
     'lan-offline': ['view']
   },
   'Vice Principal': {

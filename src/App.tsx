@@ -43,6 +43,7 @@ import { OfflineAnalyticsDashboardView } from './views/OfflineAnalyticsDashboard
 import { AdmissionsEnrolmentsView } from './views/AdmissionsEnrolmentsView';
 import { ParentStudentPortalView } from './views/ParentStudentPortalView';
 import { IntegrationsSupportView } from './views/IntegrationsSupportView';
+import { AuditHistoryView } from './views/AuditHistoryView';
 
 import {
   LicenseInfo,
@@ -1342,6 +1343,9 @@ function AppContent() {
           );
         }
         return <HostelView store={store} onUpdateStore={handleUpdateStore} />;
+
+      case 'audit-history':
+        return <AuditHistoryView currentRole={currentRole} />;
 
       case 'user-roles':
         if (!canAccess('ENTERPRISE')) {

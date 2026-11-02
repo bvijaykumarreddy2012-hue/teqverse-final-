@@ -48,7 +48,8 @@ import {
   KeyRound,
   CreditCard,
   HelpCircle,
-  Palette
+  Palette,
+  ClipboardList
 } from 'lucide-react';
 import { PlanType, UserRole, SchoolStoreData, CanonicalPlan } from '../types';
 import { useTheme } from '../context/ThemeContext';
@@ -98,6 +99,7 @@ export type NavItemKey =
   | 'staff'
   | 'payroll'
   | 'school-branding'
+  | 'audit-history'
   | 'user-roles'
   | 'lan-offline'
   | 'backup-data'
@@ -247,6 +249,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       title: 'SYSTEM & SECURITY',
       items: [
         { key: 'integrations-support', label: 'Integrations & Support', icon: Network, iconName: 'integrations-support', color: 'indigo' },
+        { key: 'audit-history', label: 'Audit History', icon: ClipboardList, iconName: 'audit-history', color: 'cyan' },
         { key: 'backup-data', label: 'Database Backup & Sync', icon: Database, iconName: 'backup-data', color: 'red' },
         { key: 'advanced-backup', label: 'Advanced Cloud Vault', icon: Cloud, iconName: 'advanced-backup', color: 'red', requiredPlan: 'PREMIUM', featureKey: 'advancedBackup' },
         { key: 'multi-campus', label: 'Multi-Campus', icon: Building, iconName: 'multi-campus', color: 'purple', requiredPlan: 'ENTERPRISE', featureKey: 'multiCampus' },
