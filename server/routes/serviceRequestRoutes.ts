@@ -1,4 +1,5 @@
 import { Router, Response } from 'express';
+import { sendPushNotificationToUser } from '../services/pushNotificationService';
 import crypto from 'crypto';
 import { db } from '../db/connection';
 import {
@@ -79,6 +80,35 @@ export async function createInAppNotification(params: {
         now
       ]
     );
+
+    // Persist in-app first. Native push is a secondary delivery channel and
+    // must never prevent the recipient's notification bell from updating.
+    try {
+      const pushResult = await sendPushNotificationToUser({
+        institutionId: params.institutionId,
+        recipientUserId: params.recipientUserId,
+        notificationId: id,
+        title: params.title,
+        body: params.body,
+        category: params.category,
+        priority: params.priority,
+        dataPayload: params.dataPayload || {},
+        actionUrl: params.actionUrl || ''
+      });
+      const deliveryChannel = pushResult.sentCount > 0 ? 'IN_APP,PUSH' : 'IN_APP';
+      await db.query(
+        'UPDATE in_app_notifications SET push_status = $1, delivery_channel = $2 WHERE id = $3 AND institution_id = $4',
+        [pushResult.status, deliveryChannel, id, params.institutionId]
+      );
+    } catch (pushError: any) {
+      console.warn('[Notifications] In-app notification saved; push delivery unavailable:', pushError.message);
+      try {
+        await db.query(
+          "UPDATE in_app_notifications SET push_status = 'FAILED', delivery_channel = 'IN_APP' WHERE id = $1 AND institution_id = $2",
+          [id, params.institutionId]
+        );
+      } catch {}
+    }
   } else {
     const state = db.getLocalState();
     if (!state.notifications) state.notifications = [];
@@ -94,7 +124,7 @@ export async function createInAppNotification(params: {
       data_payload: params.dataPayload || {},
       action_url: params.actionUrl || '',
       is_read: false,
-      push_status: 'PENDING',
+      push_status: 'SKIPPED',
       created_at: now.toISOString()
     });
     db.saveLocalState();
@@ -985,21 +1015,85 @@ router.post('/notifications/device-token', authenticateToken, async (req: Authen
 
   if (db.engine === 'PostgreSQL') {
     try {
+      // A physical device token may only belong to the account currently signed in.
+      // Deactivate previous owners before the upsert to prevent cross-account push leakage.
+      await db.query(
+        'UPDATE device_tokens SET is_active = FALSE WHERE device_token = $1 AND (user_id <> $2 OR institution_id <> $3)',
+        [token.trim(), user.id, user.institutionId]
+      );
       await db.query(
         `INSERT INTO device_tokens (
           id, institution_id, user_id, device_token, platform, app_id, is_active, last_seen_at, created_at
         ) VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7, $7)
         ON CONFLICT (user_id, device_token) DO UPDATE SET
-          last_seen_at = $7, is_active = TRUE`,
+          institution_id = EXCLUDED.institution_id,
+          platform = EXCLUDED.platform,
+          app_id = EXCLUDED.app_id,
+          last_seen_at = EXCLUDED.last_seen_at,
+          is_active = TRUE`,
         [id, user.institutionId, user.id, token.trim(), platform, appId, now]
       );
-      res.json({ success: true, message: 'Device token registered successfully', institutionId: user.institutionId });
+      res.json({ success: true, message: 'Device token registered for the current signed-in account', institutionId: user.institutionId });
     } catch (err: any) {
       res.status(500).json({ error: 'Failed to register device token', details: err.message });
     }
   } else {
-    res.json({ success: true, message: 'Device token registered in local state' });
+    const state = db.getLocalState();
+    if (!Array.isArray(state.device_tokens)) state.device_tokens = [];
+    state.device_tokens.forEach((entry: any) => {
+      if (String(entry.device_token || entry.token) === token.trim()) {
+        entry.is_active = String(entry.user_id || entry.userId) === String(user.id) &&
+          String(entry.institution_id || entry.institutionId) === String(user.institutionId);
+      }
+    });
+    const existing = state.device_tokens.find((entry: any) =>
+      String(entry.user_id || entry.userId) === String(user.id) &&
+      String(entry.device_token || entry.token) === token.trim()
+    );
+    if (existing) {
+      Object.assign(existing, { institution_id: user.institutionId, platform, app_id: appId, is_active: true, last_seen_at: now.toISOString() });
+    } else {
+      state.device_tokens.push({
+        id, institution_id: user.institutionId, user_id: user.id, device_token: token.trim(),
+        platform, app_id: appId, is_active: true, last_seen_at: now.toISOString()
+      });
+    }
+    db.saveLocalState();
+    res.json({ success: true, message: 'Device token registered for the current signed-in account', institutionId: user.institutionId });
   }
+});
+
+// Deactivate only the current user's device token on logout.
+router.post('/notifications/device-token/deactivate', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const token = String(req.body?.token || '').trim();
+  if (!token || token.length > 512) {
+    res.status(400).json({ error: 'Valid device token is required', code: 'TOKEN_REQUIRED' });
+    return;
+  }
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      await db.query(
+        'UPDATE device_tokens SET is_active = FALSE, last_seen_at = NOW() WHERE institution_id = $1 AND user_id = $2 AND device_token = $3',
+        [user.institutionId, user.id, token]
+      );
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed to deactivate device token', details: err.message });
+      return;
+    }
+  } else {
+    const state = db.getLocalState();
+    (state.device_tokens || []).forEach((entry: any) => {
+      if (
+        String(entry.institution_id || entry.institutionId) === String(user.institutionId) &&
+        String(entry.user_id || entry.userId) === String(user.id) &&
+        String(entry.device_token || entry.token) === token
+      ) entry.is_active = false;
+    });
+    db.saveLocalState();
+  }
+  res.json({ success: true, message: 'Push notifications paused for this account on this device.' });
 });
 
 // Send targeted notifications (Role-governed)
@@ -1148,6 +1242,7 @@ router.post('/notifications/send-targeted', authenticateToken, async (req: Authe
 router.get('/notifications', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { unreadOnly, limit = '50' } = req.query;
+  const safeLimit = Math.max(1, Math.min(100, Number.parseInt(String(limit), 10) || 50));
 
   let query = 'SELECT * FROM in_app_notifications WHERE institution_id = $1 AND recipient_user_id = $2';
   const params: any[] = [user.institutionId, user.id];
@@ -1155,7 +1250,8 @@ router.get('/notifications', authenticateToken, async (req: AuthenticatedRequest
   if (unreadOnly === 'true') {
     query += ' AND is_read = FALSE';
   }
-  query += ` ORDER BY created_at DESC LIMIT ${parseInt(String(limit), 10) || 50}`;
+  params.push(safeLimit);
+  query += ` ORDER BY created_at DESC LIMIT $3`;
 
   if (db.engine === 'PostgreSQL') {
     try {
@@ -1171,8 +1267,17 @@ router.get('/notifications', authenticateToken, async (req: AuthenticatedRequest
     }
   } else {
     const state = db.getLocalState();
-    const list = (state.notifications || []).filter((n: any) => n.recipient_user_id === user.id);
-    res.json({ success: true, count: list.length, unreadCount: list.filter((n: any) => !n.is_read).length, notifications: list });
+    const allList = (state.notifications || []).filter((n: any) =>
+      String(n.institution_id || n.institutionId) === String(user.institutionId) &&
+      String(n.recipient_user_id || n.recipientUserId) === String(user.id)
+    );
+    const list = allList.slice(0, safeLimit);
+    res.json({
+      success: true,
+      count: list.length,
+      unreadCount: allList.filter((n: any) => !n.is_read && !n.isRead).length,
+      notifications: list
+    });
   }
 });
 
@@ -1184,9 +1289,22 @@ router.put('/notifications/:id/read', authenticateToken, async (req: Authenticat
 
   if (db.engine === 'PostgreSQL') {
     await db.query(
-      'UPDATE in_app_notifications SET is_read = TRUE, read_at = $1 WHERE id = $2 AND recipient_user_id = $3',
-      [now, id, user.id]
+      'UPDATE in_app_notifications SET is_read = TRUE, read_at = $1 WHERE id = $2 AND institution_id = $3 AND recipient_user_id = $4',
+      [now, id, user.institutionId, user.id]
     );
+  } else {
+    const state = db.getLocalState();
+    (state.notifications || []).forEach((notification: any) => {
+      if (
+        String(notification.id) === String(id) &&
+        String(notification.institution_id || notification.institutionId) === String(user.institutionId) &&
+        String(notification.recipient_user_id || notification.recipientUserId) === String(user.id)
+      ) {
+        notification.is_read = true;
+        notification.read_at = now.toISOString();
+      }
+    });
+    db.saveLocalState();
   }
   res.json({ success: true, message: 'Notification marked read' });
 });
@@ -1198,9 +1316,22 @@ router.put('/notifications/mark-all-read', authenticateToken, async (req: Authen
 
   if (db.engine === 'PostgreSQL') {
     await db.query(
-      'UPDATE in_app_notifications SET is_read = TRUE, read_at = $1 WHERE recipient_user_id = $2 AND is_read = FALSE',
-      [now, user.id]
+      'UPDATE in_app_notifications SET is_read = TRUE, read_at = $1 WHERE institution_id = $2 AND recipient_user_id = $3 AND is_read = FALSE',
+      [now, user.institutionId, user.id]
     );
+  } else {
+    const state = db.getLocalState();
+    (state.notifications || []).forEach((notification: any) => {
+      if (
+        String(notification.institution_id || notification.institutionId) === String(user.institutionId) &&
+        String(notification.recipient_user_id || notification.recipientUserId) === String(user.id) &&
+        !notification.is_read
+      ) {
+        notification.is_read = true;
+        notification.read_at = now.toISOString();
+      }
+    });
+    db.saveLocalState();
   }
   res.json({ success: true, message: 'All notifications marked read' });
 });
@@ -1336,22 +1467,46 @@ router.post('/payroll/confirm', authenticateToken, requireRole('Super Admin', 'S
         ]
       );
 
-      // 6. Find staff user account to deliver notification
-      const uRows = await db.query(
-        "SELECT id, role FROM users WHERE institution_id = $1 AND (linked_entity_id = $2 OR email = $3 OR phone = $4) LIMIT 1",
-        [user.institutionId, staffId, staffMember.email, staffMember.phone]
-      );
-      if (uRows.length > 0) {
-        await createInAppNotification({
-          institutionId: user.institutionId,
-          recipientUserId: uRows[0].id,
-          recipientRole: uRows[0].role,
-          title: `Salary Credited — ${payrollMonth}`,
-          body: `Your net salary of ₹${net.toLocaleString()} for ${payrollMonth} has been confirmed. View and download your payslip.`,
-          category: 'SALARY',
-          actionUrl: `/payroll/my-slips`,
-          dataPayload: { payrollRecordId: recordId, slipNo, month: payrollMonth, netSalary: net }
-        });
+      // 6. Resolve the staff login using its linked directory ID first, then
+      // exact institution-scoped email/phone matches for older unlinked accounts.
+      let salaryNotificationStatus: 'QUEUED' | 'NO_LOGIN_ACCOUNT' | 'SAVE_FAILED' = 'NO_LOGIN_ACCOUNT';
+      const staffEmail = String(staffMember.email || '').trim().toLowerCase();
+      const staffPhoneDigits = String(staffMember.phone || '').replace(/[^0-9]/g, '');
+      try {
+        const uRows = await db.query(
+          `SELECT id, role
+           FROM users
+           WHERE institution_id = $1
+             AND COALESCE(is_active, TRUE) = TRUE
+             AND COALESCE(is_locked, FALSE) = FALSE
+             AND LOWER(COALESCE(status, 'Active')) NOT IN ('deactivated', 'suspended', 'inactive')
+             AND LOWER(role) IN ('teacher', 'staff')
+             AND (
+               linked_entity_id = $2
+               OR ($3 <> '' AND LOWER(TRIM(COALESCE(email, ''))) = $3)
+               OR ($4 <> '' AND regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g') = $4)
+             )
+           ORDER BY CASE WHEN linked_entity_id = $2 THEN 0 ELSE 1 END
+           LIMIT 1`,
+          [user.institutionId, staffId, staffEmail, staffPhoneDigits]
+        );
+
+        if (uRows.length > 0) {
+          await createInAppNotification({
+            institutionId: user.institutionId,
+            recipientUserId: uRows[0].id,
+            recipientRole: uRows[0].role,
+            title: `Salary Credited — ${payrollMonth}`,
+            body: `Your net salary of ₹${net.toLocaleString()} for ${payrollMonth} has been confirmed. View and download your payslip.`,
+            category: 'SALARY',
+            actionUrl: '/payroll/my-slips',
+            dataPayload: { payrollRecordId: recordId, slipNo, month: payrollMonth, netSalary: net }
+          });
+          salaryNotificationStatus = 'QUEUED';
+        }
+      } catch (notificationErr: any) {
+        salaryNotificationStatus = 'SAVE_FAILED';
+        console.warn('[Payroll] Salary record was confirmed but its notification could not be saved:', notificationErr.message);
       }
 
       res.status(201).json({
@@ -1365,7 +1520,8 @@ router.post('/payroll/confirm', authenticateToken, requireRole('Super Admin', 'S
           payrollMonth,
           netSalary: net,
           paymentStatus: 'CONFIRMED',
-          documentVaultId: docVaultId
+          documentVaultId: docVaultId,
+          notificationStatus: salaryNotificationStatus
         }
       });
     } catch (err: any) {
