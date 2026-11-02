@@ -1321,7 +1321,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
         throw new Error(response.error || 'The server did not confirm creation of this user account.');
       }
 
-      const createdUser = {
+      const createdUser: AppUser = {
         ...created,
         linkedEntityType: linkedDirectoryRecord?.linkedEntityType || (created as any).linkedEntityType,
         linkedEntityId: linkedDirectoryRecord?.id || (created as any).linkedEntityId,
