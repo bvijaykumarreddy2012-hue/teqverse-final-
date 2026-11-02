@@ -11,8 +11,6 @@ import { ensureDefaultInstitutionAndAdmin } from './routes/authRoutes';
 let bootstrapPromise: Promise<void> | null = null;
 
 export default async function handler(req: any, res: any) {
-  const isHealthCheck = req.url === '/api/health' || req.url === '/health';
-
   // Ensure PostgreSQL schema and default root institution/admin exist on serverless cold start
   if (db.engine === 'PostgreSQL' && !bootstrapPromise) {
     bootstrapPromise = (async () => {
