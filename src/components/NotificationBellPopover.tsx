@@ -12,16 +12,16 @@ import {
   Sparkles,
   ArrowRight,
   Check,
-  Filter
+  Filter,
+  Video
 } from 'lucide-react';
 import { SchoolStoreData } from '../types';
-import { loadSchoolStore } from '../services/schoolStore';
 import { useTheme } from '../context/ThemeContext';
 import { NavItemKey } from './Sidebar';
 
 export interface AlertItem {
   id: string;
-  category: 'fees' | 'events' | 'inventory' | 'notices' | 'attendance';
+  category: 'fees' | 'events' | 'inventory' | 'notices' | 'attendance' | 'meetings';
   title: string;
   description: string;
   timestamp: string;
@@ -30,6 +30,11 @@ export interface AlertItem {
   targetTab: NavItemKey;
   amount?: number;
   itemCount?: number;
+  isRead?: boolean;
+  dataPayload?: any;
+  actionUrl?: string;
+  isServerNotification?: boolean;
+  pushStatus?: string;
 }
 
 interface NotificationBellPopoverProps {
@@ -39,7 +44,6 @@ interface NotificationBellPopoverProps {
 }
 
 export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = ({
-  store: propStore,
   onNavigate,
   className = ''
 }) => {
@@ -47,215 +51,146 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
   const isDark = theme === 'dark';
 
   const [isOpen, setIsOpen] = useState(false);
-  const [activeFilter, setActiveFilter] = useState<'all' | 'fees' | 'events' | 'inventory' | 'attendance'>('all');
-  const [readIds, setReadIds] = useState<Set<string>>(() => new Set());
-  const [dismissedIds, setDismissedIds] = useState<Set<string>>(() => new Set());
+  const [activeFilter, setActiveFilter] = useState<'all' | 'fees' | 'events' | 'inventory' | 'attendance' | 'meetings'>('all');
   const [serverNotifications, setServerNotifications] = useState<AlertItem[]>([]);
+  const [serverUnreadCount, setServerUnreadCount] = useState(0);
+  const [browserNotificationPermission, setBrowserNotificationPermission] = useState<string>(
+    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
+  );
   const popoverRef = useRef<HTMLDivElement>(null);
+  const notificationRequestInFlightRef = useRef(false);
+  const knownServerNotificationIdsRef = useRef<Set<string> | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
-    import('../services/apiClient').then(({ apiClient }) => {
-      apiClient
-        .get<{ notifications: any[] }>('/api/v1/notifications?limit=15')
-        .then(res => {
-          const list = res.data?.notifications || (res as any).notifications;
-          if (Array.isArray(list)) {
-            const mapped: AlertItem[] = list.map((n: any) => ({
-              id: n.id,
-              category:
-                n.category === 'FEES'
-                  ? 'fees'
-                  : n.category === 'SALARY'
-                  ? 'fees'
-                  : n.category === 'ATTENDANCE_DEFICIT'
-                  ? 'attendance'
-                  : 'notices',
-              title: n.title,
-              description: n.body,
-              timestamp: n.created_at ? new Date(n.created_at).toLocaleDateString('en-IN') : 'Recent',
-              urgency: n.priority === 'HIGH' || n.priority === 'URGENT' || n.category === 'ATTENDANCE_DEFICIT' ? 'high' : 'medium',
-              actionLabel:
-                n.category === 'SALARY'
-                  ? 'View Payslip'
-                  : n.category === 'REQUEST'
-                  ? 'Open Helpdesk'
-                  : n.category === 'ATTENDANCE_DEFICIT'
-                  ? 'Roll Call (<75%)'
-                  : 'View Details',
-              targetTab:
-                n.category === 'SALARY'
-                  ? 'payroll'
-                  : n.category === 'FEES'
-                  ? 'fees'
-                  : n.category === 'ATTENDANCE_DEFICIT'
-                  ? 'attendance'
-                  : 'requests'
-            }));
-            setServerNotifications(mapped);
+    let isMounted = true;
+    const refreshNotifications = async () => {
+      if (
+        notificationRequestInFlightRef.current ||
+        (typeof navigator !== 'undefined' && !navigator.onLine)
+      ) return;
+
+      const { apiClient } = await import('../services/apiClient');
+      if (!apiClient.getToken()) return;
+
+      notificationRequestInFlightRef.current = true;
+      try {
+        const response = await apiClient.get<{ notifications: any[]; unreadCount?: number }>(
+          '/api/v1/notifications?limit=50'
+        );
+        const rawList = response.data?.notifications || (response as any).notifications;
+        if (!response.data || !Array.isArray(rawList) || !isMounted) return;
+
+        const mapped: AlertItem[] = rawList.map((notification: any) => {
+          let dataPayload = notification.data_payload || notification.dataPayload || {};
+          if (typeof dataPayload === 'string') {
+            try { dataPayload = JSON.parse(dataPayload); } catch { dataPayload = {}; }
           }
-        })
-        .catch(() => {});
-    });
-  }, [isOpen]);
+          const category = String(notification.category || 'GENERAL').toUpperCase();
+          const timestampValue = notification.created_at || notification.createdAt;
+          const targetTab: NavItemKey =
+            category === 'MEETING_INVITE' ? 'meetings' :
+            category === 'PARENT_ACCOUNT' ? 'parent-portal' :
+            category === 'SALARY' ? 'payroll' :
+            category === 'FEES' ? 'fees' :
+            category === 'ATTENDANCE_DEFICIT' || category === 'ATTENDANCE' ? 'attendance' :
+            category === 'REQUEST' ? 'requests' :
+            category === 'EVENT' || category === 'EVENTS' ? 'events' : 'dashboard';
 
-  // Fallback to loaded store if not passed in props
-  const store = useMemo(() => {
-    return propStore || loadSchoolStore();
-  }, [propStore]);
-
-  // Compute pending institutional alerts dynamically from store
-  const allAlerts = useMemo<AlertItem[]>(() => {
-    const list: AlertItem[] = [...serverNotifications];
-
-    // 1. Fee Dues Alerts (Students with pending or partial fees)
-    if (store.payments && store.payments.length > 0) {
-      const pendingFees = store.payments.filter(
-        p => (p.dueAmount && p.dueAmount > 0) || p.status === 'Pending' || p.status === 'Partial'
-      );
-
-      pendingFees.slice(0, 3).forEach((p, idx) => {
-        const dueVal = p.dueAmount || (p.totalAmount - (p.paidAmount || 0));
-        list.push({
-          id: `fee-${p.id || idx}`,
-          category: 'fees',
-          title: `Fee Due: ${p.studentName}`,
-          description: `₹${dueVal.toLocaleString()} balance due for ${p.feeHead || 'Tuition Fee'} (${p.classGrade}-${p.section})`,
-          timestamp: 'Due Now',
-          urgency: 'high',
-          actionLabel: 'Collect Fee',
-          targetTab: 'fees',
-          amount: dueVal
+          return {
+            id: String(notification.id),
+            category:
+              category === 'FEES' ? 'fees' :
+              category === 'SALARY' ? 'notices' :
+              category === 'ATTENDANCE_DEFICIT' || category === 'ATTENDANCE' ? 'attendance' :
+              category === 'EVENT' || category === 'EVENTS' ? 'events' :
+              category === 'MEETING_INVITE' ? 'meetings' :
+              category === 'INVENTORY' ? 'inventory' : 'notices',
+            title: notification.title || 'TEQVERSE Notification',
+            description: notification.body || '',
+            timestamp: timestampValue ? new Date(timestampValue).toLocaleString('en-IN') : 'Recent',
+            urgency: ['HIGH', 'URGENT'].includes(String(notification.priority || '').toUpperCase()) ? 'high' : 'medium',
+            actionLabel:
+              category === 'MEETING_INVITE' ? 'Join Meeting' :
+              category === 'SALARY' ? 'View Payslip' :
+              category === 'REQUEST' ? 'Open Request' :
+              category === 'ATTENDANCE_DEFICIT' ? 'View Attendance' : 'View Details',
+            targetTab,
+            isRead: Boolean(notification.is_read ?? notification.isRead),
+            dataPayload,
+            actionUrl: notification.action_url || notification.actionUrl || '',
+            isServerNotification: true,
+            pushStatus: String(notification.push_status || notification.pushStatus || 'PENDING').toUpperCase()
+          };
         });
-      });
-    }
 
-    // Default fee alert if none found
-    if (list.filter(a => a.category === 'fees').length === 0) {
-      list.push({
-        id: 'fee-default-1',
-        category: 'fees',
-        title: 'Fee Dues: Term 2 Tuition',
-        description: '14 students in Grade 10-A have pending second installment vouchers totaling ₹63,000.',
-        timestamp: 'Due Oct 15',
-        urgency: 'high',
-        actionLabel: 'Open Treasury',
-        targetTab: 'fees',
-        amount: 63000
-      });
-    }
-
-    // 2. Upcoming Events & School Calendar
-    if (store.events && store.events.length > 0) {
-      store.events.slice(0, 2).forEach((ev, idx) => {
-        list.push({
-          id: `event-${ev.id || idx}`,
-          category: 'events',
-          title: ev.title,
-          description: `${ev.category} scheduled on ${ev.date} at ${ev.venue}. Target: ${ev.targetAudience}.`,
-          timestamp: ev.date || 'Upcoming',
-          urgency: 'medium',
-          actionLabel: 'View Event',
-          targetTab: 'events'
-        });
-      });
-    } else {
-      list.push({
-        id: 'event-default-1',
-        category: 'events',
-        title: 'Annual Science & Tech Exhibition',
-        description: 'Inter-house project presentations and robotics showcase in Central Auditorium.',
-        timestamp: 'In 3 Days',
-        urgency: 'medium',
-        actionLabel: 'View Schedule',
-        targetTab: 'events'
-      });
-    }
-
-    // 3. Low Inventory Items (Items near or below reorder level)
-    if (store.inventory && store.inventory.length > 0) {
-      const lowStock = store.inventory.filter(
-        item => item.availableQuantity <= (item.reorderLevel || 10)
-      );
-
-      lowStock.slice(0, 2).forEach((item, idx) => {
-        list.push({
-          id: `inv-${item.id || idx}`,
-          category: 'inventory',
-          title: `Low Stock: ${item.name}`,
-          description: `Only ${item.availableQuantity} ${item.unit} remaining (Reorder threshold: ${item.reorderLevel}).`,
-          timestamp: 'Restock Required',
-          urgency: 'high',
-          actionLabel: 'Reorder Item',
-          targetTab: 'inventory',
-          itemCount: item.availableQuantity
-        });
-      });
-    }
-
-    // Default inventory alert if none found
-    if (list.filter(a => a.category === 'inventory').length === 0) {
-      list.push({
-        id: 'inv-default-1',
-        category: 'inventory',
-        title: 'Low Stock: A4 Administrative Paper',
-        description: '4 reams remaining in Central Stationery Vault. Reorder point is 15 reams.',
-        timestamp: 'Critical',
-        urgency: 'high',
-        actionLabel: 'Restock Vault',
-        targetTab: 'inventory',
-        itemCount: 4
-      });
-    }
-
-    // 4. Official Notices / Meetings
-    if (store.meetings && store.meetings.length > 0) {
-      const upcomingMeetings = store.meetings.filter(m => m.status === 'Scheduled');
-      if (upcomingMeetings.length > 0) {
-        const m = upcomingMeetings[0];
-        list.push({
-          id: `notice-${m.id}`,
-          category: 'notices',
-          title: `Notice: ${m.title}`,
-          description: `${m.type} on ${m.date} at ${m.time}. Venue: ${m.venue}.`,
-          timestamp: m.date || 'Upcoming',
-          urgency: 'medium',
-          actionLabel: 'View Circular',
-          targetTab: 'meetings'
-        });
+        const previousIds = knownServerNotificationIdsRef.current;
+        const nextIds = new Set(mapped.map(item => item.id));
+        if (previousIds && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          const isNative = Boolean((window as any).Capacitor?.isNativePlatform?.());
+          if (!isNative && document.hidden) {
+            mapped
+              .filter(item => !previousIds.has(item.id) && !item.isRead)
+              .slice(0, 3)
+              .forEach(item => {
+                try {
+                  const desktopNotice = new Notification(item.title, {
+                    body: item.description,
+                    tag: item.id,
+                    icon: '/pwa-192x192.png'
+                  });
+                  desktopNotice.onclick = () => {
+                    window.focus();
+                    void handleItemAction(item);
+                  };
+                } catch {}
+              });
+          }
+        }
+        knownServerNotificationIdsRef.current = nextIds;
+        setServerNotifications(mapped);
+        setServerUnreadCount(Number(response.data?.unreadCount ?? mapped.filter(item => !item.isRead).length));
+      } catch {
+        // Preserve the last successful snapshot when the device is temporarily offline.
+      } finally {
+        notificationRequestInFlightRef.current = false;
       }
-    } else {
-      list.push({
-        id: 'notice-default-1',
-        category: 'notices',
-        title: 'Parent-Teacher Consultative Council',
-        description: 'Term 1 progress discussions scheduled for Grades 9 & 10 parents this Saturday.',
-        timestamp: 'Saturday 10:00 AM',
-        urgency: 'medium',
-        actionLabel: 'Read Notice',
-        targetTab: 'meetings'
-      });
-    }
+    };
 
-    return list;
-  }, [store]);
+    void refreshNotifications();
+    const pollTimer = window.setInterval(() => {
+      if (navigator.onLine) void refreshNotifications();
+    }, 5000);
+    const handleOnline = () => void refreshNotifications();
+    const handleFocus = () => void refreshNotifications();
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void refreshNotifications();
+    };
+    const handleNativePush = () => void refreshNotifications();
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('teqverse_notification_received', handleNativePush);
 
-  // Filter out dismissed alerts
-  const activeAlerts = useMemo(() => {
-    return allAlerts.filter(a => !dismissedIds.has(a.id));
-  }, [allAlerts, dismissedIds]);
+    return () => {
+      isMounted = false;
+      window.clearInterval(pollTimer);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('teqverse_notification_received', handleNativePush);
+    };
+  }, []);
 
-  // Unread badge count
-  const unreadCount = useMemo(() => {
-    return activeAlerts.filter(a => !readIds.has(a.id)).length;
-  }, [activeAlerts, readIds]);
+  // This bell displays only persisted, authenticated backend notifications.
+  // No sample fee, event, inventory or meeting alerts are generated on the client.
+  const allAlerts = serverNotifications;
+  const activeAlerts = serverNotifications;
+  const unreadCount = serverUnreadCount;
 
-  // Filtered by active tab
   const displayedAlerts = useMemo(() => {
     if (activeFilter === 'all') return activeAlerts;
-    return activeAlerts.filter(a => a.category === activeFilter);
+    return activeAlerts.filter(alert => alert.category === activeFilter);
   }, [activeAlerts, activeFilter]);
-
   // Close dropdown on click outside
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -271,21 +206,62 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
     setIsOpen(prev => !prev);
   };
 
-  const handleMarkAllRead = () => {
-    setReadIds(new Set(activeAlerts.map(a => a.id)));
+  const handleMarkAllRead = async () => {
+    if (serverNotifications.length === 0) return;
+    const { apiClient } = await import('../services/apiClient');
+    const response = await apiClient.put('/api/v1/notifications/mark-all-read', {});
+    if (response.status && response.status < 300) {
+      setServerNotifications(current => current.map(item => ({ ...item, isRead: true })));
+      setServerUnreadCount(0);
+    }
   };
-
-  const handleDismiss = (e: React.MouseEvent, id: string) => {
-    e.stopPropagation();
-    setDismissedIds(prev => new Set(prev).add(id));
-  };
-
-  const handleItemAction = (alert: AlertItem) => {
-    setReadIds(prev => new Set(prev).add(alert.id));
+  const handleItemAction = async (alert: AlertItem) => {
+    if (alert.isServerNotification && !alert.isRead) {
+      const { apiClient } = await import('../services/apiClient');
+      const response = await apiClient.put(`/api/v1/notifications/${encodeURIComponent(alert.id)}/read`, {});
+      if (response.status && response.status < 300) {
+        setServerNotifications(current => current.map(item =>
+          item.id === alert.id ? { ...item, isRead: true } : item
+        ));
+        setServerUnreadCount(current => Math.max(0, current - 1));
+      }
+    }
     setIsOpen(false);
-    if (onNavigate) {
+
+    if (alert.category === 'meetings') {
+      const data = alert.dataPayload || {};
+      const meetingId = String(data.meetingId || '');
+      const inviteToken = String(data.inviteToken || '');
+      const inviteUrl = String(data.inviteUrl || alert.actionUrl || '');
+      if (meetingId && inviteToken && inviteUrl) {
+        try {
+          const target = new URL(inviteUrl, window.location.origin);
+          if (target.origin === window.location.origin) {
+            window.history.replaceState({}, '', `${target.pathname}${target.search}${target.hash}`);
+          }
+        } catch {}
+      }
+      if (onNavigate) onNavigate('meetings');
+      if (meetingId && inviteToken) {
+        window.setTimeout(() => {
+          window.dispatchEvent(new CustomEvent('teqverse_open_meeting_invite', {
+            detail: { meetingId, inviteToken, inviteUrl }
+          }));
+        }, 180);
+      }
+      return;
+    }
+
+    if (alert.actionUrl && /^https?:\/\//i.test(alert.actionUrl)) {
+      window.open(alert.actionUrl, '_blank', 'noopener,noreferrer');
+    } else if (onNavigate) {
       onNavigate(alert.targetTab);
     }
+  };
+  const handleEnableBrowserNotifications = async () => {
+    if (typeof Notification === 'undefined') return;
+    const permission = await Notification.requestPermission();
+    setBrowserNotificationPermission(permission);
   };
 
   const getCategoryIcon = (category: AlertItem['category']) => {
@@ -298,6 +274,8 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
         return <Package className="w-4 h-4 text-amber-400" />;
       case 'attendance':
         return <AlertTriangle className="w-4 h-4 text-rose-500" />;
+      case 'meetings':
+        return <Video className="w-4 h-4 text-emerald-500" />;
       case 'notices':
       default:
         return <Bell className="w-4 h-4 text-rose-400" />;
@@ -314,6 +292,8 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
         return 'bg-amber-500/15 text-amber-400 border-amber-500/30';
       case 'attendance':
         return 'bg-rose-500/15 text-rose-400 border-rose-500/30 font-bold';
+      case 'meetings':
+        return 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30';
       case 'notices':
       default:
         return 'bg-rose-500/15 text-rose-400 border-rose-500/30';
@@ -374,7 +354,7 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
                   )}
                 </div>
                 <p className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                  Real-time fee dues, events &amp; inventory warnings
+                  Real account notifications · synced from the backend every 5 seconds
                 </p>
               </div>
             </div>
@@ -392,6 +372,16 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
                   title="Mark all notifications as read"
                 >
                   Mark read
+                </button>
+              )}
+              {typeof Notification !== 'undefined' && browserNotificationPermission === 'default' && !Boolean((window as any).Capacitor?.isNativePlatform?.()) && (
+                <button
+                  type="button"
+                  onClick={() => void handleEnableBrowserNotifications()}
+                  className="text-[10px] font-bold px-2 py-1 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-slate-800"
+                  title="Enable desktop and browser notifications"
+                >
+                  Enable alerts
                 </button>
               )}
               <button
@@ -472,6 +462,20 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
               <AlertTriangle className="w-3 h-3 text-rose-400" />
               <span>Attendance (&lt;75%)</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveFilter('meetings')}
+              className={`px-2 py-1 rounded-lg transition-colors cursor-pointer shrink-0 flex items-center gap-1 ${
+                activeFilter === 'meetings'
+                  ? 'bg-emerald-600 text-white font-extrabold shadow-xs'
+                  : isDark
+                  ? 'bg-slate-900 text-emerald-400 hover:bg-slate-800'
+                  : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+              }`}
+            >
+              <Video className="w-3 h-3" />
+              <span>Meetings</span>
+            </button>
           </div>
 
           {/* Expandable Notification Items List */}
@@ -483,12 +487,12 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
                 </div>
                 <div className="text-xs font-bold">All Caught Up!</div>
                 <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                  No active pending alerts in this category.
+                  No backend notifications are available in this category yet. New account notifications sync automatically while online.
                 </p>
               </div>
             ) : (
               displayedAlerts.map(alert => {
-                const isRead = readIds.has(alert.id);
+                const isRead = Boolean(alert.isRead);
                 return (
                   <div
                     key={alert.id}
@@ -540,6 +544,19 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
                         <p className={`text-[11px] leading-relaxed mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
                           {alert.description}
                         </p>
+                        {alert.pushStatus && (
+                          <p className={`mt-1 text-[9px] font-bold uppercase tracking-wide ${
+                            alert.pushStatus === 'SENT'
+                              ? 'text-emerald-500'
+                              : alert.pushStatus === 'NO_DEVICE'
+                                ? 'text-amber-500'
+                                : alert.pushStatus === 'PENDING'
+                                  ? 'text-slate-500'
+                                  : 'text-rose-400'
+                          }`}>
+                            Android push: {alert.pushStatus.replace(/_/g, ' ')}
+                          </p>
+                        )}
 
                         {/* Action Link Button */}
                         <div className="mt-2 flex items-center justify-between">
@@ -552,16 +569,7 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
                             <ChevronRight className="w-3 h-3 transition-transform group-hover:translate-x-0.5" />
                           </span>
 
-                          <button
-                            type="button"
-                            onClick={(e) => handleDismiss(e, alert.id)}
-                            className={`text-[10px] p-1 rounded opacity-0 group-hover:opacity-100 transition-opacity ${
-                              isDark ? 'hover:bg-slate-800 text-slate-400' : 'hover:bg-slate-200 text-slate-500'
-                            }`}
-                            title="Dismiss alert"
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
+                          
                         </div>
                       </div>
                     </div>
@@ -589,7 +597,7 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
             >
               View Official Circulars &amp; Notices
             </button>
-            <span className="font-mono text-[10px]">Auto-Synced</span>
+            <span className="font-mono text-[10px]">Online · 5s refresh</span>
           </div>
         </div>
       )}
