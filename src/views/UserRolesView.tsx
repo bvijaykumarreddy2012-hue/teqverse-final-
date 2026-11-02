@@ -600,6 +600,31 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
       })
     },
     {
+      id: 'role-staff',
+      name: 'Staff',
+      description: 'Standard non-teaching staff access. Directory-linked account with least-privilege access to staff, attendance, meetings and service requests.',
+      isSystem: false,
+      isActive: true,
+      createdAt: '2026-01-01',
+      permissions: ALL_MODULES.map(m => {
+        const canView = ['dashboard', 'staff', 'attendance', 'meetings', 'requests'].includes(m.key);
+        return {
+          module: m.key,
+          label: m.label,
+          view: canView,
+          create: ['attendance', 'requests'].includes(m.key),
+          edit: ['attendance', 'requests'].includes(m.key),
+          delete: false,
+          print: ['staff', 'attendance'].includes(m.key),
+          export: false,
+          import: false,
+          approve: false,
+          manage: false,
+          configure: false
+        };
+      })
+    },
+    {
       id: 'role-teacher',
       name: 'Teacher',
       description: 'Academic instructor role. Access restricted to Attendance, Examinations, Marks Entry, Class Timetable, and Central Library.',
