@@ -860,7 +860,7 @@ router.post('/:id/join', authenticateToken, async (req: AuthenticatedRequest, re
     if (db.engine === 'PostgreSQL') {
       try {
         const rows = await db.query(
-          `SELECT id, institution_id, meeting_id, invitee_type, invitee_id, source_entity_id, invite_status
+          `SELECT id, institution_id, meeting_id, invitee_type, invitee_id, source_entity_id, invitee_email, invitee_phone, invite_status
            FROM meeting_invites
            WHERE institution_id = $1 AND meeting_id = $2 AND invite_token_hash = $3
            LIMIT 1`,
@@ -938,7 +938,70 @@ router.post('/:id/join', authenticateToken, async (req: AuthenticatedRequest, re
           // Fall back to the institution-scoped local user mapping above.
         }
       }
-      if (!linkedStaffIds.has(String(validatedInvite.invitee_id)) && !linkedStaffIds.has(String(validatedInvite.source_entity_id || ''))) {
+
+      // Older staff accounts may have been matched to directory records by
+      // email/phone when the invitation was created, without a linked_entity_id.
+      // Re-apply that same identity mapping at join time, always within this tenant.
+      let identityMatched = false;
+      const inviteEmail = String(validatedInvite.invitee_email || '').trim().toLowerCase();
+      const invitePhone = String(validatedInvite.invitee_phone || '').replace(/[^0-9]/g, '');
+      if (db.engine === 'PostgreSQL') {
+        if (inviteEmail) {
+          const emailRows = await db.query(
+            `SELECT id FROM users
+             WHERE institution_id = $1
+               AND LOWER(TRIM(COALESCE(email, ''))) = $2
+               AND LOWER(role) IN ('teacher', 'staff')
+               AND COALESCE(is_active, TRUE) = TRUE
+               AND COALESCE(is_locked, FALSE) = FALSE
+               AND LOWER(COALESCE(status, 'Active')) NOT IN ('deactivated', 'suspended', 'inactive')
+             ORDER BY id
+             LIMIT 2`,
+            [user.institutionId, inviteEmail]
+          );
+          identityMatched = emailRows.length === 1 && String(emailRows[0].id) === String(user.id);
+        }
+        if (!identityMatched && invitePhone) {
+          const phoneRows = await db.query(
+            `SELECT id FROM users
+             WHERE institution_id = $1
+               AND regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g') = $2
+               AND LOWER(role) IN ('teacher', 'staff')
+               AND COALESCE(is_active, TRUE) = TRUE
+               AND COALESCE(is_locked, FALSE) = FALSE
+               AND LOWER(COALESCE(status, 'Active')) NOT IN ('deactivated', 'suspended', 'inactive')
+             ORDER BY id
+             LIMIT 2`,
+            [user.institutionId, invitePhone]
+          );
+          identityMatched = phoneRows.length === 1 && String(phoneRows[0].id) === String(user.id);
+        }
+      } else {
+        const eligibleUsers = (state.users || []).filter((account: any) =>
+          String(account.institution_id || account.institutionId || '') === user.institutionId &&
+          ['teacher', 'staff'].includes(String(account.role || '').toLowerCase()) &&
+          account.status !== 'Deactivated' &&
+          !['suspended', 'inactive'].includes(String(account.status || '').toLowerCase()) &&
+          account.is_active !== false && account.isActive !== false &&
+          !Boolean(account.isLocked || account.is_locked)
+        );
+        if (inviteEmail) {
+          const emailMatches = eligibleUsers.filter((account: any) =>
+            String(account.email || '').trim().toLowerCase() === inviteEmail
+          );
+          identityMatched = emailMatches.length === 1 && String(emailMatches[0].id) === String(user.id);
+        }
+        if (!identityMatched && invitePhone) {
+          const phoneMatches = eligibleUsers.filter((account: any) =>
+            String(account.phone || '').replace(/[^0-9]/g, '') === invitePhone
+          );
+          identityMatched = phoneMatches.length === 1 && String(phoneMatches[0].id) === String(user.id);
+        }
+      }
+
+      if (!linkedStaffIds.has(String(validatedInvite.invitee_id)) &&
+          !linkedStaffIds.has(String(validatedInvite.source_entity_id || '')) &&
+          !identityMatched) {
         res.status(403).json({ error: 'This invitation belongs to a different staff account.', code: 'INVITE_TARGET_MISMATCH' });
         return;
       }
