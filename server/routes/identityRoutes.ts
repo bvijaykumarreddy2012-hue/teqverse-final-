@@ -363,6 +363,95 @@ router.post(
     const username = uValidation.normalized;
     const state = db.getLocalState();
 
+    // Teacher/Staff logins created from this screen must point to an existing
+    // institution-owned directory record. Never create an unlinked duplicate.
+    const normalizedDirectoryType = String(linkedEntityType || '').trim();
+    const normalizedDirectoryId = String(linkedEntityId || '').trim();
+    if (['Teacher', 'Staff'].includes(normalizedDirectoryType) || ['Teacher', 'Staff'].includes(String(role))) {
+      if (!normalizedDirectoryId || normalizedDirectoryType !== String(role)) {
+        res.status(400).json({
+          error: 'Select an existing Teacher or Staff directory record and use its matching login role.',
+          code: 'STAFF_DIRECTORY_LINK_REQUIRED'
+        });
+        return;
+      }
+
+      if (db.engine === 'PostgreSQL') {
+        const directoryRows = await db.query(
+          'SELECT id, name, status, email, phone FROM staff WHERE id = $1 AND institution_id = $2 LIMIT 1',
+          [normalizedDirectoryId, actor.institutionId]
+        );
+        if (!directoryRows.length) {
+          res.status(404).json({
+            error: 'Selected Teacher/Staff record does not exist in this institution. Refresh the staff directory.',
+            code: 'STAFF_DIRECTORY_RECORD_NOT_FOUND'
+          });
+          return;
+        }
+        const directoryStatus = String(directoryRows[0].status || 'Active').toLowerCase();
+        if (['inactive', 'suspended', 'terminated', 'resigned', 'deactivated'].includes(directoryStatus)) {
+          res.status(409).json({
+            error: 'Inactive or separated staff records cannot receive a new login account.',
+            code: 'STAFF_DIRECTORY_RECORD_INACTIVE'
+          });
+          return;
+        }
+        const duplicateLink = await db.query(
+          `SELECT id, username FROM users
+           WHERE institution_id = $1
+             AND linked_entity_id = $2
+             AND LOWER(COALESCE(linked_entity_type, '')) = LOWER($3)
+             AND COALESCE(is_active, TRUE) = TRUE
+             AND LOWER(COALESCE(status, 'Active')) NOT IN ('inactive', 'suspended', 'deactivated')
+           LIMIT 1`,
+          [actor.institutionId, normalizedDirectoryId, normalizedDirectoryType]
+        );
+        if (duplicateLink.length) {
+          res.status(409).json({
+            error: `This directory record already has a login account ('${duplicateLink[0].username}'). Open that account for editing instead.`,
+            code: 'STAFF_DIRECTORY_ALREADY_LINKED',
+            existingUserId: duplicateLink[0].id
+          });
+          return;
+        }
+      } else {
+        const directoryRecord = (state.staff || []).find((person: any) =>
+          String(person.id || person.staffId || person.staff_id || '') === normalizedDirectoryId &&
+          String(person.institution_id || person.institutionId || actor.institutionId) === String(actor.institutionId)
+        );
+        if (!directoryRecord) {
+          res.status(404).json({
+            error: 'Selected Teacher/Staff record does not exist in this institution. Refresh the staff directory.',
+            code: 'STAFF_DIRECTORY_RECORD_NOT_FOUND'
+          });
+          return;
+        }
+        const directoryStatus = String(directoryRecord.status || 'Active').toLowerCase();
+        if (['inactive', 'suspended', 'terminated', 'resigned', 'deactivated'].includes(directoryStatus)) {
+          res.status(409).json({
+            error: 'Inactive or separated staff records cannot receive a new login account.',
+            code: 'STAFF_DIRECTORY_RECORD_INACTIVE'
+          });
+          return;
+        }
+        const duplicateLink = (state.users || []).find((account: any) =>
+          String(account.institution_id || account.institutionId) === String(actor.institutionId) &&
+          String(account.linked_entity_id || account.linkedEntityId || '') === normalizedDirectoryId &&
+          String(account.linked_entity_type || account.linkedEntityType || '').toLowerCase() === normalizedDirectoryType.toLowerCase() &&
+          account.is_active !== false &&
+          !['inactive', 'suspended', 'deactivated'].includes(String(account.status || 'Active').toLowerCase())
+        );
+        if (duplicateLink) {
+          res.status(409).json({
+            error: `This directory record already has a login account ('${duplicateLink.username}'). Open that account for editing instead.`,
+            code: 'STAFF_DIRECTORY_ALREADY_LINKED',
+            existingUserId: duplicateLink.id
+          });
+          return;
+        }
+      }
+    }
+
     // Check duplicate in PostgreSQL or LocalState
     if (db.engine === 'PostgreSQL') {
       const existing = await db.query(
@@ -496,7 +585,9 @@ router.post(
         designation: newUser.designation,
         status: newUser.status,
         activationToken: newUser.activation_token,
-        tempPassword: initialPassword
+        tempPassword: initialPassword,
+        linkedEntityType: newUser.linked_entity_type,
+        linkedEntityId: newUser.linked_entity_id
       }
     });
   }
