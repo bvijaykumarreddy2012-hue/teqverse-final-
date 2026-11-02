@@ -106,6 +106,25 @@ class IdentityService {
   }
 
   /**
+   * Link an existing Teacher/Staff login to its authoritative staff directory record.
+   * This avoids creating a second login when an account already exists.
+   */
+  public async linkUserToDirectory(
+    userId: string,
+    linkedEntityType: 'Teacher' | 'Staff',
+    linkedEntityId: string
+  ): Promise<ApiResponse<{
+    success: boolean;
+    message: string;
+    user: { id: string; linkedEntityType: string; linkedEntityId: string; directoryName: string };
+  }>> {
+    return apiClient.put(
+      `/api/v1/identity/users/${encodeURIComponent(userId)}/link-directory`,
+      { linkedEntityType, linkedEntityId }
+    );
+  }
+
+  /**
    * Admin-triggered password reset (returns secure activation/reset token)
    */
   public async resetUserPassword(
