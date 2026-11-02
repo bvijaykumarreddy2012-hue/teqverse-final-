@@ -292,6 +292,15 @@ class SyncEngine {
   // REAL-TIME SERVER-SENT EVENTS (SSE) STREAM
   // =========================================================================
   public initRealtimeStream(): void {
+    // Vercel serverless functions cannot safely host an unbounded in-memory SSE
+    // connection. Production uses authenticated delta polling (20s) instead;
+    // offline outbox pushes and cursor-based pulls remain unchanged.
+    if ((import.meta as any).env?.PROD === true) {
+      this.closeRealtimeStream();
+      this.isRealtimeConnected = false;
+      return;
+    }
+
     if (typeof window === 'undefined' || typeof EventSource === 'undefined') return;
 
     const token = apiClient.getToken();

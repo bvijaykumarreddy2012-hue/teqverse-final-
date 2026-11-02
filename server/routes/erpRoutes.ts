@@ -470,6 +470,27 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
         return;
       }
 
+      // Admission numbers are unique independently of the student primary key.
+      // Detect an existing owner before insert/update; never overwrite another student.
+      if (admissionNo) {
+        const admissionOwner = await db.query(
+          `SELECT id, institution_id FROM students
+           WHERE institution_id = $1 AND admission_no = $2
+           LIMIT 1`,
+          [user.institutionId, admissionNo]
+        );
+        if (admissionOwner.length > 0 && String(admissionOwner[0].id) !== String(id)) {
+          const sameInstitution = String(admissionOwner[0].institution_id) === String(user.institutionId);
+          res.status(409).json({
+            error: sameInstitution
+              ? 'This admission number is already assigned to another student.'
+              : 'This admission number is unavailable.',
+            code: sameInstitution ? 'DUPLICATE_ADMISSION_NUMBER' : 'ADMISSION_NUMBER_UNAVAILABLE'
+          });
+          return;
+        }
+      }
+
       await db.query(`
         INSERT INTO students (
           id, institution_id, admission_no, roll_no, first_name, last_name,
@@ -495,8 +516,21 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
         biometricEnrolled, biometricTemplateId, feeBalance, 1
       ]);
     } catch (pgErr: any) {
+      // A concurrent admission can win between the preflight query and INSERT.
+      // Convert PostgreSQL's unique violation into a safe conflict response.
+      if (
+        pgErr?.code === '23505' &&
+        (String(pgErr?.constraint || '').includes('student_admission') ||
+          String(pgErr?.detail || '').includes('admission_no'))
+      ) {
+        res.status(409).json({
+          error: 'This admission number is already assigned or unavailable.',
+          code: 'DUPLICATE_ADMISSION_NUMBER'
+        });
+        return;
+      }
       console.error('[ERP Routes] PostgreSQL student insert error:', pgErr.message);
-      res.status(500).json({ error: 'Database persistence error', details: pgErr.message });
+      res.status(500).json({ error: 'Database persistence error' });
       return;
     }
   }

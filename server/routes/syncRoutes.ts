@@ -79,22 +79,33 @@ export function broadcastSyncEvent(institutionId: string, eventData: {
   }
 }
 
-// Keep-alive heartbeat ping every 25 seconds for open SSE connections
-setInterval(() => {
-  const pingPayload = `: ping ${new Date().toISOString()}\n\n`;
-  for (const [clientId, client] of sseClients.entries()) {
-    try {
-      client.res.write(pingPayload);
-    } catch {
-      sseClients.delete(clientId);
+// Local development may use SSE. Production Vercel uses bounded delta polling
+// because serverless functions cannot own durable in-memory subscriber sockets.
+if (process.env.NODE_ENV !== 'production') {
+  setInterval(() => {
+    const pingPayload = `: ping ${new Date().toISOString()}\n\n`;
+    for (const [clientId, client] of sseClients.entries()) {
+      try {
+        client.res.write(pingPayload);
+      } catch {
+        sseClients.delete(clientId);
+      }
     }
-  }
-}, 25000);
+  }, 25000);
+}
 
 // =========================================================================
 // 0. SSE REAL-TIME SUBSCRIPTION ENDPOINT
 // =========================================================================
 router.get('/events', authenticateToken, (req: AuthenticatedRequest, res: Response): void => {
+  if (process.env.NODE_ENV === 'production') {
+    res.status(410).json({
+      error: 'Realtime streaming is not available on serverless production.',
+      code: 'REALTIME_STREAM_UNAVAILABLE',
+      fallback: 'POLLING'
+    });
+    return;
+  }
   const user = req.user!;
   const clientId = `sse-${crypto.randomUUID()}`;
 
