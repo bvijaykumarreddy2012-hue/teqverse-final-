@@ -396,6 +396,8 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
   const [newUserRole, setNewUserRole] = useState<string>('Super Admin');
   const [newStaffDirectorySearch, setNewStaffDirectorySearch] = useState('');
   const [newStaffDirectoryType, setNewStaffDirectoryType] = useState<'All' | 'Teacher' | 'Staff'>('All');
+  const [newStaffDirectoryDepartmentFilter, setNewStaffDirectoryDepartmentFilter] = useState('All');
+  const [newStaffDirectoryDesignationFilter, setNewStaffDirectoryDesignationFilter] = useState('All');
   const [selectedNewStaffDirectoryId, setSelectedNewStaffDirectoryId] = useState('');
   const [newDirectorySelectionError, setNewDirectorySelectionError] = useState<string | null>(null);
   const [pendingEditDirectoryLinkId, setPendingEditDirectoryLinkId] = useState('');
@@ -539,10 +541,10 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
         const sameEmail = Boolean(person.email && String(user.email || '').trim().toLowerCase() === person.email.toLowerCase());
         const samePhone = Boolean(person.phone && normalizedPhone(user.phone) && normalizedPhone(user.phone) === normalizedPhone(person.phone));
         return ['teacher', 'staff'].includes(String(user.role || '').toLowerCase()) &&
-          String((user as any).status || 'Active').toLowerCase() === 'active' &&
           (sameLink || sameEmail || samePhone);
       }) || null;
-      return { ...person, linkedUser };
+      const unavailable = ['inactive', 'suspended', 'terminated', 'resigned', 'deactivated'].includes(String(person.status || 'Active').toLowerCase());
+      return { ...person, linkedUser, isUnavailable: unavailable };
     });
   }, [staffDirectoryLinkOptions, appUsers]);
 
@@ -558,9 +560,11 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
         ].join(' ').toLowerCase();
         if (!haystack.includes(query)) return false;
       }
+      if (newStaffDirectoryDepartmentFilter !== 'All' && person.department !== newStaffDirectoryDepartmentFilter) return false;
+      if (newStaffDirectoryDesignationFilter !== 'All' && person.designation !== newStaffDirectoryDesignationFilter) return false;
       return true;
     });
-  }, [newStaffDirectoryChoices, newStaffDirectoryType, newStaffDirectorySearch]);
+  }, [newStaffDirectoryChoices, newStaffDirectoryType, newStaffDirectorySearch, newStaffDirectoryDepartmentFilter, newStaffDirectoryDesignationFilter]);
 
   const selectedNewStaffDirectoryRecord = useMemo(
     () => newStaffDirectoryChoices.find((person: any) => person.id === selectedNewStaffDirectoryId) || null,
