@@ -4186,6 +4186,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                   type="text"
                   required
                   value={newFullName}
+                  readOnly={Boolean(selectedNewStaffDirectoryRecord)}
                   onChange={e => setNewFullName(e.target.value)}
                   placeholder="e.g. Mrs. Jayashree Sundaram"
                   className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none"
@@ -4205,7 +4206,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                   >
                     <option value="Teacher">Teacher</option>
                     <option value="Staff">Staff</option>
-                    {customRoles.map(r => (
+                    {customRoles.filter(r => !['teacher', 'staff'].includes(r.name.toLowerCase())).map(r => (
                       <option key={r.id} value={r.name}>
                         {r.name}
                       </option>
@@ -4244,6 +4245,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                   <input
                     type="email"
                     value={newEmail}
+                    readOnly={Boolean(selectedNewStaffDirectoryRecord?.email)}
                     onChange={e => setNewEmail(e.target.value)}
                     placeholder="staff@teqverse.in"
                     className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none"
@@ -4256,6 +4258,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                   <input
                     type="text"
                     value={newPhone}
+                    readOnly={Boolean(selectedNewStaffDirectoryRecord?.phone)}
                     onChange={e => setNewPhone(e.target.value)}
                     placeholder="+91 98765 43210"
                     className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none"
