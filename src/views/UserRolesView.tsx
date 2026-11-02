@@ -379,6 +379,10 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
   const [isAddUserModalOpen, setIsAddUserModalOpen] = useState(false);
   const [isAddRoleModalOpen, setIsAddRoleModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<AppUser | null>(null);
+  const [selectedLinkStaffId, setSelectedLinkStaffId] = useState('');
+  const [isLinkingDirectoryRecord, setIsLinkingDirectoryRecord] = useState(false);
+  const [directoryLinkMessage, setDirectoryLinkMessage] = useState<string | null>(null);
+  const [directoryLinkError, setDirectoryLinkError] = useState<string | null>(null);
   const [editingRole, setEditingRole] = useState<CustomRole | null>(null);
   const [selectedAuditRole, setSelectedAuditRole] = useState<CustomRole | null>(null);
 
@@ -389,6 +393,23 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
   const [newPhone, setNewPhone] = useState('');
   const [newPassword, setNewPassword] = useState(() => (import.meta as any).env?.VITE_DEMO_PASSWORD || 'TeqVerse@2026!');
   const [newUserRole, setNewUserRole] = useState<string>('Super Admin');
+
+  // Staff directory records available for linking an existing Teacher/Staff login.
+  const staffDirectoryLinkOptions = useMemo(() => (
+    (store.staff || []).map((person: any) => ({
+      id: String(person.id || person.staffId || person.staff_id || '').trim(),
+      name: String(person.name || person.fullName || person.full_name || 'Staff member').trim(),
+      employeeId: String(person.empId || person.emp_id || person.employeeId || person.employee_id || '').trim(),
+      designation: String(person.designation || person.role || '').trim(),
+      department: String(person.department || '').trim()
+    })).filter((person: any) => Boolean(person.id))
+  ), [store.staff]);
+
+  React.useEffect(() => {
+    setSelectedLinkStaffId(String((editingUser as any)?.linkedEntityId || (editingUser as any)?.linked_entity_id || ''));
+    setDirectoryLinkMessage(null);
+    setDirectoryLinkError(null);
+  }, [editingUser?.id]);
 
   // Mobile Role Creation & Mandatory Permission Matrix State
   const [isMobileRoleModalOpen, setIsMobileRoleModalOpen] = useState(false);
@@ -1280,6 +1301,54 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
       setBulkError(err.message || 'Error committing bulk user accounts.');
     } finally {
       setIsBulkProcessing(false);
+    }
+  };
+
+  const handleLinkExistingUserToDirectory = async () => {
+    if (!editingUser) return;
+    const role = String(editingUser.role || '').trim().toLowerCase();
+    const linkedEntityType = role === 'teacher' ? 'Teacher' : role === 'staff' ? 'Staff' : null;
+    if (!linkedEntityType) {
+      setDirectoryLinkError('Only an account with the Teacher or Staff role can be linked to a staff directory record.');
+      return;
+    }
+    if (!selectedLinkStaffId) {
+      setDirectoryLinkError('Select the correct person from the staff directory first.');
+      return;
+    }
+
+    setIsLinkingDirectoryRecord(true);
+    setDirectoryLinkMessage(null);
+    setDirectoryLinkError(null);
+    try {
+      const response = await identityService.linkUserToDirectory(
+        editingUser.id,
+        linkedEntityType,
+        selectedLinkStaffId
+      );
+      if (!response.data?.success) {
+        setDirectoryLinkError(response.error || 'The login account could not be linked. Check its role and directory record.');
+        return;
+      }
+
+      const updatedUser = {
+        ...editingUser,
+        linkedEntityType,
+        linkedEntityId: selectedLinkStaffId,
+        linked_entity_type: linkedEntityType,
+        linked_entity_id: selectedLinkStaffId
+      } as AppUser;
+      setEditingUser(updatedUser);
+      setServerUsers(current => current.map(user => user.id === editingUser.id ? updatedUser : user));
+      onUpdateStore(prev => ({
+        ...prev,
+        appUsers: (prev.appUsers || []).map(user => user.id === editingUser.id ? updatedUser : user)
+      }));
+      setDirectoryLinkMessage(response.data.message || 'Existing login successfully linked to the staff directory record.');
+    } catch (error: any) {
+      setDirectoryLinkError(error?.message || 'Failed to link the existing login to the staff directory.');
+    } finally {
+      setIsLinkingDirectoryRecord(false);
     }
   };
 
@@ -4001,6 +4070,52 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                   onChange={e => setEditingUser({ ...editingUser, email: e.target.value })}
                   className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none"
                 />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Link existing login to staff directory</label>
+                {['teacher', 'staff'].includes(String(editingUser.role || '').toLowerCase()) ? (
+                  <>
+                    <select
+                      value={selectedLinkStaffId}
+                      onChange={e => {
+                        setSelectedLinkStaffId(e.target.value);
+                        setDirectoryLinkMessage(null);
+                        setDirectoryLinkError(null);
+                      }}
+                      className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none"
+                    >
+                      <option value="">Select Teacher / Staff directory record</option>
+                      {staffDirectoryLinkOptions.map((person: any) => (
+                        <option key={person.id} value={person.id}>
+                          {person.name}{person.employeeId ? ` · ${person.employeeId}` : ''}{person.designation ? ` · ${person.designation}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-[10px] text-slate-500 mt-1">
+                      This links the current login account. It does not create another login or change its password.
+                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2 mt-2">
+                      <span className="text-[10px] text-slate-500">
+                        {(editingUser as any).linkedEntityId || (editingUser as any).linked_entity_id
+                          ? `Currently linked ID: ${(editingUser as any).linkedEntityId || (editingUser as any).linked_entity_id}`
+                          : 'Currently not linked'}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={!selectedLinkStaffId || isLinkingDirectoryRecord}
+                        onClick={() => void handleLinkExistingUserToDirectory()}
+                        className="px-3 py-2 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-500 disabled:opacity-50"
+                      >
+                        {isLinkingDirectoryRecord ? 'Linking...' : 'Link Existing Account'}
+                      </button>
+                    </div>
+                    {directoryLinkMessage && <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold mt-2">{directoryLinkMessage}</p>}
+                    {directoryLinkError && <p className="text-[10px] text-rose-600 dark:text-rose-400 font-semibold mt-2">{directoryLinkError}</p>}
+                    {staffDirectoryLinkOptions.length === 0 && <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-2">No staff directory records are loaded. Refresh the staff directory and reopen this account.</p>}
+                  </>
+                ) : (
+                  <p className="text-[10px] text-slate-500">Directory linking is available for Teacher and Staff login roles.</p>
+                )}
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t">
