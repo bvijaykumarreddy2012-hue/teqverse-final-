@@ -3995,7 +3995,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
       {/* Modal: Create Staff User */}
       {isAddUserModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-2xl p-5 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <UserPlus className="w-5 h-5 text-sky-600" />
@@ -4006,14 +4006,100 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
               </button>
             </div>
 
+            <div className="space-y-2.5">
+              <div className="rounded-xl border border-sky-200 dark:border-sky-900 bg-sky-50/70 dark:bg-sky-950/25 p-3">
+                <div className="text-[11px] font-bold text-sky-800 dark:text-sky-200">Select existing staff directory data</div>
+                <p className="text-[10px] text-sky-700 dark:text-sky-300 mt-0.5">
+                  Search by employee name, employee ID, department, designation, email or phone. Selecting a record fills the account form from existing data.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-[1fr_150px] gap-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input type="search" value={newStaffDirectorySearch}
+                    onChange={event => setNewStaffDirectorySearch(event.target.value)}
+                    placeholder="Filter staff name, employee ID, department, designation, email or phone..."
+                    className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl outline-none focus:border-sky-500" />
+                </div>
+                <select value={newStaffDirectoryType}
+                  onChange={event => setNewStaffDirectoryType(event.target.value as 'All' | 'Teacher' | 'Staff')}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl">
+                  <option value="All">All Teachers & Staff</option>
+                  <option value="Teacher">Teachers only</option>
+                  <option value="Staff">Non-teaching Staff</option>
+                </select>
+              </div>
+              <div className="flex items-center justify-between text-[10px] text-slate-500">
+                <span>{filteredNewStaffDirectoryChoices.length} matching directory record(s)</span>
+                <span>Choose a record to auto-fill</span>
+              </div>
+              <div className="max-h-48 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
+                {filteredNewStaffDirectoryChoices.length === 0 ? (
+                  <div className="p-4 text-center text-[11px] text-slate-500">
+                    No matching staff records. Add the person to the Staff Directory first or adjust the filters.
+                  </div>
+                ) : filteredNewStaffDirectoryChoices.map((person: any) => {
+                  const selected = selectedNewStaffDirectoryId === person.id;
+                  return (
+                    <button key={person.id} type="button"
+                      onClick={() => handleSelectNewStaffDirectoryRecord(person)}
+                      className={`w-full px-3 py-2.5 text-left flex items-center gap-3 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60 ${selected ? 'bg-sky-50 dark:bg-sky-950/30 ring-1 ring-inset ring-sky-500' : ''}`}>
+                      <span className="w-8 h-8 rounded-lg bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300 flex items-center justify-center shrink-0">
+                        {person.linkedEntityType === 'Teacher' ? <UserCheck className="w-4 h-4" /> : <Building className="w-4 h-4" />}
+                      </span>
+                      <span className="flex-1 min-w-0">
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs font-bold text-slate-900 dark:text-white truncate">{person.name}</span>
+                          <span className="text-[9px] rounded-full px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">{person.linkedEntityType}</span>
+                          {person.linkedUser
+                            ? <span className="text-[9px] rounded-full px-1.5 py-0.5 bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">LOGIN EXISTS · EDIT</span>
+                            : <span className="text-[9px] rounded-full px-1.5 py-0.5 bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300">AVAILABLE</span>}
+                        </span>
+                        <span className="block text-[10px] text-slate-500 truncate mt-0.5">
+                          {[person.employeeId || 'No employee ID', person.designation, person.department].filter(Boolean).join(' · ')}
+                        </span>
+                        <span className="block text-[10px] text-slate-400 truncate mt-0.5">
+                          {[person.email, person.phone].filter(Boolean).join(' · ') || 'No email or phone saved'}
+                        </span>
+                      </span>
+                      {selected ? <CheckCircle2 className="w-4 h-4 text-sky-600 shrink-0" /> : <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+              {selectedNewStaffDirectoryRecord && !selectedNewStaffDirectoryRecord.linkedUser && (
+                <div className="rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/25 px-3 py-2 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300">Selected existing directory record</div>
+                    <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">{selectedNewStaffDirectoryRecord.name} · {selectedNewStaffDirectoryRecord.linkedEntityType}</div>
+                    <div className="text-[10px] text-slate-500">Name, contact, designation and linked directory ID are filled from the record.</div>
+                  </div>
+                  <button type="button" onClick={() => {
+                    setSelectedNewStaffDirectoryId('');
+                    setNewFullName('');
+                    setNewEmail('');
+                    setNewPhone('');
+                    setNewUserDesignation('');
+                    setNewUsername('');
+                    setNewDirectorySelectionError(null);
+                    setNewUserRole('Super Admin');
+                  }} className="text-[10px] font-bold text-rose-600 dark:text-rose-400 shrink-0">Clear</button>
+                </div>
+              )}
+              {newDirectorySelectionError && (
+                <div className="rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/30 px-3 py-2 text-[11px] text-rose-700 dark:text-rose-300">
+                  {newDirectorySelectionError}
+                </div>
+              )}
+            </div>
+
             <form onSubmit={handleCreateUser} className="space-y-3 text-xs">
               <div>
                 <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Username (Login ID) *
+                  Username (Login ID) <span className="text-slate-400 font-normal">— leave blank to auto-generate</span>
                 </label>
                 <input
                   type="text"
-                  required
                   value={newUsername}
                   onChange={e => setNewUsername(e.target.value)}
                   placeholder="e.g. j.sharma, accounts.lead"
@@ -4042,9 +4128,12 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                   </label>
                   <select
                     value={newUserRole}
+                    disabled={Boolean(selectedNewStaffDirectoryRecord)}
                     onChange={e => setNewUserRole(e.target.value)}
                     className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none font-medium"
                   >
+                    <option value="Teacher">Teacher</option>
+                    <option value="Staff">Staff</option>
                     {customRoles.map(r => (
                       <option key={r.id} value={r.name}>
                         {r.name}
@@ -4065,6 +4154,15 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                     className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none font-mono"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Department / Designation</label>
+                <input type="text" value={newUserDesignation}
+                  onChange={e => setNewUserDesignation(e.target.value)}
+                  placeholder="e.g. Accounts & Treasury"
+                  readOnly={Boolean(selectedNewStaffDirectoryRecord)}
+                  className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none" />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -4106,7 +4204,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                   type="submit"
                   className="px-4 py-2 rounded-xl bg-sky-600 text-white font-bold cursor-pointer hover:bg-sky-500"
                 >
-                  Create User Account
+                  {selectedNewStaffDirectoryRecord ? 'Create Linked Login Account' : 'Create User Account'}
                 </button>
               </div>
             </form>
