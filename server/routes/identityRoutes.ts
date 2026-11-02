@@ -694,7 +694,153 @@ router.post(
   }
 );
 
-// 5. PUT /api/v1/identity/users/:userId/status
+// 5. PUT /api/v1/identity/users/:userId/profile
+// Persist editable account profile fields while keeping credentials server-managed.
+router.put(
+  '/users/:userId/profile',
+  authenticateToken,
+  requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const actor = req.user!;
+    const userId = String(req.params.userId || '').trim();
+    const fullName = String(req.body?.fullName || '').trim();
+    const email = String(req.body?.email || '').trim();
+    const phone = String(req.body?.phone || '').trim();
+    const designation = String(req.body?.designation || '').trim();
+
+    if (!userId || !fullName) {
+      res.status(400).json({ error: 'A valid user ID and full name are required.', code: 'PROFILE_FIELDS_REQUIRED' });
+      return;
+    }
+    if (fullName.length > 256 || email.length > 256 || phone.length > 64 || designation.length > 128) {
+      res.status(400).json({ error: 'One or more profile fields exceed the allowed length.', code: 'PROFILE_FIELD_TOO_LONG' });
+      return;
+    }
+
+    try {
+      let targetRole = '';
+      if (db.engine === 'PostgreSQL') {
+        const rows = await db.query(
+          'SELECT role FROM users WHERE id = $1 AND institution_id = $2 LIMIT 1',
+          [userId, actor.institutionId]
+        );
+        if (!rows.length) {
+          res.status(404).json({ error: 'User account was not found in this institution.', code: 'USER_NOT_FOUND' });
+          return;
+        }
+        targetRole = String(rows[0].role || '');
+        if (actor.role !== 'Super Admin' && targetRole === 'Super Admin') {
+          res.status(403).json({ error: 'Only a Super Admin can edit a Super Admin account.', code: 'FORBIDDEN_TARGET_ROLE' });
+          return;
+        }
+        if (actor.role === 'Principal' && ['School Admin', 'Admin'].includes(targetRole)) {
+          res.status(403).json({ error: 'Principals cannot edit School Admin or Admin accounts.', code: 'FORBIDDEN_TARGET_ROLE' });
+          return;
+        }
+
+        const updated = await db.query(
+          `UPDATE users
+           SET full_name = $1, email = $2, phone = $3, designation = $4, updated_at = CURRENT_TIMESTAMP
+           WHERE id = $5 AND institution_id = $6
+           RETURNING id, username, full_name, email, phone, role, designation, status, linked_entity_type, linked_entity_id`,
+          [fullName, email, phone, designation, userId, actor.institutionId]
+        );
+        const user = updated[0];
+        const state = db.getLocalState();
+        if (!Array.isArray(state.user_audit_events)) state.user_audit_events = [];
+        state.user_audit_events.unshift({
+          id: `uae-${crypto.randomUUID()}`,
+          institution_id: actor.institutionId,
+          user_id: userId,
+          event_type: 'USER_PROFILE_UPDATED',
+          actor_id: actor.id,
+          actor_name: actor.fullName,
+          actor_role: actor.role,
+          details: { fullName, email, phone, designation },
+          ip_address: getClientIp(req),
+          timestamp: new Date().toISOString()
+        });
+        db.saveLocalState();
+        res.json({
+          success: true,
+          message: 'User profile updated successfully.',
+          user: {
+            id: user.id,
+            username: user.username,
+            fullName: user.full_name,
+            email: user.email,
+            phone: user.phone,
+            role: user.role,
+            designation: user.designation,
+            status: user.status,
+            linkedEntityType: user.linked_entity_type,
+            linkedEntityId: user.linked_entity_id
+          }
+        });
+        return;
+      }
+
+      const state = db.getLocalState();
+      const target = (state.users || []).find((entry: any) =>
+        String(entry.id) === userId &&
+        String(entry.institution_id || entry.institutionId) === String(actor.institutionId)
+      );
+      if (!target) {
+        res.status(404).json({ error: 'User account was not found in this institution.', code: 'USER_NOT_FOUND' });
+        return;
+      }
+      targetRole = String(target.role || '');
+      if (actor.role !== 'Super Admin' && targetRole === 'Super Admin') {
+        res.status(403).json({ error: 'Only a Super Admin can edit a Super Admin account.', code: 'FORBIDDEN_TARGET_ROLE' });
+        return;
+      }
+      if (actor.role === 'Principal' && ['School Admin', 'Admin'].includes(targetRole)) {
+        res.status(403).json({ error: 'Principals cannot edit School Admin or Admin accounts.', code: 'FORBIDDEN_TARGET_ROLE' });
+        return;
+      }
+      target.full_name = fullName;
+      target.fullName = fullName;
+      target.email = email;
+      target.phone = phone;
+      target.designation = designation;
+      target.updated_at = new Date().toISOString();
+      if (!Array.isArray(state.user_audit_events)) state.user_audit_events = [];
+      state.user_audit_events.unshift({
+        id: `uae-${crypto.randomUUID()}`,
+        institution_id: actor.institutionId,
+        user_id: userId,
+        event_type: 'USER_PROFILE_UPDATED',
+        actor_id: actor.id,
+        actor_name: actor.fullName,
+        actor_role: actor.role,
+        details: { fullName, email, phone, designation },
+        ip_address: getClientIp(req),
+        timestamp: new Date().toISOString()
+      });
+      db.saveLocalState();
+      res.json({
+        success: true,
+        message: 'User profile updated successfully.',
+        user: {
+          id: target.id,
+          username: target.username,
+          fullName,
+          email,
+          phone,
+          role: target.role,
+          designation,
+          status: target.status,
+          linkedEntityType: target.linked_entity_type || target.linkedEntityType,
+          linkedEntityId: target.linked_entity_id || target.linkedEntityId
+        }
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed to update user profile.', details: err.message, code: 'PROFILE_UPDATE_FAILED' });
+    }
+  }
+);
+
+// 6. PUT /api/v1/identity/users/:userId/status
 router.put(
   '/users/:userId/status',
   authenticateToken,
