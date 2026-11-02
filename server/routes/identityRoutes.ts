@@ -791,7 +791,188 @@ router.put(
   }
 );
 
-// 6. PUT /api/v1/identity/users/:userId/role
+// 6. PUT /api/v1/identity/users/:userId/link-directory
+// Link an existing login to its real staff directory record without creating a duplicate account.
+router.put(
+  '/users/:userId/link-directory',
+  authenticateToken,
+  requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const actor = req.user!;
+    const userId = String(req.params.userId || '').trim();
+    const linkedEntityType = String(req.body?.linkedEntityType || '').trim();
+    const linkedEntityId = String(req.body?.linkedEntityId || '').trim();
+    const normalizedType = linkedEntityType.toLowerCase();
+
+    if (!userId || !['teacher', 'staff'].includes(normalizedType) || !linkedEntityId) {
+      res.status(400).json({
+        error: 'Choose an existing Teacher or Staff login and a directory record.',
+        code: 'DIRECTORY_LINK_INPUT_INVALID'
+      });
+      return;
+    }
+
+    if (userId === actor.id) {
+      res.status(403).json({ error: 'You cannot change the directory link on your own account.', code: 'FORBIDDEN_SELF_LINK' });
+      return;
+    }
+
+    try {
+      let account: any = null;
+      let directoryRecord: any = null;
+
+      if (db.engine === 'PostgreSQL') {
+        const accounts = await db.query(
+          `SELECT id, username, role, status, COALESCE(is_active, TRUE) AS is_active
+           FROM users WHERE id = $1 AND institution_id = $2 LIMIT 1`,
+          [userId, actor.institutionId]
+        );
+        account = accounts[0] || null;
+        if (!account) {
+          res.status(404).json({ error: 'Login account was not found in this institution.', code: 'USER_NOT_FOUND' });
+          return;
+        }
+        if (!account.is_active || ['inactive', 'suspended', 'deactivated'].includes(String(account.status || '').toLowerCase())) {
+          res.status(409).json({ error: 'Activate this login account before linking it to a staff record.', code: 'USER_NOT_ACTIVE' });
+          return;
+        }
+        if (String(account.role || '').toLowerCase() !== normalizedType) {
+          res.status(409).json({
+            error: `The login role is ${account.role}. Select a ${linkedEntityType} login account or correct the role first.`,
+            code: 'USER_ROLE_DIRECTORY_TYPE_MISMATCH'
+          });
+          return;
+        }
+
+        const records = await db.query(
+          `SELECT id, name, emp_id, email, phone
+           FROM staff WHERE id = $1 AND institution_id = $2 LIMIT 1`,
+          [linkedEntityId, actor.institutionId]
+        );
+        directoryRecord = records[0] || null;
+        if (!directoryRecord) {
+          res.status(404).json({ error: 'Selected staff directory record was not found in this institution.', code: 'STAFF_DIRECTORY_RECORD_NOT_FOUND' });
+          return;
+        }
+
+        const duplicate = await db.query(
+          `SELECT id, username FROM users
+           WHERE institution_id = $1
+             AND id <> $2
+             AND linked_entity_id = $3
+             AND LOWER(COALESCE(linked_entity_type, '')) = $4
+             AND COALESCE(is_active, TRUE) = TRUE
+           LIMIT 1`,
+          [actor.institutionId, userId, linkedEntityId, normalizedType]
+        );
+        if (duplicate.length > 0) {
+          res.status(409).json({
+            error: `This directory record is already linked to login '${duplicate[0].username}'.`,
+            code: 'STAFF_DIRECTORY_ALREADY_LINKED'
+          });
+          return;
+        }
+
+        await db.query(
+          `UPDATE users
+           SET linked_entity_type = $1, linked_entity_id = $2, updated_at = CURRENT_TIMESTAMP
+           WHERE id = $3 AND institution_id = $4`,
+          [linkedEntityType, linkedEntityId, userId, actor.institutionId]
+        );
+      } else {
+        const state = db.getLocalState();
+        const users = state.users || [];
+        account = users.find((entry: any) =>
+          String(entry.id) === userId &&
+          String(entry.institution_id || entry.institutionId) === String(actor.institutionId)
+        );
+        if (!account) {
+          res.status(404).json({ error: 'Login account was not found in this institution.', code: 'USER_NOT_FOUND' });
+          return;
+        }
+        if (account.is_active === false || ['inactive', 'suspended', 'deactivated'].includes(String(account.status || '').toLowerCase())) {
+          res.status(409).json({ error: 'Activate this login account before linking it to a staff record.', code: 'USER_NOT_ACTIVE' });
+          return;
+        }
+        if (String(account.role || '').toLowerCase() !== normalizedType) {
+          res.status(409).json({
+            error: `The login role is ${account.role}. Select a ${linkedEntityType} login account or correct the role first.`,
+            code: 'USER_ROLE_DIRECTORY_TYPE_MISMATCH'
+          });
+          return;
+        }
+        directoryRecord = (state.staff || []).find((entry: any) =>
+          String(entry.id || entry.staffId || entry.staff_id || '') === linkedEntityId &&
+          String(entry.institution_id || entry.institutionId || actor.institutionId) === String(actor.institutionId)
+        );
+        if (!directoryRecord) {
+          res.status(404).json({ error: 'Selected staff directory record was not found in this institution.', code: 'STAFF_DIRECTORY_RECORD_NOT_FOUND' });
+          return;
+        }
+        const duplicate = users.find((entry: any) =>
+          String(entry.id) !== userId &&
+          String(entry.institution_id || entry.institutionId) === String(actor.institutionId) &&
+          String(entry.linked_entity_id || entry.linkedEntityId || '') === linkedEntityId &&
+          String(entry.linked_entity_type || entry.linkedEntityType || '').toLowerCase() === normalizedType &&
+          entry.is_active !== false
+        );
+        if (duplicate) {
+          res.status(409).json({
+            error: `This directory record is already linked to login '${duplicate.username}'.`,
+            code: 'STAFF_DIRECTORY_ALREADY_LINKED'
+          });
+          return;
+        }
+        account.linked_entity_type = linkedEntityType;
+        account.linkedEntityType = linkedEntityType;
+        account.linked_entity_id = linkedEntityId;
+        account.linkedEntityId = linkedEntityId;
+        account.updated_at = new Date().toISOString();
+        db.saveLocalState();
+      }
+
+      const state = db.getLocalState();
+      if (!Array.isArray(state.user_audit_events)) state.user_audit_events = [];
+      state.user_audit_events.unshift({
+        id: `uae-${crypto.randomUUID()}`,
+        institution_id: actor.institutionId,
+        user_id: userId,
+        event_type: 'USER_DIRECTORY_LINKED',
+        actor_id: actor.id,
+        actor_name: actor.fullName,
+        actor_role: actor.role,
+        details: {
+          linkedEntityType,
+          linkedEntityId,
+          directoryName: directoryRecord?.name || directoryRecord?.full_name || '',
+          message: `Linked login ${account.username} to the ${linkedEntityType} directory record.`
+        },
+        ip_address: getClientIp(req),
+        timestamp: new Date().toISOString()
+      });
+      db.saveLocalState();
+
+      res.json({
+        success: true,
+        message: `Login '${account.username}' is now linked to ${directoryRecord?.name || 'the selected'} ${linkedEntityType} directory record.`,
+        user: {
+          id: userId,
+          linkedEntityType,
+          linkedEntityId,
+          directoryName: directoryRecord?.name || directoryRecord?.full_name || ''
+        }
+      });
+    } catch (err: any) {
+      res.status(500).json({
+        error: 'Failed to link the login account to the staff directory record.',
+        code: 'DIRECTORY_LINK_FAILED',
+        details: err.message
+      });
+    }
+  }
+);
+
+// 7. PUT /api/v1/identity/users/:userId/role
 router.put(
   '/users/:userId/role',
   authenticateToken,
