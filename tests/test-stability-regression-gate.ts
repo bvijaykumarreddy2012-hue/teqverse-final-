@@ -425,6 +425,45 @@ async function main() {
       const manifestPath = path.join(process.cwd(), 'public', 'release-manifest.json');
 
       assert.ok(fs.existsSync(distIndexPath), 'dist/index.html must exist');
+
+      // Pull-request CI builds an unsigned debug APK in an isolated runner.
+      // Stable signed release APK verification remains mandatory in the dedicated
+      // Android release workflow and is never replaced by this debug-only check.
+      if (process.env.CI === 'true' && !fs.existsSync(apkPath)) {
+        const debugApkPath = path.join(
+          process.cwd(),
+          'android',
+          'app',
+          'build',
+          'outputs',
+          'apk',
+          'debug',
+          'app-debug.apk'
+        );
+        assert.ok(
+          fs.existsSync(debugApkPath),
+          'CI must build android/app/build/outputs/apk/debug/app-debug.apk before regression tests'
+        );
+        const distIndexHtml = fs.readFileSync(distIndexPath, 'utf-8');
+        const debugApkBuffer = fs.readFileSync(debugApkPath);
+        const debugZip = await JSZip.loadAsync(debugApkBuffer);
+        const debugIndexEntry = debugZip.file('assets/public/index.html');
+        assert.ok(debugIndexEntry, 'Debug APK must contain assets/public/index.html');
+        const debugIndexHtml = await debugIndexEntry!.async('string');
+        // The PWA plugin may inject its registration script at different stages
+        // of the Vite/Capacitor pipeline. Ignore only that generated tag on both
+        // sides; all remaining HTML must match byte-for-byte.
+        const pwaRegistrationScript = /<script id="vite-plugin-pwa:register-sw"[^>]*><\/script>/g;
+        const normalizedDebugIndexHtml = debugIndexHtml.replace(pwaRegistrationScript, '');
+        const normalizedDistIndexHtml = distIndexHtml.replace(pwaRegistrationScript, '');
+        assert.strictEqual(
+          normalizedDebugIndexHtml,
+          normalizedDistIndexHtml,
+          'Debug APK assets/public/index.html does not match canonical dist/index.html'
+        );
+        return;
+      }
+
       assert.ok(fs.existsSync(apkPath), 'public/downloads/teqverse-school-erp-release.apk must exist');
       assert.ok(fs.existsSync(prevApkPath), 'Rollback backup teqverse-school-erp-release.previous.apk must exist');
       assert.ok(fs.existsSync(manifestPath), 'public/release-manifest.json must exist');
