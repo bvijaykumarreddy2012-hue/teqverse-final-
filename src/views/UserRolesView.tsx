@@ -424,44 +424,6 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
     }).filter((person: any) => Boolean(person.id) && !person.isDeleted)
   ), [store.staff]);
 
-  const newStaffDirectoryChoices = useMemo(() => {
-    const normalizedPhone = (value: any) => String(value || '').replace(/[^0-9]/g, '');
-    return staffDirectoryLinkOptions.map((person: any) => {
-      const linkedUser = appUsers.find(user => {
-        const userType = String((user as any).linkedEntityType || (user as any).linked_entity_type || '').toLowerCase();
-        const userId = String((user as any).linkedEntityId || (user as any).linked_entity_id || '');
-        const sameLink = userType === person.linkedEntityType.toLowerCase() && userId === person.id;
-        const sameEmail = Boolean(person.email && String(user.email || '').trim().toLowerCase() === person.email.toLowerCase());
-        const samePhone = Boolean(person.phone && normalizedPhone(user.phone) && normalizedPhone(user.phone) === normalizedPhone(person.phone));
-        return ['teacher', 'staff'].includes(String(user.role || '').toLowerCase()) &&
-          String((user as any).status || 'Active').toLowerCase() === 'active' &&
-          (sameLink || sameEmail || samePhone);
-      }) || null;
-      return { ...person, linkedUser };
-    });
-  }, [staffDirectoryLinkOptions, appUsers]);
-
-  const filteredNewStaffDirectoryChoices = useMemo(() => {
-    const query = newStaffDirectorySearch.trim().toLowerCase();
-    return newStaffDirectoryChoices.filter((person: any) => {
-      if (newStaffDirectoryType !== 'All' && person.linkedEntityType !== newStaffDirectoryType) return false;
-      if (person.isDeleted) return false;
-      if (query) {
-        const haystack = [
-          person.name, person.employeeId, person.department, person.designation,
-          person.email, person.phone, person.id, person.linkedEntityType
-        ].join(' ').toLowerCase();
-        if (!haystack.includes(query)) return false;
-      }
-      return true;
-    });
-  }, [newStaffDirectoryChoices, newStaffDirectoryType, newStaffDirectorySearch]);
-
-  const selectedNewStaffDirectoryRecord = useMemo(
-    () => newStaffDirectoryChoices.find((person: any) => person.id === selectedNewStaffDirectoryId) || null,
-    [newStaffDirectoryChoices, selectedNewStaffDirectoryId]
-  );
-
   React.useEffect(() => {
     setSelectedLinkStaffId(
       String((editingUser as any)?.linkedEntityId || (editingUser as any)?.linked_entity_id || pendingEditDirectoryLinkId || '')
@@ -565,6 +527,45 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
     serverUsers.forEach(u => map.set(u.id, u));
     return Array.from(map.values());
   }, [serverUsers, store.appUsers]);
+
+  const newStaffDirectoryChoices = useMemo(() => {
+    const normalizedPhone = (value: any) => String(value || '').replace(/[^0-9]/g, '');
+    return staffDirectoryLinkOptions.map((person: any) => {
+      const linkedUser = appUsers.find(user => {
+        const userType = String((user as any).linkedEntityType || (user as any).linked_entity_type || '').toLowerCase();
+        const userId = String((user as any).linkedEntityId || (user as any).linked_entity_id || '');
+        const sameLink = userType === person.linkedEntityType.toLowerCase() && userId === person.id;
+        const sameEmail = Boolean(person.email && String(user.email || '').trim().toLowerCase() === person.email.toLowerCase());
+        const samePhone = Boolean(person.phone && normalizedPhone(user.phone) && normalizedPhone(user.phone) === normalizedPhone(person.phone));
+        return ['teacher', 'staff'].includes(String(user.role || '').toLowerCase()) &&
+          String((user as any).status || 'Active').toLowerCase() === 'active' &&
+          (sameLink || sameEmail || samePhone);
+      }) || null;
+      return { ...person, linkedUser };
+    });
+  }, [staffDirectoryLinkOptions, appUsers]);
+
+  const filteredNewStaffDirectoryChoices = useMemo(() => {
+    const query = newStaffDirectorySearch.trim().toLowerCase();
+    return newStaffDirectoryChoices.filter((person: any) => {
+      if (newStaffDirectoryType !== 'All' && person.linkedEntityType !== newStaffDirectoryType) return false;
+      if (person.isDeleted) return false;
+      if (query) {
+        const haystack = [
+          person.name, person.employeeId, person.department, person.designation,
+          person.email, person.phone, person.id, person.linkedEntityType
+        ].join(' ').toLowerCase();
+        if (!haystack.includes(query)) return false;
+      }
+      return true;
+    });
+  }, [newStaffDirectoryChoices, newStaffDirectoryType, newStaffDirectorySearch]);
+
+  const selectedNewStaffDirectoryRecord = useMemo(
+    () => newStaffDirectoryChoices.find((person: any) => person.id === selectedNewStaffDirectoryId) || null,
+    [newStaffDirectoryChoices, selectedNewStaffDirectoryId]
+  );
+
 
   // Default system roles template if store roles are incomplete
   const defaultStandardRoles: CustomRole[] = useMemo(() => [
