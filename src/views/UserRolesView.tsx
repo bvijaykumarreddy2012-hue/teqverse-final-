@@ -1200,6 +1200,22 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
     return `${prefix}.${currentYear}.${String(count).padStart(padding, '0')}`;
   }, [identityPolicy, newUserRole, appUsers]);
 
+  const handleCloseCreateUserModal = () => {
+    setIsAddUserModalOpen(false);
+    setSelectedNewStaffDirectoryId('');
+    setNewStaffDirectorySearch('');
+    setNewStaffDirectoryType('All');
+    setNewStaffDirectoryDepartmentFilter('All');
+    setNewStaffDirectoryDesignationFilter('All');
+    setNewDirectorySelectionError(null);
+    setNewUsername('');
+    setNewFullName('');
+    setNewEmail('');
+    setNewPhone('');
+    setNewUserDesignation('');
+    setNewUserRole('Staff');
+  };
+
   const handleSelectNewStaffDirectoryRecord = (person: any) => {
     setNewDirectorySelectionError(null);
     if (person.linkedUser) {
@@ -2153,7 +2169,18 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
           </button>
           <button
             onClick={() => {
-              setNewUserRole(customRoles[0]?.name || 'Super Admin');
+              setNewUserRole('Staff');
+              setSelectedNewStaffDirectoryId('');
+              setNewStaffDirectorySearch('');
+              setNewStaffDirectoryType('All');
+              setNewStaffDirectoryDepartmentFilter('All');
+              setNewStaffDirectoryDesignationFilter('All');
+              setNewDirectorySelectionError(null);
+              setNewUsername('');
+              setNewFullName('');
+              setNewEmail('');
+              setNewPhone('');
+              setNewUserDesignation('');
               setIsAddUserModalOpen(true);
             }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs shadow-md shadow-sky-500/30 cursor-pointer transition-all"
@@ -3292,7 +3319,18 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
               <button
                 type="button"
                 onClick={() => {
-                  setNewUserRole(customRoles[0]?.name || 'Super Admin');
+                  setNewUserRole('Staff');
+              setSelectedNewStaffDirectoryId('');
+              setNewStaffDirectorySearch('');
+              setNewStaffDirectoryType('All');
+              setNewStaffDirectoryDepartmentFilter('All');
+              setNewStaffDirectoryDesignationFilter('All');
+              setNewDirectorySelectionError(null);
+              setNewUsername('');
+              setNewFullName('');
+              setNewEmail('');
+              setNewPhone('');
+              setNewUserDesignation('');
                   setIsAddUserModalOpen(true);
                 }}
                 className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs cursor-pointer flex items-center gap-1.5 shrink-0 shadow-xs"
@@ -4026,7 +4064,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                 <UserPlus className="w-5 h-5 text-sky-600" />
                 Create Staff User Account
               </h3>
-              <button onClick={() => setIsAddUserModalOpen(false)} className="p-1 text-slate-400">
+              <button onClick={handleCloseCreateUserModal} className="p-1 text-slate-400">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -4130,7 +4168,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                     setNewUserDesignation('');
                     setNewUsername('');
                     setNewDirectorySelectionError(null);
-                    setNewUserRole('Super Admin');
+                    setNewUserRole('Staff');
                   }} className="text-[10px] font-bold text-rose-600 dark:text-rose-400 shrink-0">Clear</button>
                 </div>
               )}
@@ -4246,7 +4284,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
-                  onClick={() => setIsAddUserModalOpen(false)}
+                  onClick={handleCloseCreateUserModal}
                   className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold cursor-pointer"
                 >
                   Cancel
