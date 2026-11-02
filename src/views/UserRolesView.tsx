@@ -4077,6 +4077,26 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                   <option value="Staff">Non-teaching Staff</option>
                 </select>
               </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <select value={newStaffDirectoryDepartmentFilter}
+                  onChange={event => setNewStaffDirectoryDepartmentFilter(event.target.value)}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl">
+                  <option value="All">All Departments</option>
+                  {Array.from(new Set(newStaffDirectoryChoices.map((person: any) => person.department).filter(Boolean))).sort().map((value: any) => (
+                    <option key={value} value={value}>{value}</option>
+                  ))}
+                </select>
+                <select value={newStaffDirectoryDesignationFilter}
+                  onChange={event => setNewStaffDirectoryDesignationFilter(event.target.value)}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl">
+                  <option value="All">All Designations</option>
+                  {Array.from(new Set(newStaffDirectoryChoices
+                    .filter((person: any) => newStaffDirectoryDepartmentFilter === 'All' || person.department === newStaffDirectoryDepartmentFilter)
+                    .map((person: any) => person.designation).filter(Boolean))).sort().map((value: any) => (
+                      <option key={value} value={value}>{value}</option>
+                    ))}
+                </select>
+              </div>
               <div className="flex items-center justify-between text-[10px] text-slate-500">
                 <span>{filteredNewStaffDirectoryChoices.length} matching directory record(s)</span>
                 <span>Choose a record to auto-fill</span>
@@ -4090,8 +4110,9 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                   const selected = selectedNewStaffDirectoryId === person.id;
                   return (
                     <button key={person.id} type="button"
+                      disabled={person.isUnavailable && !person.linkedUser}
                       onClick={() => handleSelectNewStaffDirectoryRecord(person)}
-                      className={`w-full px-3 py-2.5 text-left flex items-center gap-3 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60 ${selected ? 'bg-sky-50 dark:bg-sky-950/30 ring-1 ring-inset ring-sky-500' : ''}`}>
+                      className={`w-full px-3 py-2.5 text-left flex items-center gap-3 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60 disabled:opacity-50 disabled:cursor-not-allowed ${selected ? 'bg-sky-50 dark:bg-sky-950/30 ring-1 ring-inset ring-sky-500' : ''}`}>
                       <span className="w-8 h-8 rounded-lg bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300 flex items-center justify-center shrink-0">
                         {person.linkedEntityType === 'Teacher' ? <UserCheck className="w-4 h-4" /> : <Building className="w-4 h-4" />}
                       </span>
@@ -4101,7 +4122,9 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                           <span className="text-[9px] rounded-full px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">{person.linkedEntityType}</span>
                           {person.linkedUser
                             ? <span className="text-[9px] rounded-full px-1.5 py-0.5 bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">LOGIN EXISTS · EDIT</span>
-                            : <span className="text-[9px] rounded-full px-1.5 py-0.5 bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300">AVAILABLE</span>}
+                            : person.isUnavailable
+                              ? <span className="text-[9px] rounded-full px-1.5 py-0.5 bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300">{person.status.toUpperCase()}</span>
+                              : <span className="text-[9px] rounded-full px-1.5 py-0.5 bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300">AVAILABLE</span>}
                         </span>
                         <span className="block text-[10px] text-slate-500 truncate mt-0.5">
                           {[person.employeeId || 'No employee ID', person.designation, person.department].filter(Boolean).join(' · ')}
