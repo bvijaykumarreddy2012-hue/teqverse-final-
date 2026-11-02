@@ -393,22 +393,83 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
   const [newPhone, setNewPhone] = useState('');
   const [newPassword, setNewPassword] = useState(() => (import.meta as any).env?.VITE_DEMO_PASSWORD || 'TeqVerse@2026!');
   const [newUserRole, setNewUserRole] = useState<string>('Super Admin');
+  const [newStaffDirectorySearch, setNewStaffDirectorySearch] = useState('');
+  const [newStaffDirectoryType, setNewStaffDirectoryType] = useState<'All' | 'Teacher' | 'Staff'>('All');
+  const [selectedNewStaffDirectoryId, setSelectedNewStaffDirectoryId] = useState('');
+  const [newDirectorySelectionError, setNewDirectorySelectionError] = useState<string | null>(null);
+  const [pendingEditDirectoryLinkId, setPendingEditDirectoryLinkId] = useState('');
+  const [isSavingUserEdit, setIsSavingUserEdit] = useState(false);
+  const [userEditError, setUserEditError] = useState<string | null>(null);
 
-  // Staff directory records available for linking an existing Teacher/Staff login.
+  // Staff directory records available for account creation and account linking.
   const staffDirectoryLinkOptions = useMemo(() => (
-    (store.staff || []).map((person: any) => ({
-      id: String(person.id || person.staffId || person.staff_id || '').trim(),
-      name: String(person.name || person.fullName || person.full_name || 'Staff member').trim(),
-      employeeId: String(person.empId || person.emp_id || person.employeeId || person.employee_id || '').trim(),
-      designation: String(person.designation || person.role || '').trim(),
-      department: String(person.department || '').trim()
-    })).filter((person: any) => Boolean(person.id))
+    (store.staff || []).map((person: any) => {
+      const staffText = [
+        person.staffType, person.staff_type, person.type, person.role, person.designation
+      ].filter(Boolean).join(' ').toLowerCase();
+      const isTeacher = Boolean(person.isTeacher || person.is_teacher) ||
+        /teacher|teaching|faculty|professor|lecturer|instructor|educator|academic staff|\\btgt\\b|\\bpgt\\b/.test(staffText);
+      return {
+        id: String(person.id || person.staffId || person.staff_id || '').trim(),
+        linkedEntityType: isTeacher ? 'Teacher' as const : 'Staff' as const,
+        name: String(person.name || person.fullName || person.full_name || `${person.firstName || ''} ${person.lastName || ''}`.trim() || 'Staff member').trim(),
+        employeeId: String(person.empId || person.emp_id || person.employeeId || person.employee_id || '').trim(),
+        designation: String(person.designation || person.role || '').trim(),
+        department: String(person.department || '').trim(),
+        email: String(person.email || '').trim(),
+        phone: String(person.phone || person.mobile || person.mobileNumber || '').trim(),
+        status: String(person.status || person.employmentStatus || person.employment_status || 'Active'),
+        isDeleted: Boolean(person.isDeleted || person.is_deleted || person.deleted)
+      };
+    }).filter((person: any) => Boolean(person.id) && !person.isDeleted)
   ), [store.staff]);
 
+  const newStaffDirectoryChoices = useMemo(() => {
+    const normalizedPhone = (value: any) => String(value || '').replace(/[^0-9]/g, '');
+    return staffDirectoryLinkOptions.map((person: any) => {
+      const linkedUser = appUsers.find(user => {
+        const userType = String((user as any).linkedEntityType || (user as any).linked_entity_type || '').toLowerCase();
+        const userId = String((user as any).linkedEntityId || (user as any).linked_entity_id || '');
+        const sameLink = userType === person.linkedEntityType.toLowerCase() && userId === person.id;
+        const sameEmail = Boolean(person.email && String(user.email || '').trim().toLowerCase() === person.email.toLowerCase());
+        const samePhone = Boolean(person.phone && normalizedPhone(user.phone) && normalizedPhone(user.phone) === normalizedPhone(person.phone));
+        return ['teacher', 'staff'].includes(String(user.role || '').toLowerCase()) &&
+          String((user as any).status || 'Active').toLowerCase() === 'active' &&
+          (sameLink || sameEmail || samePhone);
+      }) || null;
+      return { ...person, linkedUser };
+    });
+  }, [staffDirectoryLinkOptions, appUsers]);
+
+  const filteredNewStaffDirectoryChoices = useMemo(() => {
+    const query = newStaffDirectorySearch.trim().toLowerCase();
+    return newStaffDirectoryChoices.filter((person: any) => {
+      if (newStaffDirectoryType !== 'All' && person.linkedEntityType !== newStaffDirectoryType) return false;
+      if (person.isDeleted) return false;
+      if (query) {
+        const haystack = [
+          person.name, person.employeeId, person.department, person.designation,
+          person.email, person.phone, person.id, person.linkedEntityType
+        ].join(' ').toLowerCase();
+        if (!haystack.includes(query)) return false;
+      }
+      return true;
+    });
+  }, [newStaffDirectoryChoices, newStaffDirectoryType, newStaffDirectorySearch]);
+
+  const selectedNewStaffDirectoryRecord = useMemo(
+    () => newStaffDirectoryChoices.find((person: any) => person.id === selectedNewStaffDirectoryId) || null,
+    [newStaffDirectoryChoices, selectedNewStaffDirectoryId]
+  );
+
   React.useEffect(() => {
-    setSelectedLinkStaffId(String((editingUser as any)?.linkedEntityId || (editingUser as any)?.linked_entity_id || ''));
+    setSelectedLinkStaffId(
+      String((editingUser as any)?.linkedEntityId || (editingUser as any)?.linked_entity_id || pendingEditDirectoryLinkId || '')
+    );
+    setPendingEditDirectoryLinkId('');
     setDirectoryLinkMessage(null);
     setDirectoryLinkError(null);
+    setUserEditError(null);
   }, [editingUser?.id]);
 
   // Mobile Role Creation & Mandatory Permission Matrix State
