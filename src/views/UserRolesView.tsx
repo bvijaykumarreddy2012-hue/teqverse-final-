@@ -1464,16 +1464,60 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
     }
   };
 
-  const handleUpdateUser = (e: React.FormEvent) => {
+  const handleUpdateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingUser) return;
 
-    onUpdateStore(prev => ({
-      ...prev,
-      appUsers: (prev.appUsers || []).map(u => (u.id === editingUser.id ? editingUser : u))
-    }));
+    setIsSavingUserEdit(true);
+    setUserEditError(null);
+    try {
+      const profileResponse = await identityService.updateProfile(editingUser.id, {
+        fullName: String(editingUser.fullName || '').trim(),
+        email: String(editingUser.email || '').trim(),
+        phone: String((editingUser as any).phone || '').trim(),
+        designation: String((editingUser as any).designation || '').trim()
+      });
+      if (!profileResponse.data?.success) {
+        throw new Error(profileResponse.error || 'The server did not save the user profile.');
+      }
 
-    setEditingUser(null);
+      const originalUser = appUsers.find(user => user.id === editingUser.id);
+      if (originalUser && String(originalUser.role) !== String(editingUser.role)) {
+        const roleResponse = await identityService.updateRole(editingUser.id, {
+          role: editingUser.role,
+          roleId: (editingUser as any).roleId,
+          permissions: (editingUser as any).permissions,
+          designation: String((editingUser as any).designation || '')
+        });
+        if (!roleResponse.data?.success) {
+          throw new Error(roleResponse.error || 'The server did not save the assigned role.');
+        }
+      }
+
+      if (originalUser && String(originalUser.status || 'Active') !== String(editingUser.status || 'Active')) {
+        const statusResponse = await identityService.updateStatus(
+          editingUser.id,
+          editingUser.status as 'Active' | 'Suspended' | 'Deactivated',
+          'Updated from User Management edit form'
+        );
+        if (!statusResponse.data?.success) {
+          throw new Error(statusResponse.error || 'The server did not save the account status.');
+        }
+      }
+
+      const refreshedUsers = await identityService.getUsers();
+      const updatedUser = refreshedUsers.find(user => user.id === editingUser.id) || editingUser;
+      setServerUsers(refreshedUsers.length ? refreshedUsers : current => current);
+      onUpdateStore(prev => ({
+        ...prev,
+        appUsers: (prev.appUsers || []).map(user => user.id === editingUser.id ? updatedUser : user)
+      }));
+      setEditingUser(null);
+    } catch (error: any) {
+      setUserEditError(error?.message || 'Failed to save user changes.');
+    } finally {
+      setIsSavingUserEdit(false);
+    }
   };
 
   const handleDeleteUser = (userId: string) => {
