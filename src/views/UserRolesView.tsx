@@ -1507,7 +1507,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
 
       const refreshedUsers = await identityService.getUsers();
       const updatedUser = refreshedUsers.find(user => user.id === editingUser.id) || editingUser;
-      setServerUsers(refreshedUsers.length ? refreshedUsers : current => current);
+      if (refreshedUsers.length) setServerUsers(refreshedUsers);
       onUpdateStore(prev => ({
         ...prev,
         appUsers: (prev.appUsers || []).map(user => user.id === editingUser.id ? updatedUser : user)
@@ -4106,7 +4106,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                           {[person.email, person.phone].filter(Boolean).join(' · ') || 'No email or phone saved'}
                         </span>
                       </span>
-                      {selected ? <CheckCircle2 className="w-4 h-4 text-sky-600 shrink-0" /> : <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />}
+                      {selected ? <CheckCircle2 className="w-4 h-4 text-sky-600 shrink-0" /> : <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />}
                     </button>
                   );
                 })}
