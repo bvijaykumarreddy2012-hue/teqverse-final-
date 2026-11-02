@@ -391,6 +391,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
   const [newFullName, setNewFullName] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newPhone, setNewPhone] = useState('');
+  const [newUserDesignation, setNewUserDesignation] = useState('');
   const [newPassword, setNewPassword] = useState(() => (import.meta as any).env?.VITE_DEMO_PASSWORD || 'TeqVerse@2026!');
   const [newUserRole, setNewUserRole] = useState<string>('Super Admin');
   const [newStaffDirectorySearch, setNewStaffDirectorySearch] = useState('');
@@ -1195,6 +1196,26 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
     return `${prefix}.${currentYear}.${String(count).padStart(padding, '0')}`;
   }, [identityPolicy, newUserRole, appUsers]);
 
+  const handleSelectNewStaffDirectoryRecord = (person: any) => {
+    setNewDirectorySelectionError(null);
+    if (person.linkedUser) {
+      setIsAddUserModalOpen(false);
+      setPendingEditDirectoryLinkId(person.id);
+      setEditingUser(person.linkedUser);
+      return;
+    }
+
+    setSelectedNewStaffDirectoryId(person.id);
+    setNewUserRole(person.linkedEntityType);
+    setNewFullName(person.name);
+    setNewEmail(person.email || '');
+    setNewPhone(person.phone || '');
+    setNewUserDesignation(person.designation || person.linkedEntityType);
+    // Let the server generate a unique login ID from the selected person's name/role.
+    setNewUsername('');
+    setNewDirectorySelectionError(null);
+  };
+
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newFullName.trim()) {
@@ -1213,18 +1234,43 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
     const suppliedPassword = newPassword.trim() || 'TeqVerse@2026!';
 
     try {
+      const linkedDirectoryRecord = selectedNewStaffDirectoryRecord;
+      const normalizedRole = newUserRole.trim().toLowerCase();
+      if (['teacher', 'staff'].includes(normalizedRole) && !linkedDirectoryRecord) {
+        setNewDirectorySelectionError('Select an existing Teacher or Staff record from the directory before creating this login.');
+        return;
+      }
+      if (linkedDirectoryRecord && linkedDirectoryRecord.linkedUser) {
+        setNewDirectorySelectionError('This directory record already has a login. Open the existing login for editing instead of creating a duplicate.');
+        return;
+      }
+      if (linkedDirectoryRecord && newUserRole !== linkedDirectoryRecord.linkedEntityType) {
+        setNewDirectorySelectionError(`The selected directory record requires the ${linkedDirectoryRecord.linkedEntityType} role.`);
+        return;
+      }
+
+      const matchedRole = customRoles.find(role => role.name.toLowerCase() === newUserRole.toLowerCase());
       const res = await identityService.createUser({
         fullName: newFullName.trim(),
         role: newUserRole,
         customUsername: newUsername.trim() || undefined,
         email: newEmail.trim() || undefined,
         phone: newPhone.trim() || undefined,
+        designation: newUserDesignation.trim() || linkedDirectoryRecord?.designation || newUserRole,
+        linkedEntityType: linkedDirectoryRecord?.linkedEntityType,
+        linkedEntityId: linkedDirectoryRecord?.id,
+        permissions: matchedRole?.permissions,
         requireActivation: false,
         password: suppliedPassword
       });
 
       if (res.data?.user) {
-        const u = res.data.user;
+        const u = {
+          ...res.data.user,
+          linkedEntityType: linkedDirectoryRecord?.linkedEntityType || (res.data.user as any).linkedEntityType,
+          linkedEntityId: linkedDirectoryRecord?.id || (res.data.user as any).linkedEntityId,
+          designation: newUserDesignation.trim() || linkedDirectoryRecord?.designation || res.data.user.designation
+        };
         onUpdateStore(prev => ({
           ...prev,
           appUsers: [{ ...u, password: suppliedPassword, status: 'Active' as const }, ...(prev.appUsers || []).filter(existing => existing.id !== u.id)]
@@ -1244,6 +1290,10 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
         setNewFullName('');
         setNewEmail('');
         setNewPhone('');
+        setNewUserDesignation('');
+        setSelectedNewStaffDirectoryId('');
+        setNewStaffDirectorySearch('');
+        setNewDirectorySelectionError(null);
         return;
       }
       if (res.error) {
