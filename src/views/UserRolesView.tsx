@@ -1222,39 +1222,44 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    setNewDirectorySelectionError(null);
+
     if (!newFullName.trim()) {
-      alert('Please enter user full name.');
+      setNewDirectorySelectionError('Select an existing directory record or enter a full name.');
       return;
     }
-
     if (newUsername.trim()) {
       const check = validateUsername(newUsername.trim());
       if (!check.valid) {
-        alert(`Invalid Username: ${check.error || 'Please enter a valid username.'}`);
+        setNewDirectorySelectionError(`Invalid Username: ${check.error || 'Please enter a valid username.'}`);
         return;
       }
     }
 
+    const linkedDirectoryRecord = selectedNewStaffDirectoryRecord;
+    const normalizedRole = newUserRole.trim().toLowerCase();
+    if (['teacher', 'staff'].includes(normalizedRole) && !linkedDirectoryRecord) {
+      setNewDirectorySelectionError('Select an existing Teacher or Staff record from the directory before creating this login.');
+      return;
+    }
+    if (linkedDirectoryRecord?.linkedUser) {
+      setNewDirectorySelectionError('This directory record already has a login. Select it again to open that existing account for editing.');
+      return;
+    }
+    if (linkedDirectoryRecord?.isUnavailable) {
+      setNewDirectorySelectionError('This staff directory record is inactive or separated and cannot receive a new login.');
+      return;
+    }
+    if (linkedDirectoryRecord && newUserRole !== linkedDirectoryRecord.linkedEntityType) {
+      setNewDirectorySelectionError(`The selected directory record requires the ${linkedDirectoryRecord.linkedEntityType} role.`);
+      return;
+    }
+
     const suppliedPassword = newPassword.trim() || 'TeqVerse@2026!';
+    const matchedRole = customRoles.find(role => role.name.toLowerCase() === newUserRole.toLowerCase());
 
     try {
-      const linkedDirectoryRecord = selectedNewStaffDirectoryRecord;
-      const normalizedRole = newUserRole.trim().toLowerCase();
-      if (['teacher', 'staff'].includes(normalizedRole) && !linkedDirectoryRecord) {
-        setNewDirectorySelectionError('Select an existing Teacher or Staff record from the directory before creating this login.');
-        return;
-      }
-      if (linkedDirectoryRecord && linkedDirectoryRecord.linkedUser) {
-        setNewDirectorySelectionError('This directory record already has a login. Open the existing login for editing instead of creating a duplicate.');
-        return;
-      }
-      if (linkedDirectoryRecord && newUserRole !== linkedDirectoryRecord.linkedEntityType) {
-        setNewDirectorySelectionError(`The selected directory record requires the ${linkedDirectoryRecord.linkedEntityType} role.`);
-        return;
-      }
-
-      const matchedRole = customRoles.find(role => role.name.toLowerCase() === newUserRole.toLowerCase());
-      const res = await identityService.createUser({
+      const response = await identityService.createUser({
         fullName: newFullName.trim(),
         role: newUserRole,
         customUsername: newUsername.trim() || undefined,
@@ -1268,79 +1273,51 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
         password: suppliedPassword
       });
 
-      if (res.data?.user) {
-        const u = {
-          ...res.data.user,
-          linkedEntityType: linkedDirectoryRecord?.linkedEntityType || (res.data.user as any).linkedEntityType,
-          linkedEntityId: linkedDirectoryRecord?.id || (res.data.user as any).linkedEntityId,
-          designation: newUserDesignation.trim() || linkedDirectoryRecord?.designation || res.data.user.designation
-        };
-        onUpdateStore(prev => ({
-          ...prev,
-          appUsers: [{ ...u, password: suppliedPassword, status: 'Active' as const }, ...(prev.appUsers || []).filter(existing => existing.id !== u.id)]
-        }));
-        setServerUsers(prev => [{ ...u, password: suppliedPassword, status: 'Active' as const }, ...prev.filter(existing => existing.id !== u.id)]);
-
-        setGeneratedCredentials({
-          username: u.username,
-          tempPassword: (u as any).tempPassword || suppliedPassword,
-          fullName: u.fullName,
-          roleName: u.role,
-          mobileNumber: u.phone || (u as any).mobileNumber || ''
-        });
-
-        setIsAddUserModalOpen(false);
-        setNewUsername('');
-        setNewFullName('');
-        setNewEmail('');
-        setNewPhone('');
-        setNewUserDesignation('');
-        setSelectedNewStaffDirectoryId('');
-        setNewStaffDirectorySearch('');
-        setNewDirectorySelectionError(null);
-        return;
+      const created = response.data?.user;
+      if (!created) {
+        throw new Error(response.error || 'The server did not confirm creation of this user account.');
       }
-      if (res.error) {
-        alert(`Account Provisioning Failed: ${res.error}`);
-        return;
-      }
-    } catch (err: any) {
-      console.warn('Server user creation failed, saving to local store:', err);
+
+      const createdUser = {
+        ...created,
+        linkedEntityType: linkedDirectoryRecord?.linkedEntityType || (created as any).linkedEntityType,
+        linkedEntityId: linkedDirectoryRecord?.id || (created as any).linkedEntityId,
+        designation: newUserDesignation.trim() || linkedDirectoryRecord?.designation || created.designation,
+        password: suppliedPassword,
+        status: 'Active' as const
+      };
+      onUpdateStore(prev => ({
+        ...prev,
+        appUsers: [createdUser, ...(prev.appUsers || []).filter(existing => existing.id !== createdUser.id)]
+      }));
+      setServerUsers(prev => [createdUser, ...prev.filter(existing => existing.id !== createdUser.id)]);
+
+      setGeneratedCredentials({
+        username: createdUser.username,
+        tempPassword: (created as any).tempPassword || suppliedPassword,
+        fullName: createdUser.fullName,
+        roleName: createdUser.role,
+        mobileNumber: createdUser.phone || ''
+      });
+
+      setIsAddUserModalOpen(false);
+      setSelectedNewStaffDirectoryId('');
+      setNewStaffDirectorySearch('');
+      setNewStaffDirectoryType('All');
+      setNewStaffDirectoryDepartmentFilter('All');
+      setNewStaffDirectoryDesignationFilter('All');
+      setNewDirectorySelectionError(null);
+      setNewUsername('');
+      setNewFullName('');
+      setNewEmail('');
+      setNewPhone('');
+      setNewUserDesignation('');
+      setNewUserRole('Staff');
+    } catch (error: any) {
+      // Account provisioning is authoritative on the server. Never create a
+      // local-only fallback login that cannot receive real notifications.
+      setNewDirectorySelectionError(error?.message || 'Account provisioning failed. No local-only login was created.');
     }
-
-    // Local fallback
-    const fallbackUsername = newUsername.trim().toLowerCase() || autoGeneratedUsernamePreview.toLowerCase();
-    const createdUser: AppUser = {
-      id: `usr-${Date.now()}`,
-      username: fallbackUsername,
-      fullName: newFullName.trim(),
-      email: newEmail.trim() || `${fallbackUsername}@teqverse.in`,
-      phone: newPhone.trim() || '+91 98765 43210',
-      role: newUserRole,
-      password: suppliedPassword,
-      status: 'Active',
-      createdDate: new Date().toISOString().split('T')[0],
-      lastLogin: 'Never'
-    };
-
-    onUpdateStore(prev => ({
-      ...prev,
-      appUsers: [createdUser, ...(prev.appUsers || [])]
-    }));
-
-    setGeneratedCredentials({
-      username: fallbackUsername,
-      tempPassword: suppliedPassword,
-      fullName: newFullName.trim(),
-      roleName: newUserRole,
-      mobileNumber: newPhone.trim() || '+91 98765 43210'
-    });
-
-    setIsAddUserModalOpen(false);
-    setNewUsername('');
-    setNewFullName('');
-    setNewEmail('');
-    setNewPhone('');
   };
 
   const handlePreviewBulk = async () => {
