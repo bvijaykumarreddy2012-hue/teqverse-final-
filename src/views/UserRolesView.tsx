@@ -540,8 +540,10 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
         const sameLink = userType === person.linkedEntityType.toLowerCase() && userId === person.id;
         const sameEmail = Boolean(person.email && String(user.email || '').trim().toLowerCase() === person.email.toLowerCase());
         const samePhone = Boolean(person.phone && normalizedPhone(user.phone) && normalizedPhone(user.phone) === normalizedPhone(person.phone));
-        return ['teacher', 'staff'].includes(String(user.role || '').toLowerCase()) &&
-          (sameLink || sameEmail || samePhone);
+        const loginRole = String(user.role || '').toLowerCase();
+        return sameLink || (
+          ['teacher', 'staff'].includes(loginRole) && (sameEmail || samePhone)
+        );
       }) || null;
       const unavailable = ['inactive', 'suspended', 'terminated', 'resigned', 'deactivated'].includes(String(person.status || 'Active').toLowerCase());
       return { ...person, linkedUser, isUnavailable: unavailable };
@@ -4119,7 +4121,10 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <select value={newStaffDirectoryDepartmentFilter}
-                  onChange={event => setNewStaffDirectoryDepartmentFilter(event.target.value)}
+                  onChange={event => {
+                    setNewStaffDirectoryDepartmentFilter(event.target.value);
+                    setNewStaffDirectoryDesignationFilter('All');
+                  }}
                   className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl">
                   <option value="All">All Departments</option>
                   {Array.from(new Set(newStaffDirectoryChoices.map((person: any) => person.department).filter(Boolean))).sort().map((value: any) => (
