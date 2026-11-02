@@ -215,15 +215,110 @@ router.get('/license', authenticateToken, async (req: AuthenticatedRequest, res:
 // ==========================================
 router.post('/v1/notifications/device-token', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
-  const { token, platform, appId } = req.body;
-  if (!token || typeof token !== 'string') {
-    res.status(400).json({ error: 'Valid FCM push token is required' });
+  const { token, platform, appId, action } = req.body || {};
+  if (typeof token !== 'string' || token.trim().length < 20 || token.trim().length > 512) {
+    res.status(400).json({ error: 'A valid FCM device token is required' });
     return;
   }
-  // Securely tie token to verified session user and institutionId
-  const maskedToken = `${token.slice(0, 8)}...`;
-  console.log(`[FCM] Securely registered device token for user ${user.username} (ID: ${user.id}, Tenant: ${user.institutionId}) [Platform: ${platform || 'android'}]: ${maskedToken}`);
-  res.json({ success: true, message: 'Device token registered successfully', institutionId: user.institutionId });
+
+  const deviceToken = token.trim();
+  const devicePlatform = typeof platform === 'string' && ['android', 'ios', 'web'].includes(platform.toLowerCase())
+    ? platform.toLowerCase()
+    : 'android';
+  const deviceAppId = typeof appId === 'string' && /^[a-zA-Z0-9._-]{2,128}$/.test(appId)
+    ? appId
+    : 'in.teqverse.erp';
+
+  try {
+    if (db.engine === 'PostgreSQL') {
+      if (action === 'unregister') {
+        const result = await db.query(
+          `UPDATE device_tokens
+           SET is_active = FALSE, last_seen_at = CURRENT_TIMESTAMP
+           WHERE institution_id = $1 AND user_id = $2 AND device_token = $3
+           RETURNING id`,
+          [user.institutionId, user.id, deviceToken]
+        );
+        res.json({ success: true, unregistered: result.length > 0 });
+        return;
+      }
+
+      // A physical device token must belong to only the currently authenticated account.
+      // Deactivate any prior owner (including another tenant) in the same atomic statement
+      // before inserting/reactivating this account's row. This prevents cross-account pushes
+      // when users switch accounts without a successful logout callback.
+      await db.query(
+        `WITH prior_owners AS (
+           UPDATE device_tokens
+           SET is_active = FALSE, last_seen_at = CURRENT_TIMESTAMP
+           WHERE device_token = $4
+             AND (user_id <> $3 OR institution_id <> $2)
+           RETURNING id
+         )
+         INSERT INTO device_tokens
+           (id, institution_id, user_id, device_token, platform, app_id, is_active, last_seen_at)
+         VALUES ($1, $2, $3, $4, $5, $6, TRUE, CURRENT_TIMESTAMP)
+         ON CONFLICT (user_id, device_token)
+         DO UPDATE SET
+           institution_id = EXCLUDED.institution_id,
+           platform = EXCLUDED.platform,
+           app_id = EXCLUDED.app_id,
+           is_active = TRUE,
+           last_seen_at = CURRENT_TIMESTAMP`,
+        [crypto.randomUUID(), user.institutionId, user.id, deviceToken, devicePlatform, deviceAppId]
+      );
+    } else {
+      const state = db.getLocalState();
+      state.device_tokens = Array.isArray(state.device_tokens) ? state.device_tokens : [];
+      // Keep one active owner per physical token, including across tenant/account switches.
+      state.device_tokens.forEach((row: any) => {
+        if (row.device_token === deviceToken &&
+            (row.user_id !== user.id || row.institution_id !== user.institutionId)) {
+          row.is_active = false;
+          row.last_seen_at = new Date().toISOString();
+        }
+      });
+      const existing = state.device_tokens.find((row: any) =>
+        row.user_id === user.id &&
+        row.institution_id === user.institutionId &&
+        row.device_token === deviceToken
+      );
+      if (action === 'unregister') {
+        if (existing) {
+          existing.is_active = false;
+          existing.last_seen_at = new Date().toISOString();
+        }
+        db.saveLocalState();
+        res.json({ success: true, unregistered: Boolean(existing) });
+        return;
+      }
+      if (existing) {
+        existing.institution_id = user.institutionId;
+        existing.platform = devicePlatform;
+        existing.app_id = deviceAppId;
+        existing.is_active = true;
+        existing.last_seen_at = new Date().toISOString();
+      } else {
+        state.device_tokens.push({
+          id: crypto.randomUUID(),
+          institution_id: user.institutionId,
+          user_id: user.id,
+          device_token: deviceToken,
+          platform: devicePlatform,
+          app_id: deviceAppId,
+          is_active: true,
+          last_seen_at: new Date().toISOString(),
+          created_at: new Date().toISOString()
+        });
+      }
+      db.saveLocalState();
+    }
+
+    res.json({ success: true, registered: action !== 'unregister', institutionId: user.institutionId });
+  } catch (error: any) {
+    console.error('[FCM] Device-token persistence failed:', error?.message || 'unknown error');
+    res.status(500).json({ error: 'Device token could not be saved' });
+  }
 });
 
 router.post('/v1/notifications/send', authenticateToken, requirePermission('automation', 'edit'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {

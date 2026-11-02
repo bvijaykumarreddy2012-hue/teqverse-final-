@@ -52,8 +52,11 @@ export class FcmService {
    */
   public async deactivateCurrentDevice(): Promise<void> {
     if (!this.deviceToken || !apiClient.getToken()) return;
-    await apiClient.post('/api/v1/notifications/device-token/deactivate', {
-      token: this.deviceToken
+    await apiClient.post('/api/v1/notifications/device-token', {
+      token: this.deviceToken,
+      platform: 'android',
+      appId: 'in.teqverse.erp',
+      action: 'unregister'
     });
   }
 
