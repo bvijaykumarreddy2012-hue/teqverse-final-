@@ -414,6 +414,29 @@ router.post(
           });
           return;
         }
+        const contactEmail = String(email || '').trim().toLowerCase();
+        const contactPhone = String(phone || '').replace(/[^0-9]/g, '');
+        const duplicateContact = await db.query(
+          `SELECT id, username FROM users
+           WHERE institution_id = $1
+             AND LOWER(role) IN ('teacher', 'staff')
+             AND COALESCE(is_active, TRUE) = TRUE
+             AND LOWER(COALESCE(status, 'Active')) NOT IN ('inactive', 'suspended', 'deactivated')
+             AND (
+               ($2 <> '' AND LOWER(TRIM(COALESCE(email, ''))) = $2)
+               OR ($3 <> '' AND regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g') = $3)
+             )
+           LIMIT 1`,
+          [actor.institutionId, contactEmail, contactPhone]
+        );
+        if (duplicateContact.length) {
+          res.status(409).json({
+            error: `This email/phone already belongs to staff login '${duplicateContact[0].username}'. Edit or link that existing account instead.`,
+            code: 'STAFF_LOGIN_CONTACT_ALREADY_EXISTS',
+            existingUserId: duplicateContact[0].id
+          });
+          return;
+        }
       } else {
         const directoryRecord = (state.staff || []).find((person: any) =>
           String(person.id || person.staffId || person.staff_id || '') === normalizedDirectoryId &&
@@ -446,6 +469,25 @@ router.post(
             error: `This directory record already has a login account ('${duplicateLink.username}'). Open that account for editing instead.`,
             code: 'STAFF_DIRECTORY_ALREADY_LINKED',
             existingUserId: duplicateLink.id
+          });
+          return;
+        }
+        const contactEmail = String(email || '').trim().toLowerCase();
+        const contactPhone = String(phone || '').replace(/[^0-9]/g, '');
+        const duplicateContact = (state.users || []).find((account: any) => {
+          if (String(account.institution_id || account.institutionId) !== String(actor.institutionId)) return false;
+          if (!['teacher', 'staff'].includes(String(account.role || '').toLowerCase())) return false;
+          if (account.is_active === false || ['inactive', 'suspended', 'deactivated'].includes(String(account.status || 'Active').toLowerCase())) return false;
+          const accountEmail = String(account.email || '').trim().toLowerCase();
+          const accountPhone = String(account.phone || '').replace(/[^0-9]/g, '');
+          return Boolean(contactEmail && accountEmail === contactEmail) ||
+            Boolean(contactPhone && accountPhone === contactPhone);
+        });
+        if (duplicateContact) {
+          res.status(409).json({
+            error: `This email/phone already belongs to staff login '${duplicateContact.username}'. Edit or link that existing account instead.`,
+            code: 'STAFF_LOGIN_CONTACT_ALREADY_EXISTS',
+            existingUserId: duplicateContact.id
           });
           return;
         }
