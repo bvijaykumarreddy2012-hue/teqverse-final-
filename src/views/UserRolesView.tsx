@@ -411,7 +411,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
         person.staffType, person.staff_type, person.type, person.role, person.designation
       ].filter(Boolean).join(' ').toLowerCase();
       const isTeacher = Boolean(person.isTeacher || person.is_teacher) ||
-        /teacher|teaching|faculty|professor|lecturer|instructor|educator|academic staff|\\btgt\\b|\\bpgt\\b/.test(staffText);
+        /teacher|teaching|faculty|professor|lecturer|instructor|educator|academic staff|\btgt\b|\bpgt\b/.test(staffText);
       return {
         id: String(person.id || person.staffId || person.staff_id || '').trim(),
         linkedEntityType: isTeacher ? 'Teacher' as const : 'Staff' as const,
