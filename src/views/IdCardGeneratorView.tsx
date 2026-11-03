@@ -57,7 +57,11 @@ export type TemplateId =
   | 'Minimal'
   | 'Premium'
   | 'Portrait'
-  | 'Landscape';
+  | 'Landscape'
+  | 'Royal'
+  | 'Gradient'
+  | 'Eco'
+  | 'Monochrome';
 
 export const IdCardGeneratorView: React.FC<IdCardGeneratorViewProps> = ({ store, onUpdateStore }) => {
   const [cardType, setCardType] = useState<IdCardType>('Student');
@@ -185,13 +189,13 @@ export const IdCardGeneratorView: React.FC<IdCardGeneratorViewProps> = ({ store,
   // Active individual data
   const isStudent = cardType === 'Student';
   const targetName = isStudent
-    ? `${activeStudent?.firstName || ''} ${activeStudent?.lastName || ''}`.trim() || 'Student Name'
-    : activeStaff?.name || 'Staff Member';
+    ? `${activeStudent?.firstName || ''} ${activeStudent?.lastName || ''}`.trim()
+    : activeStaff?.name || '';
 
-  const targetId = isStudent ? activeStudent?.admissionNo || 'TV-2026-0001' : activeStaff?.empId || 'EMP-1001';
+  const targetId = isStudent ? activeStudent?.admissionNo || activeStudent?.studentId || '' : activeStaff?.empId || '';
   const targetSub = isStudent
-    ? `Class ${activeStudent?.classGrade || 'Grade 10'} • Sec ${activeStudent?.section || 'A'}`
-    : `${activeStaff?.designation || 'Faculty'} • ${activeStaff?.department || 'Academic'}`;
+    ? `Class ${activeStudent?.classGrade || '—'} • Sec ${activeStudent?.section || '—'}`
+    : `${activeStaff?.designation || '—'} • ${activeStaff?.department || '—'}`;
 
   const currentPhotoUrl = isStudent
     ? localStudentPhotos[activeStudent?.id] || activeStudent?.photoUrl
@@ -478,7 +482,11 @@ export const IdCardGeneratorView: React.FC<IdCardGeneratorViewProps> = ({ store,
     { id: 'Minimal', name: 'Minimal Clean', tag: 'Swiss Monochrome & High Precision', color: 'from-slate-700 to-slate-900' },
     { id: 'Premium', name: 'Premium Gold Seal', tag: 'Gold Guilloche & Luxury Trim', color: 'from-amber-600 to-yellow-500' },
     { id: 'Portrait', name: 'Vertical Portrait', tag: 'Large Avatar & Vertical Lanyard Slot', color: 'from-indigo-600 to-purple-800' },
-    { id: 'Landscape', name: 'Horizontal Landscape', tag: 'Standard CR-80 Two-Column Card', color: 'from-blue-700 to-sky-600' }
+    { id: 'Landscape', name: 'Horizontal Landscape', tag: 'Standard CR-80 Two-Column Card', color: 'from-blue-700 to-sky-600' },
+    { id: 'Royal', name: 'Royal Crest Academy', tag: 'Heritage navy, burgundy and gold', color: 'from-rose-900 to-amber-700' },
+    { id: 'Gradient', name: 'Aurora Gradient', tag: 'Vibrant cyan, violet and magenta', color: 'from-cyan-500 to-fuchsia-700' },
+    { id: 'Eco', name: 'Eco Campus', tag: 'Forest green and warm ivory', color: 'from-emerald-800 to-lime-600' },
+    { id: 'Monochrome', name: 'Monochrome Elite', tag: 'Graphite, black and white', color: 'from-zinc-950 to-zinc-500' }
   ];
 
   // Helper to render card details based on template
@@ -487,22 +495,23 @@ export const IdCardGeneratorView: React.FC<IdCardGeneratorViewProps> = ({ store,
     studentData?: Student,
     staffData?: TeacherStaff
   ) => {
+    const layoutTemplate: TemplateId = template === 'Royal' ? 'Classic' : template === 'Gradient' ? 'Landscape' : template === 'Eco' ? 'School Color' : template === 'Monochrome' ? 'Minimal' : template;
     const s = studentData || activeStudent;
     const st = staffData || activeStaff;
     const isStu = cardType === 'Student';
-    const name = isStu ? `${s?.firstName} ${s?.lastName}` : st?.name || 'Staff';
+    const name = isStu ? `${s?.firstName || ''} ${s?.lastName || ''}`.trim() : st?.name || '';
     const idNum = isStu ? s?.admissionNo : st?.empId;
     const subTitle = isStu ? `Class ${s?.classGrade} - ${s?.section}` : `${st?.designation} • ${st?.department}`;
     const photo = isStu
       ? (s && localStudentPhotos[s.id]) || s?.photoUrl
       : (st && localStaffPhotos[st.id]) || st?.photoUrl;
     const initial = name?.[0] || 'T';
-    const bCode = renderBarcodeSvg(idNum || 'TV-2026-0001', 120, 26);
+    const bCode = idNum ? renderBarcodeSvg(idNum, 120, 26) : '';
 
     const isHostel = isStu && s?.commuteType === 'Hosteler';
 
     // 1. LANDSCAPE TEMPLATE (Horizontal Layout: 480px x 300px)
-    if (template === 'Landscape') {
+    if (layoutTemplate === 'Landscape') {
       return (
         <div className="w-[490px] h-[305px] rounded-2xl overflow-hidden bg-white text-slate-900 shadow-2xl border-4 border-slate-200 relative flex flex-col justify-between print:border-none print:shadow-none font-sans">
           {/* Top Bar */}
@@ -513,10 +522,10 @@ export const IdCardGeneratorView: React.FC<IdCardGeneratorViewProps> = ({ store,
               </div>
               <div>
                 <div className="text-xs font-black uppercase tracking-wide truncate max-w-[280px]">
-                  {store.profile?.name || 'School Name'}
+                  {store.profile?.name || 'Institution'}
                 </div>
                 <div className="text-[9px] text-sky-200 truncate">
-                  Affiliated to {store.profile?.board || 'CBSE'} • Reg #{store.profile?.affiliationNo?.split(' ')?.[0] || '1130492'}
+                  Affiliated to {store.profile?.board || '—'} • Reg #{store.profile?.affiliationNo || '—'}
                 </div>
               </div>
             </div>
@@ -544,7 +553,7 @@ export const IdCardGeneratorView: React.FC<IdCardGeneratorViewProps> = ({ store,
                   <span>Upload</span>
                 </div>
               </div>
-              <div className="text-[10px] font-mono font-bold text-slate-700 mt-1.5">{idNum}</div>
+              <div className="text-[10px] font-mono font-bold text-slate-700 mt-1.5">{idNum || 'ID not assigned'}</div>
             </div>
 
             {/* Right Details */}
@@ -575,18 +584,18 @@ export const IdCardGeneratorView: React.FC<IdCardGeneratorViewProps> = ({ store,
                   <>
                     <div>
                       <span className="text-slate-400 block text-[8px] font-bold uppercase">Roll No</span>
-                      <span className="font-bold text-slate-800">{s?.rollNo || 'N/A'}</span>
+                      <span className="font-bold text-slate-800">{s?.rollNo || '—'}</span>
                     </div>
                     <div>
                       <span className="text-slate-400 block text-[8px] font-bold uppercase">Blood Group</span>
                       <span className="font-bold text-rose-600 flex items-center gap-0.5">
                         <Droplet className="w-2.5 h-2.5" />
-                        {s?.bloodGroup || 'O+'}
+                        {s?.bloodGroup || '—'}
                       </span>
                     </div>
                     <div>
                       <span className="text-slate-400 block text-[8px] font-bold uppercase">Emergency</span>
-                      <span className="font-semibold text-slate-800 truncate block">{s?.emergencyContact || store.profile.phone}</span>
+                      <span className="font-semibold text-slate-800 truncate block">{s?.emergencyContact || '—'}</span>
                     </div>
                     <div>
                       <span className="text-slate-400 block text-[8px] font-bold uppercase">Transport / Hostel</span>
@@ -629,7 +638,7 @@ export const IdCardGeneratorView: React.FC<IdCardGeneratorViewProps> = ({ store,
     }
 
     // 2. CLASSIC ACADEMIC TEMPLATE (Navy & Crimson with Crest & Gold Frame)
-    if (template === 'Classic') {
+    if (layoutTemplate === 'Classic') {
       return (
         <div className="w-[340px] h-[520px] rounded-2xl overflow-hidden bg-[#faf8f5] text-slate-900 shadow-2xl border-4 border-amber-600/60 relative flex flex-col justify-between print:border-none print:shadow-none font-serif">
           {/* Classic Crest Header */}
@@ -641,7 +650,7 @@ export const IdCardGeneratorView: React.FC<IdCardGeneratorViewProps> = ({ store,
               {store.profile.name}
             </div>
             <div className="text-[9px] text-amber-200/80 mt-0.5 font-sans">
-              Est. {store.profile.establishedYear || '2008'} • {store.profile.affiliationNo}
+              Est. {store.profile.establishedYear || '—'} • {store.profile.affiliationNo}
             </div>
             <div className="inline-block px-3 py-0.5 bg-amber-500 text-slate-950 font-sans font-black text-[9px] uppercase tracking-wider mt-1.5 rounded">
               Official {cardType} Pass • {store.profile.academicYear}
@@ -734,7 +743,7 @@ export const IdCardGeneratorView: React.FC<IdCardGeneratorViewProps> = ({ store,
     }
 
     // 3. CORPORATE EXECUTIVE TEMPLATE (Dark Slate & Lanyard Slot Simulation)
-    if (template === 'Corporate') {
+    if (layoutTemplate === 'Corporate') {
       return (
         <div className="w-[340px] h-[520px] rounded-2xl overflow-hidden bg-slate-900 text-white shadow-2xl border-4 border-slate-700 relative flex flex-col justify-between print:border-none print:shadow-none font-sans">
           {/* Lanyard Cutout Slot */}
@@ -828,7 +837,7 @@ export const IdCardGeneratorView: React.FC<IdCardGeneratorViewProps> = ({ store,
     }
 
     // 4. SCHOOL COLOR HARMONY TEMPLATE (Emerald & Gold School Pride Theme)
-    if (template === 'School Color') {
+    if (layoutTemplate === 'School Color') {
       return (
         <div className="w-[340px] h-[520px] rounded-2xl overflow-hidden bg-white text-slate-900 shadow-2xl border-4 border-emerald-500 relative flex flex-col justify-between print:border-none print:shadow-none font-sans">
           {/* Emerald Top Banner */}
@@ -926,7 +935,7 @@ export const IdCardGeneratorView: React.FC<IdCardGeneratorViewProps> = ({ store,
     }
 
     // 5. MINIMAL CLEAN TEMPLATE (Swiss Monospaced High-Precision)
-    if (template === 'Minimal') {
+    if (layoutTemplate === 'Minimal') {
       return (
         <div className="w-[340px] h-[520px] rounded-2xl overflow-hidden bg-white text-slate-900 shadow-2xl border-2 border-slate-300 relative flex flex-col justify-between p-6 print:border-none print:shadow-none font-mono">
           {/* Header */}
@@ -1016,7 +1025,7 @@ export const IdCardGeneratorView: React.FC<IdCardGeneratorViewProps> = ({ store,
     }
 
     // 6. PREMIUM GOLD SEAL TEMPLATE (Guilloche Border & Luxury Trim)
-    if (template === 'Premium') {
+    if (layoutTemplate === 'Premium') {
       return (
         <div className="w-[340px] h-[520px] rounded-2xl overflow-hidden bg-gradient-to-b from-slate-950 via-slate-900 to-blue-950 text-white shadow-2xl border-4 border-amber-400 relative flex flex-col justify-between print:border-none print:shadow-none font-sans">
           {/* Top Gold Foil Bar */}
@@ -1110,7 +1119,7 @@ export const IdCardGeneratorView: React.FC<IdCardGeneratorViewProps> = ({ store,
     }
 
     // 7. VERTICAL PORTRAIT TEMPLATE (Lanyard Slot Punch & Large Avatar)
-    if (template === 'Portrait') {
+    if (layoutTemplate === 'Portrait') {
       return (
         <div className="w-[340px] h-[520px] rounded-2xl overflow-hidden bg-white text-slate-900 shadow-2xl border-4 border-indigo-200 relative flex flex-col justify-between print:border-none print:shadow-none font-sans">
           {/* Top Lanyard Clip Indicator */}
@@ -1295,7 +1304,8 @@ export const IdCardGeneratorView: React.FC<IdCardGeneratorViewProps> = ({ store,
 
   // Helper to render card BACK based on template
   const renderCardBack = (template: TemplateId) => {
-    if (template === 'Landscape') {
+    const layoutTemplate: TemplateId = template === 'Royal' ? 'Classic' : template === 'Gradient' ? 'Landscape' : template === 'Eco' ? 'School Color' : template === 'Monochrome' ? 'Minimal' : template;
+    if (layoutTemplate === 'Landscape') {
       return (
         <div className="w-[490px] h-[305px] rounded-2xl overflow-hidden bg-white text-slate-900 shadow-2xl border-4 border-slate-200 relative flex flex-col justify-between p-5 print:border-none print:shadow-none font-sans">
           <div className="flex items-start justify-between border-b border-slate-200 pb-2">
@@ -1338,7 +1348,7 @@ export const IdCardGeneratorView: React.FC<IdCardGeneratorViewProps> = ({ store,
       );
     }
 
-    if (template === 'Classic') {
+    if (layoutTemplate === 'Classic') {
       return (
         <div className="w-[340px] h-[520px] rounded-2xl overflow-hidden bg-[#faf8f5] text-slate-900 shadow-2xl border-4 border-amber-600/60 relative flex flex-col justify-between p-6 print:border-none print:shadow-none font-serif">
           <div>
@@ -1375,7 +1385,7 @@ export const IdCardGeneratorView: React.FC<IdCardGeneratorViewProps> = ({ store,
       );
     }
 
-    if (template === 'Corporate') {
+    if (layoutTemplate === 'Corporate') {
       return (
         <div className="w-[340px] h-[520px] rounded-2xl overflow-hidden bg-slate-900 text-white shadow-2xl border-4 border-slate-700 relative flex flex-col justify-between p-6 print:border-none print:shadow-none font-sans">
           <div className="pt-2 flex justify-center">
@@ -2338,9 +2348,16 @@ export const IdCardGeneratorView: React.FC<IdCardGeneratorViewProps> = ({ store,
           </div>
 
           {/* Render Card based on selected template and side */}
-          {activeSide === 'Front'
-            ? renderCardFront(selectedTemplate, activeStudent, activeStaff)
-            : renderCardBack(selectedTemplate)}
+          <div className={
+            selectedTemplate === 'Royal' ? 'id-card-theme-royal' :
+            selectedTemplate === 'Gradient' ? 'id-card-theme-gradient' :
+            selectedTemplate === 'Eco' ? 'id-card-theme-eco' :
+            selectedTemplate === 'Monochrome' ? 'id-card-theme-monochrome' : ''
+          }>
+            {activeSide === 'Front'
+              ? renderCardFront(selectedTemplate, activeStudent, activeStaff)
+              : renderCardBack(selectedTemplate)}
+          </div>
 
           <div className="mt-6 flex items-center gap-2 text-[11px] text-slate-500 print:hidden">
             <span>Tip: Click on the photo area to upload a new student portrait picture directly.</span>

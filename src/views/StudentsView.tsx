@@ -94,6 +94,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
   const [printableStudent, setPrintableStudent] = useState<Student | null>(null);
+  const [idCardStudent, setIdCardStudent] = useState<Student | null>(null);
   const [isExportDropdownOpen, setIsExportDropdownOpen] = useState(false);
   const [exportBanner, setExportBanner] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
@@ -488,6 +489,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               >
                 <Printer className="w-3.5 h-3.5" />
               </button>
+              <button
+                onClick={() => setIdCardStudent(student)}
+                className="px-2 py-1.5 rounded-lg border border-indigo-200 dark:border-indigo-700 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold cursor-pointer"
+                title="Generate Student ID Card"
+              >
+                ID CARD
+              </button>
               {student.status === 'Active' && (
                 <button
                   onClick={() => handleIssueTC(student.id)}
@@ -614,17 +622,30 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     setEditingStudent(null);
   };
 
-  const handleIssueTC = (studentId: string) => {
-    if (
-      window.confirm(
-        'Issue Transfer Certificate (TC) to this student? The student will be marked as "TC Issued" and will immediately free up an active student license slot.'
-      )
-    ) {
-      onUpdateStore(prev => ({
-        ...prev,
-        students: prev.students.map(s => (s.id === studentId ? { ...s, status: 'TC Issued' } : s))
-      }));
+  const handleIssueTC = async (studentId: string) => {
+    const student = store.students.find(s => s.id === studentId);
+    if (!student) return;
+    if (!window.confirm('Issue Transfer Certificate (TC) to this student? The student will be marked as "TC Issued".')) return;
+
+    const response = await apiClient.put(`/api/v1/students/${studentId}`, { status: 'TC Issued' });
+    if (response.status !== 200 || !response.data?.student) {
+      setDeleteNotification({
+        type: 'error',
+        message: response.error || 'Transfer Certificate status was not saved. Please try again.'
+      });
+      return;
     }
+
+    onUpdateStore(prev => ({
+      ...prev,
+      students: prev.students.map(s => s.id === studentId ? { ...s, ...response.data.student, status: 'TC Issued' } : s)
+    }));
+    recordAuditLog(
+      store, onUpdateStore, 'usr-admin', 'Super Admin', currentRole,
+      'UPDATE', 'students', studentId,
+      `${student.firstName} ${student.lastName}`,
+      student, { ...student, status: 'TC Issued' }, false
+    );
   };
 
   const handleDeleteStudent = (studentId: string) => {
@@ -1083,15 +1104,19 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             };
             try {
               const res = await apiClient.put(`/api/v1/students/${savedStudent.id}`, finalStudent);
-              if (res.status === 200 && res.data?.student) {
-                finalStudent = {
-                  ...finalStudent,
-                  ...res.data.student,
-                  version: res.data.student.version || finalStudent.version
-                };
+              if (res.status !== 200 || !res.data?.student) {
+                setExportBanner({ msg: res.error || 'Student update failed. No changes were saved.', type: 'error' });
+                throw new Error(res.error || 'Student update failed. No changes were saved.');
               }
+              finalStudent = {
+                ...finalStudent,
+                ...res.data.student,
+                version: res.data.student.version || finalStudent.version
+              };
             } catch (e) {
-              console.warn('[StudentsView] Direct PUT update notice:', e);
+              console.error('[StudentsView] Student update was not saved:', e);
+              setExportBanner({ msg: (e as Error)?.message || 'Student update failed. No local changes were applied.', type: 'error' });
+              throw e;
             }
 
             onUpdateStore((prev: SchoolStoreData) => ({
@@ -1124,15 +1149,19 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             let finalCreated = { ...savedStudent, version: 1 };
             try {
               const res = await apiClient.post('/api/v1/students', finalCreated);
-              if ((res.status === 200 || res.status === 201) && res.data?.student) {
-                finalCreated = {
-                  ...finalCreated,
-                  ...res.data.student,
-                  version: res.data.student.version || 1
-                };
+              if ((res.status !== 200 && res.status !== 201) || !res.data?.student) {
+                setExportBanner({ msg: res.error || 'Student creation failed. No record was saved.', type: 'error' });
+                throw new Error(res.error || 'Student creation failed. No record was saved.');
               }
+              finalCreated = {
+                ...finalCreated,
+                ...res.data.student,
+                version: res.data.student.version || 1
+              };
             } catch (e) {
-              console.warn('[StudentsView] Direct POST create notice:', e);
+              console.error('[StudentsView] Student creation was not saved:', e);
+              setExportBanner({ msg: (e as Error)?.message || 'Student creation failed. No local changes were applied.', type: 'error' });
+              throw e;
             }
             onUpdateStore((prev: SchoolStoreData) => ({
               ...prev,
@@ -2259,6 +2288,48 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       )}
 
       {/* PRINT PREVIEW: Student Official Dossier */}
+      {idCardStudent && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+          <div className="w-full max-w-xl rounded-2xl bg-white p-5 text-slate-900 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between border-b pb-3">
+              <div>
+                <h3 className="text-sm font-black">Student Identity Card</h3>
+                <p className="text-[11px] text-slate-500">Review the card and print it on an ID-card printer or card stock.</p>
+              </div>
+              <button onClick={() => setIdCardStudent(null)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Close ID card preview"><X className="h-4 w-4" /></button>
+            </div>
+            <div className="student-id-card-print mx-auto w-full max-w-[340px] overflow-hidden rounded-xl border-2 border-slate-800 bg-white shadow-sm">
+              <div className="bg-slate-900 px-4 py-3 text-center text-white">
+                <div className="text-sm font-black uppercase tracking-wide">{store.profile.name}</div>
+                <div className="mt-0.5 text-[9px]">{store.profile.address}{store.profile.city ? `, ${store.profile.city}` : ''}</div>
+                <div className="mt-2 text-[10px] font-bold tracking-[0.2em]">STUDENT IDENTITY CARD</div>
+              </div>
+              <div className="flex gap-3 p-4">
+                <div className="flex h-24 w-20 shrink-0 items-center justify-center overflow-hidden rounded border border-slate-300 bg-slate-100">
+                  {idCardStudent.photoUrl ? <img src={idCardStudent.photoUrl} alt="Student" className="h-full w-full object-cover" /> : <Users className="h-8 w-8 text-slate-400" />}
+                </div>
+                <div className="min-w-0 space-y-1 text-[10px]">
+                  <div className="text-sm font-black">{idCardStudent.firstName} {idCardStudent.lastName}</div>
+                  <div><b>Admission No:</b> {idCardStudent.admissionNo || '—'}</div>
+                  <div><b>Student ID:</b> {idCardStudent.studentId || idCardStudent.id}</div>
+                  <div><b>Class:</b> {idCardStudent.classGrade || '—'} / {idCardStudent.section || '—'}</div>
+                  <div><b>Roll No:</b> {idCardStudent.rollNo || '—'}</div>
+                  <div><b>Blood Group:</b> {idCardStudent.bloodGroup || '—'}</div>
+                </div>
+              </div>
+              <div className="border-t border-slate-300 px-4 py-2 text-center text-[9px]">
+                <div><b>Parent Contact:</b> {idCardStudent.parentPhone || '—'}</div>
+                <div className="mt-1 flex justify-between"><span>Principal Signature</span><span>School Seal</span></div>
+              </div>
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button onClick={() => setIdCardStudent(null)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">Close</button>
+              <button onClick={() => window.print()} className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-bold text-white"><Printer className="mr-1 inline h-3.5 w-3.5" />Print ID Card</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {printableStudent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-150">
           <div className="bg-white text-slate-900 rounded-2xl w-full max-w-xl p-6 shadow-2xl relative">

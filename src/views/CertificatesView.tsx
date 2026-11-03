@@ -150,6 +150,8 @@ export const CertificatesView: React.FC<CertificatesViewProps> = ({
   const [digitalCertType, setDigitalCertType] = useState('Transfer Certificate (TC)');
   const [digitalCertPurpose, setDigitalCertPurpose] = useState('Higher Education Admission');
   const [digitalCertConducted, setDigitalCertConducted] = useState('Exemplary');
+  const [isIssuingStudentCertificate, setIsIssuingStudentCertificate] = useState(false);
+  const [issuedCertificateRef, setIssuedCertificateRef] = useState('');
 
   // Load custody records from server API or local state
   const fetchCustodyRecords = async () => {
@@ -858,20 +860,45 @@ export const CertificatesView: React.FC<CertificatesViewProps> = ({
               </div>
 
               <button
-                onClick={() => {
+                disabled={isIssuingStudentCertificate}
+                onClick={async () => {
                   const st = students.find(s => s.id === digitalCertStudentId);
                   if (!st) {
                     alert('Please select a scholar first.');
                     return;
                   }
-                  // Generate printable template
-                  window.print();
+                  setIsIssuingStudentCertificate(true);
+                  try {
+                    const response = await apiClient.post(
+                      `/api/v1/students/${encodeURIComponent(st.id)}/certificates`,
+                      {
+                        certificateType: digitalCertType,
+                        purpose: digitalCertPurpose,
+                        conductGrade: digitalCertConducted,
+                        academicYear: (store.profile as any).academicYear || (store.profile as any).academic_year || ''
+                      }
+                    );
+                    if (response.status !== 201 || !response.data?.record) {
+                      setFeedbackMsg({ type: 'error', text: response.error || 'Certificate was not issued. Please retry.' });
+                      return;
+                    }
+                    setIssuedCertificateRef(response.data.record.certificate_no || '');
+                    setFeedbackMsg({ type: 'success', text: `Certificate issued and saved: ${response.data.record.certificate_no}` });
+                    window.print();
+                  } catch (error: any) {
+                    setFeedbackMsg({ type: 'error', text: error?.message || 'Certificate issuance failed. No certificate was saved.' });
+                  } finally {
+                    setIsIssuingStudentCertificate(false);
+                  }
                 }}
-                className="w-full py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md shadow-sky-600/30 transition-all"
+                className="w-full py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md shadow-sky-600/30 transition-all disabled:opacity-50"
               >
                 <Printer className="w-4 h-4" />
-                Generate & Print Certificate
+                {isIssuingStudentCertificate ? 'Saving Certificate…' : 'Issue, Save & Print Certificate'}
               </button>
+              {issuedCertificateRef && (
+                <p className="mt-2 text-[11px] text-emerald-600 font-semibold">Saved certificate reference: {issuedCertificateRef}</p>
+              )}
             </div>
           </div>
 
@@ -907,10 +934,10 @@ export const CertificatesView: React.FC<CertificatesViewProps> = ({
                     <div className="text-xs text-slate-700 dark:text-slate-300 leading-loose max-w-lg mx-auto text-justify space-y-3">
                       <p>
                         This is to certify that <strong>{name}</strong>, Son/Daughter of{' '}
-                        <strong>{st?.parentName || st?.fatherName || 'Guardian'}</strong>, bearing Admission No.{' '}
+                        <strong>{st?.parentName || st?.fatherName || 'Not recorded'}</strong>, bearing Admission No.{' '}
                         <strong>{st?.admissionNo || 'N/A'}</strong>, is a bonafide scholar of this institution studying in{' '}
-                        <strong>Class {st?.classGrade || '10'} - Section {st?.section || 'A'}</strong> during the academic session{' '}
-                        <strong>2025-2026</strong>.
+                        <strong>Class {st?.classGrade || 'Not recorded'} - Section {st?.section || 'Not recorded'}</strong> during the academic session{' '}
+                        <strong>{(store.profile as any).academicYear || (store.profile as any).academic_year || 'Current academic year'}</strong>.
                       </p>
                       <p>
                         During the tenure of their study, their general conduct and moral character have been found to be{' '}
@@ -929,7 +956,7 @@ export const CertificatesView: React.FC<CertificatesViewProps> = ({
               <div className="pt-8 flex items-center justify-between text-[11px] font-bold text-slate-600 dark:text-slate-400">
                 <div className="text-left">
                   <div>Date: {new Date().toLocaleDateString('en-IN')}</div>
-                  <div className="text-[9px] font-mono text-slate-400">Cert Ref: CERT-{Date.now().toString().slice(-6)}</div>
+                  <div className="text-[9px] font-mono text-slate-400">Cert Ref: {issuedCertificateRef || 'Not issued yet'}</div>
                 </div>
                 <div className="text-center">
                   <div className="w-16 h-16 mx-auto rounded-full border-2 border-dashed border-amber-500/40 flex items-center justify-center text-[9px] text-amber-500 uppercase font-black">

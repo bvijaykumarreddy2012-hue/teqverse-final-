@@ -509,17 +509,18 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
   const studentData = req.body;
 
   const id = studentData.id || `stu-${crypto.randomUUID()}`;
-  const firstName = studentData.first_name || studentData.firstName || (studentData.name ? studentData.name.split(' ')[0] : 'Student');
-  const lastName = studentData.last_name || studentData.lastName || (studentData.name ? studentData.name.split(' ').slice(1).join(' ') : 'Scholar');
+  const suppliedName = typeof studentData.name === 'string' ? studentData.name.trim() : '';
+  const firstName = String(studentData.first_name || studentData.firstName || suppliedName.split(/\s+/)[0] || '').trim();
+  const lastName = String(studentData.last_name || studentData.lastName || suppliedName.split(/\s+/).slice(1).join(' ') || '').trim();
   const admissionNo = studentData.admission_no || studentData.admissionNo || studentData.studentId || `TV-${id.slice(-6)}`;
   const rollNo = studentData.roll_no || studentData.rollNo || '';
-  const classGrade = studentData.class_grade || studentData.classGrade || '10';
+  const classGrade = String(studentData.class_grade || studentData.classGrade || '').trim();
   const section = studentData.section || 'A';
   const gender = studentData.gender || 'Other';
-  const dob = studentData.dob || '2012-05-15';
+  const dob = studentData.dob || null;
   const bloodGroup = studentData.blood_group || studentData.bloodGroup || '';
   const parentName = studentData.parent_name || studentData.parentName || studentData.fatherName || '';
-  const parentPhone = studentData.parent_phone || studentData.parentPhone || studentData.phone || '+91 98765 00000';
+  const parentPhone = String(studentData.parent_phone || studentData.parentPhone || studentData.phone || '').trim();
   const parentEmail = studentData.parent_email || studentData.parentEmail || studentData.email || '';
   const address = studentData.address || '';
   const commuteType = studentData.commute_type || studentData.commuteType || 'Self';
@@ -529,13 +530,45 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
   const biometricTemplateId = studentData.biometric_template_id || studentData.biometricTemplateId || null;
   const feeBalance = studentData.fee_balance !== undefined ? Number(studentData.fee_balance) : (studentData.feeBalance !== undefined ? Number(studentData.feeBalance) : 0);
 
+  // Never invent student identity or guardian contact data when the form omits it.
+  if (!firstName) {
+    res.status(400).json({ error: 'Student first name is required', code: 'STUDENT_FIRST_NAME_REQUIRED' });
+    return;
+  }
+  if (!classGrade) {
+    res.status(400).json({ error: 'Class / grade is required', code: 'STUDENT_CLASS_REQUIRED' });
+    return;
+  }
+  if (dob && !/^\d{4}-\d{2}-\d{2}$/.test(String(dob))) {
+    res.status(400).json({ error: 'Date of birth must use YYYY-MM-DD format', code: 'INVALID_STUDENT_DOB' });
+    return;
+  }
+  if (dob) {
+    const dobText = String(dob);
+    const parsedDob = new Date(`${dobText}T00:00:00.000Z`);
+    if (Number.isNaN(parsedDob.getTime()) || parsedDob.toISOString().slice(0, 10) !== dobText) {
+      res.status(400).json({ error: 'Date of birth is not a valid calendar date', code: 'INVALID_STUDENT_DOB' });
+      return;
+    }
+  }
+  if (!Number.isFinite(feeBalance) || feeBalance < 0) {
+    res.status(400).json({ error: 'Fee balance must be a valid non-negative amount', code: 'INVALID_FEE_BALANCE' });
+    return;
+  }
+
   const newStudent = {
     id,
     institution_id: user.institutionId,
     admission_no: admissionNo,
+    student_id: studentData.student_id || studentData.studentId || id,
     roll_no: rollNo,
     first_name: firstName,
     last_name: lastName,
+    father_name: studentData.father_name || studentData.fatherName || parentName,
+    father_phone: studentData.father_phone || studentData.fatherPhone || parentPhone,
+    mother_name: studentData.mother_name || studentData.motherName || '',
+    mother_phone: studentData.mother_phone || studentData.motherPhone || '',
+    emergency_contact: studentData.emergency_contact || studentData.emergencyContact || '',
     class_grade: classGrade,
     section,
     gender,
@@ -556,12 +589,38 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
     updated_at: new Date().toISOString()
   };
 
+  // Enforce duplicate identity rules in offline/local mode as well as PostgreSQL.
+  if (db.engine !== 'PostgreSQL') {
+    const localState = db.getLocalState();
+    const duplicateAdmission = (localState.students || []).find((student: any) =>
+      (student.institution_id || student.institutionId) === user.institutionId &&
+      String(student.admission_no || student.admissionNo || '') === String(admissionNo)
+    );
+    if (duplicateAdmission) {
+      res.status(409).json({ error: 'This admission number is already assigned to another student.', code: 'DUPLICATE_ADMISSION_NUMBER' });
+      return;
+    }
+    const duplicateId = (localState.students || []).find((student: any) => String(student.id) === String(id));
+    if (duplicateId) {
+      const tenantId = duplicateId.institution_id || duplicateId.institutionId;
+      res.status(tenantId && tenantId !== user.institutionId ? 403 : 409).json({
+        error: tenantId && tenantId !== user.institutionId ? 'Tenant Security Violation: Cross-institution record collision' : 'A student record with this identifier already exists.',
+        code: tenantId && tenantId !== user.institutionId ? 'TENANT_VIOLATION' : 'DUPLICATE_STUDENT_ID'
+      });
+      return;
+    }
+  }
+
   // 1. Commit to PostgreSQL
   if (db.engine === 'PostgreSQL') {
     try {
       const existingCheck = await db.query('SELECT institution_id FROM students WHERE id = $1', [id]);
-      if (existingCheck.length > 0 && existingCheck[0].institution_id !== user.institutionId) {
-        res.status(403).json({ error: 'Tenant Security Violation: Cross-institution record collision', code: 'TENANT_VIOLATION' });
+      if (existingCheck.length > 0) {
+        if (String(existingCheck[0].institution_id) !== String(user.institutionId)) {
+          res.status(403).json({ error: 'Tenant Security Violation: Cross-institution record collision', code: 'TENANT_VIOLATION' });
+          return;
+        }
+        res.status(409).json({ error: 'A student record with this identifier already exists.', code: 'DUPLICATE_STUDENT_ID' });
         return;
       }
 
@@ -588,25 +647,20 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
 
       await db.query(`
         INSERT INTO students (
-          id, institution_id, admission_no, roll_no, first_name, last_name,
+          id, institution_id, admission_no, student_id, roll_no, first_name, last_name,
+          father_name, father_phone, mother_name, mother_phone, emergency_contact,
           class_grade, section, gender, dob, blood_group, parent_name,
           parent_phone, parent_email, address, commute_type, status, photo_url,
           biometric_enrolled, biometric_template_id, fee_balance, version, created_at, updated_at
         ) VALUES (
-          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-          $18, $19, $20, $21, $22, NOW(), NOW()
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+          $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, NOW(), NOW()
         )
-        ON CONFLICT (id) DO UPDATE SET
-          first_name = EXCLUDED.first_name,
-          last_name = EXCLUDED.last_name,
-          class_grade = EXCLUDED.class_grade,
-          section = EXCLUDED.section,
-          fee_balance = EXCLUDED.fee_balance,
-          updated_at = NOW()
-        WHERE students.institution_id = EXCLUDED.institution_id
+        ON CONFLICT (id) DO NOTHING
       `, [
-        id, user.institutionId, admissionNo, rollNo, firstName, lastName,
-        classGrade, section, gender, dob, bloodGroup, parentName,
+        id, user.institutionId, admissionNo, newStudent.student_id, rollNo, firstName, lastName,
+        newStudent.father_name, newStudent.father_phone, newStudent.mother_name, newStudent.mother_phone,
+        newStudent.emergency_contact, classGrade, section, gender, dob, bloodGroup, parentName,
         parentPhone, parentEmail, address, commuteType, status, photoUrl,
         biometricEnrolled, biometricTemplateId, feeBalance, 1
       ]);
@@ -799,7 +853,37 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
 router.put('/students/:id', authenticateToken, requirePermission('students', 'edit'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
-  const updateData = req.body;
+  const updateData = req.body || {};
+  const firstName = String(updateData.firstName ?? updateData.first_name ?? '').trim();
+  const classGrade = String(updateData.classGrade ?? updateData.class_grade ?? '').trim();
+  const dobValue = updateData.dob === undefined ? undefined : String(updateData.dob || '').trim();
+
+  if ((updateData.firstName !== undefined || updateData.first_name !== undefined) && !firstName) {
+    res.status(400).json({ error: 'Student first name cannot be empty', code: 'STUDENT_FIRST_NAME_REQUIRED' });
+    return;
+  }
+  if ((updateData.classGrade !== undefined || updateData.class_grade !== undefined) && !classGrade) {
+    res.status(400).json({ error: 'Class / grade cannot be empty', code: 'STUDENT_CLASS_REQUIRED' });
+    return;
+  }
+  if (dobValue && !/^\d{4}-\d{2}-\d{2}$/.test(dobValue)) {
+    res.status(400).json({ error: 'Date of birth must use YYYY-MM-DD format', code: 'INVALID_STUDENT_DOB' });
+    return;
+  }
+  if (dobValue) {
+    const parsedDob = new Date(`${dobValue}T00:00:00.000Z`);
+    if (Number.isNaN(parsedDob.getTime()) || parsedDob.toISOString().slice(0, 10) !== dobValue) {
+      res.status(400).json({ error: 'Date of birth is not a valid calendar date', code: 'INVALID_STUDENT_DOB' });
+      return;
+    }
+  }
+  if (updateData.feeBalance !== undefined || updateData.fee_balance !== undefined) {
+    const feeBalance = Number(updateData.feeBalance ?? updateData.fee_balance);
+    if (!Number.isFinite(feeBalance) || feeBalance < 0) {
+      res.status(400).json({ error: 'Fee balance must be a valid non-negative amount', code: 'INVALID_FEE_BALANCE' });
+      return;
+    }
+  }
 
   if (db.engine === 'PostgreSQL') {
     try {
@@ -809,12 +893,11 @@ router.put('/students/:id', authenticateToken, requirePermission('students', 'ed
         return;
       }
 
+      const has = (camel: string, snake: string) =>
+        Object.prototype.hasOwnProperty.call(updateData, camel) || Object.prototype.hasOwnProperty.call(updateData, snake);
       const isDeletedParam =
-        updateData.isDeleted !== undefined
-          ? Boolean(updateData.isDeleted)
-          : updateData.is_deleted !== undefined
-          ? Boolean(updateData.is_deleted)
-          : null;
+        updateData.isDeleted !== undefined ? Boolean(updateData.isDeleted) :
+        updateData.is_deleted !== undefined ? Boolean(updateData.is_deleted) : null;
 
       await db.query(`
         UPDATE students SET
@@ -823,18 +906,18 @@ router.put('/students/:id', authenticateToken, requirePermission('students', 'ed
           class_grade = COALESCE($3, class_grade),
           section = COALESCE($4, section),
           roll_no = COALESCE($5, roll_no),
-          parent_phone = COALESCE($6, parent_phone),
-          parent_email = COALESCE($7, parent_email),
+          parent_phone = CASE WHEN $20 THEN NULLIF($6, '') ELSE parent_phone END,
+          parent_email = CASE WHEN $21 THEN NULLIF($7, '') ELSE parent_email END,
           status = COALESCE($8, status),
           fee_balance = COALESCE($9, fee_balance),
           is_deleted = COALESCE($10, is_deleted),
           gender = COALESCE($11, gender),
-          dob = COALESCE($12, dob),
-          blood_group = COALESCE($13, blood_group),
-          parent_name = COALESCE($14, parent_name),
-          address = COALESCE($15, address),
+          dob = CASE WHEN $22 THEN NULLIF($12, '')::date ELSE dob END,
+          blood_group = CASE WHEN $23 THEN NULLIF($13, '') ELSE blood_group END,
+          parent_name = CASE WHEN $24 THEN NULLIF($14, '') ELSE parent_name END,
+          address = CASE WHEN $25 THEN NULLIF($15, '') ELSE address END,
           commute_type = COALESCE($16, commute_type),
-          photo_url = COALESCE($17, photo_url),
+          photo_url = CASE WHEN $26 THEN NULLIF($17, '') ELSE photo_url END,
           version = version + 1,
           updated_at = NOW()
         WHERE id = $18 AND institution_id = $19
@@ -844,18 +927,52 @@ router.put('/students/:id', authenticateToken, requirePermission('students', 'ed
         updateData.classGrade || updateData.class_grade || null,
         updateData.section || null,
         updateData.rollNo || updateData.roll_no || null,
-        updateData.parentPhone || updateData.parent_phone || null,
-        updateData.parentEmail || updateData.parent_email || null,
+        updateData.parentPhone ?? updateData.parent_phone ?? '',
+        updateData.parentEmail ?? updateData.parent_email ?? '',
         updateData.status || null,
-        updateData.feeBalance !== undefined ? Number(updateData.feeBalance) : (updateData.fee_balance !== undefined ? Number(updateData.fee_balance) : null),
+        updateData.feeBalance !== undefined ? Number(updateData.feeBalance) :
+          updateData.fee_balance !== undefined ? Number(updateData.fee_balance) : null,
         isDeletedParam,
         updateData.gender || null,
-        updateData.dob || null,
-        updateData.bloodGroup || updateData.blood_group || null,
-        updateData.fatherName || updateData.parentName || updateData.parent_name || null,
-        updateData.address || null,
+        dobValue ?? '',
+        updateData.bloodGroup ?? updateData.blood_group ?? '',
+        updateData.fatherName ?? updateData.parentName ?? updateData.parent_name ?? '',
+        updateData.address ?? '',
         updateData.commuteType || updateData.commute_type || null,
-        updateData.photoUrl || updateData.photo_url || null,
+        updateData.photoUrl ?? updateData.photo_url ?? '',
+        id,
+        user.institutionId,
+        has('parentPhone', 'parent_phone'),
+        has('parentEmail', 'parent_email'),
+        Object.prototype.hasOwnProperty.call(updateData, 'dob'),
+        has('bloodGroup', 'blood_group'),
+        has('fatherName', 'parentName') || Object.prototype.hasOwnProperty.call(updateData, 'parent_name'),
+        has('address', 'address') || Object.prototype.hasOwnProperty.call(updateData, 'address'),
+        has('photoUrl', 'photo_url')
+      ]);
+
+      // Preserve the complete guardian and institutional student identity fields as separately editable columns.
+      await db.query(`
+        UPDATE students SET
+          student_id = COALESCE($1, student_id),
+          father_name = CASE WHEN $2 THEN NULLIF($3, '') ELSE father_name END,
+          father_phone = CASE WHEN $4 THEN NULLIF($5, '') ELSE father_phone END,
+          mother_name = CASE WHEN $6 THEN NULLIF($7, '') ELSE mother_name END,
+          mother_phone = CASE WHEN $8 THEN NULLIF($9, '') ELSE mother_phone END,
+          emergency_contact = CASE WHEN $10 THEN NULLIF($11, '') ELSE emergency_contact END
+        WHERE id = $12 AND institution_id = $13
+      `, [
+        updateData.studentId ?? updateData.student_id ?? null,
+        Object.prototype.hasOwnProperty.call(updateData, 'fatherName') || Object.prototype.hasOwnProperty.call(updateData, 'father_name'),
+        updateData.fatherName ?? updateData.father_name ?? '',
+        Object.prototype.hasOwnProperty.call(updateData, 'fatherPhone') || Object.prototype.hasOwnProperty.call(updateData, 'father_phone'),
+        updateData.fatherPhone ?? updateData.father_phone ?? '',
+        Object.prototype.hasOwnProperty.call(updateData, 'motherName') || Object.prototype.hasOwnProperty.call(updateData, 'mother_name'),
+        updateData.motherName ?? updateData.mother_name ?? '',
+        Object.prototype.hasOwnProperty.call(updateData, 'motherPhone') || Object.prototype.hasOwnProperty.call(updateData, 'mother_phone'),
+        updateData.motherPhone ?? updateData.mother_phone ?? '',
+        Object.prototype.hasOwnProperty.call(updateData, 'emergencyContact') || Object.prototype.hasOwnProperty.call(updateData, 'emergency_contact'),
+        updateData.emergencyContact ?? updateData.emergency_contact ?? '',
         id,
         user.institutionId
       ]);
@@ -870,13 +987,7 @@ router.put('/students/:id', authenticateToken, requirePermission('students', 'ed
         actorId: user.id,
         actorName: user.fullName
       });
-      res.json({
-        success: true,
-        student: {
-          ...updateData,
-          ...mapPgStudentToClient(updated[0])
-        }
-      });
+      res.json({ success: true, student: mapPgStudentToClient(updated[0]) });
       return;
     } catch (err: any) {
       console.error('[ERP Routes] PostgreSQL student update error:', err.message);
@@ -2850,11 +2961,17 @@ router.put('/institution', authenticateToken, requireRole('Super Admin', 'School
 // ==========================================
 // 10. STUDENT LIFECYCLE & PROFILE HISTORY ENDPOINTS
 // ==========================================
-router.get('/students/:id/lifecycle', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.get('/students/:id/lifecycle', authenticateToken, requirePermission('students', 'view'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const studentId = req.params.id;
   const startDate = (req.query.startDate as string) || '2026-01-01';
   const endDate = (req.query.endDate as string) || new Date().toISOString().split('T')[0];
+  const allowedStudentIds = await getAllowedStudentIdsForCaller(user);
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || startDate > endDate) {
+    res.status(400).json({ error: 'Lifecycle date range must be valid YYYY-MM-DD dates with startDate not after endDate.', code: 'INVALID_DATE_RANGE' });
+    return;
+  }
 
   if (db.engine === 'PostgreSQL') {
     try {
@@ -2870,6 +2987,10 @@ router.get('/students/:id/lifecycle', authenticateToken, async (req: Authenticat
       }
 
       const student = mapPgStudentToClient(studentRows[0]);
+      if (allowedStudentIds !== null && !allowedStudentIds.has(student.id)) {
+        res.status(403).json({ error: 'You are not authorized to view this student lifecycle.', code: 'FORBIDDEN_STUDENT_OWNERSHIP' });
+        return;
+      }
 
       // 2. Government Schemes & Benefits
       let schemes = [];
@@ -2939,7 +3060,18 @@ router.get('/students/:id/lifecycle', authenticateToken, async (req: Authenticat
         hallTickets = [];
       }
 
-      // 7. Attendance
+      // 7. Issued student certificates (bonafide, study, TC and other institutional certificates)
+      let certificates = [];
+      try {
+        certificates = await db.query(
+          'SELECT * FROM student_certificates WHERE student_id = $1 AND institution_id = $2 ORDER BY issue_date DESC, created_at DESC',
+          [student.id, user.institutionId]
+        );
+      } catch {
+        certificates = [];
+      }
+
+      // 8. Attendance
       let attendance = [];
       try {
         attendance = await db.query(
@@ -2961,6 +3093,7 @@ router.get('/students/:id/lifecycle', authenticateToken, async (req: Authenticat
         payments,
         examMarks,
         hallTickets,
+        certificates,
         attendance
       });
       return;
@@ -2973,14 +3106,25 @@ router.get('/students/:id/lifecycle', authenticateToken, async (req: Authenticat
 
   // Local state fallback
   const state = db.getLocalState();
-  const student = (state.students || []).find((s: any) => (s.id === studentId || s.studentId === studentId) && (s.institutionId || s.institution_id) === user.institutionId);
+  const student = (state.students || []).find((s: any) => (s.id === studentId || s.studentId === studentId || s.admissionNo === studentId || s.admission_no === studentId) && (s.institutionId || s.institution_id) === user.institutionId);
 
   if (!student) {
     res.status(404).json({ error: 'Student not found in local memory' });
     return;
   }
 
-  const payments = ((state as any).payments || []).filter((p: any) => p.studentId === student.id || p.admissionNo === student.admissionNo);
+  if (allowedStudentIds !== null && !allowedStudentIds.has(student.id)) {
+    res.status(403).json({ error: 'You are not authorized to view this student lifecycle.', code: 'FORBIDDEN_STUDENT_OWNERSHIP' });
+    return;
+  }
+
+  const payments = ((state as any).payments || []).filter((p: any) =>
+    (p.studentId === student.id || p.admissionNo === student.admissionNo) &&
+    (p.institutionId || p.institution_id) === user.institutionId
+  );
+  const certificates = ((state as any).student_certificates || []).filter((record: any) =>
+    record.student_id === student.id && record.institution_id === user.institutionId
+  );
 
   res.json({
     success: true,
@@ -2990,6 +3134,7 @@ router.get('/students/:id/lifecycle', authenticateToken, async (req: Authenticat
     payments,
     examMarks: [],
     hallTickets: [],
+    certificates,
     attendance: []
   });
 });
@@ -3279,6 +3424,129 @@ router.post('/staff/:id/employment-history', authenticateToken, requireRole('Sup
   }
 
   res.json({ success: true, history: { id: 'eh-mem-' + Date.now(), ...body } });
+});
+
+// Student certificates: issue records are persisted separately from physical original-document custody.
+router.get('/students/:id/certificates', authenticateToken, requirePermission('students', 'view'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const studentId = req.params.id;
+  const allowedStudentIds = await getAllowedStudentIdsForCaller(user);
+  try {
+    if (db.engine === 'PostgreSQL') {
+      const studentRows = await db.query(
+        'SELECT id FROM students WHERE (id = $1 OR student_id = $1 OR admission_no = $1) AND institution_id = $2',
+        [studentId, user.institutionId]
+      );
+      if (!studentRows.length) {
+        res.status(404).json({ error: 'Student not found in this institution' });
+        return;
+      }
+      if (allowedStudentIds !== null && !allowedStudentIds.has(studentRows[0].id)) {
+        res.status(403).json({ error: 'You are not authorized to view these student certificates.', code: 'FORBIDDEN_STUDENT_OWNERSHIP' });
+        return;
+      }
+      const records = await db.query(
+        'SELECT * FROM student_certificates WHERE institution_id = $1 AND student_id = $2 ORDER BY issue_date DESC, created_at DESC',
+        [user.institutionId, studentRows[0].id]
+      );
+      res.json({ success: true, records });
+      return;
+    }
+    const state = db.getLocalState() as any;
+    const student = (state.students || []).find((s: any) =>
+      (s.id === studentId || s.studentId === studentId || s.admissionNo === studentId) &&
+      (s.institution_id || s.institutionId) === user.institutionId
+    );
+    if (!student) {
+      res.status(404).json({ error: 'Student not found in this institution' });
+      return;
+    }
+    if (allowedStudentIds !== null && !allowedStudentIds.has(student.id)) {
+      res.status(403).json({ error: 'You are not authorized to view these student certificates.', code: 'FORBIDDEN_STUDENT_OWNERSHIP' });
+      return;
+    }
+    const records = (state.student_certificates || []).filter((r: any) =>
+      r.student_id === student.id && r.institution_id === user.institutionId
+    );
+    res.json({ success: true, records });
+  } catch (err: any) {
+    console.error('[ERP Routes] Student certificate history error:', err.message);
+    res.status(500).json({ error: 'Failed to fetch student certificates' });
+  }
+});
+
+router.post('/students/:id/certificates', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const studentId = req.params.id;
+  const body = req.body || {};
+  const certificateType = String(body.certificateType || '').trim();
+  const purpose = String(body.purpose || '').trim();
+  const conductGrade = String(body.conductGrade || '').trim();
+  const academicYear = String(body.academicYear || '').trim();
+  if (!certificateType || certificateType.length > 128) {
+    res.status(400).json({ error: 'A valid certificate type is required.', code: 'CERTIFICATE_TYPE_REQUIRED' });
+    return;
+  }
+  if (purpose.length > 1000 || conductGrade.length > 64 || academicYear.length > 32) {
+    res.status(400).json({ error: 'Certificate details exceed the allowed length.', code: 'INVALID_CERTIFICATE_DETAILS' });
+    return;
+  }
+  try {
+    let student: any;
+    if (db.engine === 'PostgreSQL') {
+      const rows = await db.query(
+        'SELECT id, admission_no, first_name, last_name, class_grade, section FROM students WHERE (id = $1 OR student_id = $1 OR admission_no = $1) AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE',
+        [studentId, user.institutionId]
+      );
+      student = rows[0];
+    } else {
+      const state = db.getLocalState() as any;
+      student = (state.students || []).find((s: any) =>
+        (s.id === studentId || s.studentId === studentId || s.admissionNo === studentId) &&
+        (s.institution_id || s.institutionId) === user.institutionId && !s.isDeleted && !s.is_deleted
+      );
+    }
+    if (!student) {
+      res.status(404).json({ error: 'Active student not found in this institution.', code: 'STUDENT_NOT_FOUND' });
+      return;
+    }
+    const id = `scert-${crypto.randomUUID()}`;
+    const certificateNo = `TV-CERT-${new Date().getFullYear()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    const record = {
+      id,
+      institution_id: user.institutionId,
+      student_id: student.id,
+      admission_no: student.admission_no || student.admissionNo || '',
+      student_name: `${student.first_name || student.firstName || ''} ${student.last_name || student.lastName || ''}`.trim(),
+      class_grade: student.class_grade || student.classGrade || '',
+      section: student.section || '',
+      certificate_type: certificateType,
+      certificate_no: certificateNo,
+      issue_date: new Date().toISOString().slice(0, 10),
+      purpose,
+      conduct_grade: conductGrade,
+      academic_year: academicYear,
+      issued_by_user_id: user.id,
+      issued_by_name: user.fullName
+    };
+    if (db.engine === 'PostgreSQL') {
+      await db.query(
+        `INSERT INTO student_certificates
+          (id, institution_id, student_id, admission_no, certificate_type, certificate_no, issue_date, purpose, conduct_grade, academic_year, issued_by_user_id, issued_by_name)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        [id, user.institutionId, record.student_id, record.admission_no, certificateType, certificateNo, record.issue_date, purpose, conductGrade, academicYear, user.id, user.fullName]
+      );
+    } else {
+      const state = db.getLocalState() as any;
+      if (!Array.isArray(state.student_certificates)) state.student_certificates = [];
+      state.student_certificates.unshift(record);
+      db.saveLocalState();
+    }
+    res.status(201).json({ success: true, record });
+  } catch (err: any) {
+    console.error('[ERP Routes] Student certificate issue error:', err.message);
+    res.status(500).json({ error: 'Failed to issue student certificate' });
+  }
 });
 
 // ==========================================

@@ -38,7 +38,7 @@ import { ProfilePhotoUploader } from './common/ProfilePhotoUploader';
 interface AdmissionApplicationFormProps {
   store: SchoolStoreData;
   onBack: () => void;
-  onSaveStudent: (student: Student) => void;
+  onSaveStudent: (student: Student) => Promise<void>;
   onViewStudent?: (student: Student) => void;
   initialStudent?: Student | null;
 }
@@ -81,9 +81,9 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
     firstName: initialStudent?.firstName || '',
     middleName: initialStudent?.middleName || '',
     lastName: initialStudent?.lastName || '',
-    dob: initialStudent?.dob || '2012-05-15',
+    dob: initialStudent?.dob || '',
     gender: (initialStudent?.gender || 'Male') as 'Male' | 'Female' | 'Other',
-    bloodGroup: initialStudent?.bloodGroup || 'B+',
+    bloodGroup: initialStudent?.bloodGroup || '',
     aadhaarNo: initialStudent?.aadhaarNo || '',
     candidateEmail: initialStudent?.parentEmail || '',
     candidateMobile: initialStudent?.parentPhone || '',
@@ -91,7 +91,7 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
     emergencyRelation: initialStudent?.emergencyContactRelation || 'Father',
     photoUrl:
       initialStudent?.photoUrl ||
-      'https://images.unsplash.com/photo-1544717305-2782549b5136?auto=format&fit=crop&q=80&w=250',
+      '',
 
     // Parent / Guardian
     fatherName: initialStudent?.fatherName || (initialStudent as any)?.parentName || '',
@@ -107,25 +107,25 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
     guardianName: (initialStudent as any)?.guardianName || '',
     guardianRelation: (initialStudent as any)?.guardianRelation || '',
     guardianPhone: (initialStudent as any)?.guardianPhone || '',
-    annualFamilyIncome: (initialStudent as any)?.annualFamilyIncome || '₹5,00,000 - ₹10,00,000',
+    annualFamilyIncome: (initialStudent as any)?.annualFamilyIncome || '',
 
     // Address
     permanentAddress: initialStudent?.address || '',
     sameAsPermanent: true,
     communicationAddress: (initialStudent as any)?.communicationAddress || initialStudent?.address || '',
-    city: initialStudent?.city || store.profile.city || 'Bengaluru',
-    state: initialStudent?.state || store.profile.state || 'Karnataka',
-    pincode: initialStudent?.pincode || store.profile.pincode || '560100',
+    city: initialStudent?.city || store.profile.city || '',
+    state: initialStudent?.state || store.profile.state || '',
+    pincode: initialStudent?.pincode || store.profile.pincode || '',
 
     // Academic Qualifications & Enrollment
     previousSchool: initialStudent?.previousSchool || '',
-    previousBoard: (initialStudent as any)?.previousBoard || 'CBSE',
-    previousClass: (initialStudent as any)?.previousClass || 'Grade 9',
-    passingYear: (initialStudent as any)?.passingYear || '2026',
-    percentage: (initialStudent as any)?.percentage || '88.5%',
+    previousBoard: (initialStudent as any)?.previousBoard || '',
+    previousClass: (initialStudent as any)?.previousClass || '',
+    passingYear: (initialStudent as any)?.passingYear || '',
+    percentage: (initialStudent as any)?.percentage || '',
     tcNumber: (initialStudent as any)?.tcNumber || '',
-    tcDate: (initialStudent as any)?.tcDate || '2026-03-31',
-    appliedClassGrade: initialStudent?.classGrade || store.classes[0]?.name || 'Grade 10',
+    tcDate: (initialStudent as any)?.tcDate || '',
+    appliedClassGrade: initialStudent?.classGrade || store.classes[0]?.name || '',
     section: initialStudent?.section || 'A',
     rollNo: initialStudent?.rollNo || '',
     status: initialStudent?.status || 'Active',
@@ -174,6 +174,7 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
   // Existing student inspect drawer/modal
   const [inspectStudentModal, setInspectStudentModal] = useState<Student | null>(null);
   const [submissionSuccess, setSubmissionSuccess] = useState(false);
+  const [submissionError, setSubmissionError] = useState('');
 
   // Helper function to normalize values for duplicate checking
   const cleanAadhaar = (val: string) => (val || '').replace(/[^0-9]/g, '');
@@ -468,7 +469,8 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
   };
 
   // Handle Form Submission (supports both New Admission and Full Student Edit)
-  const commitStudentSave = () => {
+  const commitStudentSave = async () => {
+    setSubmissionError('');
     if (!isEditMode && duplicateMatch) {
       return;
     }
@@ -499,17 +501,17 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
       gender: formData.gender,
       bloodGroup: formData.bloodGroup,
       aadhaarNo: formData.aadhaarNo.trim() || undefined,
-      address: formData.permanentAddress || initialStudent?.address || 'Bengaluru',
+      address: formData.permanentAddress || initialStudent?.address || '',
       city: formData.city,
       state: formData.state,
       pincode: formData.pincode,
-      fatherName: formData.fatherName || initialStudent?.fatherName || 'Parent Guardian',
+      fatherName: formData.fatherName || initialStudent?.fatherName || '',
       fatherPhone: formData.fatherPhone || initialStudent?.parentPhone || '',
       motherName: formData.motherName || initialStudent?.motherName || '',
       motherPhone: formData.motherPhone || initialStudent?.motherPhone || '',
-      parentPhone: formData.fatherPhone || formData.candidateMobile || initialStudent?.parentPhone || '+91 98401 11223',
-      parentEmail: formData.fatherEmail || formData.candidateEmail || initialStudent?.parentEmail || 'parent@teqverse.edu',
-      emergencyContact: formData.emergencyContact || formData.fatherPhone || initialStudent?.emergencyContact || '+91 98401 11223',
+      parentPhone: formData.fatherPhone || formData.candidateMobile || initialStudent?.parentPhone || '',
+      parentEmail: formData.fatherEmail || formData.candidateEmail || initialStudent?.parentEmail || '',
+      emergencyContact: formData.emergencyContact || formData.fatherPhone || initialStudent?.emergencyContact || '',
       emergencyContactRelation: formData.emergencyRelation,
       previousSchool: formData.previousSchool || undefined,
       admissionDate: initialStudent?.admissionDate || new Date().toISOString().split('T')[0],
@@ -538,15 +540,17 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
       }))
     };
 
-    onSaveStudent(savedStudent);
-    if (!isEditMode) {
-      setSubmissionSuccess(true);
+    try {
+      await onSaveStudent(savedStudent);
+      if (!isEditMode) setSubmissionSuccess(true);
+    } catch (error: any) {
+      setSubmissionError(error?.message || 'Student could not be saved to the school database. Please try again.');
     }
   };
 
-  const handleSubmitApplication = (e: React.FormEvent) => {
+  const handleSubmitApplication = async (e: React.FormEvent) => {
     e.preventDefault();
-    commitStudentSave();
+    await commitStudentSave();
   };
 
   const sections: { key: FormSection; label: string; icon: any }[] = [
@@ -712,7 +716,13 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
           </div>
         </aside>
 
-        {/* Content Panel */}
+        {submissionError && (
+        <div role="alert" className="mx-4 mt-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm font-semibold text-rose-600 dark:text-rose-300">
+          {submissionError}
+        </div>
+      )}
+
+      {/* Content Panel */}
         <section className="flex-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm p-6 sm:p-8 flex flex-col justify-between">
           <form onSubmit={handleSubmitApplication} className="space-y-6">
             {/* 1. PERSONAL INFORMATION */}

@@ -302,7 +302,7 @@ async function main() {
     await runTest('3.1 Create disposable students in INST-ALPHA and INST-BETA and verify strict tenant isolation on GET /api/v1/students', async () => {
       const createAlpha = await apiReq('POST', '/api/v1/students', alphaAdminToken, {
         id: alphaStudentId,
-        admissionNo: 'ALPHA-001',
+        admissionNo: `ALPHA-${Date.now()}`,
         firstName: 'Aarav',
         lastName: 'Alpha',
         classGrade: '10',
@@ -313,7 +313,7 @@ async function main() {
 
       const createBeta = await apiReq('POST', '/api/v1/students', betaAdminToken, {
         id: betaStudentId,
-        admissionNo: 'BETA-001',
+        admissionNo: `BETA-${Date.now()}`,
         firstName: 'Bhavya',
         lastName: 'Beta',
         classGrade: '10',
@@ -336,8 +336,12 @@ async function main() {
     await runTest('3.2 Cross-institution ID collision on POST /api/v1/students is rejected with HTTP 403 TENANT_VIOLATION', async () => {
       const collisionRes = await apiReq('POST', '/api/v1/students', betaAdminToken, {
         id: alphaStudentId,
+        admissionNo: `BETA-COLLISION-${Date.now()}`,
         firstName: 'Hijacked',
-        lastName: 'Student'
+        lastName: 'Student',
+        classGrade: '10',
+        section: 'B',
+        feeBalance: 0
       });
       assert.strictEqual(collisionRes.status, 403);
       assert.strictEqual(collisionRes.data.code, 'TENANT_VIOLATION');

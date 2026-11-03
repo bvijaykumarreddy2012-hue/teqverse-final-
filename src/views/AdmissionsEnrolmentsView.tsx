@@ -358,15 +358,25 @@ export const AdmissionsEnrolmentsView: React.FC<AdmissionsEnrolmentsViewProps> =
           setConvertingEnquiry(null);
           setActiveSubTab('overview');
         }}
-        onSaveStudent={newStudent => {
+        onSaveStudent={async newStudent => {
+          const response = await apiClient.post('/api/v1/students', { ...newStudent, version: 1 });
+          if ((response.status !== 200 && response.status !== 201) || !response.data?.student) {
+            throw new Error(response.error || 'Admission was not saved to the school database. Please try again.');
+          }
+          const persistedStudent = {
+            ...newStudent,
+            ...response.data.student,
+            version: response.data.student.version || 1
+          };
+          const updatedEnquiries = enquiries.map(item =>
+            convertingEnquiry && item.id === convertingEnquiry.id
+              ? { ...item, stage: '6. Confirmed' as const, status: 'Approved' as const }
+              : item
+          );
           onUpdateStore(prev => ({
             ...prev,
-            students: [newStudent, ...prev.students],
-            admissionEnquiries: enquiries.map(item =>
-              convertingEnquiry && item.id === convertingEnquiry.id
-                ? { ...item, stage: '6. Confirmed', status: 'Approved' }
-                : item
-            )
+            students: [persistedStudent, ...prev.students.filter(student => student.id !== persistedStudent.id)],
+            admissionEnquiries: updatedEnquiries
           }));
           setConvertingEnquiry(null);
           onNavigate('students');

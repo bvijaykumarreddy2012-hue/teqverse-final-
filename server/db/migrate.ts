@@ -169,10 +169,10 @@ CREATE TABLE IF NOT EXISTS students (
   class_grade VARCHAR(64) NOT NULL,
   section VARCHAR(32) NOT NULL DEFAULT 'A',
   gender VARCHAR(32) NOT NULL,
-  dob DATE NOT NULL,
+  dob DATE,
   blood_group VARCHAR(16),
   parent_name VARCHAR(256),
-  parent_phone VARCHAR(64) NOT NULL,
+  parent_phone VARCHAR(64),
   parent_email VARCHAR(256),
   address TEXT,
   commute_type VARCHAR(64) DEFAULT 'Day Scholar',
@@ -743,6 +743,24 @@ CREATE INDEX IF NOT EXISTS idx_staff_leaves_date ON staff_leaves(institution_id,
 `;
 
 const NEW_TABLE_DDLS = [
+  `CREATE TABLE IF NOT EXISTS student_certificates (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    student_id VARCHAR(64) NOT NULL,
+    admission_no VARCHAR(128) NOT NULL,
+    certificate_type VARCHAR(128) NOT NULL,
+    certificate_no VARCHAR(128) NOT NULL,
+    issue_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    purpose TEXT,
+    conduct_grade VARCHAR(64),
+    academic_year VARCHAR(32),
+    issued_by_user_id VARCHAR(64),
+    issued_by_name VARCHAR(256),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_student_certificate_no UNIQUE (institution_id, certificate_no)
+  )`,
+  "CREATE INDEX IF NOT EXISTS idx_student_certificates_student ON student_certificates(institution_id, student_id, issue_date DESC)",
+
   `CREATE TABLE IF NOT EXISTS meeting_invites (
     id VARCHAR(64) PRIMARY KEY,
     institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
@@ -1076,6 +1094,9 @@ const NEW_TABLE_DDLS = [
 
 const COLUMN_PATCH_STATEMENTS = [
   "ALTER TABLE users ADD COLUMN IF NOT EXISTS student_id VARCHAR(64)",
+  // Admission records may legitimately lack DOB or guardian phone at initial entry.
+  "ALTER TABLE students ALTER COLUMN dob DROP NOT NULL",
+  "ALTER TABLE students ALTER COLUMN parent_phone DROP NOT NULL",
   "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE",
   "ALTER TABLE documents ADD COLUMN IF NOT EXISTS entity_type VARCHAR(64)",
   "ALTER TABLE documents ADD COLUMN IF NOT EXISTS entity_id VARCHAR(64)",

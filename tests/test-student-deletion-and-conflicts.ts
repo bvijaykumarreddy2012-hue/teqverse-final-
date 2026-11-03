@@ -495,6 +495,132 @@ async function runTests() {
     });
   }
 
+  // -------------------------------------------------------------------------
+  // TEST 13–18: Student create validation, persistence, update and certificate issuance
+  // -------------------------------------------------------------------------
+  const apiStudentId = `std-api-regression-${Date.now()}`;
+  const apiAdmissionNo = `TV-API-${Date.now()}`;
+  const authHeaders = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${superAdminToken}`
+  };
+  const postStudent = (body: any) => fetch(`${baseUrl}/api/v1/students`, {
+    method: 'POST', headers: authHeaders, body: JSON.stringify(body)
+  });
+
+  {
+    const start = Date.now();
+    const res = await postStudent({ id: `${apiStudentId}-missing-name`, classGrade: 'Grade 5' });
+    const data = await res.json().catch(() => ({}));
+    const pass = res.status === 400 && data.code === 'STUDENT_FIRST_NAME_REQUIRED';
+    results.push({ id: 13, testCase: 'Reject Student Creation Without First Name', expected: 'HTTP 400 STUDENT_FIRST_NAME_REQUIRED', actual: `HTTP ${res.status} ${data.code || ''}`, status: pass ? 'PASS' : 'FAIL', durationMs: Date.now() - start });
+  }
+  {
+    const start = Date.now();
+    const res = await postStudent({ id: `${apiStudentId}-missing-class`, firstName: 'Test', lastName: 'Student' });
+    const data = await res.json().catch(() => ({}));
+    const pass = res.status === 400 && data.code === 'STUDENT_CLASS_REQUIRED';
+    results.push({ id: 14, testCase: 'Reject Student Creation Without Class', expected: 'HTTP 400 STUDENT_CLASS_REQUIRED', actual: `HTTP ${res.status} ${data.code || ''}`, status: pass ? 'PASS' : 'FAIL', durationMs: Date.now() - start });
+  }
+  {
+    const start = Date.now();
+    const res = await postStudent({ id: `${apiStudentId}-bad-dob`, firstName: 'Test', lastName: 'Student', classGrade: 'Grade 5', dob: '2026-02-31' });
+    const data = await res.json().catch(() => ({}));
+    const pass = res.status === 400 && data.code === 'INVALID_STUDENT_DOB';
+    results.push({ id: 15, testCase: 'Reject Invalid Student Date of Birth', expected: 'HTTP 400 INVALID_STUDENT_DOB', actual: `HTTP ${res.status} ${data.code || ''}`, status: pass ? 'PASS' : 'FAIL', durationMs: Date.now() - start });
+  }
+  {
+    const start = Date.now();
+    const res = await postStudent({ id: `${apiStudentId}-bad-fee`, firstName: 'Test', lastName: 'Student', classGrade: 'Grade 5', feeBalance: -10 });
+    const data = await res.json().catch(() => ({}));
+    const pass = res.status === 400 && data.code === 'INVALID_FEE_BALANCE';
+    results.push({ id: 16, testCase: 'Reject Negative Student Fee Balance', expected: 'HTTP 400 INVALID_FEE_BALANCE', actual: `HTTP ${res.status} ${data.code || ''}`, status: pass ? 'PASS' : 'FAIL', durationMs: Date.now() - start });
+  }
+  let apiStudentCreated = false;
+  {
+    const start = Date.now();
+    const res = await postStudent({
+      id: apiStudentId, admissionNo: apiAdmissionNo, firstName: 'Optional', lastName: 'Fields',
+      classGrade: 'Grade 5', section: 'B', gender: 'Other', dob: null, parentPhone: '', feeBalance: 0,
+      fatherName: 'Regression Father', fatherPhone: '', motherName: 'Regression Mother', motherPhone: '',
+      emergencyContact: '', provisionParentAccount: false
+    });
+    const data = await res.json().catch(() => ({}));
+    apiStudentCreated = res.status === 201 && data.success === true && data.student?.id === apiStudentId;
+    let persisted = false;
+    if (apiStudentCreated && db.engine === 'PostgreSQL') {
+      const rows = await db.query('SELECT id, institution_id, dob, parent_phone, father_name, mother_name FROM students WHERE id = $1 AND institution_id = $2', [apiStudentId, targetInstitutionId]);
+      persisted = rows.length === 1 && rows[0].dob == null && (rows[0].parent_phone == null || rows[0].parent_phone === '') &&
+        rows[0].father_name === 'Regression Father' && rows[0].mother_name === 'Regression Mother';
+    } else if (apiStudentCreated) {
+      const row = (db.getLocalState().students || []).find((s: any) => s.id === apiStudentId);
+      persisted = Boolean(row && row.institution_id === targetInstitutionId && !row.dob && !row.parent_phone);
+    }
+    const pass = apiStudentCreated && persisted;
+    results.push({ id: 17, testCase: 'Create and Persist Student Without Optional DOB or Guardian Phone', expected: 'HTTP 201; persisted in same institution with optional fields empty', actual: `HTTP ${res.status}; created=${apiStudentCreated}; persisted=${persisted}`, status: pass ? 'PASS' : 'FAIL', durationMs: Date.now() - start });
+  }
+  {
+    const start = Date.now();
+    const res = await postStudent({
+      id: `${apiStudentId}-duplicate`, admissionNo: apiAdmissionNo, firstName: 'Duplicate', lastName: 'Admission',
+      classGrade: 'Grade 5', provisionParentAccount: false
+    });
+    const data = await res.json().catch(() => ({}));
+    const pass = res.status === 409 && data.code === 'DUPLICATE_ADMISSION_NUMBER';
+    results.push({ id: 18, testCase: 'Reject Duplicate Student Admission Number', expected: 'HTTP 409 DUPLICATE_ADMISSION_NUMBER', actual: `HTTP ${res.status} ${data.code || ''}`, status: pass ? 'PASS' : 'FAIL', durationMs: Date.now() - start });
+  }
+  {
+    const start = Date.now();
+    const res = await fetch(`${baseUrl}/api/v1/students/${apiStudentId}`, {
+      method: 'PUT', headers: authHeaders, body: JSON.stringify({ dob: '', parentPhone: '', parentEmail: '' })
+    });
+    const data = await res.json().catch(() => ({}));
+    let cleared = false;
+    if (res.status === 200 && data.student) {
+      if (db.engine === 'PostgreSQL') {
+        const rows = await db.query('SELECT dob, parent_phone, parent_email FROM students WHERE id = $1 AND institution_id = $2', [apiStudentId, targetInstitutionId]);
+        cleared = rows.length === 1 && rows[0].dob == null && !rows[0].parent_phone && !rows[0].parent_email;
+      } else {
+        const row = (db.getLocalState().students || []).find((s: any) => s.id === apiStudentId);
+        cleared = Boolean(row && !row.dob && !row.parentPhone && !row.parentEmail);
+      }
+    }
+    const pass = res.status === 200 && cleared;
+    results.push({ id: 19, testCase: 'Update Student and Clear Optional Contact / DOB Fields', expected: 'HTTP 200; empty optional fields persisted', actual: `HTTP ${res.status}; cleared=${cleared}`, status: pass ? 'PASS' : 'FAIL', durationMs: Date.now() - start });
+  }
+  {
+    const start = Date.now();
+    const res = await fetch(`${baseUrl}/api/v1/students/${apiStudentId}/certificates`, {
+      method: 'POST', headers: authHeaders,
+      body: JSON.stringify({ certificateType: 'Study & Bonafide Certificate', purpose: 'Regression test', conductGrade: 'Good', academicYear: '2026-2027' })
+    });
+    const data = await res.json().catch(() => ({}));
+    let listed = false;
+    if (res.status === 201 && data.record?.certificate_no) {
+      const history = await fetch(`${baseUrl}/api/v1/students/${apiStudentId}/certificates`, { headers: { Authorization: `Bearer ${superAdminToken}` } });
+      const historyData = await history.json().catch(() => ({}));
+      listed = history.status === 200 && (historyData.records || []).some((r: any) => r.certificate_no === data.record.certificate_no);
+    }
+    const pass = res.status === 201 && listed;
+    results.push({ id: 20, testCase: 'Issue and Retrieve Persisted Bonafide Certificate', expected: 'HTTP 201 issue; GET history includes saved certificate', actual: `HTTP ${res.status}; listed=${listed}`, status: pass ? 'PASS' : 'FAIL', durationMs: Date.now() - start });
+  }
+
+  // Remove only the disposable records created by this test.
+  if (db.engine === 'PostgreSQL') {
+    try {
+      await db.query('DELETE FROM student_certificates WHERE institution_id = $1 AND student_id = $2', [targetInstitutionId, apiStudentId]);
+      await db.query('DELETE FROM users WHERE institution_id = $1 AND linked_entity_id = $2', [targetInstitutionId, apiStudentId]);
+      await db.query('DELETE FROM students WHERE institution_id = $1 AND id = $2', [targetInstitutionId, apiStudentId]);
+    } catch (cleanupError: any) {
+      console.warn('Student API regression cleanup warning:', cleanupError.message);
+    }
+  }
+  const finalState = db.getLocalState() as any;
+  finalState.students = (finalState.students || []).filter((s: any) => s.id !== apiStudentId);
+  finalState.student_certificates = (finalState.student_certificates || []).filter((r: any) => r.student_id !== apiStudentId);
+  finalState.users = (finalState.users || []).filter((u: any) => u.linked_entity_id !== apiStudentId);
+  db.saveLocalState();
+
   // Close ephemeral server
   server.close();
 

@@ -156,12 +156,13 @@ async function main() {
         body: JSON.stringify({
           id: createdStudentId,
           admissionNo: `ADM-GATE-${Date.now()}`,
-          name: 'Gate Verification Student',
-          grade: '10',
+          firstName: 'Gate',
+          lastName: 'Verification Student',
+          classGrade: '10',
           section: 'A',
           gender: 'Female',
-          parentName: 'Parent Gate',
-          parentPhone: '9876543210'
+          fatherName: 'Parent Gate',
+          fatherPhone: '9876543210'
         })
       });
       assert.ok(
@@ -173,8 +174,8 @@ async function main() {
       const updateRes = await apiClient.request(`${baseUrl}/api/v1/students/${createdStudentId}`, {
         method: 'PUT',
         body: JSON.stringify({
-          name: 'Gate Verification Student Updated',
-          grade: '10',
+          firstName: 'Gate Verification Student Updated',
+          classGrade: '10',
           section: 'B'
         })
       });

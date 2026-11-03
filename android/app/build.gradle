@@ -23,6 +23,22 @@ def releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: keystoreProps['keyAl
 def releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: keystoreProps['keyPassword']
 def hasReleaseKeystore = releaseKeystorePath && file(releaseKeystorePath).exists() && releaseKeystorePassword && releaseKeyAlias && releaseKeyPassword
 
+// A distributable release must never silently fall back to the public debug key.
+// Debug builds remain available without signing credentials; release tasks fail
+// early until the institution's stable private keystore is configured securely.
+def requestsReleaseArtifact = gradle.startParameter.taskNames.any { taskName ->
+    taskName.toLowerCase().contains('assemblerelease') ||
+    taskName.toLowerCase().contains('bundlerelease')
+}
+if (requestsReleaseArtifact && !hasReleaseKeystore) {
+    throw new GradleException(
+        "Release signing is not configured. Set ANDROID_KEYSTORE_PATH, " +
+        "ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD, " +
+        "or provide android/keystore.properties with a valid private keystore. " +
+        "Debug signing is never permitted for release artifacts."
+    )
+}
+
 android {
     namespace = "in.teqverse.erp"
     compileSdk = rootProject.ext.has('compileSdkVersion') ? rootProject.ext.compileSdkVersion : 36
@@ -43,8 +59,10 @@ android {
     }
 
     signingConfigs {
-        if (hasReleaseKeystore) {
-            release {
+        // Always declare the release config so Gradle can configure debug tasks.
+        // Credentials are populated only when a real private keystore is present.
+        release {
+            if (hasReleaseKeystore) {
                 storeFile file(releaseKeystorePath)
                 storePassword releaseKeystorePassword
                 keyAlias releaseKeyAlias
@@ -59,7 +77,7 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-            signingConfig hasReleaseKeystore ? signingConfigs.release : signingConfigs.debug
+            signingConfig signingConfigs.release
         }
         debug {
             debuggable true
@@ -74,6 +92,7 @@ android {
 
 repositories {
     google()
+    maven { url 'https://repo1.maven.org/maven2' }
     mavenCentral()
     flatDir {
         dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'

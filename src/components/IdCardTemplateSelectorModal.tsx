@@ -127,6 +127,54 @@ const TEMPLATE_PRESETS: TemplatePresetInfo[] = [
     backPreviewBg: 'bg-indigo-50/40'
   },
   {
+    id: 'Royal',
+    title: 'Royal Crest Academy',
+    subtitle: 'Heritage crest styling with ceremonial navy and burgundy identity',
+    orientation: 'Portrait',
+    accentGradient: 'from-rose-900 via-red-800 to-amber-700',
+    badgeColor: 'bg-rose-500/20 text-rose-300 border-rose-500/30',
+    features: ['Formal crest-led identity', 'High-contrast portrait', 'Academic identity details', 'Signature-ready reverse'],
+    description: 'A formal academic identity style for schools preferring a traditional crest and ceremonial palette.',
+    frontPreviewBg: 'bg-gradient-to-b from-rose-950 to-amber-900',
+    backPreviewBg: 'bg-rose-50'
+  },
+  {
+    id: 'Gradient',
+    title: 'Aurora Gradient',
+    subtitle: 'Contemporary layered gradient with clean geometric accents',
+    orientation: 'Landscape',
+    accentGradient: 'from-cyan-500 via-violet-600 to-fuchsia-700',
+    badgeColor: 'bg-violet-500/20 text-violet-300 border-violet-500/30',
+    features: ['Vibrant gradient identity', 'Clear role and class hierarchy', 'QR and barcode ready', 'Landscape-friendly'],
+    description: 'A modern, colorful design for technology-focused campuses and contemporary staff badges.',
+    frontPreviewBg: 'bg-gradient-to-r from-cyan-700 via-violet-800 to-fuchsia-900',
+    backPreviewBg: 'bg-violet-50'
+  },
+  {
+    id: 'Eco',
+    title: 'Eco Campus',
+    subtitle: 'Nature-inspired forest green and warm ivory campus identity',
+    orientation: 'Portrait',
+    accentGradient: 'from-emerald-800 via-green-700 to-lime-600',
+    badgeColor: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
+    features: ['Nature-inspired palette', 'Readable information blocks', 'Portrait photo area', 'Reverse-side contact panel'],
+    description: 'A calm, approachable campus identity for schools with green or sustainability-led branding.',
+    frontPreviewBg: 'bg-gradient-to-b from-emerald-900 to-lime-800',
+    backPreviewBg: 'bg-emerald-50'
+  },
+  {
+    id: 'Monochrome',
+    title: 'Monochrome Elite',
+    subtitle: 'Minimal black, white and graphite high-contrast identity',
+    orientation: 'Portrait',
+    accentGradient: 'from-zinc-950 via-zinc-700 to-zinc-500',
+    badgeColor: 'bg-zinc-500/20 text-zinc-300 border-zinc-500/30',
+    features: ['Black-and-white contrast', 'Minimal visual noise', 'Compact identity layout', 'Printer-friendly palette'],
+    description: 'A restrained monochrome identity for economical printing and professional staff or student cards.',
+    frontPreviewBg: 'bg-gradient-to-b from-zinc-950 to-zinc-600',
+    backPreviewBg: 'bg-zinc-100'
+  },
+  {
     id: 'Landscape',
     title: 'CR-80 Horizontal Landscape',
     subtitle: 'Standard wallet CR-80 card format with side-by-side photo and data columns',

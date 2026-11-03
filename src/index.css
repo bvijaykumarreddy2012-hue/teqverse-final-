@@ -334,3 +334,38 @@ body.light {
 }
 
 
+
+
+/* Print only the student ID card preview when the dedicated ID-card action is used. */
+@media print {
+  body:has(.student-id-card-print) * {
+    visibility: hidden !important;
+  }
+  .student-id-card-print,
+  .student-id-card-print * {
+    visibility: visible !important;
+  }
+  .student-id-card-print {
+    page: student-id-card;
+    position: fixed !important;
+    left: 50% !important;
+    top: 12mm !important;
+    transform: translateX(-50%) !important;
+    width: 85.6mm !important;
+    max-width: 85.6mm !important;
+    box-shadow: none !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  @page student-id-card {
+    size: 100mm 70mm;
+    margin: 4mm;
+  }
+}
+
+
+/* ID-card gallery theme treatments for the additional academic, gradient, eco and mono presets. */
+.id-card-theme-royal { filter: sepia(.18) hue-rotate(300deg) saturate(1.16); }
+.id-card-theme-gradient { filter: hue-rotate(22deg) saturate(1.24) contrast(1.02); }
+.id-card-theme-eco { filter: hue-rotate(72deg) saturate(.92); }
+.id-card-theme-monochrome { filter: grayscale(1) contrast(1.08); }

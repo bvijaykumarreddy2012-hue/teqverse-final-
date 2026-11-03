@@ -90,7 +90,15 @@ async function main() {
   const distDir = path.join(root, 'dist');
   const downloadsDir = path.join(distDir, 'downloads');
   fs.mkdirSync(downloadsDir, { recursive: true });
-  fs.writeFileSync(path.join(downloadsDir, 'teqverse-school-erp-release.apk'), apkBytes);
+  const safeVersion = String(manifest.versionName || 'unknown').replace(/[^A-Za-z0-9._+-]/g, '-');
+  const versionedFilename = `TEQVERSE_School_ERP_v${safeVersion}.apk`;
+  const latestFilename = 'teqverse-school-erp-release.apk';
+  const versionedDownloadUrl = `/downloads/${versionedFilename}`;
+  fs.writeFileSync(path.join(downloadsDir, versionedFilename), apkBytes);
+  fs.writeFileSync(path.join(downloadsDir, latestFilename), apkBytes);
+  manifest.versionedDownloadUrl = versionedDownloadUrl;
+  manifest.downloadUrl = `/downloads/${latestFilename}`;
+  manifest.apkFilename = versionedFilename;
   fs.writeFileSync(path.join(distDir, 'release-manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 
   const healthPath = path.join(downloadsDir, 'health.json');
@@ -105,18 +113,20 @@ async function main() {
     buildTimestamp: manifest.buildTimestamp,
     releaseState: 'RELEASED',
     androidApkAvailable: true,
-    downloadUrl: '/downloads/teqverse-school-erp-release.apk'
+    downloadUrl: '/downloads/teqverse-school-erp-release.apk',
+    versionedDownloadUrl
   });
   health.androidApk = {
     ...(health.androidApk || {}),
     available: true,
-    filename: 'teqverse-school-erp-release.apk',
+    filename: versionedFilename,
     appId: manifest.appId,
     version: manifest.versionName,
     versionCode: manifest.versionCode,
     sizeBytes: apkBytes.length,
     sizeMb: `${(apkBytes.length / 1048576).toFixed(2)} MB`,
     downloadUrl: '/downloads/teqverse-school-erp-release.apk',
+    versionedDownloadUrl,
     sha256
   };
   fs.writeFileSync(healthPath, JSON.stringify(health, null, 2) + '\n');

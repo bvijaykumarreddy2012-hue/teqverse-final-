@@ -629,6 +629,14 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
             Complete biographical dossiers, bank accounts, teachers attendance, advanced leave applications, and monthly payroll.
           </p>
         </div>
+        <button
+          type="button"
+          onClick={() => onNavigate?.('id-cards')}
+          className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-indigo-500"
+        >
+          <CreditCard className="h-4 w-4" />
+          Generate Staff ID Cards
+        </button>
 
         {/* View Tabs */}
         <div className="flex items-center gap-1.5 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl border border-slate-200 dark:border-slate-700/80 text-xs font-bold flex-wrap">
