@@ -239,28 +239,72 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     status: 'Active'
   });
 
-  const filteredStudents = store.students.filter(s => {
-    const matchesDeleted = activeTab === 'trash' ? Boolean(s.isDeleted) : !s.isDeleted;
-    const qLower = (searchTerm || '').toLowerCase();
-    const matchesSearch =
-      (s.firstName || '').toLowerCase().includes(qLower) ||
-      (s.lastName || '').toLowerCase().includes(qLower) ||
-      (s.admissionNo || '').toLowerCase().includes(qLower) ||
-      (s.studentId || '').toLowerCase().includes(qLower) ||
-      (s.rollNo !== undefined && s.rollNo !== null ? String(s.rollNo).toLowerCase().includes(qLower) : false);
+  // Debounced search term for high-performance instant filtering (>1000 records)
+  const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
 
-    const matchesClass = classFilter === 'All' || s.classGrade === classFilter;
-    const matchesSection = sectionFilter === 'All' || s.section === sectionFilter;
-    const matchesStatus = statusFilter === 'All' || s.status === statusFilter;
+  React.useEffect(() => {
+    const handler = setTimeout(() => {
+      setDebouncedSearchTerm(searchTerm);
+    }, 200);
+    return () => clearTimeout(handler);
+  }, [searchTerm]);
 
-    const isHostel = s.commuteType === 'Hosteler';
-    const matchesResidency =
-      residencyFilter === 'All' ||
-      (residencyFilter === 'Hosteler' && isHostel) ||
-      (residencyFilter === 'Day Scholar' && !isHostel);
+  // Pre-calculated lowercased search index for sub-millisecond filtering across large student rosters
+  const indexedStudentList = React.useMemo(() => {
+    return store.students.map(s => {
+      const searchKey = [
+        s.firstName,
+        s.middleName,
+        s.lastName,
+        s.admissionNo,
+        s.studentId,
+        s.rollNo !== undefined && s.rollNo !== null ? String(s.rollNo) : '',
+        s.fatherName,
+        s.motherName,
+        s.parentName,
+        s.parentPhone,
+        s.parentEmail,
+        s.aadhaarNo,
+        s.classGrade,
+        s.section,
+        s.commuteType
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
 
-    return matchesDeleted && matchesSearch && matchesClass && matchesSection && matchesStatus && matchesResidency;
-  });
+      return {
+        student: s,
+        searchKey
+      };
+    });
+  }, [store.students]);
+
+  const filteredStudents = React.useMemo(() => {
+    const qLower = (debouncedSearchTerm || '').trim().toLowerCase();
+    const hasSearch = qLower.length > 0;
+
+    return indexedStudentList
+      .filter(({ student: s, searchKey }) => {
+        const matchesDeleted = activeTab === 'trash' ? Boolean(s.isDeleted) : !s.isDeleted;
+        if (!matchesDeleted) return false;
+
+        if (hasSearch && !searchKey.includes(qLower)) {
+          return false;
+        }
+
+        if (classFilter !== 'All' && s.classGrade !== classFilter) return false;
+        if (sectionFilter !== 'All' && s.section !== sectionFilter) return false;
+        if (statusFilter !== 'All' && s.status !== statusFilter) return false;
+
+        const isHostel = s.commuteType === 'Hosteler';
+        if (residencyFilter === 'Hosteler' && !isHostel) return false;
+        if (residencyFilter === 'Day Scholar' && isHostel) return false;
+
+        return true;
+      })
+      .map(item => item.student);
+  }, [indexedStudentList, debouncedSearchTerm, classFilter, sectionFilter, statusFilter, residencyFilter, activeTab]);
 
   // Table Column Sorting State
   type StudentSortField = 'name' | 'admissionNo' | 'classGrade' | 'parentName' | 'commuteType' | 'status';

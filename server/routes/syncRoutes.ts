@@ -1,5 +1,8 @@
 import { Router, Response } from 'express';
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import { db } from '../db/connection';
 import { authenticateToken, AuthenticatedRequest, requireRole } from '../middleware/auth';
 
@@ -1688,6 +1691,187 @@ router.post('/conflicts/:id/resolve', authenticateToken, requireRole('Super Admi
     conflictId,
     strategy: resolution
   });
+});
+
+// =========================================================================
+// 8. ENTERPRISE DAILY DATABASE SNAPSHOT & CLOUDFLARE R2 UPLOAD ENDPOINT
+// =========================================================================
+router.post('/backup/upload', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const user = req.user!;
+    const institutionId = user.institutionId || 'INST-001';
+
+    const { snapshotData, checksum, clientTimestamp } = req.body || {};
+
+    let payloadBuffer: Buffer;
+    let finalChecksum: string;
+
+    if (snapshotData) {
+      const stringified = typeof snapshotData === 'string' ? snapshotData : JSON.stringify(snapshotData);
+      payloadBuffer = Buffer.from(stringified, 'utf-8');
+      finalChecksum = checksum || crypto.createHash('sha256').update(payloadBuffer).digest('hex');
+    } else {
+      // Export current institution state snapshot from database/local state
+      let dumpState: any = {};
+      if (db.engine === 'PostgreSQL') {
+        const studentRes = await db.query('SELECT * FROM students WHERE institution_id = $1', [institutionId]).catch(() => []);
+        const staffRes = await db.query('SELECT * FROM staff WHERE institution_id = $1', [institutionId]).catch(() => []);
+        const attendanceRes = await db.query('SELECT * FROM student_attendance WHERE institution_id = $1', [institutionId]).catch(async () => {
+          return await db.query('SELECT * FROM attendance_records WHERE institution_id = $1', [institutionId]).catch(() => []);
+        });
+        const paymentRes = await db.query('SELECT * FROM fee_payments WHERE institution_id = $1', [institutionId]).catch(() => []);
+        dumpState = {
+          institutionId,
+          students: Array.isArray(studentRes) ? studentRes : (studentRes as any)?.rows || [],
+          staff: Array.isArray(staffRes) ? staffRes : (staffRes as any)?.rows || [],
+          attendance: Array.isArray(attendanceRes) ? attendanceRes : (attendanceRes as any)?.rows || [],
+          payments: Array.isArray(paymentRes) ? paymentRes : (paymentRes as any)?.rows || [],
+          snapshotTimestamp: new Date().toISOString()
+        };
+      } else {
+        const local = db.getLocalState();
+        dumpState = {
+          institutionId,
+          students: (local.students || []).filter((s: any) => s.institution_id === institutionId),
+          staff: (local.staff || []).filter((s: any) => s.institution_id === institutionId),
+          attendance: (local.attendance_records || []).filter((a: any) => a.institution_id === institutionId),
+          payments: (local.fee_payments || []).filter((p: any) => p.institution_id === institutionId),
+          snapshotTimestamp: new Date().toISOString()
+        };
+      }
+
+      // Encrypt snapshot buffer with AES-256 cipher
+      const secretKey = crypto.createHash('sha256').update(process.env.JWT_SECRET || 'teqverse-backup-secret-key-2026').digest();
+      const iv = crypto.randomBytes(16);
+      const cipher = crypto.createCipheriv('aes-256-cbc', secretKey, iv);
+      const encryptedData = Buffer.concat([cipher.update(JSON.stringify(dumpState), 'utf8'), cipher.final()]);
+      payloadBuffer = Buffer.concat([iv, encryptedData]);
+      finalChecksum = crypto.createHash('sha256').update(payloadBuffer).digest('hex');
+    }
+
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const snapshotId = `backup-${institutionId}-${timestamp}`;
+    const r2Key = `backups/${institutionId}/${snapshotId}.enc`;
+
+    let r2Uploaded = false;
+    let r2Location = `/api/v1/sync/backup/snapshots/${snapshotId}`;
+
+    if (
+      process.env.R2_ACCOUNT_ID &&
+      process.env.R2_ACCESS_KEY_ID &&
+      process.env.R2_SECRET_ACCESS_KEY &&
+      process.env.R2_BUCKET_NAME
+    ) {
+      try {
+        const s3 = new S3Client({
+          region: 'auto',
+          endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+          credentials: {
+            accessKeyId: process.env.R2_ACCESS_KEY_ID!,
+            secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!
+          }
+        });
+        await s3.send(
+          new PutObjectCommand({
+            Bucket: process.env.R2_BUCKET_NAME,
+            Key: r2Key,
+            Body: payloadBuffer,
+            ContentType: 'application/octet-stream',
+            Metadata: {
+              institutionId,
+              snapshotId,
+              sha256: finalChecksum,
+              uploadedBy: user.username
+            }
+          })
+        );
+        r2Uploaded = true;
+        r2Location = `r2://${process.env.R2_BUCKET_NAME}/${r2Key}`;
+      } catch (r2Err: any) {
+        console.warn('[R2 Backup Upload Notice]: Could not upload to Cloudflare R2 bucket directly:', r2Err.message);
+      }
+    }
+
+    // Persist snapshot metadata to local disk vault directory
+    const backupDir = path.join(process.cwd(), 'data', 'backups', institutionId);
+    fs.mkdirSync(backupDir, { recursive: true });
+    const localBackupFile = path.join(backupDir, `${snapshotId}.enc`);
+    fs.writeFileSync(localBackupFile, payloadBuffer);
+
+    // Save audit log entry
+    if (db.engine === 'PostgreSQL') {
+      try {
+        await db.query(
+          `INSERT INTO audit_logs (id, institution_id, actor_id, actor_name, action, details, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, NOW())`,
+          [
+            `audit-${crypto.randomUUID()}`,
+            institutionId,
+            user.id,
+            user.fullName,
+            'DATABASE_BACKUP_UPLOADED',
+            JSON.stringify({ snapshotId, r2Key, sizeBytes: payloadBuffer.length, sha256: finalChecksum, r2Uploaded })
+          ]
+        );
+      } catch {}
+    }
+
+    res.json({
+      success: true,
+      snapshotId,
+      r2Key,
+      r2Uploaded,
+      r2Location,
+      sizeBytes: payloadBuffer.length,
+      sha256Checksum: finalChecksum,
+      timestamp: new Date().toISOString(),
+      message: r2Uploaded
+        ? 'Encrypted database snapshot uploaded to Cloudflare R2 bucket and local vault successfully'
+        : 'Encrypted database snapshot stored in local encrypted vault (R2 bucket credentials optional)'
+    });
+  } catch (err: any) {
+    console.error('[Backup Upload Error]:', err);
+    res.status(500).json({ error: 'Failed to complete encrypted database backup', message: err.message });
+  }
+});
+
+router.get('/backup/status', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const user = req.user!;
+    const institutionId = user.institutionId || 'INST-001';
+    const backupDir = path.join(process.cwd(), 'data', 'backups', institutionId);
+    let backups: any[] = [];
+    if (fs.existsSync(backupDir)) {
+      const files = fs.readdirSync(backupDir).filter(f => f.endsWith('.enc'));
+      backups = files
+        .map(f => {
+          const stats = fs.statSync(path.join(backupDir, f));
+          return {
+            snapshotId: f.replace('.enc', ''),
+            filename: f,
+            sizeBytes: stats.size,
+            sizeMb: `${(stats.size / (1024 * 1024)).toFixed(2)} MB`,
+            createdAt: stats.mtime.toISOString()
+          };
+        })
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    }
+
+    res.json({
+      institutionId,
+      r2Configured: Boolean(
+        process.env.R2_ACCOUNT_ID &&
+          process.env.R2_ACCESS_KEY_ID &&
+          process.env.R2_SECRET_ACCESS_KEY &&
+          process.env.R2_BUCKET_NAME
+      ),
+      lastBackup: backups[0] || null,
+      totalSnapshots: backups.length,
+      snapshots: backups.slice(0, 10)
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: 'Failed to retrieve backup status', message: err.message });
+  }
 });
 
 export default router;

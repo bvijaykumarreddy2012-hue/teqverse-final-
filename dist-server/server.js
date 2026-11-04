@@ -119301,7 +119301,9 @@ router9.post(["/upload", "/"], authenticateToken, async (req, res) => {
     entityId = null,
     fileName,
     mimeType,
-    accessScope = "INSTITUTION"
+    accessScope = "INSTITUTION",
+    studentName: bodyStudentName,
+    classSection: bodyClassSection
   } = req.body || {};
   if (!fileName || !mimeType) {
     res.status(400).json({
@@ -119339,35 +119341,43 @@ router9.post(["/upload", "/"], authenticateToken, async (req, res) => {
   const docId = `doc-${crypto11.randomUUID()}`;
   const rawCleanFileName = sanitizeFileName(fileName);
   let cleanFileName = rawCleanFileName;
-  if (String(entityType).toLowerCase() === "student" && entityId) {
-    let studentName = "";
-    let classSection = "";
-    const state3 = db.getLocalState();
-    const st = (state3.students || []).find((s4) => String(s4.id) === String(entityId));
-    if (st) {
-      studentName = (st.firstName || st.first_name || st.name || "Scholar").replace(/[^A-Za-z0-9]/g, "");
-      const grade = (st.classGrade || st.class_grade || "").replace(/[^A-Za-z0-9]/g, "");
-      const sec = (st.section || "").replace(/[^A-Za-z0-9]/g, "");
-      classSection = grade ? sec ? `${grade}${sec}` : grade : "";
-    } else if (db.engine === "PostgreSQL") {
-      try {
-        const rows = await db.query(
-          "SELECT first_name, name, class_grade, section FROM students WHERE id = $1 AND institution_id = $2 LIMIT 1",
-          [entityId, user.institutionId]
-        );
-        if (rows.length > 0) {
-          studentName = (rows[0].first_name || rows[0].name || "Scholar").replace(/[^A-Za-z0-9]/g, "");
-          const grade = (rows[0].class_grade || "").replace(/[^A-Za-z0-9]/g, "");
-          const sec = (rows[0].section || "").replace(/[^A-Za-z0-9]/g, "");
+  if (String(entityType).toLowerCase() === "student") {
+    let studentName = String(bodyStudentName || req.body.customStudentName || req.body.student_name || "").trim();
+    let classSection = String(bodyClassSection || req.body.classGrade || "").trim();
+    if (entityId) {
+      const state3 = db.getLocalState();
+      const st = (state3.students || []).find((s4) => String(s4.id) === String(entityId));
+      if (st) {
+        if (!studentName) studentName = st.firstName || st.first_name || st.name || "";
+        if (!classSection) {
+          const grade = (st.classGrade || st.class_grade || "").replace(/[^A-Za-z0-9]/g, "");
+          const sec = (st.section || "").replace(/[^A-Za-z0-9]/g, "");
           classSection = grade ? sec ? `${grade}${sec}` : grade : "";
         }
-      } catch {
+      } else if (db.engine === "PostgreSQL") {
+        try {
+          const rows = await db.query(
+            "SELECT first_name, name, class_grade, section FROM students WHERE id = $1 AND institution_id = $2 LIMIT 1",
+            [entityId, user.institutionId]
+          );
+          if (rows.length > 0) {
+            if (!studentName) studentName = rows[0].first_name || rows[0].name || "";
+            if (!classSection) {
+              const grade = (rows[0].class_grade || "").replace(/[^A-Za-z0-9]/g, "");
+              const sec = (rows[0].section || "").replace(/[^A-Za-z0-9]/g, "");
+              classSection = grade ? sec ? `${grade}${sec}` : grade : "";
+            }
+          }
+        } catch {
+        }
       }
     }
     if (studentName) {
-      const ext = path3.extname(rawCleanFileName) || ".pdf";
+      const cleanStudent = studentName.split(" ")[0].replace(/[^A-Za-z0-9]/g, "");
+      const cleanSec = classSection.replace(/[^A-Za-z0-9]/g, "");
       const cleanCat = String(category || "Document").replace(/[^A-Za-z0-9]/g, "");
-      cleanFileName = `${studentName}${classSection ? `_${classSection}` : ""}_${cleanCat}${ext}`;
+      const ext = path3.extname(rawCleanFileName) || ".jpg";
+      cleanFileName = `${cleanStudent}${cleanSec ? `_${cleanSec}` : ""}_${cleanCat}${ext}`;
     }
   }
   const sha256Checksum = crypto11.createHash("sha256").update(fileBuffer).digest("hex");

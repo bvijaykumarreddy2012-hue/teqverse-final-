@@ -777,8 +777,8 @@
       "institution_id": "inst-teqverse-main",
       "username": "admin",
       "email": "admin@teqverse.in",
-      "password_hash": "scrypt$04bf406ddd5898769f8a63599fdfa59b06ba56c2b88d0a54ef0403c20989850d6ce11fcb34607e2a33eb9df7b728478cc35426117bc351e5fb55596e08e22597",
-      "password_salt": "06bb86dac244345030424b43fa432e81",
+      "password_hash": "scrypt$82c731d869919f69b6284cdb106fba206f27000fb1e62908cced6b0021e93a961cacfa8390080841433cfdc700d7035b6a292a6f749aa57f62fc8e14ed6034d9",
+      "password_salt": "9f3c011a0646b5449c70fdb036138206",
       "full_name": "Principal Dr. Rajesh Sharma",
       "role": "Super Admin",
       "phone": "+91 98765 43210",
@@ -786,7 +786,7 @@
       "status": "Active",
       "is_locked": false,
       "failed_attempts": 0,
-      "created_at": "2026-10-28T04:02:01.850Z",
+      "created_at": "2026-11-04T09:49:41.977Z",
       "last_login_at": "2026-10-28T04:02:13.638Z"
     },
     {
@@ -794,8 +794,8 @@
       "institution_id": "inst-teqverse-main",
       "username": "principal",
       "email": "principal@teqverse.in",
-      "password_hash": "scrypt$07f40750e209d9c6cf77240ec8e507e9238ad13394b7190b940f0d01c0c0b0a15ce63981bcf28c8882cad6abefa7dc601656059e9ddfc50a0781c66ed955e1a8",
-      "password_salt": "646860401a413008c8b21e602bd3a84a",
+      "password_hash": "scrypt$a05ef2181e507bbb2a5842b3b6846f4d4248da34a4d5ecf21d421a167d3d4947b4ab337d25bcd0f850fbcb888fb8c74fc55334d25504c3f645373e8c824ed8fd",
+      "password_salt": "06dfb102756e7a2c75a505474f3befbf",
       "full_name": "Dr. A. K. Sharma",
       "role": "Principal",
       "phone": "+91 98765 43211",
@@ -803,7 +803,7 @@
       "status": "Active",
       "is_locked": false,
       "failed_attempts": 0,
-      "created_at": "2026-10-28T04:02:01.909Z",
+      "created_at": "2026-11-04T09:49:42.065Z",
       "last_login_at": "2026-10-28T03:50:09.262Z"
     },
     {
@@ -811,8 +811,8 @@
       "institution_id": "inst-teqverse-main",
       "username": "teacher",
       "email": "teacher@teqverse.in",
-      "password_hash": "scrypt$6fe7724e60382513b7b47ff52f3a0c84c5e670b3618339c377ddda7f1f5ba05f424e2c23903e7eb7b7c5ff1e2b5d031f5a92fbc9a9c83af6464817c44513a3cd",
-      "password_salt": "4a026c27378394e2109548f45533e278",
+      "password_hash": "scrypt$48742f0594e660b4f739aa8d6c979325126d248d6540cf5ee42fac75cfbdab8c0c461d2d73304ae3569c40b8b265c56e9793b19b5cf4ee451c47dc0d6735cb83",
+      "password_salt": "29d2c0af28cc912212fb57d762c62635",
       "full_name": "Smt. Lakshmi Priya",
       "role": "Teacher",
       "phone": "+91 98765 43212",
@@ -820,7 +820,7 @@
       "status": "Active",
       "is_locked": false,
       "failed_attempts": 0,
-      "created_at": "2026-10-28T04:02:01.957Z",
+      "created_at": "2026-11-04T09:49:42.113Z",
       "last_login_at": "2026-10-28T03:50:09.970Z"
     },
     {
@@ -828,8 +828,8 @@
       "institution_id": "inst-teqverse-main",
       "username": "accountant",
       "email": "accounts@teqverse.in",
-      "password_hash": "scrypt$7ec42f15471d60cf292ecf9c07544b3029b8d008e42980ebab1f4eee01495ed4e8775414fc779128af7ff30636c4ddb56b6cf2f541543bc14e45eef7f0bccfee",
-      "password_salt": "e0f1b6ddd6361dd05952562c3afb4f22",
+      "password_hash": "scrypt$55ad96ea9e9895747013b0cc8260263a74ee07cc3a339b3336de562e4bd1f57733423589adc293ac211f74ba9d8e1415b2c7c17fc80ddd8d7e0d2a9347e07800",
+      "password_salt": "6e85a484ea0adb71cb93ea437ebf7e32",
       "full_name": "Sri. R. Venkat",
       "role": "Accountant",
       "phone": "+91 98765 43213",
@@ -837,15 +837,15 @@
       "status": "Active",
       "is_locked": false,
       "failed_attempts": 0,
-      "created_at": "2026-10-28T04:02:02.002Z"
+      "created_at": "2026-11-04T09:49:42.161Z"
     },
     {
       "id": "usr-librarian-01",
       "institution_id": "inst-teqverse-main",
       "username": "librarian",
       "email": "library@teqverse.in",
-      "password_hash": "scrypt$31bfa091fd4948b01ad04f84a5b1f40e0202b3bc91544024c7ab18a4ce0aba6108547499b24dffcc65e4503f75c776dfb2964be66b6567a2427c147bcbd19031",
-      "password_salt": "df4d2730c7354a6954cb8f24c4a50f60",
+      "password_hash": "scrypt$32bfc175fd7300bcabf79ca9af64668d2f549a50df1f904856041df73c11a14fea1c82d3285721acb8d23168ccc18422d33de802980eb30f5ef0a9306610f8a2",
+      "password_salt": "501c0d68cec9d700e9a69ba3e863a381",
       "full_name": "Ms. P. Aruna",
       "role": "Librarian",
       "phone": "+91 98765 43214",
@@ -853,15 +853,15 @@
       "status": "Active",
       "is_locked": false,
       "failed_attempts": 0,
-      "created_at": "2026-10-28T04:02:02.051Z"
+      "created_at": "2026-11-04T09:49:42.208Z"
     },
     {
       "id": "usr-transport-01",
       "institution_id": "inst-teqverse-main",
       "username": "transport",
       "email": "transport@teqverse.in",
-      "password_hash": "scrypt$9568471f2d6fc145d237315ce16e042ef919f5edec2becbaa5cf84c823d4f9e749026654181774444e077f84f46961b80c2496d1a8f27ad14eb8e9c1f67ce3e2",
-      "password_salt": "f953a15f14f9520a7ba6d0d0237cd560",
+      "password_hash": "scrypt$96ce38f560f90260cd897d60515cdb359539b03d850da85e1121b164f53b18d6124b4c6a077f0b9d6c0c939e0c1622910f6d5c7d897f86d71912f678b2ac0471",
+      "password_salt": "b2dd157f53343a70a6b6cb08d4978fa2",
       "full_name": "Sri. K. Ramesh",
       "role": "Transport Manager",
       "phone": "+91 98765 43215",
@@ -869,7 +869,7 @@
       "status": "Active",
       "is_locked": false,
       "failed_attempts": 0,
-      "created_at": "2026-10-28T04:02:02.095Z",
+      "created_at": "2026-11-04T09:49:42.256Z",
       "last_login_at": "2026-10-28T03:50:12.100Z"
     },
     {
@@ -877,8 +877,8 @@
       "institution_id": "inst-teqverse-main",
       "username": "reception",
       "email": "admissions@teqverse.in",
-      "password_hash": "scrypt$59d45acf3a5cc497e504a4a695227717a7789a59e8c7801badada24cdf0ec0301d8c9d2cba36a854b2e951e006568a3af92024c658268d5004519da1aa18efff",
-      "password_salt": "c8c9b7e6430bcffe9f04967334fb27cd",
+      "password_hash": "scrypt$7969f845a88f86310694c80b6b3f6bd46befa985a156f79df3c3740188a954c3d3578d2f88d698371725d3526f2b5c9ea7951a2cad9ebaac761004f90076e3c3",
+      "password_salt": "a33c1a59d99bd3e0030f83a787d3ce3f",
       "full_name": "Ms. Divya M.",
       "role": "Reception / Admissions",
       "phone": "+91 98765 43216",
@@ -886,7 +886,7 @@
       "status": "Active",
       "is_locked": false,
       "failed_attempts": 0,
-      "created_at": "2026-10-28T04:02:02.143Z",
+      "created_at": "2026-11-04T09:49:42.307Z",
       "last_login_at": "2026-10-28T03:50:12.809Z"
     },
     {
@@ -894,8 +894,8 @@
       "institution_id": "inst-teqverse-main",
       "username": "hr",
       "email": "hr@teqverse.in",
-      "password_hash": "scrypt$26229f60007c4563bc8892dd2467e8ab48be2635ef2205c494a2424b2d7135085f7804324938822afe85d1379db232fd85781749ffd3cdc9ab8f737431d90efa",
-      "password_salt": "f3467359849ca6bc8e2841c55010543e",
+      "password_hash": "scrypt$1a1d536c5060609a3fe9da4025416a60f2289c67b9d34b162a64a712249c9ae1f0b7f7b6db5efec48c2fb3873d07cbe30fd59cc9c2963b407cd82ad0021214be",
+      "password_salt": "64981f7685ecbddbf60333d3f95da1e5",
       "full_name": "Sri. Mohan Rao",
       "role": "HR / Payroll",
       "phone": "+91 98765 43217",
@@ -903,15 +903,15 @@
       "status": "Active",
       "is_locked": false,
       "failed_attempts": 0,
-      "created_at": "2026-10-28T04:02:02.192Z"
+      "created_at": "2026-11-04T09:49:42.354Z"
     },
     {
       "id": "usr-parent-01",
       "institution_id": "inst-teqverse-main",
       "username": "parent",
       "email": "parent@teqverse.in",
-      "password_hash": "scrypt$7a67af0415bb81e1f9cf284dffb4af2e198125d7e5d3b51eb78ab96aeacdb0fb5f3e04a4337020b4fdb50c978f68c0454fe79b91b3fc6facd69079a0f9fff409",
-      "password_salt": "3fd66d8c99ac3862df9036b318eb5af4",
+      "password_hash": "scrypt$16bc8107161d41d6cf20cf29ff76aa7a66d06331c2510e1fe87c4189a801bfb81230740c71d68c0418ac3d18b771572ef09144beb7294720d5c15e116e82f9b6",
+      "password_salt": "bf2b34c51e9aed9ffbfb3ae8b8fc0552",
       "full_name": "Sri. S. N. Reddy",
       "role": "Parent",
       "phone": "+91 98765 43218",
@@ -919,7 +919,7 @@
       "status": "Active",
       "is_locked": false,
       "failed_attempts": 0,
-      "created_at": "2026-10-28T04:02:02.238Z",
+      "created_at": "2026-11-04T09:49:42.402Z",
       "last_login_at": "2026-10-28T03:50:14.223Z"
     },
     {
@@ -927,8 +927,8 @@
       "institution_id": "inst-teqverse-main",
       "username": "student",
       "email": "student@teqverse.in",
-      "password_hash": "scrypt$d479e29ffff2d31e5ba8ebe33676345a018be81ff070b1047efdcf6603f1e8488cfbddb1c9995db43297f6a2cfae6ebd2dc90ccd203c838ac380645e8a674301",
-      "password_salt": "91f0c86be4b5ce5ddcb5e48348446640",
+      "password_hash": "scrypt$61fdc8e4304473342ffd015c9f50f3ca6e03676dfb7d7c77485795bc95b34d0486954d8ad80bcfc4024eb6c4cb860e3e268634c096ce49a53788f83ade2a4d3e",
+      "password_salt": "8be30ae836517b046f30ca7ca350ba25",
       "full_name": "Master Aadhya Reddy",
       "role": "Student",
       "phone": "+91 98765 43219",
@@ -936,7 +936,7 @@
       "status": "Active",
       "is_locked": false,
       "failed_attempts": 0,
-      "created_at": "2026-10-28T04:02:02.287Z",
+      "created_at": "2026-11-04T09:49:42.449Z",
       "last_login_at": "2026-10-28T03:50:14.931Z"
     }
   ],

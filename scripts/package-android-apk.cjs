@@ -646,6 +646,12 @@ async function buildGenuineAndroidApk() {
   const downloadsDir = path.join(rootDir, 'public', 'downloads');
   fs.mkdirSync(downloadsDir, { recursive: true });
   const finalApkPath = path.join(downloadsDir, 'teqverse-school-erp-release.apk');
+  const prevApkPath = path.join(downloadsDir, 'teqverse-school-erp-release.previous.apk');
+  if (fs.existsSync(finalApkPath)) {
+    try {
+      fs.copyFileSync(finalApkPath, prevApkPath);
+    } catch {}
+  }
 
   const currentFingerprint = computeBuildInputsFingerprint(rootDir);
   const manifestFileForCheck = path.join(rootDir, 'public', 'release-manifest.json');
@@ -724,6 +730,11 @@ async function buildGenuineAndroidApk() {
   }
 
   const apkBuffer = fs.readFileSync(finalApkPath);
+  if (!fs.existsSync(prevApkPath)) {
+    try {
+      fs.copyFileSync(finalApkPath, prevApkPath);
+    } catch {}
+  }
   const sha256 = crypto.createHash('sha256').update(apkBuffer).digest('hex');
   const sizeBytes = apkBuffer.length;
   const sizeMb = `${(sizeBytes / (1024 * 1024)).toFixed(2)} MB`;

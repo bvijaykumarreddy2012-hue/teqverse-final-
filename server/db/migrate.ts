@@ -242,6 +242,9 @@ CREATE TABLE IF NOT EXISTS student_attendance (
   CONSTRAINT uk_attendance_record UNIQUE (institution_id, student_id, date)
 );
 
+-- Create attendance_records view alias for student_attendance to support legacy/backup queries
+CREATE OR REPLACE VIEW attendance_records AS SELECT * FROM student_attendance;
+
 -- 11. Biometric Punches
 CREATE TABLE IF NOT EXISTS biometric_punches (
   id VARCHAR(64) PRIMARY KEY,
@@ -418,7 +421,8 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   actor_role VARCHAR(64) NOT NULL,
   details TEXT NOT NULL,
   ip_address VARCHAR(64),
-  timestamp TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+  timestamp TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
 -- 21. Sync Operations Log
@@ -1120,6 +1124,9 @@ const COLUMN_PATCH_STATEMENTS = [
   "ALTER TABLE in_app_notifications ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(128)",
   "ALTER TABLE sync_conflicts ADD COLUMN IF NOT EXISTS resolution_strategy VARCHAR(64)",
   "ALTER TABLE sync_conflicts ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMP WITH TIME ZONE",
+  "ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP",
+  "ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS timestamp TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP",
+  "UPDATE audit_logs SET created_at = timestamp WHERE created_at IS NULL AND timestamp IS NOT NULL",
   "CREATE UNIQUE INDEX IF NOT EXISTS uk_meeting_user ON meeting_participants (meeting_id, user_id)",
   ...NEW_TABLE_DDLS,
   "ALTER TABLE meeting_invites ADD COLUMN IF NOT EXISTS source_entity_id VARCHAR(64)"
