@@ -129,7 +129,40 @@ interface SidebarProps {
   onToggleCollapse?: () => void;
   isMobileOpen?: boolean;
   onCloseMobile?: () => void;
+  isAltShortcutsOpen?: boolean;
 }
+
+const KEYTIP_MAP: Record<string, string> = {
+  dashboard: 'Alt+D',
+  students: 'Alt+S',
+  staff: 'Alt+H',
+  classes: 'Alt+C',
+  transport: 'Alt+T',
+  hostel: 'Alt+L',
+  'ai-intelligence': 'Shift+D',
+  inventory: 'Alt+M',
+  fees: 'Alt+F',
+  admissions: 'Alt+A',
+  attendance: 'Shift+A',
+  exams: 'Alt+E',
+  'hall-tickets': 'Shift+E',
+  'id-cards': 'Shift+I',
+  certificates: 'Shift+O',
+  accounts: 'Alt+B',
+  library: 'Alt+G',
+  'user-roles': 'Alt+R',
+  'parent-portal': 'Alt+P',
+  timetable: 'Shift+P',
+  'backup-data': 'Shift+B',
+  'school-branding': 'Shift+S',
+  meetings: 'Shift+M',
+  events: 'Shift+V',
+  'subscription-license': 'Shift+L',
+  utilities: 'Shift+U',
+  'lan-offline': 'Shift+X',
+  'audit-history': 'Shift+Z',
+  today: 'Shift+T'
+};
 
 interface NavItemDef {
   key: NavItemKey;
@@ -165,7 +198,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isCollapsed = false,
   onToggleCollapse,
   isMobileOpen = false,
-  onCloseMobile
+  onCloseMobile,
+  isAltShortcutsOpen = false
 }) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
@@ -493,7 +527,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             }`}
                           >
                             <IconComponent className="w-5 h-5" strokeWidth={1.8} />
-                            {isLocked && (
+                            {isAltShortcutsOpen && KEYTIP_MAP[item.key] && (
+                              <span className="absolute -top-1 -right-1 px-1 py-0.2 rounded bg-amber-400 text-slate-950 font-mono font-black text-[9px] shadow-sm tracking-wider border border-amber-500 animate-in zoom-in-75 duration-100 z-10">
+                                {KEYTIP_MAP[item.key]}
+                              </span>
+                            )}
+                            {isLocked && !isAltShortcutsOpen && (
                               <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-500" />
                             )}
                           </button>
@@ -504,7 +543,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         <button
                           key={`${section.title}-${item.key}-${item.label}`}
                           onClick={() => handleItemClick(item, isLocked, section.title)}
-                          className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-[13.5px] transition-all cursor-pointer group ${
+                          className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-[13.5px] transition-all cursor-pointer group relative ${
                             isActive
                               ? isDark
                                 ? 'bg-emerald-500/15 text-emerald-400 font-semibold'
@@ -530,11 +569,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             <span className="truncate">{item.label}</span>
                           </div>
 
-                          {isLocked && item.requiredPlan && (
+                          {isAltShortcutsOpen && KEYTIP_MAP[item.key] ? (
+                            <span className="shrink-0 px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-mono font-black text-[10px] shadow-sm tracking-wider border border-amber-500 animate-in zoom-in-75 duration-100">
+                              {KEYTIP_MAP[item.key]}
+                            </span>
+                          ) : isLocked && item.requiredPlan ? (
                             <div className="shrink-0">
                               <LockBadge requiredPlan={item.requiredPlan} />
                             </div>
-                          )}
+                          ) : null}
                         </button>
                       );
                     })}

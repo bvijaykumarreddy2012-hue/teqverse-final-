@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import {
   StickyNote as StickyNoteIcon,
   Plus,
@@ -31,7 +31,7 @@ interface StickyNotesWidgetProps {
 }
 
 const COLOR_STYLES: Record<
-  StickyNoteColor,
+  string,
   {
     bg: string;
     border: string;
@@ -65,7 +65,23 @@ const COLOR_STYLES: Record<
     badge: 'bg-sky-200/70 dark:bg-sky-900/60 text-sky-900 dark:text-sky-200',
     dot: 'bg-sky-400'
   },
+  sky: {
+    bg: 'bg-sky-50 dark:bg-sky-950/40',
+    border: 'border-sky-200 dark:border-sky-700/60',
+    text: 'text-sky-950 dark:text-sky-100',
+    header: 'text-sky-900 dark:text-sky-200',
+    badge: 'bg-sky-200/70 dark:bg-sky-900/60 text-sky-900 dark:text-sky-200',
+    dot: 'bg-sky-400'
+  },
   green: {
+    bg: 'bg-emerald-50 dark:bg-emerald-950/40',
+    border: 'border-emerald-200 dark:border-emerald-700/60',
+    text: 'text-emerald-950 dark:text-emerald-100',
+    header: 'text-emerald-900 dark:text-emerald-200',
+    badge: 'bg-emerald-200/70 dark:bg-emerald-900/60 text-emerald-900 dark:text-emerald-200',
+    dot: 'bg-emerald-400'
+  },
+  emerald: {
     bg: 'bg-emerald-50 dark:bg-emerald-950/40',
     border: 'border-emerald-200 dark:border-emerald-700/60',
     text: 'text-emerald-950 dark:text-emerald-100',
@@ -113,6 +129,7 @@ export const StickyNotesWidget: React.FC<StickyNotesWidgetProps> = ({
   currentRole,
   authorName = 'Staff Member'
 }) => {
+  const safeNotes = Array.isArray(notes) ? notes : [];
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
@@ -151,11 +168,16 @@ export const StickyNotesWidget: React.FC<StickyNotesWidgetProps> = ({
 
   const handleOpenEdit = (note: StickyNote) => {
     setEditingNote(note);
-    setFormTitle(note.title);
-    setFormContent(note.content);
-    setFormColor(note.color);
-    setFormPriority(note.priority);
-    setFormTags(note.tags.join(', '));
+    setFormTitle(note.title || '');
+    setFormContent(note.content || '');
+    setFormColor(note.color || 'yellow');
+    setFormPriority(note.priority || 'Normal');
+    const safeTags = Array.isArray(note.tags)
+      ? note.tags
+      : typeof note.tags === 'string'
+      ? (note.tags as string).split(',').map((s: string) => s.trim().replace(/^#/, '')).filter(Boolean)
+      : [];
+    setFormTags(safeTags.join(', '));
     setFormDueDate(note.dueDate || '');
     setIsCreateModalOpen(true);
   };
@@ -173,7 +195,7 @@ export const StickyNotesWidget: React.FC<StickyNotesWidgetProps> = ({
 
     if (editingNote) {
       // Update existing
-      const updated = notes.map(n =>
+      const updated = safeNotes.map(n =>
         n.id === editingNote.id
           ? {
               ...n,
@@ -205,7 +227,7 @@ export const StickyNotesWidget: React.FC<StickyNotesWidgetProps> = ({
         createdAt: now,
         updatedAt: now
       };
-      onUpdateNotes([newNote, ...notes]);
+      onUpdateNotes([newNote, ...safeNotes]);
       showNotification('New sticky note pinned to board');
     }
 
@@ -213,13 +235,13 @@ export const StickyNotesWidget: React.FC<StickyNotesWidgetProps> = ({
   };
 
   const handleTogglePin = (id: string) => {
-    const updated = notes.map(n => (n.id === id ? { ...n, pinned: !n.pinned } : n));
+    const updated = safeNotes.map(n => (n.id === id ? { ...n, pinned: !n.pinned } : n));
     onUpdateNotes(updated);
   };
 
   const handleDeleteNote = (id: string) => {
     if (window.confirm('Delete this sticky note reminder?')) {
-      const updated = notes.filter(n => n.id !== id);
+      const updated = safeNotes.filter(n => n.id !== id);
       onUpdateNotes(updated);
       showNotification('Sticky note removed');
     }
@@ -227,7 +249,7 @@ export const StickyNotesWidget: React.FC<StickyNotesWidgetProps> = ({
 
   // Export Notes as JSON
   const handleExportJson = () => {
-    const dataStr = JSON.stringify(notes, null, 2);
+    const dataStr = JSON.stringify(safeNotes, null, 2);
     const blob = new Blob([dataStr], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -235,24 +257,24 @@ export const StickyNotesWidget: React.FC<StickyNotesWidgetProps> = ({
     a.download = `teqverse-sticky-notes-${new Date().toISOString().split('T')[0]}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showNotification(`Exported ${notes.length} sticky notes to JSON`);
+    showNotification(`Exported ${safeNotes.length} sticky notes to JSON`);
   };
 
   // Export Notes as CSV
   const handleExportCsv = () => {
     const headers = ['ID', 'Title', 'Content', 'Priority', 'Color', 'Author', 'Role', 'Pinned', 'Tags', 'DueDate', 'CreatedAt'];
-    const rows = notes.map(n => [
+    const rows = safeNotes.map(n => [
       `"${n.id}"`,
       `"${(n.title || '').replace(/"/g, '""')}"`,
       `"${(n.content || '').replace(/"/g, '""')}"`,
       `"${n.priority}"`,
       `"${n.color}"`,
       `"${n.author}"`,
-      `"${n.authorRole}"`,
+      `"${n.authorRole || ''}"`,
       `"${n.pinned ? 'Yes' : 'No'}"`,
-      `"${n.tags.join(';')}"`,
+      `"${(Array.isArray(n.tags) ? n.tags : []).join(';')}"`,
       `"${n.dueDate || ''}"`,
-      `"${n.createdAt}"`
+      `"${n.createdAt || ''}"`
     ]);
 
     const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
@@ -263,7 +285,7 @@ export const StickyNotesWidget: React.FC<StickyNotesWidgetProps> = ({
     a.download = `teqverse-sticky-notes-${new Date().toISOString().split('T')[0]}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    showNotification(`Exported ${notes.length} sticky notes to CSV`);
+    showNotification(`Exported ${safeNotes.length} sticky notes to CSV`);
   };
 
   // Import Notes from JSON file
@@ -277,7 +299,7 @@ export const StickyNotesWidget: React.FC<StickyNotesWidgetProps> = ({
         const parsed = JSON.parse(event.target?.result as string);
         if (Array.isArray(parsed)) {
           // Merge imported notes, avoiding duplicate IDs
-          const existingIds = new Set(notes.map(n => n.id));
+          const existingIds = new Set(safeNotes.map(n => n.id));
           const newNotes: StickyNote[] = [];
 
           parsed.forEach((item: any) => {
@@ -301,7 +323,7 @@ export const StickyNotesWidget: React.FC<StickyNotesWidgetProps> = ({
             }
           });
 
-          onUpdateNotes([...newNotes, ...notes]);
+          onUpdateNotes([...newNotes, ...safeNotes]);
           showNotification(`Successfully imported ${newNotes.length} sticky notes!`);
         } else {
           alert('Invalid JSON file format. Expected an array of sticky notes.');
@@ -315,25 +337,57 @@ export const StickyNotesWidget: React.FC<StickyNotesWidgetProps> = ({
     e.target.value = '';
   };
 
+  // Normalize incoming notes with defensive defaults
+  const normalizedNotes = useMemo(() => {
+    if (!Array.isArray(safeNotes)) return [];
+    return safeNotes
+      .filter(Boolean)
+      .map(n => {
+        const safeTags: string[] = Array.isArray(n?.tags)
+          ? n.tags
+          : typeof n?.tags === 'string'
+          ? (n.tags as string).split(',').map((s: string) => s.trim().replace(/^#/, '')).filter(Boolean)
+          : [];
+
+        return {
+          ...n,
+          id: n?.id || `note-${Math.random().toString(36).slice(2, 7)}`,
+          title: n?.title || (n as any)?.subject || 'Quick Memo',
+          content: n?.content || (n as any)?.text || '',
+          color: ((n?.color as string) || 'yellow') as StickyNoteColor,
+          author: n?.author || (n as any)?.createdBy || authorName,
+          authorRole: n?.authorRole || currentRole,
+          pinned: Boolean(n?.pinned),
+          priority: (n?.priority as 'Normal' | 'High' | 'Urgent') || 'Normal',
+          tags: safeTags,
+          dueDate: n?.dueDate || undefined,
+          createdAt: n?.createdAt || new Date().toISOString(),
+          updatedAt: n?.updatedAt || new Date().toISOString()
+        };
+      });
+  }, [safeNotes, authorName, currentRole]);
+
   // Filter and sort notes (pinned first, then newest)
-  const filteredNotes = notes
-    .filter(n => {
-      const matchesSearch =
-        searchQuery.trim() === '' ||
-        n.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        n.content.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        n.tags.some(t => t.toLowerCase().includes(searchQuery.toLowerCase())) ||
-        n.author.toLowerCase().includes(searchQuery.toLowerCase());
+  const filteredNotes = useMemo(() => {
+    return normalizedNotes
+      .filter(n => {
+        const matchesSearch =
+          searchQuery.trim() === '' ||
+          (n.title || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+          (n.content || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+          (Array.isArray(n.tags) && n.tags.some(t => (t || '').toLowerCase().includes(searchQuery.toLowerCase()))) ||
+          (n.author || '').toLowerCase().includes(searchQuery.toLowerCase());
 
-      const matchesColor = selectedColor === 'all' || n.color === selectedColor;
-      const matchesPriority = selectedPriority === 'all' || n.priority === selectedPriority;
+        const matchesColor = selectedColor === 'all' || n.color === selectedColor;
+        const matchesPriority = selectedPriority === 'all' || n.priority === selectedPriority;
 
-      return matchesSearch && matchesColor && matchesPriority;
-    })
-    .sort((a, b) => {
-      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-    });
+        return matchesSearch && matchesColor && matchesPriority;
+      })
+      .sort((a, b) => {
+        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      });
+  }, [normalizedNotes, searchQuery, selectedColor, selectedPriority]);
 
   return (
     <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-4">
@@ -349,7 +403,7 @@ export const StickyNotesWidget: React.FC<StickyNotesWidgetProps> = ({
                 Staff Sticky Notes & Reminders
               </h3>
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">
-                {notes.length} Active Notes
+                {normalizedNotes.length} Active Notes
               </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -470,14 +524,14 @@ export const StickyNotesWidget: React.FC<StickyNotesWidgetProps> = ({
         <div className="py-10 text-center border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-2xl p-6">
           <StickyNoteIcon className="w-8 h-8 mx-auto text-slate-400 mb-2 opacity-60" />
           <h4 className="text-sm font-bold text-slate-700 dark:text-slate-300">
-            {notes.length === 0 ? 'No sticky notes created yet' : 'No notes match your filter'}
+            {normalizedNotes.length === 0 ? 'No sticky notes created yet' : 'No notes match your filter'}
           </h4>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-sm mx-auto">
-            {notes.length === 0
+            {normalizedNotes.length === 0
               ? 'Click "+ New Note" to create short reminders for fee deadlines, hall ticket schedules, or staff duties.'
               : 'Try clearing the search query or switching the color/priority filter.'}
           </p>
-          {notes.length === 0 && (
+          {normalizedNotes.length === 0 && (
             <button
               onClick={handleOpenCreate}
               className="mt-3 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs cursor-pointer inline-flex items-center gap-1.5 shadow-sm"
@@ -490,7 +544,7 @@ export const StickyNotesWidget: React.FC<StickyNotesWidgetProps> = ({
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
           {filteredNotes.map(note => {
-            const style = COLOR_STYLES[note.color] || COLOR_STYLES.yellow;
+            const style = (note?.color && COLOR_STYLES[note.color]) || COLOR_STYLES.yellow;
 
             return (
               <div
@@ -569,9 +623,9 @@ export const StickyNotesWidget: React.FC<StickyNotesWidgetProps> = ({
 
                 {/* Footer: Tags & Author info */}
                 <div className="pt-3 mt-3 border-t border-slate-200/60 dark:border-slate-800/80">
-                  {note.tags.length > 0 && (
+                  {Array.isArray(note?.tags) && note.tags.length > 0 && (
                     <div className="flex items-center gap-1 flex-wrap mb-1.5">
-                      {note.tags.map((tag, tIdx) => (
+                      {note.tags.filter(Boolean).map((tag, tIdx) => (
                         <span
                           key={tIdx}
                           className={`text-[9px] font-bold px-1.5 py-0.2 rounded ${style.badge}`}
@@ -584,13 +638,13 @@ export const StickyNotesWidget: React.FC<StickyNotesWidgetProps> = ({
 
                   <div className="flex items-center justify-between text-[9.5px] text-slate-500 dark:text-slate-400">
                     <span className="truncate">
-                      {note.author} ({note.authorRole})
+                      {note.author || 'Staff'} ({note.authorRole || 'Teacher'})
                     </span>
                     <span className="shrink-0 font-mono">
-                      {new Date(note.createdAt).toLocaleDateString([], {
+                      {note.createdAt && !isNaN(new Date(note.createdAt).getTime()) ? new Date(note.createdAt).toLocaleDateString([], {
                         month: 'short',
                         day: 'numeric'
-                      })}
+                      }) : (note.createdAt || 'Today')}
                     </span>
                   </div>
                 </div>

@@ -48,7 +48,8 @@ import {
   Waves,
   MessageSquare,
   Settings,
-  HelpCircle
+  HelpCircle,
+  Play
 } from 'lucide-react';
 import { NavItemKey } from './Sidebar';
 import { VoiceParsedIntent } from '../hooks/useVoiceControl';
@@ -188,8 +189,8 @@ export const VoiceAssistantModal: React.FC<VoiceAssistantModalProps> = ({
     if (onWakeWordChange) {
       onWakeWordChange(targetWord);
     }
-    setSaveSuccessNotice(`Activation trigger updated to "${targetWord}"!`);
-    setTimeout(() => setSaveSuccessNotice(null), 3000);
+    setSaveSuccessNotice(`Activation trigger wake-word updated to "${targetWord}" and saved to School Store Settings!`);
+    setTimeout(() => setSaveSuccessNotice(null), 3500);
   };
 
   const handleResetWakeWord = () => {
@@ -198,8 +199,8 @@ export const VoiceAssistantModal: React.FC<VoiceAssistantModalProps> = ({
     if (onWakeWordChange) {
       onWakeWordChange(defaultWord);
     }
-    setSaveSuccessNotice(`Reset to default activation trigger: "${defaultWord}"`);
-    setTimeout(() => setSaveSuccessNotice(null), 3000);
+    setSaveSuccessNotice(`Reset to default activation trigger: "${defaultWord}" and saved to School Store Settings!`);
+    setTimeout(() => setSaveSuccessNotice(null), 3500);
   };
 
   const handleTestWakeWord = () => {
@@ -1210,48 +1211,80 @@ export const VoiceAssistantModal: React.FC<VoiceAssistantModalProps> = ({
                 </div>
               </div>
 
-              {/* Session Live Voice Logs */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                    <History className="w-4 h-4 text-sky-500" />
-                    Live Session Voice Command Logs
-                  </span>
-                  <span className="text-slate-400 font-mono">
-                    {commandHistory.length} captured in active session
+              {/* Command History Log (Last 10 Executed Voice Commands with One-Click Re-Trigger) */}
+              <div className="space-y-3.5 p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8.5 h-8.5 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                      <History className="w-4.5 h-4.5" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
+                          Command History Log
+                        </h3>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30 uppercase font-mono">
+                          Last 10 Executed Commands
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        Displays recent executed voice commands. Click "Re-trigger Action" to instantly re-run any command.
+                      </p>
+                    </div>
+                  </div>
+
+                  <span className="text-xs font-mono font-bold text-slate-400">
+                    {commandHistory.length} total captured
                   </span>
                 </div>
 
                 {commandHistory.length === 0 ? (
-                  <div className="p-10 text-center rounded-2xl border border-dashed border-slate-300 dark:border-slate-800 text-slate-400 text-xs">
-                    No voice commands spoken yet in this session. Start speaking or click any "Try" button to see your live execution timeline.
+                  <div className="p-8 text-center rounded-2xl border border-dashed border-slate-300 dark:border-slate-800 text-slate-400 text-xs">
+                    No voice commands executed yet. Speak or click any command in the directory to populate your history log.
                   </div>
                 ) : (
-                  <div className="space-y-2">
-                    {commandHistory.map((item, idx) => (
+                  <div className="space-y-2 pt-1">
+                    {commandHistory.slice(0, 10).map((item, idx) => (
                       <div
-                        key={idx}
-                        className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 text-xs"
+                        key={`${item.rawTranscript}-${idx}`}
+                        className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 hover:border-indigo-500/40 transition-all flex items-center justify-between gap-3 text-xs group"
                       >
-                        <div className="flex items-center gap-3 truncate">
-                          <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                            item.actionType !== 'unknown' ? 'bg-emerald-500' : 'bg-amber-500'
-                          }`} />
-                          <div className="truncate">
-                            <div className="font-bold text-slate-800 dark:text-slate-200">
-                              "{item.rawTranscript}"
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <div className="w-6 h-6 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center font-mono font-bold text-[10px] shrink-0">
+                            #{idx + 1}
+                          </div>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-bold text-slate-900 dark:text-white text-xs">
+                                "{item.rawTranscript}"
+                              </span>
+                              <span className="px-2 py-0.2 rounded bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-mono text-[9px] uppercase font-bold">
+                                {item.actionType}
+                              </span>
                             </div>
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
                               {item.feedbackMessage}
                             </div>
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0 font-mono text-[10px] text-slate-400">
-                          <span className="px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-800 uppercase font-bold text-slate-600 dark:text-slate-300">
-                            {item.actionType}
-                          </span>
-                          {item.timestamp && <span>{item.timestamp}</span>}
+                        <div className="flex items-center gap-2 shrink-0">
+                          {item.timestamp && (
+                            <span className="text-[10px] font-mono text-slate-400 hidden sm:inline">
+                              {item.timestamp}
+                            </span>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => handleExecuteQuickAction(item.rawTranscript)}
+                            className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[10.5px] flex items-center gap-1.5 cursor-pointer transition-all shadow-xs shrink-0 active:scale-95"
+                            title={`Re-trigger command: "${item.rawTranscript}"`}
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Re-trigger Action</span>
+                          </button>
                         </div>
                       </div>
                     ))}

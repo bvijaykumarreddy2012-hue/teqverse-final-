@@ -88,6 +88,7 @@ import { DataConsistencyDiagnosticsModal } from './components/DataConsistencyDia
 import { DisclaimerModal } from './components/DisclaimerModal';
 import { ApkDownloadModal } from './components/ApkDownloadModal';
 import { DevicePermissionsSettingsModal } from './components/common/DevicePermissionsSettingsModal';
+import { AltShortcutsOverlayModal } from './components/AltShortcutsOverlayModal';
 import { TamperLockScreen } from './components/TamperLockScreen';
 import { performStartupIntegrityCheck } from './services/cryptoLicenseEngine';
 import { useVoiceControl } from './hooks/useVoiceControl';
@@ -126,6 +127,7 @@ function AppContent() {
   const [isDisclaimerModalOpen, setIsDisclaimerModalOpen] = useState<boolean>(false);
   const [isApkModalOpen, setIsApkModalOpen] = useState<boolean>(false);
   const [isPermissionsSettingsOpen, setIsPermissionsSettingsOpen] = useState<boolean>(false);
+  const [isAltShortcutsOpen, setIsAltShortcutsOpen] = useState<boolean>(false);
   const [sessionExpiredMessage, setSessionExpiredMessage] = useState<string | null>(null);
 
   // Desktop sidebar collapse & Mobile drawer state for full window fitting
@@ -155,10 +157,133 @@ function AppContent() {
     );
   }, []);
 
+  // Prevent echo loops when applying incoming cloud delta updates
+  const isApplyingCloudDelta = React.useRef(false);
+
+  const handleUpdateStore = React.useCallback((updater: (prev: SchoolStoreData) => SchoolStoreData) => {
+    setStore(prev => {
+      const next = updater(prev);
+      saveSchoolStore(next);
+
+      // Automatic Sync Engine Outbox Enqueuing (skipped if applying remote cloud delta)
+      if (!isApplyingCloudDelta.current) {
+        try {
+          // Detect Student mutations
+          if (next.students !== prev.students) {
+            if (next.students.length > prev.students.length) {
+              const newItems = next.students.filter(s => !prev.students.some(ps => ps.id === s.id));
+              newItems.forEach(s => syncEngine.enqueueOperation('student', 'CREATE', s.id, s, 1));
+            } else if (next.students.length < prev.students.length) {
+              const removedItems = prev.students.filter(s => !next.students.some(ns => ns.id === s.id));
+              removedItems.forEach(s => syncEngine.enqueueOperation('student', 'DELETE', s.id, { id: s.id }, 1));
+            } else {
+              const updatedItems = next.students.filter(s => {
+                const old = prev.students.find(ps => ps.id === s.id);
+                return old && JSON.stringify(old) !== JSON.stringify(s);
+              });
+              updatedItems.forEach(s => syncEngine.enqueueOperation('student', 'UPDATE', s.id, s, ((s as any).version || 1)));
+            }
+          }
+
+          // Detect Fee Payment mutations
+          if (next.payments !== prev.payments) {
+            if (next.payments.length > prev.payments.length) {
+              const newPayments = next.payments.filter(p => !prev.payments.some(pp => pp.id === p.id));
+              newPayments.forEach(p => syncEngine.enqueueOperation('fee_payment', 'CREATE', p.id, {
+                ...p,
+                amountPaid: p.paidAmount
+              }, 1));
+            }
+          }
+
+          // Detect Staff mutations
+          if (next.staff !== prev.staff) {
+            if (next.staff.length > prev.staff.length) {
+              const newStaff = next.staff.filter(st => !prev.staff.some(pst => pst.id === st.id));
+              newStaff.forEach(st => syncEngine.enqueueOperation('staff', 'CREATE', st.id, st, 1));
+            } else if (next.staff.length < prev.staff.length) {
+              const removedStaff = prev.staff.filter(st => !next.staff.some(nst => nst.id === st.id));
+              removedStaff.forEach(st => syncEngine.enqueueOperation('staff', 'DELETE', st.id, { id: st.id }, 1));
+            } else {
+              const updatedStaff = next.staff.filter(st => {
+                const old = prev.staff.find(pst => pst.id === st.id);
+                return old && JSON.stringify(old) !== JSON.stringify(st);
+              });
+              updatedStaff.forEach(st => syncEngine.enqueueOperation('staff', 'UPDATE', st.id, st, ((st as any).version || 1)));
+            }
+          }
+
+          // Detect Student Attendance mutations
+          if (next.attendanceRecords !== prev.attendanceRecords && next.attendanceRecords) {
+            const prevAtt = prev.attendanceRecords || [];
+            if (next.attendanceRecords.length > prevAtt.length) {
+              const newAtt = next.attendanceRecords.filter(a => !prevAtt.some(pa => pa.id === a.id));
+              newAtt.forEach(a => syncEngine.enqueueOperation('attendance', 'CREATE', a.id, {
+                studentId: a.studentId,
+                studentName: a.studentName,
+                classGrade: a.classGrade,
+                section: a.section,
+                date: a.date,
+                status: a.status,
+                punchTime: a.punchTime,
+                verificationMode: a.verificationMode
+              }, 1));
+            }
+          }
+
+          // Detect Catalogue Module Mutations (Admissions Enquiries, Homework Assignments, Support Tickets)
+          const nextEnq = (next as any).admissionEnquiries as any[] | undefined;
+          const prevEnq = (prev as any).admissionEnquiries as any[] | undefined;
+          if (nextEnq && nextEnq !== prevEnq) {
+            nextEnq.slice(0, 5).forEach(enq => {
+              const old = (prevEnq || []).find(pe => pe.id === enq.id);
+              if (!old) {
+                syncEngine.enqueueOperation('admission_enquiry', 'CREATE', enq.id, enq, 1);
+              } else if (JSON.stringify(old) !== JSON.stringify(enq)) {
+                syncEngine.enqueueOperation('admission_enquiry', 'UPDATE', enq.id, enq, 1);
+              }
+            });
+          }
+
+          const nextHw = (next as any).homeworkAssignments as any[] | undefined;
+          const prevHw = (prev as any).homeworkAssignments as any[] | undefined;
+          if (nextHw && nextHw !== prevHw) {
+            nextHw.slice(0, 5).forEach(hw => {
+              const old = (prevHw || []).find(ph => ph.id === hw.id);
+              if (!old) {
+                syncEngine.enqueueOperation('homework_assignment', 'CREATE', hw.id, hw, 1);
+              } else if (JSON.stringify(old) !== JSON.stringify(hw)) {
+                syncEngine.enqueueOperation('homework_assignment', 'UPDATE', hw.id, hw, 1);
+              }
+            });
+          }
+
+          const nextTk = (next as any).supportTickets as any[] | undefined;
+          const prevTk = (prev as any).supportTickets as any[] | undefined;
+          if (nextTk && nextTk !== prevTk) {
+            nextTk.slice(0, 5).forEach(tk => {
+              const old = (prevTk || []).find(pt => pt.id === tk.id);
+              if (!old) {
+                syncEngine.enqueueOperation('support_ticket', 'CREATE', tk.id, tk, 1);
+              } else if (JSON.stringify(old) !== JSON.stringify(tk)) {
+                syncEngine.enqueueOperation('support_ticket', 'UPDATE', tk.id, tk, 1);
+              }
+            });
+          }
+        } catch (e) {
+          console.error('[App] Failed to auto-enqueue mutation to sync engine:', e);
+        }
+      }
+
+      return next;
+    });
+  }, []);
+
   // Natural Language Voice Control & Speech-to-Text Layer
   const voice = useVoiceControl({
     store,
     currentRole,
+    onUpdateStore: handleUpdateStore,
     onNavigate: (tab) => setCurrentTab(tab),
     onOpenAddStudent: () => {
       setCurrentTab('students');
@@ -314,6 +439,28 @@ function AppContent() {
           target.tagName === 'SELECT' ||
           target.isContentEditable);
 
+      // Alt Key: Toggle interactive Heads-Up Shortcuts HUD Overlay
+      if (e.key === 'Alt' && !isTyping) {
+        e.preventDefault();
+        setIsAltShortcutsOpen(prev => !prev);
+        return;
+      }
+
+      // Do not trigger global navigation shortcuts if typing inside an editable form element
+      if (isTyping) {
+        if (e.key === 'Escape') {
+          if (isSearchOpen) setIsSearchOpen(false);
+          if (isFirstRunOpen) setIsFirstRunOpen(false);
+          if (isAiAssistantOpen) setIsAiAssistantOpen(false);
+          if (isOcrModalOpen) setIsOcrModalOpen(false);
+          if (isAiControlOpen) setIsAiControlOpen(false);
+          if (isAltShortcutsOpen) setIsAltShortcutsOpen(false);
+        }
+        return;
+      }
+
+      // --- SPECIFIC MODULE & UTILITY SHORTCUTS ---
+
       // Ctrl/Cmd + K: Universal Search
       if (isCmdOrCtrl && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -321,10 +468,206 @@ function AppContent() {
         return;
       }
 
-      // Ctrl/Cmd + P: Print
-      if (isCmdOrCtrl && e.key.toLowerCase() === 'p' && !e.shiftKey) {
+      // Ctrl/Cmd + Shift + D: AI Document Intelligence
+      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'd') {
         e.preventDefault();
-        window.print();
+        setCurrentTab('ai-intelligence');
+        return;
+      }
+
+      // Ctrl/Cmd + D: Executive Dashboard
+      if (isCmdOrCtrl && !e.shiftKey && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        setCurrentTab('dashboard');
+        return;
+      }
+
+      // Ctrl/Cmd + S: Students Directory
+      if (isCmdOrCtrl && !e.shiftKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        setCurrentTab('students');
+        return;
+      }
+
+      // Ctrl/Cmd + H: Staff & HR
+      if (isCmdOrCtrl && !e.shiftKey && e.key.toLowerCase() === 'h') {
+        e.preventDefault();
+        setCurrentTab('staff');
+        return;
+      }
+
+      // Ctrl/Cmd + C: Classes & Section Matrix
+      if (isCmdOrCtrl && !e.shiftKey && e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        setCurrentTab('classes');
+        return;
+      }
+
+      // Ctrl/Cmd + T: Transport Fleet
+      if (isCmdOrCtrl && !e.shiftKey && e.key.toLowerCase() === 't') {
+        e.preventDefault();
+        setCurrentTab('transport');
+        return;
+      }
+
+      // Ctrl/Cmd + L: Hostel & Residential Boarding
+      if (isCmdOrCtrl && !e.shiftKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        setCurrentTab('hostel');
+        return;
+      }
+
+      // Ctrl/Cmd + M: Maintenance & Inventory
+      if (isCmdOrCtrl && !e.shiftKey && e.key.toLowerCase() === 'm') {
+        e.preventDefault();
+        setCurrentTab('inventory');
+        return;
+      }
+
+      // Ctrl/Cmd + Shift + F: Fee Structure & Billing Counter
+      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setCurrentTab('fees');
+        return;
+      }
+
+      // Ctrl/Cmd + F: Student Fees Treasury
+      if (isCmdOrCtrl && !e.shiftKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setCurrentTab('fees');
+        return;
+      }
+
+      // Ctrl/Cmd + A: Academics & Admissions
+      if (isCmdOrCtrl && !e.shiftKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        setCurrentTab('admissions');
+        return;
+      }
+
+      // Ctrl/Cmd + Shift + A: Attendance
+      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        setCurrentTab('attendance');
+        return;
+      }
+
+      // Ctrl/Cmd + E: Examinations & Assessment
+      if (isCmdOrCtrl && !e.shiftKey && e.key.toLowerCase() === 'e') {
+        e.preventDefault();
+        setCurrentTab('exams');
+        return;
+      }
+
+      // Ctrl/Cmd + Shift + E: Hall Tickets
+      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'e') {
+        e.preventDefault();
+        setCurrentTab('hall-tickets');
+        return;
+      }
+
+      // Ctrl/Cmd + Shift + I: ID Cards Generator
+      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'i') {
+        e.preventDefault();
+        setCurrentTab('id-cards');
+        return;
+      }
+
+      // Ctrl/Cmd + Shift + O: Official Certificates
+      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'o') {
+        e.preventDefault();
+        setCurrentTab('certificates');
+        return;
+      }
+
+      // Ctrl/Cmd + B: Accounts & Treasury
+      if (isCmdOrCtrl && !e.shiftKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        setCurrentTab('accounts');
+        return;
+      }
+
+      // Ctrl/Cmd + G: Library & Knowledge Center
+      if (isCmdOrCtrl && !e.shiftKey && e.key.toLowerCase() === 'g') {
+        e.preventDefault();
+        setCurrentTab('library');
+        return;
+      }
+
+      // Ctrl/Cmd + R: User Roles & Access Control
+      if (isCmdOrCtrl && !e.shiftKey && e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        setCurrentTab('user-roles');
+        return;
+      }
+
+      // Ctrl/Cmd + Shift + P: Timetable Schedule
+      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        setCurrentTab('timetable');
+        return;
+      }
+
+      // Ctrl/Cmd + P: Parent Portal (when shift key is not pressed)
+      if (isCmdOrCtrl && !e.shiftKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        setCurrentTab('parent-portal');
+        return;
+      }
+
+      // Ctrl/Cmd + Shift + B: Data Backup & Encryption
+      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        setCurrentTab('backup-data');
+        return;
+      }
+
+      // Ctrl/Cmd + Shift + S: School Branding
+      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        setCurrentTab('school-branding');
+        return;
+      }
+
+      // Ctrl/Cmd + Shift + M: Staff Meetings
+      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'm') {
+        e.preventDefault();
+        setCurrentTab('meetings');
+        return;
+      }
+
+      // Ctrl/Cmd + Shift + V: School Events
+      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'v') {
+        e.preventDefault();
+        setCurrentTab('events');
+        return;
+      }
+
+      // Ctrl/Cmd + Shift + L: Commercial License
+      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        setCurrentTab('subscription-license');
+        return;
+      }
+
+      // Ctrl/Cmd + Shift + U: System Utilities
+      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'u') {
+        e.preventDefault();
+        setCurrentTab('utilities');
+        return;
+      }
+
+      // Ctrl/Cmd + Shift + X: LAN / Offline Network Status
+      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'x') {
+        e.preventDefault();
+        setCurrentTab('lan-offline');
+        return;
+      }
+
+      // Ctrl/Cmd + Shift + Z: Audit History Log
+      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        setCurrentTab('audit-history');
         return;
       }
 
@@ -332,31 +675,9 @@ function AppContent() {
       if (isCmdOrCtrl && e.key.toLowerCase() === 'n' && !e.shiftKey) {
         e.preventDefault();
         setCurrentTab('students');
-        // Dispatch event with slight delay to ensure tab mount
         setTimeout(() => {
           window.dispatchEvent(new CustomEvent('open-add-student'));
         }, 60);
-        return;
-      }
-
-      // Ctrl/Cmd + Shift + F: Jump to Fees Treasury
-      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'f') {
-        e.preventDefault();
-        setCurrentTab('fees');
-        return;
-      }
-
-      // Ctrl/Cmd + Shift + A: Jump to Attendance
-      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'a') {
-        e.preventDefault();
-        setCurrentTab('attendance');
-        return;
-      }
-
-      // Ctrl/Cmd + Shift + D: Toggle Dark/Light Mode
-      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'd') {
-        e.preventDefault();
-        toggleTheme();
         return;
       }
 
@@ -367,22 +688,15 @@ function AppContent() {
         return;
       }
 
-      // Ctrl/Cmd + Shift + I or Alt + I: Open TEQVERSE AI Assistant
-      if ((isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'i') || (e.altKey && e.key.toLowerCase() === 'i')) {
+      // Alt + I: Open TEQVERSE AI Assistant
+      if (e.altKey && e.key.toLowerCase() === 'i') {
         e.preventDefault();
         setIsAiAssistantOpen(prev => !prev);
         return;
       }
 
-      // Ctrl/Cmd + Shift + O: Open Universal OCR Scanner
-      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'o') {
-        e.preventDefault();
-        setIsOcrModalOpen(prev => !prev);
-        return;
-      }
-
-      // Ctrl/Cmd + Shift + V or Alt + V: Toggle Natural Language Voice Control
-      if ((isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'v') || (e.altKey && e.key.toLowerCase() === 'v')) {
+      // Alt + V: Toggle Natural Language Voice Control
+      if (e.altKey && e.key.toLowerCase() === 'v') {
         e.preventDefault();
         voice.toggleListening();
         return;
@@ -395,6 +709,7 @@ function AppContent() {
         if (isAiAssistantOpen) setIsAiAssistantOpen(false);
         if (isOcrModalOpen) setIsOcrModalOpen(false);
         if (isAiControlOpen) setIsAiControlOpen(false);
+        if (isAltShortcutsOpen) setIsAltShortcutsOpen(false);
       }
     };
 
@@ -452,7 +767,7 @@ function AppContent() {
       window.removeEventListener('open-apk-download-modal', handleOpenApk);
       window.removeEventListener('open-permissions-settings-modal', handleOpenPermissions);
     };
-  }, [toggleTheme, isSearchOpen, isFirstRunOpen, isAiAssistantOpen, isOcrModalOpen, isAiControlOpen]);
+  }, [toggleTheme, isSearchOpen, isFirstRunOpen, isAiAssistantOpen, isOcrModalOpen, isAiControlOpen, isAltShortcutsOpen]);
 
   // Sync state to local storage when changed
   useEffect(() => {
@@ -513,9 +828,6 @@ function AppContent() {
     const reqRank = PLAN_RANKS[normalizePlan(minPlan)] || 1;
     return currentRank >= reqRank;
   };
-
-  // Prevent echo loops when applying incoming cloud delta updates
-  const isApplyingCloudDelta = React.useRef(false);
 
   const normalizeCloudStudent = React.useCallback((raw: any, existing?: any) => {
     if (!raw) return raw;
@@ -816,125 +1128,6 @@ function AppContent() {
     };
   }, [isAuthenticated, syncAuthoritativeStudents]);
 
-  const handleUpdateStore = (updater: (prev: SchoolStoreData) => SchoolStoreData) => {
-    setStore(prev => {
-      const next = updater(prev);
-      saveSchoolStore(next);
-
-      // Automatic Sync Engine Outbox Enqueuing (skipped if applying remote cloud delta)
-      if (!isApplyingCloudDelta.current) {
-        try {
-          // Detect Student mutations
-          if (next.students !== prev.students) {
-            if (next.students.length > prev.students.length) {
-              const newItems = next.students.filter(s => !prev.students.some(ps => ps.id === s.id));
-              newItems.forEach(s => syncEngine.enqueueOperation('student', 'CREATE', s.id, s, 1));
-            } else if (next.students.length < prev.students.length) {
-              const removedItems = prev.students.filter(s => !next.students.some(ns => ns.id === s.id));
-              removedItems.forEach(s => syncEngine.enqueueOperation('student', 'DELETE', s.id, { id: s.id }, 1));
-            } else {
-              const updatedItems = next.students.filter(s => {
-                const old = prev.students.find(ps => ps.id === s.id);
-                return old && JSON.stringify(old) !== JSON.stringify(s);
-              });
-              updatedItems.forEach(s => syncEngine.enqueueOperation('student', 'UPDATE', s.id, s, ((s as any).version || 1)));
-            }
-          }
-
-          // Detect Fee Payment mutations
-          if (next.payments !== prev.payments) {
-            if (next.payments.length > prev.payments.length) {
-              const newPayments = next.payments.filter(p => !prev.payments.some(pp => pp.id === p.id));
-              newPayments.forEach(p => syncEngine.enqueueOperation('fee_payment', 'CREATE', p.id, {
-                ...p,
-                amountPaid: p.paidAmount
-              }, 1));
-            }
-          }
-
-          // Detect Staff mutations
-          if (next.staff !== prev.staff) {
-            if (next.staff.length > prev.staff.length) {
-              const newStaff = next.staff.filter(st => !prev.staff.some(pst => pst.id === st.id));
-              newStaff.forEach(st => syncEngine.enqueueOperation('staff', 'CREATE', st.id, st, 1));
-            } else if (next.staff.length < prev.staff.length) {
-              const removedStaff = prev.staff.filter(st => !next.staff.some(nst => nst.id === st.id));
-              removedStaff.forEach(st => syncEngine.enqueueOperation('staff', 'DELETE', st.id, { id: st.id }, 1));
-            } else {
-              const updatedStaff = next.staff.filter(st => {
-                const old = prev.staff.find(pst => pst.id === st.id);
-                return old && JSON.stringify(old) !== JSON.stringify(st);
-              });
-              updatedStaff.forEach(st => syncEngine.enqueueOperation('staff', 'UPDATE', st.id, st, ((st as any).version || 1)));
-            }
-          }
-
-          // Detect Student Attendance mutations
-          if (next.attendanceRecords !== prev.attendanceRecords && next.attendanceRecords) {
-            const prevAtt = prev.attendanceRecords || [];
-            if (next.attendanceRecords.length > prevAtt.length) {
-              const newAtt = next.attendanceRecords.filter(a => !prevAtt.some(pa => pa.id === a.id));
-              newAtt.forEach(a => syncEngine.enqueueOperation('attendance', 'CREATE', a.id, {
-                studentId: a.studentId,
-                studentName: a.studentName,
-                classGrade: a.classGrade,
-                section: a.section,
-                date: a.date,
-                status: a.status,
-                punchTime: a.punchTime,
-                verificationMode: a.verificationMode
-              }, 1));
-            }
-          }
-
-          // Detect Catalogue Module Mutations (Admissions Enquiries, Homework Assignments, Support Tickets)
-          const nextEnq = (next as any).admissionEnquiries as any[] | undefined;
-          const prevEnq = (prev as any).admissionEnquiries as any[] | undefined;
-          if (nextEnq && nextEnq !== prevEnq) {
-            nextEnq.slice(0, 5).forEach(enq => {
-              const old = (prevEnq || []).find(pe => pe.id === enq.id);
-              if (!old) {
-                syncEngine.enqueueOperation('admission_enquiry', 'CREATE', enq.id, enq, 1);
-              } else if (JSON.stringify(old) !== JSON.stringify(enq)) {
-                syncEngine.enqueueOperation('admission_enquiry', 'UPDATE', enq.id, enq, 1);
-              }
-            });
-          }
-
-          const nextHw = (next as any).homeworkAssignments as any[] | undefined;
-          const prevHw = (prev as any).homeworkAssignments as any[] | undefined;
-          if (nextHw && nextHw !== prevHw) {
-            nextHw.slice(0, 5).forEach(hw => {
-              const old = (prevHw || []).find(ph => ph.id === hw.id);
-              if (!old) {
-                syncEngine.enqueueOperation('homework_assignment', 'CREATE', hw.id, hw, 1);
-              } else if (JSON.stringify(old) !== JSON.stringify(hw)) {
-                syncEngine.enqueueOperation('homework_assignment', 'UPDATE', hw.id, hw, 1);
-              }
-            });
-          }
-
-          const nextTk = (next as any).supportTickets as any[] | undefined;
-          const prevTk = (prev as any).supportTickets as any[] | undefined;
-          if (nextTk && nextTk !== prevTk) {
-            nextTk.slice(0, 5).forEach(tk => {
-              const old = (prevTk || []).find(pt => pt.id === tk.id);
-              if (!old) {
-                syncEngine.enqueueOperation('support_ticket', 'CREATE', tk.id, tk, 1);
-              } else if (JSON.stringify(old) !== JSON.stringify(tk)) {
-                syncEngine.enqueueOperation('support_ticket', 'UPDATE', tk.id, tk, 1);
-              }
-            });
-          }
-        } catch (e) {
-          console.error('[App] Failed to auto-enqueue mutation to sync engine:', e);
-        }
-      }
-
-      return next;
-    });
-  };
-
   const handleUpdateLicense = (newLic: LicenseInfo) => {
     setLicense(newLic);
     saveLicense(newLic);
@@ -959,12 +1152,26 @@ function AppContent() {
     setStore(fresh);
   };
 
-  const handleLogin = (role: UserRole, _userHandle: string) => {
+  const handleLogin = (role: UserRole, _userHandle: string, institutionId?: string, institutionData?: any) => {
     setLoggedInRole(role);
     setCurrentRole(role);
     setIsAuthenticated(true);
     setSessionExpiredMessage(null);
     resetTimer();
+
+    // Automatically establish school tenant context and branding
+    if (institutionData || institutionId) {
+      setStore(prev => ({
+        ...prev,
+        profile: {
+          ...prev.profile,
+          name: institutionData?.name || prev.profile.name,
+          code: institutionData?.code || prev.profile.code,
+          academicYear: institutionData?.academicYear || prev.profile.academicYear,
+          schoolId: institutionId || prev.profile.schoolId || 'TV-SCH-2026'
+        }
+      }));
+    }
 
     // Cloud API and live meetings work over standard HTTPS without requiring a VPN.
     // Keep automatic VPN connection opt-in; the VPN module remains available for schools that need it.
@@ -1651,6 +1858,7 @@ function AppContent() {
         onToggleSidebar={() => setIsSidebarCollapsed(prev => !prev)}
         isMobileMenuOpen={isMobileMenuOpen}
         onToggleMobileMenu={() => setIsMobileMenuOpen(prev => !prev)}
+        isAltShortcutsOpen={isAltShortcutsOpen}
       />
 
       {/* Main Body */}
@@ -1684,6 +1892,7 @@ function AppContent() {
           isMobileOpen={isMobileMenuOpen}
           onCloseMobile={() => setIsMobileMenuOpen(false)}
           onLogout={handleLogout}
+          isAltShortcutsOpen={isAltShortcutsOpen}
         />
 
         {/* Center Main Work Area - Fluid Full Width to Fit Window Screen */}
@@ -1742,10 +1951,16 @@ function AppContent() {
         onToggleListening={voice.toggleListening}
         onToggleVoiceFeedback={voice.setVoiceFeedbackEnabled}
         onOpenVoiceModal={() => setIsVoiceModalOpen(true)}
+        onOpenSearch={(query?: string) => {
+          setSearchInitialQuery(query || '');
+          setIsSearchOpen(true);
+        }}
         onExecuteSimulatedCommand={(cmd) => {
           const parsed = voice.parseCommand(cmd);
           voice.executeIntent(parsed);
         }}
+        store={store}
+        onUpdateStore={handleUpdateStore}
       />
 
       {/* Full Voice Assistant & Natural Speech Reference Modal */}
@@ -1884,6 +2099,55 @@ function AppContent() {
           onClose={() => setIsPermissionsSettingsOpen(false)}
           isDark={theme === 'dark'}
         />
+      )}
+
+      {/* Global Alt Key Interactive Keyboard Shortcuts HUD Overlay */}
+      <AltShortcutsOverlayModal
+        isOpen={isAltShortcutsOpen}
+        onClose={() => setIsAltShortcutsOpen(false)}
+        onNavigate={(tab) => {
+          setCurrentTab(tab);
+          setIsAltShortcutsOpen(false);
+        }}
+        onOpenSearch={() => {
+          setIsAltShortcutsOpen(false);
+          setIsSearchOpen(true);
+        }}
+        onOpenAddStudent={() => {
+          setIsAltShortcutsOpen(false);
+          setCurrentTab('students');
+          setTimeout(() => window.dispatchEvent(new CustomEvent('open-add-student')), 60);
+        }}
+        onOpenOcrModal={() => {
+          setIsAltShortcutsOpen(false);
+          setIsOcrModalOpen(true);
+        }}
+        onOpenAiAssistant={() => {
+          setIsAltShortcutsOpen(false);
+          setIsAiAssistantOpen(true);
+        }}
+        onToggleTheme={toggleTheme}
+        isDark={theme === 'dark'}
+      />
+
+      {/* MS Excel-Style KeyTips Active Floating Status Banner */}
+      {isAltShortcutsOpen && (
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-2xl bg-slate-900/95 dark:bg-slate-950/95 border-2 border-amber-400 text-white text-xs font-semibold shadow-2xl flex items-center gap-3.5 backdrop-blur-md animate-in slide-in-from-bottom-4 duration-150">
+          <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping shrink-0" />
+          <div className="flex items-center gap-2">
+            <span className="text-amber-300 font-extrabold tracking-wide">MS Excel KeyTip Mode Active</span>
+            <span className="text-slate-300 hidden sm:inline">— Press shortcut key badge on module to navigate</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsAltShortcutsOpen(false)}
+              className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px] cursor-pointer transition-colors"
+            >
+              Exit KeyTips (Alt / Esc)
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Live In-App Update Notification Checker */}

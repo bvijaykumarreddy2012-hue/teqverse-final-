@@ -162,6 +162,55 @@ assert.equal(pendingList.length, 1);
 assert.equal(pendingStudentCount, 0); // undefined admissionNo filtered out safely
 console.log('  [PASS] Test 9: DailyDigestCardWidget handled undefined admissionNo safely.');
 
+// 10. Test StickyNotesWidget handling notes with undefined tags, author, and color
+const mockStickyNotes: any[] = [
+  { id: 'n1', text: 'Call bus vendor', color: 'amber' }, // Missing tags, title, author, authorRole
+  { id: 'n2', title: 'CBSE Due', content: 'Submit marks', tags: undefined, author: undefined },
+  { id: 'n3', title: 'Inspection', content: 'Prep files', tags: ['Audit', 'CBSE'], author: 'Principal' }
+];
+
+const normalizedNotesTest = mockStickyNotes.map(n => {
+  const safeTags: string[] = Array.isArray(n?.tags)
+    ? n.tags
+    : typeof n?.tags === 'string'
+    ? (n.tags as string).split(',').map((s: string) => s.trim().replace(/^#/, '')).filter(Boolean)
+    : [];
+
+  return {
+    ...n,
+    id: n?.id || 'note-test',
+    title: n?.title || n?.subject || 'Quick Memo',
+    content: n?.content || n?.text || '',
+    color: n?.color || 'yellow',
+    author: n?.author || 'Staff Member',
+    authorRole: n?.authorRole || 'Teacher',
+    pinned: Boolean(n?.pinned),
+    priority: n?.priority || 'Normal',
+    tags: safeTags,
+    dueDate: n?.dueDate || undefined,
+    createdAt: n?.createdAt || new Date().toISOString()
+  };
+});
+
+assert.equal(normalizedNotesTest.length, 3);
+assert.equal(normalizedNotesTest[0].tags.length, 0);
+assert.equal(normalizedNotesTest[1].tags.length, 0);
+assert.equal(normalizedNotesTest[2].tags.length, 2);
+
+// Test search filter without crashing on undefined tags
+const searchTestQuery: string = 'cbse';
+const matchedNotes = normalizedNotesTest.filter(n => {
+  return (
+    searchTestQuery === '' ||
+    (n.title || '').toLowerCase().includes(searchTestQuery) ||
+    (n.content || '').toLowerCase().includes(searchTestQuery) ||
+    (Array.isArray(n.tags) && n.tags.some(t => (t || '').toLowerCase().includes(searchTestQuery))) ||
+    (n.author || '').toLowerCase().includes(searchTestQuery)
+  );
+});
+assert.equal(matchedNotes.length, 2);
+console.log('  [PASS] Test 10: StickyNotesWidget normalized undefined tags & handled search safely.');
+
 console.log('================================================================');
 console.log('  ALL NULL-SAFETY REGRESSION TESTS PASSED (100% SUCCESS)        ');
 console.log('================================================================');

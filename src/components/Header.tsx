@@ -75,6 +75,7 @@ interface HeaderProps {
   onToggleSidebar?: () => void;
   isMobileMenuOpen?: boolean;
   onToggleMobileMenu?: () => void;
+  isAltShortcutsOpen?: boolean;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -102,8 +103,10 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenAiControl,
   availableRoles,
   isSuperAdminUser = false,
+  isSidebarCollapsed = false,
   onToggleSidebar,
-  onToggleMobileMenu
+  onToggleMobileMenu,
+  isAltShortcutsOpen = false
 }) => {
   const { theme, toggleTheme } = useTheme();
   const [isFullscreen, setIsFullscreen] = useState(false);

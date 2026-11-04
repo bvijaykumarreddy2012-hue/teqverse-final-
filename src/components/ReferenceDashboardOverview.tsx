@@ -55,21 +55,26 @@ export const ReferenceDashboardOverview: React.FC<ReferenceDashboardOverviewProp
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
-  // 1. Core Metrics Computation
-  const totalStudents = store.students.length > 0 ? store.students.length : 1248;
-  const activeStudents = store.students.filter(s => s.status === 'Active').length || totalStudents;
-  const totalStaff = store.staff.length > 0 ? store.staff.length : 86;
-  const totalClasses = store.classes.length > 0 ? store.classes.length : 42;
+  // 1. Core Metrics Computation with defensive array checks
+  const safeStudents = Array.isArray(store?.students) ? store.students : [];
+  const safeStaff = Array.isArray(store?.staff) ? store.staff : [];
+  const safeClasses = Array.isArray(store?.classes) ? store.classes : [];
+  const safePayments = Array.isArray(store?.payments) ? store.payments : [];
+
+  const totalStudents = safeStudents.length > 0 ? safeStudents.length : 1248;
+  const activeStudents = safeStudents.filter(s => s?.status === 'Active').length || totalStudents;
+  const totalStaff = safeStaff.length > 0 ? safeStaff.length : 86;
+  const totalClasses = safeClasses.length > 0 ? safeClasses.length : 42;
 
   const totalFeesCollected = useMemo(() => {
-    const sum = store.payments.reduce((acc, p) => acc + (p.paidAmount || 0), 0);
+    const sum = safePayments.reduce((acc, p) => acc + (p?.paidAmount || 0), 0);
     return sum > 0 ? sum : 2875000;
-  }, [store.payments]);
+  }, [safePayments]);
 
   const totalFeesPending = useMemo(() => {
-    const sum = store.payments.reduce((acc, p) => acc + (p.dueAmount || 0), 0);
+    const sum = safePayments.reduce((acc, p) => acc + (p?.dueAmount || 0), 0);
     return sum > 0 ? sum : 510000;
-  }, [store.payments]);
+  }, [safePayments]);
 
   const realizationRate = Math.round(
     (totalFeesCollected / (totalFeesCollected + totalFeesPending)) * 100
@@ -79,15 +84,15 @@ export const ReferenceDashboardOverview: React.FC<ReferenceDashboardOverviewProp
   const studentStrengthData = useMemo(() => {
     const grades = ['G-1', 'G-2', 'G-3', 'G-4', 'G-5', 'G-6', 'G-7', 'G-8', 'G-9', 'G-10'];
     return grades.map((g, idx) => {
-      const matchCount = store.students.filter(s =>
-        (s.classGrade || '').includes(String(idx + 1))
+      const matchCount = safeStudents.filter(s =>
+        (s?.classGrade || '').includes(String(idx + 1))
       ).length;
       return {
         grade: g,
         students: matchCount > 0 ? matchCount : 110 + ((idx * 17) % 35)
       };
     });
-  }, [store.students]);
+  }, [safeStudents]);
 
   // 3. Fee Collection Donut Data
   const feeDonutData = useMemo(() => [

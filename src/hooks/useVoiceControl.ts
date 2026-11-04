@@ -44,6 +44,7 @@ export interface VoiceParsedIntent {
 export interface VoiceControlOptions {
   store?: SchoolStoreData;
   currentRole?: string;
+  onUpdateStore?: (updater: (prev: SchoolStoreData) => SchoolStoreData) => void;
   onNavigate?: (tab: NavItemKey) => void;
   onOpenAddStudent?: () => void;
   onOpenShortcuts?: () => void;
@@ -75,13 +76,45 @@ export function useVoiceControl(options: VoiceControlOptions = {}) {
   const [isSupported] = useState<boolean>(!!SpeechRecognition);
   const [voiceFeedbackEnabled, setVoiceFeedbackEnabled] = useState(true);
   const [isSpeaking, setIsSpeaking] = useState(false);
-  const [commandHistory, setCommandHistory] = useState<VoiceParsedIntent[]>([]);
+  
+  // Persisted Last 10-20 Executed Commands History
+  const [commandHistory, setCommandHistory] = useState<VoiceParsedIntent[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const saved = localStorage.getItem('teqverse_voice_command_history');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [
+      {
+        rawTranscript: 'universal search Aarav',
+        actionType: 'search',
+        searchQuery: 'Aarav',
+        feedbackMessage: 'Universal Search for "Aarav"',
+        confidence: 0.98,
+        timestamp: '10:15 AM'
+      },
+      {
+        rawTranscript: 'open fees',
+        actionType: 'navigate',
+        targetTab: 'fees',
+        feedbackMessage: 'Navigating to Fee Treasury & Billing Portal',
+        confidence: 0.96,
+        timestamp: '09:42 AM'
+      }
+    ];
+  });
+  
   const [audioLevel, setAudioLevel] = useState<number>(0);
 
-  // Custom Wake Word Activation Phrase (default: 'Hello Teqverse')
+  // Custom Wake Word Activation Phrase (stored in school store settings and localStorage)
   const [wakeWord, setWakeWordState] = useState<string>(() => {
     if (typeof window === 'undefined') return 'Hello Teqverse';
     try {
+      if (options.store?.voiceSettings?.wakeWord) return options.store.voiceSettings.wakeWord;
+      if (options.store?.profile?.wakeWord) return options.store.profile.wakeWord;
       const saved = localStorage.getItem('teqverse_voice_wake_word');
       return saved && saved.trim() ? saved.trim() : 'Hello Teqverse';
     } catch {
@@ -97,6 +130,22 @@ export function useVoiceControl(options: VoiceControlOptions = {}) {
     } catch (e) {
       // ignore
     }
+
+    // Persist directly into School Store Settings
+    if (options.onUpdateStore) {
+      options.onUpdateStore(prev => ({
+        ...prev,
+        profile: {
+          ...prev.profile,
+          wakeWord: trimmed
+        },
+        voiceSettings: {
+          ...(prev.voiceSettings || {}),
+          wakeWord: trimmed
+        }
+      }));
+    }
+
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
         new CustomEvent('voice-wake-word-updated', {
@@ -104,7 +153,7 @@ export function useVoiceControl(options: VoiceControlOptions = {}) {
         })
       );
     }
-  }, []);
+  }, [options.onUpdateStore]);
 
   // Voice Sensitivity state (10% to 100%, default 65%)
   const [voiceSensitivity, setVoiceSensitivityState] = useState<number>(() => {
@@ -1139,6 +1188,18 @@ export function useVoiceControl(options: VoiceControlOptions = {}) {
     [wakeWord]
   );
 
+  // Helper to append and persist executed command in history
+  const recordHistoryItem = useCallback((intent: VoiceParsedIntent) => {
+    setLastIntent(intent);
+    setCommandHistory(prev => {
+      const updated = [intent, ...prev.filter(item => item.rawTranscript !== intent.rawTranscript || item.timestamp !== intent.timestamp).slice(0, 19)];
+      try {
+        localStorage.setItem('teqverse_voice_command_history', JSON.stringify(updated.slice(0, 20)));
+      } catch (e) {}
+      return updated;
+    });
+  }, []);
+
   // Execute recognized intent
   const executeIntent = useCallback(
     (intent: VoiceParsedIntent) => {
@@ -1158,8 +1219,7 @@ export function useVoiceControl(options: VoiceControlOptions = {}) {
               ...intent,
               feedbackMessage: deniedMsg
             };
-            setLastIntent(deniedIntent);
-            setCommandHistory(prev => [deniedIntent, ...prev.slice(0, 19)]);
+            recordHistoryItem(deniedIntent);
             return false;
           }
         }
@@ -1168,47 +1228,39 @@ export function useVoiceControl(options: VoiceControlOptions = {}) {
 
       if (intent.actionType === 'navigate' && intent.targetTab) {
         if (!checkTabPermission(intent.targetTab, 'view')) return;
-        setLastIntent(intent);
-        setCommandHistory(prev => [intent, ...prev.slice(0, 19)]);
+        recordHistoryItem(intent);
         speakFeedback(intent.feedbackMessage);
         if (options.onNavigate) options.onNavigate(intent.targetTab);
       } else if (intent.actionType === 'open_modal') {
         if (intent.modalName === 'add-student') {
           if (!checkTabPermission('students', 'create')) return;
-          setLastIntent(intent);
-          setCommandHistory(prev => [intent, ...prev.slice(0, 19)]);
+          recordHistoryItem(intent);
           speakFeedback(intent.feedbackMessage);
           if (options.onNavigate) options.onNavigate('students');
           if (options.onOpenAddStudent) options.onOpenAddStudent();
           window.dispatchEvent(new CustomEvent('open-add-student'));
         } else if (intent.modalName === 'voice-modal') {
-          setLastIntent(intent);
-          setCommandHistory(prev => [intent, ...prev.slice(0, 19)]);
+          recordHistoryItem(intent);
           speakFeedback(intent.feedbackMessage);
           if (options.onOpenVoiceModal) options.onOpenVoiceModal();
         } else if (intent.modalName === 'shortcuts' && options.onOpenShortcuts) {
-          setLastIntent(intent);
-          setCommandHistory(prev => [intent, ...prev.slice(0, 19)]);
+          recordHistoryItem(intent);
           speakFeedback(intent.feedbackMessage);
           options.onOpenShortcuts();
         } else if (intent.modalName === 'apk' && options.onOpenApkModal) {
-          setLastIntent(intent);
-          setCommandHistory(prev => [intent, ...prev.slice(0, 19)]);
+          recordHistoryItem(intent);
           speakFeedback(intent.feedbackMessage);
           options.onOpenApkModal();
         } else if (intent.modalName === 'windows' && options.onOpenWindowsModal) {
-          setLastIntent(intent);
-          setCommandHistory(prev => [intent, ...prev.slice(0, 19)]);
+          recordHistoryItem(intent);
           speakFeedback(intent.feedbackMessage);
           options.onOpenWindowsModal();
         } else if (intent.modalName === 'import' && options.onOpenImport) {
-          setLastIntent(intent);
-          setCommandHistory(prev => [intent, ...prev.slice(0, 19)]);
+          recordHistoryItem(intent);
           speakFeedback(intent.feedbackMessage);
           options.onOpenImport();
         } else if (intent.modalName === 'ai-assistant') {
-          setLastIntent(intent);
-          setCommandHistory(prev => [intent, ...prev.slice(0, 19)]);
+          recordHistoryItem(intent);
           speakFeedback(intent.feedbackMessage);
           if (options.onOpenAiAssistant) {
             options.onOpenAiAssistant();
@@ -1216,8 +1268,7 @@ export function useVoiceControl(options: VoiceControlOptions = {}) {
             window.dispatchEvent(new CustomEvent('open-ai-assistant'));
           }
         } else if (intent.modalName === 'ocr-modal') {
-          setLastIntent(intent);
-          setCommandHistory(prev => [intent, ...prev.slice(0, 19)]);
+          recordHistoryItem(intent);
           speakFeedback(intent.feedbackMessage);
           if (options.onOpenOcrModal) {
             options.onOpenOcrModal();
@@ -1225,8 +1276,7 @@ export function useVoiceControl(options: VoiceControlOptions = {}) {
             window.dispatchEvent(new CustomEvent('open-ocr-modal'));
           }
         } else if (intent.modalName === 'ai-control') {
-          setLastIntent(intent);
-          setCommandHistory(prev => [intent, ...prev.slice(0, 19)]);
+          recordHistoryItem(intent);
           speakFeedback(intent.feedbackMessage);
           if (options.onOpenAiControl) {
             options.onOpenAiControl();
@@ -1234,13 +1284,11 @@ export function useVoiceControl(options: VoiceControlOptions = {}) {
             window.dispatchEvent(new CustomEvent('open-ai-control'));
           }
         } else {
-          setLastIntent(intent);
-          setCommandHistory(prev => [intent, ...prev.slice(0, 19)]);
+          recordHistoryItem(intent);
           speakFeedback(intent.feedbackMessage);
         }
       } else if (intent.actionType === 'search') {
-        setLastIntent(intent);
-        setCommandHistory(prev => [intent, ...prev.slice(0, 19)]);
+        recordHistoryItem(intent);
         speakFeedback(intent.feedbackMessage);
         if (options.onOpenSearch) {
           options.onOpenSearch(intent.searchQuery);
@@ -1265,33 +1313,27 @@ export function useVoiceControl(options: VoiceControlOptions = {}) {
 
         if (intent.dataPayload?.voiceFeedback === 'false') {
           setVoiceFeedbackEnabled(false);
-          setLastIntent(intent);
-          setCommandHistory(prev => [intent, ...prev.slice(0, 19)]);
+          recordHistoryItem(intent);
         } else if (intent.dataPayload?.voiceFeedback === 'true') {
           setVoiceFeedbackEnabled(true);
-          setLastIntent(intent);
-          setCommandHistory(prev => [intent, ...prev.slice(0, 19)]);
+          recordHistoryItem(intent);
           speakFeedback('Voice feedback audio enabled.');
         } else {
-          setLastIntent(intent);
-          setCommandHistory(prev => [intent, ...prev.slice(0, 19)]);
+          recordHistoryItem(intent);
           speakFeedback(intent.feedbackMessage);
         }
       } else if (intent.actionType === 'toggle_theme') {
-        setLastIntent(intent);
-        setCommandHistory(prev => [intent, ...prev.slice(0, 19)]);
+        recordHistoryItem(intent);
         speakFeedback(intent.feedbackMessage);
         if (options.onToggleTheme) {
           options.onToggleTheme(intent.dataPayload?.theme as 'light' | 'dark' | undefined);
         }
       } else if (intent.actionType === 'print') {
-        setLastIntent(intent);
-        setCommandHistory(prev => [intent, ...prev.slice(0, 19)]);
+        recordHistoryItem(intent);
         speakFeedback(intent.feedbackMessage);
         window.print();
       } else if (intent.actionType === 'filter') {
-        setLastIntent(intent);
-        setCommandHistory(prev => [intent, ...prev.slice(0, 19)]);
+        recordHistoryItem(intent);
         speakFeedback(intent.feedbackMessage);
         if (options.onNavigate) options.onNavigate('students');
         window.dispatchEvent(
@@ -1301,15 +1343,13 @@ export function useVoiceControl(options: VoiceControlOptions = {}) {
         );
       } else if (intent.actionType === 'quick_action') {
         if (intent.modalName === 'lock' && options.onLockSession) {
-          setLastIntent(intent);
-          setCommandHistory(prev => [intent, ...prev.slice(0, 19)]);
+          recordHistoryItem(intent);
           speakFeedback(intent.feedbackMessage);
           options.onLockSession();
         }
       } else if (intent.actionType === 'data_entry') {
         if (!checkTabPermission('students', 'edit')) return;
-        setLastIntent(intent);
-        setCommandHistory(prev => [intent, ...prev.slice(0, 19)]);
+        recordHistoryItem(intent);
         speakFeedback(intent.feedbackMessage);
         if (options.onNavigate) options.onNavigate('students');
         window.dispatchEvent(
@@ -1318,12 +1358,11 @@ export function useVoiceControl(options: VoiceControlOptions = {}) {
           })
         );
       } else {
-        setLastIntent(intent);
-        setCommandHistory(prev => [intent, ...prev.slice(0, 19)]);
+        recordHistoryItem(intent);
         speakFeedback(intent.feedbackMessage);
       }
     },
-    [options, setVoiceSensitivity, setWakeWord, speakFeedback]
+    [options, recordHistoryItem, setVoiceSensitivity, setWakeWord, speakFeedback]
   );
 
   // Initialize and start speech recognition with live audio level meter

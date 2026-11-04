@@ -1,4 +1,4 @@
-import { Router, Response } from 'express';
+import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
 import { db } from '../db/connection';
 import { authenticateToken, AuthenticatedRequest, hashPassword, requireRole } from '../middleware/auth';
@@ -262,6 +262,80 @@ function mapUserRow(u: any) {
   };
 }
 
+// 0. GET /api/v1/identity/check-username?username=...&firstName=...
+router.get('/check-username', async (req: Request, res: Response): Promise<void> => {
+  const raw = String(req.query.username || '').trim();
+  const firstName = String(req.query.firstName || '').trim();
+
+  if (!raw && !firstName) {
+    res.status(400).json({ error: 'Username query parameter is required', code: 'PARAM_REQUIRED' });
+    return;
+  }
+
+  const candidate = (raw || firstName).toLowerCase().replace(/[^a-z0-9._-]/g, '');
+  const validation = validateUsername(candidate);
+  if (!validation.valid) {
+    res.status(400).json({
+      available: false,
+      username: candidate,
+      error: validation.error || 'Invalid username format.',
+      code: 'INVALID_FORMAT'
+    });
+    return;
+  }
+
+  const normalized = validation.normalized;
+  let isTaken = false;
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      const rows = await db.query(
+        'SELECT id FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1',
+        [normalized]
+      );
+      isTaken = rows.length > 0;
+    } catch {
+      const state = db.getLocalState();
+      isTaken = (state.users || []).some((u: any) => u.username?.toLowerCase() === normalized.toLowerCase());
+    }
+  } else {
+    const state = db.getLocalState();
+    isTaken = (state.users || []).some((u: any) => u.username?.toLowerCase() === normalized.toLowerCase());
+  }
+
+  if (!isTaken) {
+    res.json({
+      available: true,
+      username: normalized,
+      message: 'Username available.'
+    });
+    return;
+  }
+
+  // Generate alternatives if taken (Part 3: e.g. vijay01, vijay123, vijay2026)
+  const base = normalized.replace(/[0-9]+$/, '') || normalized;
+  const currentYear = new Date().getFullYear();
+  const rawSuggestions = [
+    `${base}01`,
+    `${base}123`,
+    `${base}${currentYear}`,
+    `${base}2026`,
+    `${base}99`
+  ];
+
+  const state = db.getLocalState();
+  const takenSet = new Set((state.users || []).map((u: any) => u.username?.toLowerCase()));
+
+  const suggestions = rawSuggestions.filter(s => !takenSet.has(s.toLowerCase())).slice(0, 3);
+
+  res.json({
+    available: false,
+    username: normalized,
+    message: 'Username already exists. Please choose another username.',
+    suggestions
+  });
+});
+
 // 1. GET /api/v1/identity/users
 router.get('/users', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
@@ -494,24 +568,22 @@ router.post(
       }
     }
 
-    // Check duplicate in PostgreSQL or LocalState
+    // Global Platform-Wide Uniqueness Check (Part 3: X School & Y School cannot have duplicate usernames)
     if (db.engine === 'PostgreSQL') {
       const existing = await db.query(
-        'SELECT id FROM users WHERE institution_id = $1 AND LOWER(username) = LOWER($2) LIMIT 1',
-        [actor.institutionId, username]
+        'SELECT id, institution_id FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1',
+        [username]
       );
       if (existing.length > 0) {
-        res.status(409).json({ error: `Username '${username}' already exists`, code: 'DUPLICATE_USERNAME' });
+        res.status(409).json({ error: 'Username already exists. Please choose another username.', code: 'DUPLICATE_USERNAME' });
         return;
       }
     } else {
       const duplicate = (state.users || []).find(
-        (u: any) =>
-          (u.institution_id || u.institutionId) === actor.institutionId &&
-          u.username?.toLowerCase() === username.toLowerCase()
+        (u: any) => u.username?.toLowerCase() === username.toLowerCase()
       );
       if (duplicate) {
-        res.status(409).json({ error: `Username '${username}' already exists`, code: 'DUPLICATE_USERNAME' });
+        res.status(409).json({ error: 'Username already exists. Please choose another username.', code: 'DUPLICATE_USERNAME' });
         return;
       }
     }

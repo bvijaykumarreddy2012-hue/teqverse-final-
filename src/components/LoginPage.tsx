@@ -46,7 +46,7 @@ import { fetchReleaseManifest, ReleaseManifest } from '../services/appUpdateServ
 import { APP_VERSION } from '../version';
 
 interface LoginPageProps {
-  onLogin: (role: UserRole, username: string, institutionId: string) => void;
+  onLogin: (role: UserRole, username: string, institutionId?: string, institutionData?: any) => void;
   sessionExpiredMessage?: string | null;
   onClearExpiredMessage?: () => void;
 }
@@ -224,13 +224,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     setErrorMessage(null);
     setSuccessMessage(null);
 
-    // Validation
-    if (!schoolId.trim()) {
-      setErrorMessage('Please enter your School ID / Institution ID.');
-      return;
-    }
+    // Validation: Only require Username and Password
     if (!username.trim()) {
-      setErrorMessage('Please enter your registered Username, Email, or Mobile Number.');
+      setErrorMessage('Please enter your registered Username or User ID.');
       return;
     }
     if (!password) {
@@ -254,12 +250,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     try {
       // 1. Authoritative Backend Authentication Call (with 1 automatic retry on cold-start timeout)
       let apiRes: any = null;
-      const loginPayload = {
+      const loginPayload: any = {
         identifier: username.trim(),
         username: username.trim(),
-        password,
-        institutionCode: schoolId.trim()
+        password
       };
+      if (schoolId.trim()) {
+        loginPayload.institutionCode = schoolId.trim();
+      }
 
       try {
         apiRes = await apiClient.post('/api/auth/login', loginPayload);
@@ -277,8 +275,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             'teqverse_active_auth_creds',
             JSON.stringify({
               username: username.trim(),
-              password,
-              institutionCode: schoolId.trim()
+              password
             })
           );
         } catch {}
@@ -291,13 +288,27 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           return;
         }
         const assignedRole: UserRole = serverRole as UserRole;
-        setSuccessMessage(`Authenticated successfully as ${assignedRole}`);
+        const institutionName = serverUser?.institutionName || apiRes.data.institution?.name;
+        setSuccessMessage(
+          institutionName
+            ? `Authenticated to ${institutionName} as ${assignedRole}`
+            : `Authenticated successfully as ${assignedRole}`
+        );
 
         setTimeout(() => {
           if (isMountedRef.current) {
             setIsLoading(false);
           }
-          onLogin(assignedRole, serverUser?.username || username.trim(), serverUser?.institutionId || schoolId.trim());
+          onLogin(
+            assignedRole,
+            serverUser?.username || username.trim(),
+            serverUser?.institutionId || 'inst-teqverse-main',
+            {
+              name: serverUser?.institutionName,
+              code: serverUser?.institutionCode,
+              academicYear: serverUser?.academicYear
+            }
+          );
         }, 300);
         return;
       }
@@ -754,35 +765,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               </div>
             )}
 
-            {/* Login Form */}
-            <form onSubmit={handleSubmit} className="space-y-3">
-              {/* Field 1: School ID / Institution ID */}
-              <div>
-                <label className={`block text-[11px] font-semibold mb-1 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                  School ID / Institution ID
-                </label>
-                <div className="relative">
-                  <Building className={`w-3.5 h-3.5 absolute left-3 top-2.5 ${isDark ? 'text-slate-400' : 'text-slate-400'}`} />
-                  <input
-                    type="text"
-                    required
-                    value={schoolId}
-                    onChange={e => setSchoolId(e.target.value)}
-                    placeholder="e.g. TV-SCH-2026"
-                    className={`w-full border rounded-xl pl-9 pr-3 py-2 text-xs outline-none transition-colors font-mono ${
-                      isDark
-                        ? 'bg-[#020b18] border-slate-700/80 text-white placeholder-slate-500 focus:border-sky-400'
-                        : 'bg-slate-50 hover:bg-white focus:bg-white border-slate-300 text-slate-900 placeholder-slate-400 focus:border-sky-600'
-                    }`}
-                  />
-                </div>
-              </div>
-
-              {/* Field 2: Username / Email / Mobile Number */}
+            {/* Login Form: Pure Multi-Tenant Username & Password */}
+            <form onSubmit={handleSubmit} className="space-y-3.5">
+              {/* Field 1: Username / User ID */}
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className={`text-[11px] font-semibold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                    Username, Email, or Mobile Number
+                    Username / User ID
                   </label>
                   {detectedRole && (
                     <span className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
@@ -795,9 +784,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   <input
                     type="text"
                     required
+                    autoFocus
                     value={username}
                     onChange={e => setUsername(e.target.value)}
-                    placeholder="Username, email, or mobile (+91 9876543210)"
+                    placeholder="Enter your unique User ID (e.g. admin, ravi123)"
                     className={`w-full border rounded-xl pl-9 pr-3 py-2 text-xs outline-none transition-colors ${
                       isDark
                         ? 'bg-[#020b18] border-slate-700/80 text-white placeholder-slate-500 focus:border-sky-400'

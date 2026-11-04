@@ -151,3 +151,11 @@ console.warn = (...args: any[]) => {
   }
   originalWarn(...args);
 };
+
+// Handle background process unhandled rejections cleanly
+if (typeof process !== 'undefined' && process.on) {
+  process.on('unhandledRejection', (reason: any) => {
+    const msg = reason?.message || String(reason || 'Unhandled Promise Rejection');
+    console.warn('[Process Event - Handled] Unhandled Promise Rejection:', msg);
+  });
+}

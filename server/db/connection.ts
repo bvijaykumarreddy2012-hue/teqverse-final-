@@ -103,6 +103,13 @@ class DatabaseAdapter {
           connectionTimeoutMillis: 8000,
           ssl: useSsl ? { rejectUnauthorized: false } : undefined
         });
+
+        // Handle background idle connection drops (e.g. ECONNRESET, ETIMEDOUT, server restart)
+        // EventEmitter throws an unhandled 'error' exception if no 'error' listener is registered on Pool.
+        this.pgPool.on('error', (err: Error) => {
+          console.warn('[DB Pool Background Connection Reset Handled]:', err.message);
+        });
+
         this.engine = 'PostgreSQL';
         console.log('[DB] Configured PostgreSQL database engine (authoritative cloud pool)');
         return;
@@ -236,6 +243,27 @@ class DatabaseAdapter {
         const result = await this.pgPool.query(sql, params);
         return result.rows as T[];
       } catch (err: any) {
+        const isConnReset = err && (
+          err.code === 'ECONNRESET' ||
+          err.code === '57P01' ||
+          err.code === '08006' ||
+          err.code === '08001' ||
+          (typeof err.message === 'string' && (
+            err.message.includes('ECONNRESET') ||
+            err.message.includes('connection terminated') ||
+            err.message.includes('Connection ended unexpectedly')
+          ))
+        );
+        if (isConnReset) {
+          console.warn('[DB] Retrying query after connection reset:', err.message);
+          try {
+            const retryResult = await this.pgPool.query(sql, params);
+            return retryResult.rows as T[];
+          } catch (retryErr: any) {
+            console.error('[DB] PostgreSQL Query Retry Error:', retryErr.message, '\nSQL:', sql);
+            throw retryErr;
+          }
+        }
         console.error('[DB] PostgreSQL Query Error:', err.message, '\nSQL:', sql);
         throw err;
       }

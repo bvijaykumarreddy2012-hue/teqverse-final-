@@ -1728,6 +1728,36 @@ export function loadSchoolStore(): SchoolStoreData {
       if (!parsed.stickyNotes || !Array.isArray(parsed.stickyNotes)) {
         parsed.stickyNotes = SAMPLE_STICKY_NOTES;
       }
+      if (!parsed.notes || !Array.isArray(parsed.notes)) {
+        parsed.notes = SAMPLE_STICKY_NOTES;
+      }
+      if (!parsed.students || !Array.isArray(parsed.students)) {
+        parsed.students = SAMPLE_STUDENTS;
+      }
+      if (!parsed.staff || !Array.isArray(parsed.staff)) {
+        parsed.staff = SAMPLE_STAFF;
+      }
+      if (!parsed.exams || !Array.isArray(parsed.exams)) {
+        parsed.exams = SAMPLE_EXAMS;
+      }
+      if (!parsed.classes || !Array.isArray(parsed.classes)) {
+        parsed.classes = INITIAL_CLASSES;
+      }
+      if (!parsed.subjects || !Array.isArray(parsed.subjects)) {
+        parsed.subjects = INITIAL_SUBJECTS;
+      }
+      if (!parsed.feeHeads || !Array.isArray(parsed.feeHeads)) {
+        parsed.feeHeads = SAMPLE_FEE_HEADS;
+      }
+      if (!parsed.payments || !Array.isArray(parsed.payments)) {
+        parsed.payments = SAMPLE_PAYMENTS;
+      }
+      if (!parsed.vehicles || !Array.isArray(parsed.vehicles)) {
+        parsed.vehicles = SAMPLE_VEHICLES;
+      }
+      if (!parsed.books || !Array.isArray(parsed.books)) {
+        parsed.books = SAMPLE_BOOKS;
+      }
       if (!parsed.hostelBlocks || !Array.isArray(parsed.hostelBlocks)) {
         parsed.hostelBlocks = INITIAL_HOSTEL_BLOCKS;
       }

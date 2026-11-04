@@ -1,0 +1,975 @@
+# TEQVERSE SCHOOL ERP — COMPLETE MULTI-TENANT IDENTITY, SECURITY, LICENSING, REALTIME SYNC, DEMO AUTOMATION & PRODUCTION RELEASE MASTER PROMPT
+
+Act as a Principal Software Architect, Senior Full-Stack Engineer, PostgreSQL Database Architect, Authentication and Security Engineer, Android Engineer, DevOps Engineer, QA Automation Engineer and Release Manager.
+
+Your task is to implement the following complete requirements in the existing TEQVERSE School ERP project.
+
+This is an existing ERP application. Do not create a new application, duplicate the project, replace the backend with mock data or remove existing functionality.
+
+The objective is to deliver a secure, fully functional, multi-institution School ERP that works across the website, Android APK and authorized local computer installations.
+
+==================================================
+PART 1 — GITHUB SOURCE AND WORKSPACE
+==================================================
+
+Authoritative repository:
+
+https://github.com/vijjiwintechsolutions-lab/Teqverse-School-Management-Software-
+
+Branch: main
+
+Latest previously verified base commit:
+
+585d3b7c1a7c9aac20c9bc19ed1a8cbe73fa053a
+
+1. Authenticate using the authorized GitHub integration.
+2. Fetch the latest main branch.
+3. Verify the current GitHub commit SHA.
+4. Back up the existing Gemini Studio workspace.
+5. Replace the workspace with the verified complete GitHub source.
+6. Preserve all source files, configurations, hidden files, tests, migrations, scripts, assets and Android files.
+7. Compare the replaced workspace with GitHub.
+8. Record the exact base commit SHA.
+
+If GitHub access fails, stop and report the exact authentication error. Never claim successful replacement without verification.
+
+Do not push, merge, force-push or overwrite GitHub during implementation. I will review the final changes and push them myself after approval.
+
+==================================================
+PART 2 — MULTI-SCHOOL / MULTI-INSTITUTION LOGIN
+==================================================
+
+Implement a complete multi-tenant architecture.
+
+Example institutions:
+
+- X School
+- Y School
+- Z School
+
+### Login page
+
+The login page must NOT ask for:
+- School name
+- Institution name
+- School ID
+- Tenant ID
+- Institution selection
+
+The login page should contain only:
+- Username / User ID
+- Password
+- Forgot Password
+- Login
+
+### Automatic institution detection
+
+When an X School user enters valid credentials:
+- Authenticate the account.
+- Identify the institution from the account's database relationship.
+- Automatically establish X School's tenant context.
+- Display X School name, branding and logo after login.
+- Load X School's authorized modules and records.
+
+When a Y School user enters valid credentials:
+- Automatically identify Y School.
+- Load Y School's tenant context.
+- Display Y School's name and branding.
+- Load only Y School's authorized data.
+
+Do not ask users to choose their institution.
+
+### Tenant isolation
+
+Enforce tenant isolation in every relevant backend API, database query, file access, notification, meeting and synchronization operation.
+
+X School must never access Y School's:
+- Students
+- Parents
+- Staff
+- Fees
+- Attendance
+- Results
+- Documents
+- Reports
+- Notifications
+- Meetings
+- Settings
+- License information
+
+Never trust a tenant ID supplied by the frontend without server-side authorization.
+
+Platform-level super-admin access must be separate from institution-level administration.
+
+==================================================
+PART 3 — GLOBAL UNIQUE USERNAME SYSTEM
+==================================================
+
+Usernames must be globally unique across the entire TEQVERSE platform.
+
+Example:
+
+X School creates:
+vijay123
+
+Y School must not be able to create:
+vijay123
+
+Display:
+
+"Username already exists. Please choose another username."
+
+### Default username
+
+Generate a default username from the person's first name.
+
+Examples:
+- Vijay → vijay
+- Ravi → ravi
+- Anusha → anusha
+
+If already taken, suggest available alternatives:
+- vijay01
+- vijay123
+- vijay2026
+
+Do not silently assign a different username.
+
+### Custom username
+
+Allow the user or authorized administrator to enter a preferred User ID.
+
+While typing:
+- Check availability using a backend API.
+- Show Checking availability.
+- Show Username available.
+- Show Username already exists.
+- Show invalid username where applicable.
+
+Use debouncing to avoid excessive requests.
+
+### Database enforcement
+
+- Enforce case-insensitive global uniqueness in PostgreSQL.
+- Normalize usernames before comparison.
+- Handle simultaneous registration attempts safely.
+- Prevent race conditions.
+- Enforce uniqueness at database insertion time, not just in the frontend.
+
+Vijay123, VIJAY123 and vijay123 must be considered identical.
+
+Do not use mobile numbers as usernames.
+
+==================================================
+PART 4 — PERSON-WISE IDENTITY AND OFFLINE AADHAAR REFERENCE
+==================================================
+
+The institution wants to use Aadhaar as an offline identity reference during first-login password recovery.
+
+This is NOT UIDAI online authentication.
+
+Do not integrate UIDAI OTP authentication or claim online Aadhaar verification.
+
+### Individual identity records
+
+Maintain separate person identity records for:
+- Students
+- Parents / Guardians
+- Teachers
+- Staff
+- Other applicable users
+
+Each person's identity record must have:
+- Internal person ID
+- Associated account ID where applicable
+- Institution ID
+- Identity reference
+- Verification status
+- Verification date
+- Verifying administrator
+- Audit history
+
+Where lawful and appropriate, capture Aadhaar as an identity reference with consent and applicable institutional/legal safeguards.
+
+Do not make Aadhaar universally compulsory without confirming the lawful basis and applicable UIDAI requirements. Provide a compliant alternative identity verification method where Aadhaar cannot lawfully be required.
+
+### Offline document verification
+
+At registration:
+- An authorized administrator inspects the presented document according to institutional policy.
+- Records that the offline check was completed.
+- Stores only necessary identity information.
+- Records verifier and verification date.
+- Does not claim UIDAI online authentication.
+
+### Aadhaar data security
+
+- Never store Aadhaar numbers in plaintext.
+- Use appropriate encryption and secure keyed verification mechanisms.
+- Keep encryption keys outside the repository.
+- Mask identity values in all normal screens.
+- Never expose full Aadhaar numbers in logs, URLs, notifications or exports.
+- Restrict identity access to authorized administrators.
+- Do not collect or retain unnecessary Aadhaar document copies.
+- Do not store Aadhaar biometric information.
+- Provide audit logs for every identity record access and correction.
+
+==================================================
+PART 5 — SHARED MOBILE NUMBER AND MULTIPLE CHILDREN
+==================================================
+
+This is a mandatory requirement.
+
+One parent may have two or more children studying in the same school.
+
+All children may share the same parent mobile number.
+
+Therefore:
+
+- Do NOT enforce global uniqueness on mobile numbers.
+- Do NOT identify users only by mobile number.
+- Do NOT merge student accounts because mobile numbers match.
+- Do NOT create duplicate-account conflicts because siblings share one parent number.
+- Keep each student's identity record separate.
+- Keep each student account's username and password separate.
+- Link multiple students to one parent account where appropriate.
+- Allow one parent account to access multiple linked children according to permissions.
+- Ensure resetting one child's password never changes another child's password.
+
+Example:
+
+Parent mobile: 9876543210
+
+Student A:
+- Username: ravi001
+- Own person ID
+- Own identity reference
+- Own password
+
+Student B:
+- Username: priya002
+- Own person ID
+- Own identity reference
+- Own password
+
+Both students may share the parent's mobile number.
+
+The two accounts must remain completely independent.
+
+==================================================
+PART 6 — FIRST-LOGIN ACTIVATION AND PASSWORD RESET
+==================================================
+
+When an administrator creates an account:
+
+- Set password_reset_required = true.
+- Provide a secure temporary password or one-time activation mechanism.
+- Require identity verification during first login.
+- Do not allow ordinary application access until the required activation workflow is completed.
+
+### Recovery process
+
+1. User enters their unique username.
+2. Backend identifies the exact account and associated person.
+3. System requests the identity reference required by the institution's approved recovery policy.
+4. Match it against the correct person's protected stored identity reference.
+5. Require an additional recovery safeguard, such as an administrator-approved recovery code or another secure verification factor.
+6. Only after successful verification allow password creation.
+7. Invalidate temporary credentials.
+8. Set password_reset_required = false.
+9. Record the successful recovery event in audit logs.
+
+A shared parent mobile number must never decide which account is being reset.
+
+### Mismatch
+
+If the reference does not match, display:
+
+"Your identity reference does not match our records. Please contact your school administrator to verify and update your registered identity details."
+
+Do not reveal the stored identity reference.
+
+Do not allow self-service identity changes as a way to bypass recovery.
+
+### Administrator correction
+
+An authorized administrator can:
+- Open the existing person's profile.
+- Verify the original identity document according to policy.
+- Correct the existing identity reference.
+- Record who made the change.
+- Record date and reason.
+- Preserve previous audit history.
+- Notify the affected user using an appropriate configured channel.
+
+Do not create duplicate people when correcting identity information.
+
+### Security protections
+
+- Rate-limit verification attempts.
+- Prevent brute-force attacks.
+- Use secure password hashing.
+- Use short-lived recovery tokens.
+- Invalidate old sessions after password reset where appropriate.
+- Prevent replay of used recovery tokens.
+- Do not disclose whether an arbitrary username or identity value exists through public recovery responses.
+
+==================================================
+PART 7 — FAST REALTIME SYNCHRONIZATION
+==================================================
+
+Implement cross-platform synchronization between:
+
+1. Website.
+2. Android APK.
+3. Windows/local computer installations.
+4. Other authorized devices.
+
+### Target
+
+When an authorized user commits a change, other connected platforms should receive it as quickly as possible, targeting approximately one-second delivery under normal network conditions.
+
+Do not promise one-second delivery when a device is offline or network connectivity is unavailable.
+
+### Technical architecture
+
+Use the existing backend and database as the authoritative source.
+
+Implement:
+- WebSocket or equivalent realtime event delivery.
+- Reliable event publishing after database commits.
+- Transactional outbox where appropriate.
+- Immediate synchronization events.
+- Background sync.
+- Offline operation queue.
+- Automatic retry with exponential backoff.
+- Idempotency keys.
+- Conflict detection.
+- Safe conflict resolution.
+- Device/session identification.
+- Last synchronization timestamps.
+- Connection status indicator.
+- Failed synchronization notifications.
+
+### Data synchronization
+
+Synchronize authorized changes for:
+- Students
+- Parents
+- Staff
+- Attendance
+- Fees
+- Results
+- Timetables
+- Notifications
+- Meetings
+- Certificates
+- Other ERP modules
+
+Never overwrite newer server records with stale offline records without conflict checks.
+
+Enforce tenant and role permissions during synchronization.
+
+Prevent duplicate transactions and duplicate notifications.
+
+Do not report synchronization success until the server confirms persistence.
+
+==================================================
+PART 8 — SEPARATE SUPER-ADMIN LICENSE MANAGEMENT
+==================================================
+
+Create an independent License Management system for TEQVERSE platform super-admins.
+
+This must not be part of ordinary school administrator permissions.
+
+### License activation bar
+
+Create a separate activation interface with:
+
+- License Code
+- Activate License
+- License Status
+- Institution
+- Activation Date
+- Expiry Date
+- Remaining Days
+- Installation Information
+
+### Supported license durations
+
+1. 7 Days — Trial
+2. 3 Months
+3. 6 Months
+4. 9 Months
+5. 12 Months
+
+### License code format
+
+Every generated code must contain exactly 15 alphabetic characters.
+
+Use a cryptographically secure random generator.
+
+Example format only:
+
+ABCDEFGHJKLMNPQ
+
+This is an illustrative format, not a real key.
+
+### License generator
+
+Build a secure backend license generator.
+
+Super-admin must be able to:
+- Select an institution.
+- Select license duration.
+- Generate individual or bulk license keys.
+- View activation status.
+- View expiry date.
+- Revoke licenses.
+- Suspend licenses.
+- Renew licenses.
+- Reissue licenses where authorized.
+- View complete license history.
+- Privately export generated keys.
+
+### Security
+
+Each license must:
+- Be unique.
+- Be bound to its intended institution.
+- Be associated with a defined duration.
+- Be single-use for activation unless explicitly configured otherwise.
+- Be protected against brute-force attempts.
+- Be stored as a secure hash.
+- Be audited during generation, activation, renewal, suspension and revocation.
+
+Never store plaintext license keys in the production database.
+
+### License duration
+
+For a 7-day license:
+- Start at successful activation.
+- Use trusted server time.
+- Remain active during the validity period.
+- Automatically expire after seven days.
+- Block protected ERP operations after expiry.
+- Show a renewal notice.
+
+Apply the same process for 3, 6, 9 and 12 calendar months.
+
+Use correct calendar-month expiry calculations.
+
+### Expired license
+
+When expired:
+- Block licensed ERP functionality at the backend.
+- Preserve all school data.
+- Allow secure renewal and support access.
+- Do not delete database records.
+- Do not allow changing local device time to extend validity.
+- Define a secure, limited offline grace policy if required.
+
+### Private license key export
+
+Generate:
+
+TEQVERSE_PRIVATE_LICENSE_KEYS.txt
+
+The private file must contain:
+- License Code
+- Duration
+- Assigned Institution
+- Generated Date
+- Activation Status
+- Expiry Date after activation
+
+CRITICAL:
+- Never show real keys on the public website.
+- Never put keys in frontend bundles.
+- Never embed keys in APKs.
+- Never commit keys to GitHub.
+- Never return plaintext keys from public APIs.
+- Never display keys to ordinary school administrators.
+- Never write keys into application logs.
+
+Provide a private authenticated super-admin download/export action.
+
+Add the file and any generated license export directory to `.gitignore`.
+
+Do not generate or expose real production keys during ordinary development or public demonstrations.
+
+==================================================
+PART 9 — WEBSITE DEMO REQUEST AND AUTOMATIC DEMO TENANT
+==================================================
+
+Implement a complete demo request workflow on the public TEQVERSE website.
+
+### Demo request form
+
+Collect:
+- Contact Person Name
+- School / Institution Name
+- Official Email
+- Mobile Number
+- Location
+- Institution Type
+- Interested Modules
+- Optional Message
+
+Validate all fields.
+
+Implement spam protection and rate limiting.
+
+### Demo account provisioning
+
+After approval or configured automatic acceptance:
+
+1. Create a separate demo tenant.
+2. Create a separate demo administrator account.
+3. Generate a globally unique username.
+4. Generate a secure temporary password or one-time activation link.
+5. Assign a configurable demo validity period.
+6. Keep demo data isolated from real institutions.
+7. Restrict sensitive and destructive operations.
+8. Apply demo expiry and automatic lock.
+9. Provide demo reset and cleanup workflows.
+10. Preserve demo request and provisioning audit history.
+
+Never share a demo tenant between unrelated institutions.
+
+Never grant demo users access to real school data.
+
+### Official email delivery
+
+Send credentials or activation instructions from the configured official TEQVERSE email account.
+
+Use the existing email integration if available.
+
+Otherwise, implement a secure email provider adapter using environment-based credentials.
+
+Never hardcode email passwords or API keys.
+
+Send a professional email containing:
+- Institution Name
+- Demo Login URL
+- Username
+- Secure temporary password or activation link
+- Demo validity
+- Password setup instructions
+- Support contact
+
+Prefer a short-lived, one-time activation link.
+
+Do not send passwords to unverified email addresses.
+
+Record delivery status, provider response and retry status.
+
+Never claim email delivery succeeded without provider confirmation.
+
+==================================================
+PART 10 — COMPLETE MODULE RELIABILITY
+==================================================
+
+Retain the previously specified module-wise animated workspace and all existing ERP functionality.
+
+Every module must use its actual backend and database functionality.
+
+Mandatory testing coverage:
+
+### Student Management
+- Admissions
+- Student profiles
+- Student directory
+- Guardian relationships
+- Shared parent mobile numbers
+- Student attendance
+- Student documents
+- ID cards
+- Promotion and transfer
+- Student lifecycle
+
+### Parent Management
+- Parent accounts
+- Multiple children
+- Parent portal
+- Fees and attendance
+- Results
+- Notifications
+
+### Staff and HR
+- Staff directory
+- Staff profiles
+- Staff identity information
+- Staff attendance
+- Biometric attendance
+- Leave
+- Payroll
+- Salary generation
+- Payslips
+- Staff document vault
+- Invitations
+
+### Fees and Finance
+- Fee structures
+- Student fee assignments
+- Fee collection
+- Payment history
+- Pending fees
+- Discounts
+- Scholarships
+- Refunds
+- Receipts
+- Reports
+
+### Accounts
+- Income
+- Expenses
+- Expense categories
+- Vouchers
+- Transactions
+- Financial reports
+- Date-range history
+
+### Academics
+- Academic years
+- Classes and sections
+- Subjects
+- Teacher assignments
+- Timetable
+- Lesson plans
+- Homework
+- Assignments
+- Academic calendar
+
+### Examinations
+- Exam schedules
+- Marks entry
+- Grade configuration
+- Results
+- Report cards
+- Performance analytics
+
+### Certificates and Documents
+- Certificate templates
+- Certificate issuance
+- Transfer certificates
+- Bonafide certificates
+- Original certificate receipt acknowledgement
+- Signatures
+- Signed document upload
+- Verification
+
+### Library
+- Book catalogue
+- Inventory
+- Issue
+- Return
+- Renewals
+- Fines
+- Reports
+
+### Transport
+- Vehicles
+- Drivers
+- Routes
+- Stops
+- Student assignments
+- GPS tracking
+- Fuel
+- Maintenance
+
+### Communication
+- Notifications
+- Announcements
+- Messages
+- Parent communication
+- Staff communication
+- Live classes
+- Live meetings
+- Meeting participants
+- Invitations
+- Meeting history
+
+### Reports
+- Student reports
+- Attendance reports
+- Fee reports
+- Staff reports
+- Payroll reports
+- Academic reports
+- Examination reports
+- Accounts reports
+- Transport reports
+
+### Administration
+- School profile
+- User management
+- Roles and permissions
+- Academic configuration
+- Settings
+- Audit logs
+- Backup and restore
+- Integrations
+
+### Global tools
+- Universal Voice Assistant
+- Movable floating microphone
+- Sticky Notes
+- Movable floating notes icon
+- User-specific note persistence
+- Realtime synchronization
+
+Do not mark modules complete just because their UI pages exist.
+
+Verify frontend, API, database, authorization, tenant isolation and tests for each module.
+
+==================================================
+PART 11 — SECURITY AND DATA PROTECTION
+==================================================
+
+Implement:
+- Secure authentication.
+- Password hashing.
+- Session management.
+- CSRF protection where applicable.
+- Rate limiting.
+- Input validation.
+- SQL injection protection.
+- XSS protection.
+- Secure file upload handling.
+- Authorization checks on the server.
+- Tenant isolation.
+- Audit logging.
+- Secret management.
+- Secure backup and recovery.
+- Sensitive data encryption.
+- License abuse protection.
+- Demo abuse protection.
+
+Never expose:
+- Passwords
+- Recovery tokens
+- Aadhaar numbers
+- License keys
+- SMTP credentials
+- API keys
+- Database passwords
+- Signing keys
+
+Do not include secrets in source files, GitHub commits, browser bundles, APK assets, logs or test reports.
+
+==================================================
+PART 12 — COMPLETE TESTING AND REGRESSION
+==================================================
+
+Add and run actual tests.
+
+### Identity tests
+
+1. Two siblings share one parent mobile number.
+2. Both students have different usernames.
+3. Both have separate identity records.
+4. Student A's password reset does not affect Student B.
+5. Student A's identity reference cannot reset Student B.
+6. Incorrect identity references are rejected.
+7. Shared mobile numbers do not create username conflicts.
+8. Parent can access multiple linked children according to permissions.
+9. Admin identity correction works with audit history.
+10. Identity data cannot be accessed across tenants.
+
+### Username tests
+
+- Global username uniqueness.
+- Case-insensitive comparison.
+- Availability checking.
+- Simultaneous account creation.
+- Default username suggestions.
+- Duplicate username rejection.
+
+### Tenant tests
+
+- X School and Y School login.
+- Automatic institution identification.
+- Correct school branding.
+- Cross-tenant access rejection.
+- Tenant-safe notifications.
+- Tenant-safe documents.
+- Tenant-safe synchronization.
+
+### License tests
+
+- Seven-day expiry.
+- Three-month expiry.
+- Six-month expiry.
+- Nine-month expiry.
+- Twelve-month expiry.
+- Single-use activation.
+- Invalid license.
+- Revoked license.
+- Suspended license.
+- Expired license.
+- License key privacy.
+- Clock manipulation resistance.
+
+### Demo tests
+
+- Demo request submission.
+- Duplicate request protection.
+- Tenant creation.
+- Unique account creation.
+- Activation link.
+- Official email integration.
+- Email failure and retry.
+- Demo expiry.
+- Demo isolation.
+
+### Realtime tests
+
+- Connected-device propagation.
+- Offline queue.
+- Retry.
+- Conflict handling.
+- Duplicate event prevention.
+- Tenant isolation.
+- Server persistence confirmation.
+
+### Module tests
+
+Test all admissions, fees, attendance, accounts, results, certificates, notifications, live classes, meetings, participant selection, invitations, library, transport, payroll and reports.
+
+Never weaken or delete tests to obtain green results.
+
+Never substitute mocked success responses for real persistence tests.
+
+==================================================
+PART 13 — WEBSITE, ANDROID AND LOCAL COMPUTER BUILDS
+==================================================
+
+After implementation:
+
+1. Install dependencies.
+2. Validate database migrations.
+3. Run TypeScript checks.
+4. Run frontend build.
+5. Run backend build.
+6. Run unit tests.
+7. Run integration tests.
+8. Run security tests.
+9. Run tenant-isolation tests.
+10. Run realtime sync tests.
+11. Run complete module regression suite.
+12. Build Android release.
+13. Verify Android application permissions.
+14. Verify application ID and version.
+15. Verify APK signing.
+16. Verify APK checksum.
+17. Verify website deployment build.
+18. Verify local computer installation/build if supported.
+
+Do not claim a successful real-device test unless an actual device test was performed.
+
+Do not claim a successful production email unless confirmed by the provider.
+
+Do not claim an external GPS or biometric integration works without actual device or service validation.
+
+Ensure no generated private license file, secrets or signing credentials enter the build or Git history.
+
+==================================================
+PART 14 — GITHUB RELEASE PROCESS
+==================================================
+
+I will review the completed implementation before pushing.
+
+Do not automatically push or merge.
+
+Prepare:
+- New release branch.
+- Complete changed-file list.
+- Added-file list.
+- Deleted-file list.
+- Git diff summary.
+- Database migration summary.
+- API changes.
+- Security changes.
+- Test results.
+- Frontend build result.
+- Backend build result.
+- Android APK details.
+- Remaining blocked integrations.
+
+Verify that the Git change set excludes:
+- `.env`
+- API keys
+- Database credentials
+- SMTP passwords
+- Signing keys
+- Real license codes
+- Private license export files
+- User identity data
+- Production database dumps
+
+Never force-push or overwrite existing history.
+
+After all tests pass, provide the exact recommended commit message and wait for my explicit approval to push to GitHub.
+
+==================================================
+PART 15 — FINAL ACCEPTANCE REPORT
+==================================================
+
+Provide a complete evidence-based report containing:
+
+1. GitHub base commit SHA.
+2. Source replacement verification.
+3. Multi-tenant architecture status.
+4. Login and automatic institution identification.
+5. Global username implementation.
+6. Shared mobile number implementation.
+7. Person-wise identity implementation.
+8. Offline Aadhaar reference matching.
+9. First-login password recovery.
+10. Identity correction workflow.
+11. Realtime synchronization architecture.
+12. Cross-platform sync test results.
+13. License generator implementation.
+14. All supported license durations.
+15. Private license export status.
+16. Demo request workflow.
+17. Demo tenant provisioning.
+18. Official email integration status.
+19. Full module-by-module implementation matrix.
+20. Security and tenant-isolation audit.
+21. Database migration details.
+22. API implementation details.
+23. All actual test results.
+24. Website build result.
+25. Android build result.
+26. APK version, size and SHA-256.
+27. Actual device testing status.
+28. Added, modified and deleted files.
+29. Remaining PARTIAL, FAIL and BLOCKED requirements.
+30. Recommended release branch and commit message.
+
+==================================================
+FINAL NON-NEGOTIABLE CONDITIONS
+==================================================
+
+- Do not build a demo-only frontend.
+- Do not use mock data as production persistence.
+- Do not bypass existing authentication.
+- Do not allow cross-school access.
+- Do not use mobile number as the unique person identity.
+- Do not merge sibling accounts.
+- Do not use Aadhaar as UIDAI online authentication.
+- Do not store plaintext Aadhaar.
+- Do not expose license keys publicly.
+- Do not embed license keys in the APK.
+- Do not delete school data after license expiry.
+- Do not send credentials to unverified email addresses.
+- Do not claim successful integrations without evidence.
+- Do not remove working modules.
+- Do not weaken tests.
+- Do not push to GitHub without my approval.
+
+The final objective is a complete, secure, multi-institution TEQVERSE School ERP with independent school accounts, person-wise identity recovery, globally unique usernames, fast cross-platform synchronization, private license management, automated demo provisioning and fully tested website and Android applications.
+
+Implement real functionality, verify it with evidence and wait for my final approval before GitHub push.

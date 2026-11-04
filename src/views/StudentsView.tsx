@@ -37,7 +37,9 @@ import {
   HeartPulse,
   MessageSquare,
   RotateCcw,
-  Fingerprint
+  Fingerprint,
+  Wrench,
+  ShieldAlert
 } from 'lucide-react';
 import { CommuteType, LicenseInfo, SchoolStoreData, Student, StudentStatus, StudentDocument } from '../types';
 import * as XLSX from 'xlsx';
@@ -58,6 +60,7 @@ import { exportToCsv } from '../services/schoolStore';
 import { downloadStudentCsvTemplate } from '../utils/csvExport';
 import { AdmissionApplicationForm } from '../components/AdmissionApplicationForm';
 import { StudentProfileModal } from '../components/StudentProfileModal';
+import { StudentDataQualityDiagnosticView } from '../components/StudentDataQualityDiagnosticView';
 import { ModuleIcon } from '../components/common/ModuleIcon';
 import { PrintReportButton } from '../components/PrintReportButton';
 import { PrintableStudentDemographicsReport } from '../components/reports/PrintableStudentDemographicsReport';
@@ -105,7 +108,29 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
   const [smsTargetStudents, setSmsTargetStudents] = useState<Student[] | undefined>(undefined);
   const [smsInitialTemplate, setSmsInitialTemplate] = useState<'Fee Reminder' | 'Event Update' | 'Exam Schedule' | 'Transport Notice' | 'Custom Announcement'>('Fee Reminder');
-  const [activeTab, setActiveTab] = useState<'directory' | 'medical' | 'behavior' | 'alumni' | 'trash'>('directory');
+  const [activeTab, setActiveTab] = useState<'directory' | 'medical' | 'behavior' | 'alumni' | 'trash' | 'diagnostics'>('directory');
+
+  // Diagnostic tally of students with missing critical mandatory fields
+  const missingMandatoryCount = React.useMemo(() => {
+    return (store.students || []).filter(s =>
+      !s.isDeleted && (
+        !s.admissionNo?.trim() ||
+        !s.parentPhone?.trim() ||
+        !s.dob ||
+        (!s.fatherName?.trim() && !s.parentName?.trim()) ||
+        !s.section?.trim() ||
+        !s.gender ||
+        !s.address?.trim()
+      )
+    ).length;
+  }, [store.students]);
+
+  React.useEffect(() => {
+    const handleOpenDiagnostics = () => setActiveTab('diagnostics');
+    window.addEventListener('open-student-diagnostics', handleOpenDiagnostics);
+    return () => window.removeEventListener('open-student-diagnostics', handleOpenDiagnostics);
+  }, []);
+
   const [behaviorForm, setBehaviorForm] = useState({
     studentId: store.students[0]?.id || '',
     category: 'Merit / Commendation' as 'Merit / Commendation' | 'Counseling Session' | 'Disciplinary Notice',
@@ -1472,6 +1497,24 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             </button>
 
             <button
+              onClick={() => setActiveTab('diagnostics')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-white font-bold text-xs shadow-md cursor-pointer transition-all ${
+                activeTab === 'diagnostics'
+                  ? 'bg-amber-600 ring-2 ring-amber-400'
+                  : 'bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 shadow-amber-600/20'
+              }`}
+              title="Launch Data Quality Diagnostic & Bulk Edit Tool"
+            >
+              <Wrench className="w-4 h-4 text-amber-200" />
+              <span>Data Diagnostics</span>
+              {missingMandatoryCount > 0 && (
+                <span className="text-[10px] bg-rose-500 text-white font-black px-1.5 py-0.2 rounded-full">
+                  {missingMandatoryCount}
+                </span>
+              )}
+            </button>
+
+            <button
               onClick={() => setIsFullScreenApplicationOpen(true)}
               disabled={isLimitReached}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-bold text-xs shadow-md shadow-sky-500/20 cursor-pointer"
@@ -1483,7 +1526,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         </div>
       </div>
 
-      {/* Sub-Navigation Tabs: Directory vs Medical Records */}
+      {/* Sub-Navigation Tabs: Directory vs Medical Records vs Diagnostics */}
       <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-2 flex-wrap">
         <button
           onClick={() => setActiveTab('directory')}
@@ -1500,6 +1543,36 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           }`}>
             {store.students.length}
           </span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('diagnostics')}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs transition-all cursor-pointer ${
+            activeTab === 'diagnostics'
+              ? 'bg-gradient-to-r from-amber-600 to-orange-600 text-white shadow-md shadow-amber-600/20'
+              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60'
+          }`}
+          title="Data Quality Diagnostics & Spreadsheet Bulk Edit"
+        >
+          <ShieldAlert className="w-4 h-4 text-amber-500" />
+          <span>Data Quality Diagnostics</span>
+          {missingMandatoryCount > 0 ? (
+            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+              activeTab === 'diagnostics'
+                ? 'bg-white text-amber-700'
+                : 'bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/30 animate-pulse'
+            }`}>
+              {missingMandatoryCount} Incomplete
+            </span>
+          ) : (
+            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+              activeTab === 'diagnostics'
+                ? 'bg-white text-emerald-700'
+                : 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400'
+            }`}>
+              100% Health
+            </span>
+          )}
         </button>
 
         <button
@@ -1857,6 +1930,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             </table>
           </div>
         </div>
+      ) : activeTab === 'diagnostics' ? (
+        <StudentDataQualityDiagnosticView
+          store={store}
+          onUpdateStore={onUpdateStore}
+          currentRole={currentRole}
+          onClose={() => setActiveTab('directory')}
+        />
       ) : (
         <>
           {/* Filter and Search Bar with Section and Day Scholar / Hosteler Filter */}

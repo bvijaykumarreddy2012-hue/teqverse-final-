@@ -56,6 +56,7 @@ import { LicenseInfo, SchoolStoreData, Student, UserRole, StickyNote } from '../
 import { countActiveStudents } from '../services/licenseService';
 import { TeqverseLogo } from '../components/TeqverseLogo';
 import { useTheme } from '../context/ThemeContext';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import { StickyNotesWidget } from '../components/StickyNotesWidget';
 import { RevenueTrendChartWidget } from '../components/RevenueTrendChartWidget';
 import { QuickStatsCardWidget } from '../components/QuickStatsCardWidget';
@@ -622,7 +623,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
 
               <div className="space-y-3">
-                {store.exams.map(exam => (
+                {(store?.exams || []).map(exam => (
                   <div
                     key={exam.id}
                     className={`p-3 rounded-xl border flex items-center justify-between ${
@@ -713,19 +714,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       case 'sticky-notes':
         return (
-          <StickyNotesWidget
-            notes={store.stickyNotes || []}
-            onUpdateNotes={newNotes => {
-              if (onUpdateStore) {
-                onUpdateStore(prev => ({
-                  ...prev,
-                  stickyNotes: newNotes
-                }));
-              }
-            }}
-            currentRole={currentRole}
-            authorName={store.profile?.principalName?.split(',')?.[0] || 'Dr. Rajesh Rathore'}
-          />
+          <ErrorBoundary fallbackTitle="Sticky Notes Board" onReset={() => onNavigate('dashboard')}>
+            <StickyNotesWidget
+              notes={Array.isArray(store.stickyNotes) ? store.stickyNotes : (Array.isArray((store as any).notes) ? (store as any).notes : [])}
+              onUpdateNotes={newNotes => {
+                if (onUpdateStore) {
+                  onUpdateStore(prev => ({
+                    ...prev,
+                    stickyNotes: newNotes,
+                    notes: newNotes
+                  }));
+                }
+              }}
+              currentRole={currentRole}
+              authorName={store.profile?.principalName?.split(',')?.[0] || 'Dr. Rajesh Rathore'}
+            />
+          </ErrorBoundary>
         );
 
       case 'fleet-library-strip':
@@ -752,7 +756,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </span>
               </div>
               <div className={`text-sm font-bold ${isDark ? 'text-slate-200' : 'text-slate-900'}`}>
-                {store.vehicles.length} School Buses on Track
+                {(store.vehicles || []).length} School Buses on Track
               </div>
               <div className={`text-xs mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                 Real-time GPS telemetry broadcasting on school network.
@@ -776,11 +780,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </h4>
                 </div>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-400 border border-sky-500/20">
-                  {store.books.length} Titles
+                  {(store.books || []).length} Titles
                 </span>
               </div>
               <div className={`text-sm font-bold ${isDark ? 'text-slate-200' : 'text-slate-900'}`}>
-                {store.books.reduce((acc, b) => acc + b.totalCopies, 0)} Total Volumes in Stock
+                {(store.books || []).reduce((acc, b) => acc + (b?.totalCopies || 0), 0)} Total Volumes in Stock
               </div>
               <div className={`text-xs mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                 Circulation active across Grades 1 through 10.
@@ -840,7 +844,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {currentRole}
           </span>
           <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/25 text-emerald-400">
-            Persistent Store: {store.students.length} Scholars • {store.staff.length} Staff
+            Persistent Store: {(store?.students || []).length} Scholars • {(store?.staff || []).length} Staff
           </span>
         </div>
 
