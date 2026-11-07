@@ -191,6 +191,8 @@ export default defineConfig(({ command }) => {
       },
     },
     server: {
+      // Allow the verified TEQVERSE domain and its subdomains on the Vite dev server.
+      allowedHosts: ['teqverse.in', '.teqverse.in'],
       host: '0.0.0.0',
       port: 3000,
       strictPort: false,
