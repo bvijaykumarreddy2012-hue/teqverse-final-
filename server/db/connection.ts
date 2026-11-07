@@ -173,7 +173,15 @@ class DatabaseAdapter {
           documents: Array.isArray(parsed.documents) ? parsed.documents : [],
           virtual_meetings: Array.isArray(parsed.virtual_meetings) ? parsed.virtual_meetings : [],
           meeting_participants: Array.isArray(parsed.meeting_participants) ? parsed.meeting_participants : [],
-          meeting_invites: Array.isArray(parsed.meeting_invites) ? parsed.meeting_invites : []
+          meeting_invites: Array.isArray(parsed.meeting_invites) ? parsed.meeting_invites : [],
+          library_books: Array.isArray(parsed.library_books) ? parsed.library_books : [],
+          library_circulations: Array.isArray(parsed.library_circulations) ? parsed.library_circulations : [],
+          transport_vehicles: Array.isArray(parsed.transport_vehicles) ? parsed.transport_vehicles : [],
+          hostel_allocations: Array.isArray(parsed.hostel_allocations) ? parsed.hostel_allocations : [],
+          hostel_leaves: Array.isArray(parsed.hostel_leaves) ? parsed.hostel_leaves : [],
+          admission_enquiries: Array.isArray(parsed.admission_enquiries) ? parsed.admission_enquiries : [],
+          homework_assignments: Array.isArray(parsed.homework_assignments) ? parsed.homework_assignments : [],
+          school_events: Array.isArray(parsed.school_events) ? parsed.school_events : []
         };
         return this.localState;
       }
@@ -210,7 +218,15 @@ class DatabaseAdapter {
       documents: [],
       virtual_meetings: [],
       meeting_participants: [],
-      meeting_invites: []
+      meeting_invites: [],
+      library_books: [],
+      library_circulations: [],
+      transport_vehicles: [],
+      hostel_allocations: [],
+      hostel_leaves: [],
+      admission_enquiries: [],
+      homework_assignments: [],
+      school_events: []
     };
     this.saveLocalState();
     return this.localState;

@@ -57,33 +57,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ store, onUpdateStore }
   const [selectedStudentId, setSelectedStudentId] = useState(store.students[0]?.id || '');
   const [issueDays, setIssueDays] = useState(14);
 
-  // Local/Session circulation registry
-  const [circulations, setCirculations] = useState<IssuedBookRecord[]>([
-    {
-      id: 'iss-01',
-      bookId: 'bk-1',
-      bookTitle: 'The Oxford Guide to English Grammar',
-      isbn: '978-0199535569',
-      borrowerName: 'Aarav Sharma',
-      borrowerType: 'Student',
-      admissionNo: 'TV-2026-0101',
-      issueDate: '2026-09-20',
-      dueDate: '2026-10-04',
-      status: 'Issued'
-    },
-    {
-      id: 'iss-02',
-      bookId: 'bk-2',
-      bookTitle: 'Fundamentals of Physics (Class 10)',
-      isbn: '978-8120340071',
-      borrowerName: 'Ananya Iyer',
-      borrowerType: 'Student',
-      admissionNo: 'TV-2026-0102',
-      issueDate: '2026-09-22',
-      dueDate: '2026-10-06',
-      status: 'Issued'
-    }
-  ]);
+  // Real circulation registry synchronized with store
+  const [circulations, setCirculations] = useState<IssuedBookRecord[]>(
+    () => (Array.isArray((store as any).bookCirculations) ? (store as any).bookCirculations : [])
+  );
 
   const filteredBooks = (store.books || []).filter(b => {
     const q = searchTerm.toLowerCase();

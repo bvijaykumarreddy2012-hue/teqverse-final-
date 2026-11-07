@@ -34,6 +34,9 @@ export const DatabaseSyncStatusIndicator: React.FC<DatabaseSyncStatusIndicatorPr
   const isDark = theme === 'dark';
 
   const [status, setStatus] = useState<SyncEngineStatus>(() => syncEngine.getStatus());
+  const [isBrowserOnline, setIsBrowserOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
   const [isOpen, setIsOpen] = useState(false);
   const [justSynced, setJustSynced] = useState(false);
   const [panelTop, setPanelTop] = useState<number>(84);
@@ -52,18 +55,23 @@ export const DatabaseSyncStatusIndicator: React.FC<DatabaseSyncStatusIndicatorPr
     }
   }, []);
 
-  // Subscribe to syncEngine status updates
+  // Subscribe to syncEngine status updates & browser navigator.onLine changes
   useEffect(() => {
     const handleSyncUpdate = (e: any) => {
       const newStatus = e.detail || syncEngine.getStatus();
       setStatus(newStatus);
+      if (typeof navigator !== 'undefined') {
+        setIsBrowserOnline(navigator.onLine);
+      }
     };
 
     const handleOnline = () => {
+      setIsBrowserOnline(true);
       setStatus(syncEngine.getStatus());
     };
 
     const handleOffline = () => {
+      setIsBrowserOnline(false);
       setStatus(syncEngine.getStatus());
     };
 
@@ -143,33 +151,25 @@ export const DatabaseSyncStatusIndicator: React.FC<DatabaseSyncStatusIndicatorPr
     }
   };
 
+  const effectiveOnline = isBrowserOnline && status.isOnline;
   const hasIssues = status.conflictCount > 0 || status.failedCount > 0;
   const hasPending = status.pendingCount > 0;
   const isVerified = status.verifiedRecordCount > 0 && Boolean(status.lastSyncTimestamp);
 
-  // Determine visual color scheme based on truthful syncEngine state
+  // Determine visual color scheme based on navigator.onLine & syncEngine state
+  // (Red: Offline / Conflicts, Yellow: Syncing, Green: Online)
   const getBadgeStyle = () => {
-    if (status.conflictCount > 0 || status.failedCount > 0) {
+    if (!effectiveOnline || status.conflictCount > 0 || status.failedCount > 0) {
       return isDark
         ? 'bg-rose-500/15 hover:bg-rose-500/25 border-rose-500/40 text-rose-300'
-        : 'bg-rose-50 hover:bg-rose-100 border-rose-200 text-rose-800';
+        : 'bg-rose-50 hover:bg-rose-100 border-rose-300 text-rose-800';
     }
     if (status.isSyncing) {
-      return isDark
-        ? 'bg-sky-500/15 hover:bg-sky-500/25 border-sky-500/40 text-sky-300'
-        : 'bg-sky-50 hover:bg-sky-100 border-sky-300 text-sky-800';
-    }
-    if (!status.isOnline) {
       return isDark
         ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/40 text-amber-300'
         : 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-900';
     }
-    if (status.pendingCount > 0 || !isVerified) {
-      return isDark
-        ? 'bg-indigo-500/15 hover:bg-indigo-500/25 border-indigo-500/40 text-indigo-300'
-        : 'bg-indigo-50 hover:bg-indigo-100 border-indigo-300 text-indigo-800';
-    }
-    // Online & Verified
+    // Online (Green)
     return isDark
       ? 'bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/30 text-emerald-300'
       : 'bg-emerald-50 hover:bg-emerald-100 border-emerald-200 text-emerald-800';
@@ -583,7 +583,7 @@ export const DatabaseSyncStatusIndicator: React.FC<DatabaseSyncStatusIndicatorPr
 
   return (
     <div className={`relative flex items-center gap-1 ${className}`} ref={triggerContainerRef}>
-      {/* Single Unified Header Sync Status & Control Pill */}
+      {/* Single Unified Header Sync Status & Control Pill (Green: Online, Yellow: Syncing, Red: Offline) */}
       <button
         type="button"
         onClick={() => setIsOpen(prev => !prev)}
@@ -595,34 +595,30 @@ export const DatabaseSyncStatusIndicator: React.FC<DatabaseSyncStatusIndicatorPr
             ? `${status.conflictCount} conflicts detected`
             : status.failedCount > 0
             ? `${status.failedCount} failed operations in outbox`
-            : !status.isOnline
-            ? `Offline mode (${status.pendingCount} pending mutations)`
+            : !effectiveOnline
+            ? `Offline mode (${status.pendingCount} pending mutations — ERP ready for offline operation)`
             : !isVerified
-            ? 'Connected — no records verified yet'
+            ? 'Online & Offline-Ready — connected to local & cloud engine'
             : status.isRealtimeConnected
-            ? `Live Real-time SSE Connected (${status.verifiedRecordCount} records verified)`
-            : `Online & Synced (${status.verifiedRecordCount} records verified)`
+            ? `Online & Offline-Ready • Live SSE Connected (${status.verifiedRecordCount} records verified)`
+            : `Online & Offline-Ready (${status.verifiedRecordCount} records verified)`
         }`}
         aria-label="Database Sync Status"
         aria-expanded={isOpen}
       >
-        {/* Animated Status Dot */}
+        {/* Animated Status Dot (Green: Online, Yellow: Syncing, Red: Offline) */}
         <span className="relative flex h-2 w-2">
           {status.isSyncing ? (
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-sky-400 opacity-75" />
-          ) : status.isOnline && !hasIssues ? (
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
+          ) : effectiveOnline && !hasIssues ? (
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-50" />
           ) : null}
           <span
             className={`relative inline-flex rounded-full h-2 w-2 ${
-              status.conflictCount > 0 || status.failedCount > 0
+              !effectiveOnline || status.conflictCount > 0 || status.failedCount > 0
                 ? 'bg-rose-500'
                 : status.isSyncing
-                ? 'bg-sky-400'
-                : !status.isOnline
                 ? 'bg-amber-400'
-                : !isVerified
-                ? 'bg-indigo-400'
                 : 'bg-emerald-500'
             }`}
           />
@@ -630,11 +626,11 @@ export const DatabaseSyncStatusIndicator: React.FC<DatabaseSyncStatusIndicatorPr
 
         {/* Dynamic Icon */}
         {status.isSyncing ? (
-          <RefreshCw className="w-3.5 h-3.5 animate-spin text-sky-400 shrink-0" />
+          <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-400 shrink-0" />
         ) : status.conflictCount > 0 || status.failedCount > 0 ? (
           <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-        ) : !status.isOnline ? (
-          <CloudOff className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+        ) : !effectiveOnline ? (
+          <CloudOff className="w-3.5 h-3.5 text-rose-500 shrink-0" />
         ) : (
           <Database className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
         )}
@@ -647,16 +643,14 @@ export const DatabaseSyncStatusIndicator: React.FC<DatabaseSyncStatusIndicatorPr
             `${status.conflictCount} Conflicts`
           ) : status.failedCount > 0 ? (
             `${status.failedCount} Failed`
-          ) : !status.isOnline ? (
+          ) : !effectiveOnline ? (
             'Offline'
           ) : status.pendingCount > 0 ? (
             `${status.pendingCount} Outbox`
-          ) : !isVerified ? (
-            'Unverified'
           ) : status.isRealtimeConnected ? (
-            'Live DB'
+            'Online • Live'
           ) : (
-            'Synced'
+            'Online'
           )}
         </span>
 
@@ -664,11 +658,9 @@ export const DatabaseSyncStatusIndicator: React.FC<DatabaseSyncStatusIndicatorPr
         {totalActionableOutbox > 0 && !status.isSyncing && (
           <span
             className={`text-[9px] font-black px-1.5 py-0.2 rounded-full font-mono ${
-              status.failedCount > 0
+              status.failedCount > 0 || !effectiveOnline
                 ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                : !status.isOnline
-                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                : 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
+                : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
             }`}
           >
             {totalActionableOutbox}

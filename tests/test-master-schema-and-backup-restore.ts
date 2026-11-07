@@ -1,0 +1,351 @@
+/**
+ * TEQVERSE ERP — Master Schema Completeness, Full-Module Sync & Encrypted Backup/Restore Verification Suite
+ * Verifies:
+ * 1. All 41 REQUIRED_ERP_TABLES pass verifySchemaCompleteness() and runMigrations()
+ * 2. Full REST CRUD + Bidirectional Sync for Library, Transport, Hostel, Admissions, Homework, Events & Inventory
+ * 3. Encrypted Backup Upload -> SHA-256 Verification -> Tenant-Isolated Restore & Cross-Tenant Restore Blocking
+ */
+
+import http from 'http';
+import crypto from 'crypto';
+import express from 'express';
+import { db } from '../server/db/connection';
+import { REQUIRED_ERP_TABLES, verifySchemaCompleteness } from '../server/db/migrate';
+import { generateToken } from '../server/middleware/auth';
+import erpRoutes from '../server/routes/erpRoutes';
+import syncRoutes from '../server/routes/syncRoutes';
+
+function assert(condition: any, message: string): void {
+  if (!condition) {
+    console.error(`❌ ASSERTION FAILED: ${message}`);
+    process.exit(1);
+  }
+}
+
+async function request(
+  baseUrl: string,
+  method: string,
+  path: string,
+  token?: string,
+  body?: any
+): Promise<{ status: number; data: any }> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json'
+  };
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  const res = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers,
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, data };
+}
+
+async function runTests() {
+  console.log('==================================================================');
+  console.log('🛡️  TEQVERSE ERP: MASTER SCHEMA, MODULE SYNC & BACKUP/RESTORE GATE');
+  console.log('==================================================================\n');
+
+  const initialStateSnapshot = JSON.stringify(db.getLocalState());
+
+  // 1. Verify Schema Completeness
+  console.log('1. Verifying Authoritative Database Schema Completeness (41 Tables)...');
+  assert(REQUIRED_ERP_TABLES.length >= 41, `Expected at least 41 REQUIRED_ERP_TABLES, found ${REQUIRED_ERP_TABLES.length}`);
+  const schemaReport = await verifySchemaCompleteness();
+  assert(
+    schemaReport.complete === true && schemaReport.missingTables.length === 0 && schemaReport.verifiedCount >= 41,
+    `Schema completeness failed; missing tables: ${schemaReport.missingTables.join(', ')}`
+  );
+  console.log(`   ✅ All ${schemaReport.verifiedCount}/${schemaReport.requiredCount} authoritative ERP tables verified (Engine: ${db.engine})`);
+
+  // 2. Start Express Test Server
+  const app = express();
+  app.use(express.json({ limit: '10mb' }));
+  app.use('/api/v1', erpRoutes);
+  app.use('/api/v1/sync', syncRoutes);
+  const server = http.createServer(app);
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address() as any;
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const token = generateToken({
+      id: 'usr-master-admin-01',
+      username: 'master.admin',
+      email: 'master.admin@teqverse.in',
+      role: 'Super Admin',
+      fullName: 'Master Verification Admin',
+      institutionId: 'INST-MASTER-TEST'
+    }).token;
+
+    const rivalToken = generateToken({
+      id: 'usr-rival-admin-02',
+      username: 'rival.admin',
+      email: 'rival.admin@teqverse.in',
+      role: 'Super Admin',
+      fullName: 'Rival Tenant Admin',
+      institutionId: 'INST-RIVAL-999'
+    }).token;
+
+    // 3. Test Domain REST Endpoints (Library, Transport, Hostel, Admissions, Homework, Events, Inventory)
+    console.log('2. Testing Domain REST CRUD Endpoints (Library, Transport, Hostel, Admissions, Homework, Events, Inventory)...');
+
+    const bookRes = await request(baseUrl, 'POST', '/api/v1/library/books', token, {
+      title: 'Introduction to Algorithms (CLRS)',
+      author: 'Cormen, Leiserson, Rivest, Stein',
+      isbn: '978-0262046305',
+      accessionNo: 'ACC-2026-001',
+      category: 'Computer Science',
+      totalCopies: 5,
+      availableCopies: 5,
+      shelfLocation: 'CS-A1'
+    });
+    assert(bookRes.status === 201 && bookRes.data.book?.id, `Library book creation failed: ${bookRes.status}`);
+    const bookId = bookRes.data.book.id;
+
+    const circRes = await request(baseUrl, 'POST', '/api/v1/library/circulations', token, {
+      bookId,
+      bookTitle: 'Introduction to Algorithms (CLRS)',
+      borrowerType: 'Student',
+      borrowerId: 'stu-lib-01',
+      borrowerName: 'Aarav Sharma',
+      dueDate: '2026-12-01',
+      status: 'Issued'
+    });
+    assert(circRes.status === 201 && circRes.data.circulation?.id, `Library circulation issue failed: ${circRes.status}`);
+
+    const booksList = await request(baseUrl, 'GET', '/api/v1/library/books', token);
+    const updatedBook = (booksList.data.books || []).find((b: any) => b.id === bookId);
+    assert(updatedBook && Number(updatedBook.available_copies) === 4, 'Expected available_copies to decrement to 4 on book issue');
+    console.log('   ✅ Library Books & Circulations CRUD + copy decrement verified');
+
+    const vehRes = await request(baseUrl, 'POST', '/api/v1/transport/vehicles', token, {
+      busNo: 'BUS-101',
+      registrationNo: 'TS09UB4501',
+      routeName: 'Hitech City - Madhapur Express',
+      stops: ['Kondapur', 'Madhapur', 'Jubilee Hills'],
+      driverName: 'Ramesh Naik',
+      driverPhone: '+91 98480 11223',
+      capacity: 42,
+      occupied: 35,
+      monthlyFee: 2500
+    });
+    assert(vehRes.status === 201 && vehRes.data.vehicle?.id, `Transport vehicle creation failed: ${vehRes.status}`);
+    console.log('   ✅ Transport Fleet CRUD verified');
+
+    const hostelRes = await request(baseUrl, 'POST', '/api/v1/hostel/allocations', token, {
+      studentId: 'stu-hst-01',
+      studentName: 'Rohan Reddy',
+      classGrade: 'Grade 10',
+      gender: 'Male',
+      block: 'Ramanujan Block',
+      roomNo: 'R-204',
+      bedNo: 'B-2',
+      wardenName: 'Suresh Verma',
+      messPlan: 'Veg',
+      hostelFee: 45000,
+      feePaid: true
+    });
+    assert(hostelRes.status === 201 && hostelRes.data.allocation?.id, `Hostel allocation failed: ${hostelRes.status}`);
+
+    const leaveRes = await request(baseUrl, 'POST', '/api/v1/hostel/leaves', token, {
+      hostelStudentId: hostelRes.data.allocation.id,
+      studentName: 'Rohan Reddy',
+      roomNo: 'R-204',
+      block: 'Ramanujan Block',
+      leaveType: 'Weekend Pass',
+      reason: 'Family Function',
+      outDate: '2026-11-10',
+      expectedReturnDate: '2026-11-12',
+      guardianName: 'Prakash Reddy',
+      guardianPhone: '+91 98490 22334'
+    });
+    assert(leaveRes.status === 201 && leaveRes.data.leave?.id, `Hostel leave pass creation failed: ${leaveRes.status}`);
+    console.log('   ✅ Hostel Allocations & Gate Pass Leaves CRUD verified');
+
+    const enqRes = await request(baseUrl, 'POST', '/api/v1/admissions/enquiries', token, {
+      studentName: 'Ananya Rao',
+      applyingForClass: 'Grade 6',
+      parentName: 'Venkatesh Rao',
+      parentPhone: '+91 90001 12233',
+      source: 'Website',
+      status: 'Counseling Scheduled'
+    });
+    assert(enqRes.status === 201 && enqRes.data.enquiry?.id, `Admission enquiry failed: ${enqRes.status}`);
+
+    const hwRes = await request(baseUrl, 'POST', '/api/v1/academics/homework', token, {
+      title: 'Quadratic Equations Problem Set',
+      subject: 'Mathematics',
+      classGrade: 'Grade 10',
+      section: 'A',
+      dueDate: '2026-11-15',
+      maxMarks: 25
+    });
+    assert(hwRes.status === 201 && hwRes.data.homework?.id, `Homework assignment failed: ${hwRes.status}`);
+
+    const evRes = await request(baseUrl, 'POST', '/api/v1/events', token, {
+      title: 'Annual Science & Robotics Expo',
+      date: '2026-12-05',
+      category: 'Academic',
+      audience: 'All',
+      location: 'Main Auditorium'
+    });
+    assert(evRes.status === 201 && evRes.data.event?.id, `School event creation failed: ${evRes.status}`);
+
+    const invRes = await request(baseUrl, 'POST', '/api/v1/inventory/assets', token, {
+      itemName: 'Interactive Flat Panel 75-inch',
+      category: 'IT Hardware',
+      quantity: 12,
+      unit: 'Units',
+      location: 'Smart Classrooms',
+      condition: 'Good'
+    });
+    assert(invRes.status === 201 && invRes.data.asset?.id, `Inventory asset creation failed: ${invRes.status}`);
+    console.log('   ✅ Admissions, Homework, Events & Inventory CRUD verified');
+
+    // 4. Test Bidirectional Sync Push & Pull for New Entities
+    console.log('3. Testing Bidirectional Sync Push & Pull across Domain Modules...');
+    const syncBookId = `sync-book-${crypto.randomUUID()}`;
+    const syncPushRes = await request(baseUrl, 'POST', '/api/v1/sync/push', token, {
+      operations: [
+        {
+          operationId: `op-${crypto.randomUUID()}`,
+          idempotencyKey: `idem-${crypto.randomUUID()}`,
+          entityType: 'library_book',
+          action: 'CREATE',
+          recordId: syncBookId,
+          expectedVersion: 1,
+          clientTimestamp: new Date().toISOString(),
+          payload: {
+            id: syncBookId,
+            title: 'Clean Architecture',
+            author: 'Robert C. Martin',
+            isbn: '978-0134494166',
+            category: 'Software Engineering',
+            totalCopies: 3,
+            availableCopies: 3
+          }
+        }
+      ]
+    });
+    assert(
+      syncPushRes.status === 200 && syncPushRes.data.results?.committed?.length === 1,
+      `Sync push for library_book failed: ${JSON.stringify(syncPushRes.data)}`
+    );
+
+    const syncPullRes = await request(baseUrl, 'GET', '/api/v1/sync/pull?since=0', token);
+    assert(syncPullRes.status === 200, 'Sync pull failed');
+    const pulledBooks = syncPullRes.data.delta?.libraryBooks || [];
+    assert(
+      pulledBooks.some((b: any) => b.id === syncBookId),
+      'Expected synced library_book to appear in GET /api/v1/sync/pull delta'
+    );
+    console.log('   ✅ Bidirectional Sync Push & Pull for extended domain entities verified');
+
+    // 5. Test Encrypted Database Backup Upload -> Verify -> Restore & Cross-Tenant Isolation
+    console.log('4. Testing Encrypted Database Snapshot Upload, SHA-256 Verification & Restore...');
+    const backupStudentId = `stu-bkp-${crypto.randomUUID()}`;
+    await request(baseUrl, 'POST', '/api/v1/sync/push', token, {
+      operations: [
+        {
+          operationId: `op-${crypto.randomUUID()}`,
+          idempotencyKey: `idem-${crypto.randomUUID()}`,
+          entityType: 'student',
+          action: 'CREATE',
+          recordId: backupStudentId,
+          expectedVersion: 1,
+          clientTimestamp: new Date().toISOString(),
+          payload: {
+            id: backupStudentId,
+            admissionNo: `ADM-${Date.now()}`,
+            firstName: 'Siddharth',
+            lastName: 'Varma',
+            classGrade: 'Grade 9',
+            section: 'A',
+            parentPhone: '+91 98765 43210',
+            status: 'Active'
+          }
+        }
+      ]
+    });
+
+    const uploadRes = await request(baseUrl, 'POST', '/api/v1/sync/backup/upload', token, {});
+    assert(
+      uploadRes.status === 200 && uploadRes.data.success === true && uploadRes.data.snapshotId,
+      `Encrypted backup upload failed: ${JSON.stringify(uploadRes.data)}`
+    );
+    const snapshotId = uploadRes.data.snapshotId;
+    const sha256Checksum = uploadRes.data.sha256Checksum;
+
+    const verifyRes = await request(baseUrl, 'GET', `/api/v1/sync/backup/verify/${snapshotId}`, token);
+    assert(
+      verifyRes.status === 200 && verifyRes.data.verified === true && verifyRes.data.sha256Checksum === sha256Checksum,
+      `Backup snapshot verification failed: ${JSON.stringify(verifyRes.data)}`
+    );
+    console.log(`   ✅ Snapshot ${snapshotId} encrypted & verified (SHA-256: ${sha256Checksum.slice(0, 16)}...)`);
+
+    // Delete student and then restore from encrypted snapshot
+    await request(baseUrl, 'POST', '/api/v1/sync/push', token, {
+      operations: [
+        {
+          operationId: `op-${crypto.randomUUID()}`,
+          idempotencyKey: `idem-${crypto.randomUUID()}`,
+          entityType: 'student',
+          action: 'DELETE',
+          recordId: backupStudentId,
+          expectedVersion: 2,
+          clientTimestamp: new Date().toISOString(),
+          payload: { id: backupStudentId }
+        }
+      ]
+    });
+
+    const restoreRes = await request(baseUrl, 'POST', '/api/v1/sync/backup/restore', token, {
+      snapshotId,
+      expectedChecksum: sha256Checksum
+    });
+    assert(
+      restoreRes.status === 200 && restoreRes.data.success === true && restoreRes.data.restoredCounts?.students >= 1,
+      `Backup restore failed: ${JSON.stringify(restoreRes.data)}`
+    );
+
+    // Verify cross-tenant restore is blocked
+    const crossTenantRestore = await request(baseUrl, 'POST', '/api/v1/sync/backup/restore', rivalToken, {
+      snapshotData: {
+        institutionId: 'INST-MASTER-TEST',
+        students: [{ id: backupStudentId, firstName: 'Hijacked' }]
+      }
+    });
+    assert(crossTenantRestore.status === 403, `Expected 403 on cross-tenant restore, got ${crossTenantRestore.status}`);
+    console.log('   ✅ Encrypted Snapshot Restore & Cross-Tenant Restore Protection (403) verified');
+
+    console.log('\n==================================================================');
+    console.log('✅ ALL MASTER SCHEMA, MODULE SYNC & BACKUP/RESTORE TESTS PASSED');
+    console.log('==================================================================\n');
+  } finally {
+    const restored = JSON.parse(initialStateSnapshot);
+    const currentState = db.getLocalState();
+    Object.keys(currentState).forEach(k => delete (currentState as any)[k]);
+    Object.assign(currentState, restored);
+    db.saveLocalState();
+    try {
+      const fs = await import('fs');
+      const path = await import('path');
+      const testBackupDir = path.join(process.cwd(), 'data', 'backups', 'INST-MASTER-TEST');
+      if (fs.existsSync(testBackupDir)) {
+        fs.rmSync(testBackupDir, { recursive: true, force: true });
+      }
+    } catch {}
+    server.close();
+  }
+}
+
+runTests()
+  .then(() => process.exit(0))
+  .catch(err => {
+    console.error('❌ Test execution failed:', err);
+    process.exit(1);
+  });

@@ -415,10 +415,10 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   id VARCHAR(64) PRIMARY KEY,
   institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
   action VARCHAR(128) NOT NULL,
-  category VARCHAR(64) NOT NULL,
+  category VARCHAR(64) NOT NULL DEFAULT 'System',
   actor_id VARCHAR(64) NOT NULL,
   actor_name VARCHAR(256) NOT NULL,
-  actor_role VARCHAR(64) NOT NULL,
+  actor_role VARCHAR(64) NOT NULL DEFAULT 'System',
   details TEXT NOT NULL,
   ip_address VARCHAR(64),
   timestamp TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
@@ -1093,7 +1093,163 @@ const NEW_TABLE_DDLS = [
   "CREATE INDEX IF NOT EXISTS idx_staff_employment_hist ON staff_employment_history(institution_id, staff_id)",
   "CREATE INDEX IF NOT EXISTS idx_cert_custody_inst ON certificate_custody(institution_id, custody_status)",
   "CREATE INDEX IF NOT EXISTS idx_cert_custody_student ON certificate_custody(institution_id, student_id)",
-  "CREATE INDEX IF NOT EXISTS idx_campus_vouchers_inst ON campus_vouchers(institution_id, date DESC)"
+  "CREATE INDEX IF NOT EXISTS idx_campus_vouchers_inst ON campus_vouchers(institution_id, date DESC)",
+  `CREATE TABLE IF NOT EXISTS library_books (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    title VARCHAR(256) NOT NULL,
+    author VARCHAR(256) NOT NULL DEFAULT 'Unknown',
+    isbn VARCHAR(64),
+    accession_no VARCHAR(64),
+    category VARCHAR(128) NOT NULL DEFAULT 'General',
+    shelf_no VARCHAR(64) DEFAULT 'A-1',
+    total_copies INTEGER NOT NULL DEFAULT 1,
+    available_copies INTEGER NOT NULL DEFAULT 1,
+    status VARCHAR(32) NOT NULL DEFAULT 'Available',
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS library_circulations (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    book_id VARCHAR(64) NOT NULL,
+    book_title VARCHAR(256) NOT NULL,
+    accession_no VARCHAR(64),
+    borrower_type VARCHAR(32) NOT NULL DEFAULT 'Student',
+    borrower_id VARCHAR(64) NOT NULL,
+    borrower_name VARCHAR(256) NOT NULL,
+    class_or_dept VARCHAR(128),
+    issue_date DATE NOT NULL,
+    due_date DATE NOT NULL,
+    return_date DATE,
+    renewal_count INTEGER NOT NULL DEFAULT 0,
+    fine_amount NUMERIC NOT NULL DEFAULT 0,
+    status VARCHAR(32) NOT NULL DEFAULT 'Issued',
+    remarks TEXT,
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS transport_vehicles (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    vehicle_no VARCHAR(64) NOT NULL,
+    route_name VARCHAR(256) NOT NULL,
+    stops JSONB DEFAULT '[]'::jsonb,
+    driver_name VARCHAR(256) NOT NULL,
+    driver_phone VARCHAR(64) NOT NULL,
+    emergency_contact VARCHAR(64),
+    capacity INTEGER NOT NULL DEFAULT 40,
+    students_assigned INTEGER NOT NULL DEFAULT 0,
+    transport_fee NUMERIC NOT NULL DEFAULT 0,
+    insurance_expiry DATE,
+    fitness_expiry DATE,
+    maintenance_notes TEXT,
+    status VARCHAR(32) NOT NULL DEFAULT 'Active',
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS hostel_allocations (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    student_id VARCHAR(64) NOT NULL,
+    student_name VARCHAR(256) NOT NULL,
+    admission_no VARCHAR(64),
+    class_grade VARCHAR(64),
+    block_id VARCHAR(64) NOT NULL DEFAULT 'BLK-A',
+    block_name VARCHAR(128) NOT NULL DEFAULT 'Main Block',
+    room_id VARCHAR(64) NOT NULL,
+    room_no VARCHAR(64) NOT NULL,
+    bed_no VARCHAR(32) DEFAULT 'B1',
+    hostel_fee NUMERIC NOT NULL DEFAULT 0,
+    guardian_phone VARCHAR(64),
+    check_in_date DATE,
+    status VARCHAR(32) NOT NULL DEFAULT 'Active',
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS hostel_leaves (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    student_id VARCHAR(64) NOT NULL,
+    student_name VARCHAR(256) NOT NULL,
+    room_no VARCHAR(64),
+    record_type VARCHAR(32) NOT NULL DEFAULT 'Leave',
+    start_date DATE NOT NULL,
+    end_date DATE NOT NULL,
+    reason TEXT NOT NULL,
+    visitor_name VARCHAR(256),
+    guardian_phone VARCHAR(64),
+    status VARCHAR(32) NOT NULL DEFAULT 'Pending',
+    approved_by VARCHAR(128),
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS admission_enquiries (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    enquiry_no VARCHAR(64) NOT NULL,
+    student_name VARCHAR(256) NOT NULL,
+    class_applied VARCHAR(64) NOT NULL,
+    academic_year VARCHAR(32) NOT NULL DEFAULT '2026-2027',
+    parent_name VARCHAR(256) NOT NULL,
+    parent_phone VARCHAR(64) NOT NULL,
+    parent_email VARCHAR(256),
+    source VARCHAR(64) DEFAULT 'Walk-In',
+    document_verified BOOLEAN DEFAULT FALSE,
+    follow_up_date DATE,
+    status VARCHAR(32) NOT NULL DEFAULT 'New Enquiry',
+    notes TEXT,
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS homework_assignments (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    title VARCHAR(256) NOT NULL,
+    class_grade VARCHAR(64) NOT NULL,
+    section VARCHAR(32) NOT NULL DEFAULT 'A',
+    subject VARCHAR(128) NOT NULL,
+    teacher_id VARCHAR(64),
+    teacher_name VARCHAR(256),
+    assigned_date DATE NOT NULL,
+    due_date DATE NOT NULL,
+    description TEXT,
+    attachment_url TEXT,
+    status VARCHAR(32) NOT NULL DEFAULT 'Published',
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS school_events (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    title VARCHAR(256) NOT NULL,
+    category VARCHAR(64) NOT NULL DEFAULT 'Circular',
+    start_date DATE NOT NULL,
+    end_date DATE,
+    venue VARCHAR(256),
+    audience VARCHAR(128) NOT NULL DEFAULT 'All',
+    description TEXT,
+    organizer VARCHAR(256),
+    status VARCHAR(32) NOT NULL DEFAULT 'Published',
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+  )`,
+  "CREATE INDEX IF NOT EXISTS idx_library_books_inst ON library_books(institution_id, category)",
+  "CREATE INDEX IF NOT EXISTS idx_library_circ_inst ON library_circulations(institution_id, status)",
+  "CREATE INDEX IF NOT EXISTS idx_transport_vehicles_inst ON transport_vehicles(institution_id, status)",
+  "CREATE INDEX IF NOT EXISTS idx_hostel_alloc_inst ON hostel_allocations(institution_id, status)",
+  "CREATE INDEX IF NOT EXISTS idx_hostel_leaves_inst ON hostel_leaves(institution_id, status)",
+  "CREATE INDEX IF NOT EXISTS idx_admission_enq_inst ON admission_enquiries(institution_id, status)",
+  "CREATE INDEX IF NOT EXISTS idx_homework_inst ON homework_assignments(institution_id, class_grade, section)",
+  "CREATE INDEX IF NOT EXISTS idx_school_events_inst ON school_events(institution_id, start_date DESC)"
 ];
 
 const COLUMN_PATCH_STATEMENTS = [
@@ -1126,6 +1282,8 @@ const COLUMN_PATCH_STATEMENTS = [
   "ALTER TABLE sync_conflicts ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMP WITH TIME ZONE",
   "ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP",
   "ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS timestamp TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP",
+  "ALTER TABLE audit_logs ALTER COLUMN category SET DEFAULT 'System'",
+  "ALTER TABLE audit_logs ALTER COLUMN actor_role SET DEFAULT 'System'",
   "UPDATE audit_logs SET created_at = timestamp WHERE created_at IS NULL AND timestamp IS NOT NULL",
   "CREATE UNIQUE INDEX IF NOT EXISTS uk_meeting_user ON meeting_participants (meeting_id, user_id)",
   ...NEW_TABLE_DDLS,
@@ -1144,17 +1302,104 @@ async function applyColumnPatches(): Promise<void> {
   }
 }
 
+export const REQUIRED_ERP_TABLES = [
+  'institutions',
+  'users',
+  'identity_policies',
+  'user_audit_events',
+  'user_sessions',
+  'roles',
+  'classes',
+  'students',
+  'staff',
+  'student_attendance',
+  'biometric_punches',
+  'fee_payments',
+  'exams',
+  'exam_marks',
+  'hall_tickets',
+  'certificates',
+  'student_certificates',
+  'certificate_custody',
+  'staff_replacements',
+  'inventory_assets',
+  'campus_vouchers',
+  'whatsapp_messages',
+  'audit_logs',
+  'sync_operations_log',
+  'sync_conflicts',
+  'documents',
+  'virtual_meetings',
+  'meeting_participants',
+  'meeting_invites',
+  'service_requests',
+  'request_replies',
+  'document_requests',
+  'in_app_notifications',
+  'device_tokens',
+  'payroll_records',
+  'staff_attendance',
+  'staff_leaves',
+  'student_schemes',
+  'student_issued_items',
+  'staff_qualifications',
+  'staff_employment_history',
+  'library_books',
+  'library_circulations',
+  'transport_vehicles',
+  'hostel_allocations',
+  'hostel_leaves',
+  'admission_enquiries',
+  'homework_assignments',
+  'school_events'
+] as const;
+
+export async function verifySchemaCompleteness(): Promise<{
+  complete: boolean;
+  verifiedCount: number;
+  requiredCount: number;
+  missingTables: string[];
+}> {
+  if (db.engine !== 'PostgreSQL') {
+    return {
+      complete: true,
+      verifiedCount: REQUIRED_ERP_TABLES.length,
+      requiredCount: REQUIRED_ERP_TABLES.length,
+      missingTables: []
+    };
+  }
+  const existingRows = await db.query(
+    `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`
+  );
+  const presentSet = new Set(existingRows.map((r: any) => String(r.table_name)));
+  const missingTables = REQUIRED_ERP_TABLES.filter(t => !presentSet.has(t));
+  return {
+    complete: missingTables.length === 0,
+    verifiedCount: REQUIRED_ERP_TABLES.length - missingTables.length,
+    requiredCount: REQUIRED_ERP_TABLES.length,
+    missingTables
+  };
+}
+
 async function verifyRequiredSchema(): Promise<void> {
   const rows = await db.query(`
     SELECT
       to_regclass('public.institutions') AS institutions_tbl,
       to_regclass('public.users') AS users_tbl,
-      to_regclass('public.service_requests') AS service_requests_tbl
+      to_regclass('public.service_requests') AS service_requests_tbl,
+      to_regclass('public.library_books') AS library_books_tbl,
+      to_regclass('public.transport_vehicles') AS transport_vehicles_tbl,
+      to_regclass('public.hostel_allocations') AS hostel_allocations_tbl,
+      to_regclass('public.admission_enquiries') AS admission_enquiries_tbl
   `);
   const missingTables: string[] = [];
   if (!rows[0]?.institutions_tbl) missingTables.push('institutions');
   if (!rows[0]?.users_tbl) missingTables.push('users');
   if (!rows[0]?.service_requests_tbl) missingTables.push('service_requests');
+  if (!rows[0]?.library_books_tbl) missingTables.push('library_books');
+  if (!rows[0]?.transport_vehicles_tbl) missingTables.push('transport_vehicles');
+  if (!rows[0]?.hostel_allocations_tbl) missingTables.push('hostel_allocations');
+  if (!rows[0]?.admission_enquiries_tbl) missingTables.push('admission_enquiries');
 
   if (missingTables.length > 0) {
     throw new Error(`PostgreSQL schema bootstrap incomplete; missing public tables: ${missingTables.join(', ')}`);

@@ -4001,6 +4001,990 @@ router.put('/accounts/campus-vouchers/:id/workflow', authenticateToken, requireR
   res.status(404).json({ error: 'Voucher not found' });
 });
 
+// =========================================================================
+// 11. LIBRARY MANAGEMENT (Books Catalogue & Issue/Return Circulations)
+// =========================================================================
+router.get('/library/books', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  if (db.engine === 'PostgreSQL') {
+    try {
+      const books = await db.query(
+        'SELECT * FROM library_books WHERE institution_id = $1 ORDER BY title ASC',
+        [user.institutionId]
+      );
+      res.json({ books });
+      return;
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed to load library books', details: err.message });
+      return;
+    }
+  }
+  const state = db.getLocalState();
+  const books = (state.library_books || []).filter((b: any) => b.institution_id === user.institutionId);
+  res.json({ books });
+});
+
+router.post('/library/books', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Librarian'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const b = req.body || {};
+  const id = b.id || `bk-${crypto.randomUUID()}`;
+  const title = String(b.title || '').trim();
+  if (!title) {
+    res.status(400).json({ error: 'Book title is required' });
+    return;
+  }
+  const totalCopies = Math.max(1, Number(b.totalCopies ?? b.total_copies ?? 1));
+  const availableCopies = Math.max(0, Number(b.availableCopies ?? b.available_copies ?? totalCopies));
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      await db.query(
+        `INSERT INTO library_books (
+          id, institution_id, title, author, isbn, accession_no, category, shelf_no, total_copies, available_copies, status, version
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1)
+        ON CONFLICT (id) DO UPDATE SET
+          title = EXCLUDED.title,
+          author = EXCLUDED.author,
+          isbn = EXCLUDED.isbn,
+          accession_no = EXCLUDED.accession_no,
+          category = EXCLUDED.category,
+          shelf_no = EXCLUDED.shelf_no,
+          total_copies = EXCLUDED.total_copies,
+          available_copies = EXCLUDED.available_copies,
+          status = EXCLUDED.status,
+          version = library_books.version + 1,
+          updated_at = NOW()`,
+        [
+          id,
+          user.institutionId,
+          title,
+          b.author || 'Unknown',
+          b.isbn || '',
+          b.accessionNo || b.accession_no || '',
+          b.category || 'General',
+          b.shelfNo || b.shelf_no || 'A-1',
+          totalCopies,
+          availableCopies,
+          availableCopies > 0 ? 'Available' : 'All Issued'
+        ]
+      );
+      const rows = await db.query('SELECT * FROM library_books WHERE id = $1 AND institution_id = $2', [id, user.institutionId]);
+      res.status(201).json({ success: true, book: rows[0] });
+      return;
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed to save library book', details: err.message });
+      return;
+    }
+  }
+
+  const state = db.getLocalState();
+  if (!state.library_books) state.library_books = [];
+  const book = {
+    id,
+    institution_id: user.institutionId,
+    title,
+    author: b.author || 'Unknown',
+    isbn: b.isbn || '',
+    accession_no: b.accessionNo || b.accession_no || '',
+    category: b.category || 'General',
+    shelf_no: b.shelfNo || b.shelf_no || 'A-1',
+    total_copies: totalCopies,
+    available_copies: availableCopies,
+    status: availableCopies > 0 ? 'Available' : 'All Issued',
+    version: 1,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString()
+  };
+  const idx = state.library_books.findIndex((item: any) => item.id === id && item.institution_id === user.institutionId);
+  if (idx !== -1) state.library_books[idx] = book;
+  else state.library_books.unshift(book);
+  db.saveLocalState();
+  res.status(201).json({ success: true, book });
+});
+
+router.delete('/library/books/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Librarian'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const { id } = req.params;
+  if (db.engine === 'PostgreSQL') {
+    await db.query('DELETE FROM library_books WHERE id = $1 AND institution_id = $2', [id, user.institutionId]);
+  }
+  const state = db.getLocalState();
+  if (Array.isArray(state.library_books)) {
+    state.library_books = state.library_books.filter((b: any) => !(b.id === id && b.institution_id === user.institutionId));
+    db.saveLocalState();
+  }
+  res.json({ success: true, deletedId: id });
+});
+
+router.get('/library/circulations', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  if (db.engine === 'PostgreSQL') {
+    try {
+      const circulations = await db.query(
+        'SELECT * FROM library_circulations WHERE institution_id = $1 ORDER BY issue_date DESC, created_at DESC',
+        [user.institutionId]
+      );
+      res.json({ circulations });
+      return;
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed to load library circulations', details: err.message });
+      return;
+    }
+  }
+  const state = db.getLocalState();
+  const circulations = (state.library_circulations || []).filter((c: any) => c.institution_id === user.institutionId);
+  res.json({ circulations });
+});
+
+router.post('/library/circulations', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Librarian', 'Teacher'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const c = req.body || {};
+  const id = c.id || `circ-${crypto.randomUUID()}`;
+  const bookId = String(c.bookId || c.book_id || '').trim();
+  const borrowerId = String(c.borrowerId || c.borrower_id || '').trim();
+  const borrowerName = String(c.borrowerName || c.borrower_name || '').trim();
+  if (!bookId || !borrowerName) {
+    res.status(400).json({ error: 'bookId and borrowerName are required' });
+    return;
+  }
+  const issueDate = c.issueDate || c.issue_date || new Date().toISOString().split('T')[0];
+  const dueDate = c.dueDate || c.due_date || new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0];
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      await db.withTransaction(async (client: any) => {
+        await client.query(
+          `INSERT INTO library_circulations (
+            id, institution_id, book_id, book_title, accession_no, borrower_type, borrower_id,
+            borrower_name, class_or_dept, issue_date, due_date, return_date, renewal_count, fine_amount, status, remarks, version
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 1)
+          ON CONFLICT (id) DO UPDATE SET
+            return_date = EXCLUDED.return_date,
+            renewal_count = EXCLUDED.renewal_count,
+            fine_amount = EXCLUDED.fine_amount,
+            status = EXCLUDED.status,
+            remarks = EXCLUDED.remarks,
+            version = library_circulations.version + 1,
+            updated_at = NOW()`,
+          [
+            id,
+            user.institutionId,
+            bookId,
+            c.bookTitle || c.book_title || 'Library Book',
+            c.accessionNo || c.accession_no || '',
+            c.borrowerType || c.borrower_type || 'Student',
+            borrowerId || 'STU-001',
+            borrowerName,
+            c.classOrDept || c.class_or_dept || '',
+            issueDate,
+            dueDate,
+            c.returnDate || c.return_date || null,
+            Number(c.renewalCount ?? c.renewal_count ?? 0),
+            Number(c.fineAmount ?? c.fine_amount ?? 0),
+            c.status || 'Issued',
+            c.remarks || ''
+          ]
+        );
+        if ((c.status || 'Issued') === 'Issued') {
+          await client.query(
+            `UPDATE library_books SET available_copies = GREATEST(0, available_copies - 1), updated_at = NOW() WHERE id = $1 AND institution_id = $2`,
+            [bookId, user.institutionId]
+          );
+        } else if (c.status === 'Returned') {
+          await client.query(
+            `UPDATE library_books SET available_copies = LEAST(total_copies, available_copies + 1), updated_at = NOW() WHERE id = $1 AND institution_id = $2`,
+            [bookId, user.institutionId]
+          );
+        }
+      });
+      const rows = await db.query('SELECT * FROM library_circulations WHERE id = $1 AND institution_id = $2', [id, user.institutionId]);
+      res.status(201).json({ success: true, circulation: rows[0] });
+      return;
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed to record book circulation', details: err.message });
+      return;
+    }
+  }
+
+  const state = db.getLocalState();
+  if (!state.library_circulations) state.library_circulations = [];
+  const circ = {
+    id,
+    institution_id: user.institutionId,
+    book_id: bookId,
+    book_title: c.bookTitle || c.book_title || 'Library Book',
+    accession_no: c.accessionNo || c.accession_no || '',
+    borrower_type: c.borrowerType || c.borrower_type || 'Student',
+    borrower_id: borrowerId || 'STU-001',
+    borrower_name: borrowerName,
+    class_or_dept: c.classOrDept || c.class_or_dept || '',
+    issue_date: issueDate,
+    due_date: dueDate,
+    return_date: c.returnDate || c.return_date || null,
+    renewal_count: Number(c.renewalCount ?? c.renewal_count ?? 0),
+    fine_amount: Number(c.fineAmount ?? c.fine_amount ?? 0),
+    status: c.status || 'Issued',
+    remarks: c.remarks || '',
+    version: 1,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString()
+  };
+  const idx = state.library_circulations.findIndex((item: any) => item.id === id && item.institution_id === user.institutionId);
+  if (idx !== -1) state.library_circulations[idx] = circ;
+  else state.library_circulations.unshift(circ);
+
+  if (Array.isArray(state.library_books)) {
+    const bIdx = state.library_books.findIndex((b: any) => b.id === bookId && b.institution_id === user.institutionId);
+    if (bIdx !== -1) {
+      const book = state.library_books[bIdx];
+      if ((c.status || 'Issued') === 'Returned') {
+        book.available_copies = Math.min(Number(book.total_copies || 1), Number(book.available_copies || 0) + 1);
+      } else {
+        book.available_copies = Math.max(0, Number(book.available_copies || 0) - 1);
+      }
+      book.status = book.available_copies > 0 ? 'Available' : 'Issued';
+      book.updated_at = new Date().toISOString();
+    }
+  }
+
+  db.saveLocalState();
+  res.status(201).json({ success: true, circulation: circ });
+});
+
+// =========================================================================
+// 12. TRANSPORT MANAGEMENT (Fleet Vehicles, Routes & Drivers)
+// =========================================================================
+router.get('/transport/vehicles', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  if (db.engine === 'PostgreSQL') {
+    try {
+      const vehicles = await db.query(
+        'SELECT * FROM transport_vehicles WHERE institution_id = $1 ORDER BY vehicle_no ASC',
+        [user.institutionId]
+      );
+      res.json({ vehicles });
+      return;
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed to load transport vehicles', details: err.message });
+      return;
+    }
+  }
+  const state = db.getLocalState();
+  const vehicles = (state.transport_vehicles || []).filter((v: any) => v.institution_id === user.institutionId);
+  res.json({ vehicles });
+});
+
+router.post('/transport/vehicles', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Transport Manager'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const v = req.body || {};
+  const id = v.id || `veh-${crypto.randomUUID()}`;
+  const vehicleNo = String(v.vehicleNo || v.vehicle_no || v.busNo || v.bus_no || '').trim();
+  const routeName = String(v.routeName || v.route_name || '').trim();
+  if (!vehicleNo || !routeName) {
+    res.status(400).json({ error: 'vehicleNo and routeName are required' });
+    return;
+  }
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      await db.query(
+        `INSERT INTO transport_vehicles (
+          id, institution_id, vehicle_no, route_name, stops, driver_name, driver_phone,
+          emergency_contact, capacity, students_assigned, transport_fee, insurance_expiry, fitness_expiry, maintenance_notes, status, version
+        ) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 1)
+        ON CONFLICT (id) DO UPDATE SET
+          vehicle_no = EXCLUDED.vehicle_no,
+          route_name = EXCLUDED.route_name,
+          stops = EXCLUDED.stops,
+          driver_name = EXCLUDED.driver_name,
+          driver_phone = EXCLUDED.driver_phone,
+          emergency_contact = EXCLUDED.emergency_contact,
+          capacity = EXCLUDED.capacity,
+          students_assigned = EXCLUDED.students_assigned,
+          transport_fee = EXCLUDED.transport_fee,
+          insurance_expiry = EXCLUDED.insurance_expiry,
+          fitness_expiry = EXCLUDED.fitness_expiry,
+          maintenance_notes = EXCLUDED.maintenance_notes,
+          status = EXCLUDED.status,
+          version = transport_vehicles.version + 1,
+          updated_at = NOW()`,
+        [
+          id,
+          user.institutionId,
+          vehicleNo,
+          routeName,
+          JSON.stringify(Array.isArray(v.stops) ? v.stops : []),
+          v.driverName || v.driver_name || 'Assigned Driver',
+          v.driverPhone || v.driver_phone || '',
+          v.emergencyContact || v.emergency_contact || '',
+          Number(v.capacity ?? 40),
+          Number(v.studentsAssigned ?? v.students_assigned ?? 0),
+          Number(v.transportFee ?? v.transport_fee ?? 0),
+          v.insuranceExpiry || v.insurance_expiry || null,
+          v.fitnessExpiry || v.fitness_expiry || null,
+          v.maintenanceNotes || v.maintenance_notes || '',
+          v.status || 'Active'
+        ]
+      );
+      const rows = await db.query('SELECT * FROM transport_vehicles WHERE id = $1 AND institution_id = $2', [id, user.institutionId]);
+      res.status(201).json({ success: true, vehicle: rows[0] });
+      return;
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed to save transport vehicle', details: err.message });
+      return;
+    }
+  }
+
+  const state = db.getLocalState();
+  if (!state.transport_vehicles) state.transport_vehicles = [];
+  const vehicle = {
+    id,
+    institution_id: user.institutionId,
+    vehicle_no: vehicleNo,
+    route_name: routeName,
+    stops: Array.isArray(v.stops) ? v.stops : [],
+    driver_name: v.driverName || v.driver_name || 'Assigned Driver',
+    driver_phone: v.driverPhone || v.driver_phone || '',
+    emergency_contact: v.emergencyContact || v.emergency_contact || '',
+    capacity: Number(v.capacity ?? 40),
+    students_assigned: Number(v.studentsAssigned ?? v.students_assigned ?? 0),
+    transport_fee: Number(v.transportFee ?? v.transport_fee ?? 0),
+    insurance_expiry: v.insuranceExpiry || v.insurance_expiry || null,
+    fitness_expiry: v.fitnessExpiry || v.fitness_expiry || null,
+    maintenance_notes: v.maintenanceNotes || v.maintenance_notes || '',
+    status: v.status || 'Active',
+    version: 1,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString()
+  };
+  const idx = state.transport_vehicles.findIndex((item: any) => item.id === id && item.institution_id === user.institutionId);
+  if (idx !== -1) state.transport_vehicles[idx] = vehicle;
+  else state.transport_vehicles.unshift(vehicle);
+  db.saveLocalState();
+  res.status(201).json({ success: true, vehicle });
+});
+
+router.delete('/transport/vehicles/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Transport Manager'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const { id } = req.params;
+  if (db.engine === 'PostgreSQL') {
+    await db.query('DELETE FROM transport_vehicles WHERE id = $1 AND institution_id = $2', [id, user.institutionId]);
+  }
+  const state = db.getLocalState();
+  if (Array.isArray(state.transport_vehicles)) {
+    state.transport_vehicles = state.transport_vehicles.filter((v: any) => !(v.id === id && v.institution_id === user.institutionId));
+    db.saveLocalState();
+  }
+  res.json({ success: true, deletedId: id });
+});
+
+// =========================================================================
+// 13. HOSTEL MANAGEMENT (Room Allocations, Leaves & Complaints)
+// =========================================================================
+router.get('/hostel/allocations', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  if (db.engine === 'PostgreSQL') {
+    try {
+      const allocations = await db.query(
+        'SELECT * FROM hostel_allocations WHERE institution_id = $1 ORDER BY room_no ASC, student_name ASC',
+        [user.institutionId]
+      );
+      res.json({ allocations });
+      return;
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed to load hostel allocations', details: err.message });
+      return;
+    }
+  }
+  const state = db.getLocalState();
+  const allocations = (state.hostel_allocations || []).filter((a: any) => a.institution_id === user.institutionId);
+  res.json({ allocations });
+});
+
+router.post('/hostel/allocations', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Hostel Warden'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const h = req.body || {};
+  const id = h.id || `hst-${crypto.randomUUID()}`;
+  const studentName = String(h.studentName || h.student_name || '').trim();
+  const roomNo = String(h.roomNo || h.room_no || '').trim();
+  if (!studentName || !roomNo) {
+    res.status(400).json({ error: 'studentName and roomNo are required' });
+    return;
+  }
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      await db.query(
+        `INSERT INTO hostel_allocations (
+          id, institution_id, student_id, student_name, admission_no, class_grade, block_id, block_name,
+          room_id, room_no, bed_no, hostel_fee, guardian_phone, check_in_date, status, version
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 1)
+        ON CONFLICT (id) DO UPDATE SET
+          room_id = EXCLUDED.room_id,
+          room_no = EXCLUDED.room_no,
+          bed_no = EXCLUDED.bed_no,
+          hostel_fee = EXCLUDED.hostel_fee,
+          status = EXCLUDED.status,
+          version = hostel_allocations.version + 1,
+          updated_at = NOW()`,
+        [
+          id,
+          user.institutionId,
+          h.studentId || h.student_id || id,
+          studentName,
+          h.admissionNo || h.admission_no || '',
+          h.classGrade || h.class_grade || '',
+          h.blockId || h.block_id || 'BLK-A',
+          h.blockName || h.block_name || 'Main Block',
+          h.roomId || h.room_id || `RM-${roomNo}`,
+          roomNo,
+          h.bedNo || h.bed_no || 'B1',
+          Number(h.hostelFee ?? h.hostel_fee ?? 0),
+          h.guardianPhone || h.guardian_phone || '',
+          h.checkInDate || h.check_in_date || new Date().toISOString().split('T')[0],
+          h.status || 'Active'
+        ]
+      );
+      const rows = await db.query('SELECT * FROM hostel_allocations WHERE id = $1 AND institution_id = $2', [id, user.institutionId]);
+      res.status(201).json({ success: true, allocation: rows[0] });
+      return;
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed to save hostel allocation', details: err.message });
+      return;
+    }
+  }
+
+  const state = db.getLocalState();
+  if (!state.hostel_allocations) state.hostel_allocations = [];
+  const allocation = {
+    id,
+    institution_id: user.institutionId,
+    student_id: h.studentId || h.student_id || id,
+    student_name: studentName,
+    admission_no: h.admissionNo || h.admission_no || '',
+    class_grade: h.classGrade || h.class_grade || '',
+    block_id: h.blockId || h.block_id || 'BLK-A',
+    block_name: h.blockName || h.block_name || 'Main Block',
+    room_id: h.roomId || h.room_id || `RM-${roomNo}`,
+    room_no: roomNo,
+    bed_no: h.bedNo || h.bed_no || 'B1',
+    hostel_fee: Number(h.hostelFee ?? h.hostel_fee ?? 0),
+    guardian_phone: h.guardianPhone || h.guardian_phone || '',
+    check_in_date: h.checkInDate || h.check_in_date || new Date().toISOString().split('T')[0],
+    status: h.status || 'Active',
+    version: 1,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString()
+  };
+  const idx = state.hostel_allocations.findIndex((item: any) => item.id === id && item.institution_id === user.institutionId);
+  if (idx !== -1) state.hostel_allocations[idx] = allocation;
+  else state.hostel_allocations.unshift(allocation);
+  db.saveLocalState();
+  res.status(201).json({ success: true, allocation });
+});
+
+router.get('/hostel/leaves', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  if (db.engine === 'PostgreSQL') {
+    try {
+      const leaves = await db.query(
+        'SELECT * FROM hostel_leaves WHERE institution_id = $1 ORDER BY start_date DESC, created_at DESC',
+        [user.institutionId]
+      );
+      res.json({ leaves });
+      return;
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed to load hostel leaves', details: err.message });
+      return;
+    }
+  }
+  const state = db.getLocalState();
+  const leaves = (state.hostel_leaves || []).filter((l: any) => l.institution_id === user.institutionId);
+  res.json({ leaves });
+});
+
+router.post('/hostel/leaves', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const l = req.body || {};
+  const id = l.id || `hleave-${crypto.randomUUID()}`;
+  const studentName = String(l.studentName || l.student_name || '').trim();
+  const reason = String(l.reason || '').trim();
+  if (!studentName || !reason) {
+    res.status(400).json({ error: 'studentName and reason are required' });
+    return;
+  }
+  const startDate = l.startDate || l.start_date || new Date().toISOString().split('T')[0];
+  const endDate = l.endDate || l.end_date || startDate;
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      await db.query(
+        `INSERT INTO hostel_leaves (
+          id, institution_id, student_id, student_name, room_no, record_type, start_date, end_date,
+          reason, visitor_name, guardian_phone, status, approved_by, version
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 1)
+        ON CONFLICT (id) DO UPDATE SET
+          status = EXCLUDED.status,
+          approved_by = EXCLUDED.approved_by,
+          version = hostel_leaves.version + 1,
+          updated_at = NOW()`,
+        [
+          id,
+          user.institutionId,
+          l.studentId || l.student_id || id,
+          studentName,
+          l.roomNo || l.room_no || '',
+          l.recordType || l.record_type || 'Leave',
+          startDate,
+          endDate,
+          reason,
+          l.visitorName || l.visitor_name || '',
+          l.guardianPhone || l.guardian_phone || '',
+          l.status || 'Pending',
+          l.approvedBy || l.approved_by || null
+        ]
+      );
+      const rows = await db.query('SELECT * FROM hostel_leaves WHERE id = $1 AND institution_id = $2', [id, user.institutionId]);
+      res.status(201).json({ success: true, leave: rows[0] });
+      return;
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed to save hostel leave/complaint', details: err.message });
+      return;
+    }
+  }
+
+  const state = db.getLocalState();
+  if (!state.hostel_leaves) state.hostel_leaves = [];
+  const leave = {
+    id,
+    institution_id: user.institutionId,
+    student_id: l.studentId || l.student_id || id,
+    student_name: studentName,
+    room_no: l.roomNo || l.room_no || '',
+    record_type: l.recordType || l.record_type || 'Leave',
+    start_date: startDate,
+    end_date: endDate,
+    reason,
+    visitor_name: l.visitorName || l.visitor_name || '',
+    guardian_phone: l.guardianPhone || l.guardian_phone || '',
+    status: l.status || 'Pending',
+    approved_by: l.approvedBy || l.approved_by || null,
+    version: 1,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString()
+  };
+  const idx = state.hostel_leaves.findIndex((item: any) => item.id === id && item.institution_id === user.institutionId);
+  if (idx !== -1) state.hostel_leaves[idx] = leave;
+  else state.hostel_leaves.unshift(leave);
+  db.saveLocalState();
+  res.status(201).json({ success: true, leave });
+});
+
+// =========================================================================
+// 14. ADMISSIONS & ENQUIRIES
+// =========================================================================
+router.get('/admissions/enquiries', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  if (db.engine === 'PostgreSQL') {
+    try {
+      const enquiries = await db.query(
+        'SELECT * FROM admission_enquiries WHERE institution_id = $1 ORDER BY created_at DESC',
+        [user.institutionId]
+      );
+      res.json({ enquiries });
+      return;
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed to load admission enquiries', details: err.message });
+      return;
+    }
+  }
+  const state = db.getLocalState();
+  const enquiries = (state.admission_enquiries || []).filter((e: any) => e.institution_id === user.institutionId);
+  res.json({ enquiries });
+});
+
+router.post('/admissions/enquiries', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Receptionist', 'Front Desk', 'Administrative Officer'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const e = req.body || {};
+  const id = e.id || `enq-${crypto.randomUUID()}`;
+  const studentName = String(e.studentName || e.student_name || '').trim();
+  const parentPhone = String(e.parentPhone || e.parent_phone || '').trim();
+  if (!studentName || !parentPhone) {
+    res.status(400).json({ error: 'studentName and parentPhone are required' });
+    return;
+  }
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      await db.query(
+        `INSERT INTO admission_enquiries (
+          id, institution_id, enquiry_no, student_name, class_applied, academic_year,
+          parent_name, parent_phone, parent_email, source, document_verified, follow_up_date, status, notes, version
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 1)
+        ON CONFLICT (id) DO UPDATE SET
+          student_name = EXCLUDED.student_name,
+          class_applied = EXCLUDED.class_applied,
+          parent_name = EXCLUDED.parent_name,
+          parent_phone = EXCLUDED.parent_phone,
+          document_verified = EXCLUDED.document_verified,
+          follow_up_date = EXCLUDED.follow_up_date,
+          status = EXCLUDED.status,
+          notes = EXCLUDED.notes,
+          version = admission_enquiries.version + 1,
+          updated_at = NOW()`,
+        [
+          id,
+          user.institutionId,
+          e.enquiryNo || e.enquiry_no || `ENQ-${Date.now().toString().slice(-6)}`,
+          studentName,
+          e.classApplied || e.class_applied || 'Grade 1',
+          e.academicYear || e.academic_year || '2026-2027',
+          e.parentName || e.parent_name || 'Parent/Guardian',
+          parentPhone,
+          e.parentEmail || e.parent_email || '',
+          e.source || 'Walk-In',
+          Boolean(e.documentVerified ?? e.document_verified ?? false),
+          e.followUpDate || e.follow_up_date || null,
+          e.status || 'New Enquiry',
+          e.notes || ''
+        ]
+      );
+      const rows = await db.query('SELECT * FROM admission_enquiries WHERE id = $1 AND institution_id = $2', [id, user.institutionId]);
+      res.status(201).json({ success: true, enquiry: rows[0] });
+      return;
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed to save admission enquiry', details: err.message });
+      return;
+    }
+  }
+
+  const state = db.getLocalState();
+  if (!state.admission_enquiries) state.admission_enquiries = [];
+  const enquiry = {
+    id,
+    institution_id: user.institutionId,
+    enquiry_no: e.enquiryNo || e.enquiry_no || `ENQ-${Date.now().toString().slice(-6)}`,
+    student_name: studentName,
+    class_applied: e.classApplied || e.class_applied || 'Grade 1',
+    academic_year: e.academicYear || e.academic_year || '2026-2027',
+    parent_name: e.parentName || e.parent_name || 'Parent/Guardian',
+    parent_phone: parentPhone,
+    parent_email: e.parentEmail || e.parent_email || '',
+    source: e.source || 'Walk-In',
+    document_verified: Boolean(e.documentVerified ?? e.document_verified ?? false),
+    follow_up_date: e.followUpDate || e.follow_up_date || null,
+    status: e.status || 'New Enquiry',
+    notes: e.notes || '',
+    version: 1,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString()
+  };
+  const idx = state.admission_enquiries.findIndex((item: any) => item.id === id && item.institution_id === user.institutionId);
+  if (idx !== -1) state.admission_enquiries[idx] = enquiry;
+  else state.admission_enquiries.unshift(enquiry);
+  db.saveLocalState();
+  res.status(201).json({ success: true, enquiry });
+});
+
+// =========================================================================
+// 15. ACADEMIC HOMEWORK & ASSIGNMENTS
+// =========================================================================
+router.get('/academics/homework', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  if (db.engine === 'PostgreSQL') {
+    try {
+      const homework = await db.query(
+        'SELECT * FROM homework_assignments WHERE institution_id = $1 ORDER BY due_date DESC, created_at DESC',
+        [user.institutionId]
+      );
+      res.json({ homework });
+      return;
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed to load homework assignments', details: err.message });
+      return;
+    }
+  }
+  const state = db.getLocalState();
+  const homework = (state.homework_assignments || []).filter((h: any) => h.institution_id === user.institutionId);
+  res.json({ homework });
+});
+
+router.post('/academics/homework', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Vice Principal', 'Teacher', 'Class Teacher'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const h = req.body || {};
+  const id = h.id || `hw-${crypto.randomUUID()}`;
+  const title = String(h.title || '').trim();
+  const classGrade = String(h.classGrade || h.class_grade || '').trim();
+  const subject = String(h.subject || '').trim();
+  if (!title || !classGrade || !subject) {
+    res.status(400).json({ error: 'title, classGrade, and subject are required' });
+    return;
+  }
+  const assignedDate = h.assignedDate || h.assigned_date || new Date().toISOString().split('T')[0];
+  const dueDate = h.dueDate || h.due_date || new Date(Date.now() + 3 * 86400000).toISOString().split('T')[0];
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      await db.query(
+        `INSERT INTO homework_assignments (
+          id, institution_id, title, class_grade, section, subject, teacher_id, teacher_name,
+          assigned_date, due_date, description, attachment_url, status, version
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 1)
+        ON CONFLICT (id) DO UPDATE SET
+          title = EXCLUDED.title,
+          due_date = EXCLUDED.due_date,
+          description = EXCLUDED.description,
+          status = EXCLUDED.status,
+          version = homework_assignments.version + 1,
+          updated_at = NOW()`,
+        [
+          id,
+          user.institutionId,
+          title,
+          classGrade,
+          h.section || 'A',
+          subject,
+          user.id,
+          h.teacherName || h.teacher_name || user.fullName,
+          assignedDate,
+          dueDate,
+          h.description || '',
+          h.attachmentUrl || h.attachment_url || '',
+          h.status || 'Published'
+        ]
+      );
+      const rows = await db.query('SELECT * FROM homework_assignments WHERE id = $1 AND institution_id = $2', [id, user.institutionId]);
+      res.status(201).json({ success: true, homework: rows[0] });
+      return;
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed to save homework assignment', details: err.message });
+      return;
+    }
+  }
+
+  const state = db.getLocalState();
+  if (!state.homework_assignments) state.homework_assignments = [];
+  const hw = {
+    id,
+    institution_id: user.institutionId,
+    title,
+    class_grade: classGrade,
+    section: h.section || 'A',
+    subject,
+    teacher_id: user.id,
+    teacher_name: h.teacherName || h.teacher_name || user.fullName,
+    assigned_date: assignedDate,
+    due_date: dueDate,
+    description: h.description || '',
+    attachment_url: h.attachmentUrl || h.attachment_url || '',
+    status: h.status || 'Published',
+    version: 1,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString()
+  };
+  const idx = state.homework_assignments.findIndex((item: any) => item.id === id && item.institution_id === user.institutionId);
+  if (idx !== -1) state.homework_assignments[idx] = hw;
+  else state.homework_assignments.unshift(hw);
+  db.saveLocalState();
+  res.status(201).json({ success: true, homework: hw });
+});
+
+// =========================================================================
+// 16. SCHOOL ANNOUNCEMENTS, CIRCULARS & EVENTS
+// =========================================================================
+router.get('/events', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  if (db.engine === 'PostgreSQL') {
+    try {
+      const events = await db.query(
+        'SELECT * FROM school_events WHERE institution_id = $1 ORDER BY start_date DESC, created_at DESC',
+        [user.institutionId]
+      );
+      res.json({ events });
+      return;
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed to load school events', details: err.message });
+      return;
+    }
+  }
+  const state = db.getLocalState();
+  const events = (state.school_events || []).filter((ev: any) => ev.institution_id === user.institutionId);
+  res.json({ events });
+});
+
+router.post('/events', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Vice Principal', 'Teacher'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const ev = req.body || {};
+  const id = ev.id || `evt-${crypto.randomUUID()}`;
+  const title = String(ev.title || '').trim();
+  if (!title) {
+    res.status(400).json({ error: 'Event/Circular title is required' });
+    return;
+  }
+  const startDate = ev.startDate || ev.start_date || ev.date || new Date().toISOString().split('T')[0];
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      await db.query(
+        `INSERT INTO school_events (
+          id, institution_id, title, category, start_date, end_date, venue, audience, description, organizer, status, version
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1)
+        ON CONFLICT (id) DO UPDATE SET
+          title = EXCLUDED.title,
+          category = EXCLUDED.category,
+          start_date = EXCLUDED.start_date,
+          end_date = EXCLUDED.end_date,
+          venue = EXCLUDED.venue,
+          audience = EXCLUDED.audience,
+          description = EXCLUDED.description,
+          status = EXCLUDED.status,
+          version = school_events.version + 1,
+          updated_at = NOW()`,
+        [
+          id,
+          user.institutionId,
+          title,
+          ev.category || 'Circular',
+          startDate,
+          ev.endDate || ev.end_date || startDate,
+          ev.venue || 'Campus',
+          ev.audience || 'All',
+          ev.description || '',
+          ev.organizer || user.fullName,
+          ev.status || 'Published'
+        ]
+      );
+      const rows = await db.query('SELECT * FROM school_events WHERE id = $1 AND institution_id = $2', [id, user.institutionId]);
+      res.status(201).json({ success: true, event: rows[0] });
+      return;
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed to save school event', details: err.message });
+      return;
+    }
+  }
+
+  const state = db.getLocalState();
+  if (!state.school_events) state.school_events = [];
+  const eventObj = {
+    id,
+    institution_id: user.institutionId,
+    title,
+    category: ev.category || 'Circular',
+    start_date: startDate,
+    end_date: ev.endDate || ev.end_date || startDate,
+    venue: ev.venue || 'Campus',
+    audience: ev.audience || 'All',
+    description: ev.description || '',
+    organizer: ev.organizer || user.fullName,
+    status: ev.status || 'Published',
+    version: 1,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString()
+  };
+  const idx = state.school_events.findIndex((item: any) => item.id === id && item.institution_id === user.institutionId);
+  if (idx !== -1) state.school_events[idx] = eventObj;
+  else state.school_events.unshift(eventObj);
+  db.saveLocalState();
+  res.status(201).json({ success: true, event: eventObj });
+});
+
+// =========================================================================
+// 17. INVENTORY & CAMPUS ASSETS
+// =========================================================================
+router.get('/inventory/assets', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  if (db.engine === 'PostgreSQL') {
+    try {
+      const assets = await db.query(
+        'SELECT * FROM inventory_assets WHERE institution_id = $1 ORDER BY item_name ASC',
+        [user.institutionId]
+      );
+      res.json({ assets });
+      return;
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed to load inventory assets', details: err.message });
+      return;
+    }
+  }
+  const state = db.getLocalState();
+  const assets = (state.assets || []).filter((a: any) => a.institution_id === user.institutionId);
+  res.json({ assets });
+});
+
+router.post('/inventory/assets', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Store Manager', 'Accountant'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const a = req.body || {};
+  const id = a.id || `inv-${crypto.randomUUID()}`;
+  const itemName = String(a.itemName || a.item_name || a.name || '').trim();
+  if (!itemName) {
+    res.status(400).json({ error: 'itemName is required' });
+    return;
+  }
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      await db.query(
+        `INSERT INTO inventory_assets (
+          id, institution_id, asset_code, item_name, category, quantity, unit, min_stock_alert, location, supplier_name, unit_price, status, version
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 1)
+        ON CONFLICT (id) DO UPDATE SET
+          item_name = EXCLUDED.item_name,
+          category = EXCLUDED.category,
+          quantity = EXCLUDED.quantity,
+          unit_price = EXCLUDED.unit_price,
+          status = EXCLUDED.status,
+          version = inventory_assets.version + 1,
+          updated_at = NOW()`,
+        [
+          id,
+          user.institutionId,
+          a.assetCode || a.asset_code || `AST-${Date.now().toString().slice(-5)}`,
+          itemName,
+          a.category || 'General',
+          Number(a.quantity ?? 1),
+          a.unit || 'Units',
+          Number(a.minStockAlert ?? a.min_stock_alert ?? 5),
+          a.location || 'Main Store',
+          a.supplierName || a.supplier_name || a.supplier || '',
+          Number(a.unitPrice ?? a.unit_price ?? 0),
+          a.status || 'In Stock'
+        ]
+      );
+      const rows = await db.query('SELECT * FROM inventory_assets WHERE id = $1 AND institution_id = $2', [id, user.institutionId]);
+      res.status(201).json({ success: true, asset: rows[0] });
+      return;
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed to save inventory asset', details: err.message });
+      return;
+    }
+  }
+
+  const state = db.getLocalState();
+  if (!state.assets) state.assets = [];
+  const asset = {
+    id,
+    institution_id: user.institutionId,
+    asset_code: a.assetCode || a.asset_code || `AST-${Date.now().toString().slice(-5)}`,
+    item_name: itemName,
+    category: a.category || 'General',
+    quantity: Number(a.quantity ?? 1),
+    unit: a.unit || 'Units',
+    min_stock_alert: Number(a.minStockAlert ?? a.min_stock_alert ?? 5),
+    location: a.location || 'Main Store',
+    supplier_name: a.supplierName || a.supplier_name || a.supplier || '',
+    unit_price: Number(a.unitPrice ?? a.unit_price ?? 0),
+    status: a.status || 'In Stock',
+    version: 1,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString()
+  };
+  const idx = state.assets.findIndex((item: any) => item.id === id && item.institution_id === user.institutionId);
+  if (idx !== -1) state.assets[idx] = asset;
+  else state.assets.unshift(asset);
+  db.saveLocalState();
+  res.status(201).json({ success: true, asset });
+});
+
 // Mount Service Requests, Document Requests, Notifications, Payroll, and Staff Attendance/Leaves
 router.use('/', serviceRequestRoutes);
 

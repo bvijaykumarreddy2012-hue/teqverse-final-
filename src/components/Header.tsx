@@ -25,7 +25,10 @@ import {
   ShieldCheck,
   Menu,
   Maximize2,
-  Minimize2
+  Minimize2,
+  Wifi,
+  WifiOff,
+  RefreshCw
 } from 'lucide-react';
 import { LicenseInfo, UserRole, SchoolStoreData } from '../types';
 import { TeqverseLogo } from './TeqverseLogo';
@@ -35,6 +38,7 @@ import { DatabaseSyncStatusIndicator } from './DatabaseSyncStatusIndicator';
 import { NotificationBellPopover } from './NotificationBellPopover';
 import { PWAInstallButton } from './PWAInstallButton';
 import { hasPermission } from '../services/permissionService';
+import { syncEngine, SyncEngineStatus } from '../services/syncEngine';
 import {
   getActiveEvaluatedPlan,
   getPreviewPlan,
@@ -134,6 +138,44 @@ export const Header: React.FC<HeaderProps> = ({
 
   const [currentPreviewMode, setCurrentPreviewMode] = useState<CanonicalPlan | null>(() => getPreviewPlan());
   const [evaluatedPlan, setEvaluatedPlan] = useState<CanonicalPlan>(() => getActiveEvaluatedPlan(license));
+  const [isBrowserOnline, setIsBrowserOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [syncStatus, setSyncStatus] = useState<SyncEngineStatus>(() => syncEngine.getStatus());
+
+  useEffect(() => {
+    const handleSyncUpdated = (e: any) => {
+      setSyncStatus(e?.detail || syncEngine.getStatus());
+      if (typeof navigator !== 'undefined') {
+        setIsBrowserOnline(navigator.onLine);
+      }
+    };
+    const handleBrowserOnline = () => {
+      setIsBrowserOnline(true);
+      setSyncStatus(syncEngine.getStatus());
+    };
+    const handleBrowserOffline = () => {
+      setIsBrowserOnline(false);
+      setSyncStatus(syncEngine.getStatus());
+    };
+
+    window.addEventListener('teqverse_sync_updated', handleSyncUpdated);
+    window.addEventListener('online', handleBrowserOnline);
+    window.addEventListener('offline', handleBrowserOffline);
+
+    return () => {
+      window.removeEventListener('teqverse_sync_updated', handleSyncUpdated);
+      window.removeEventListener('online', handleBrowserOnline);
+      window.removeEventListener('offline', handleBrowserOffline);
+    };
+  }, []);
+
+  const connectivityMode: 'online' | 'syncing' | 'offline' =
+    !isBrowserOnline || !syncStatus.isOnline
+      ? 'offline'
+      : syncStatus.isSyncing
+      ? 'syncing'
+      : 'online';
 
   useEffect(() => {
     const handlePlanChange = () => {
@@ -165,7 +207,7 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header
       id="teqverse-app-header"
-      className={`sticky top-0 z-50 w-full max-w-full select-none transition-colors duration-150 ${
+      className={`sticky top-0 z-50 w-full max-w-full select-none transition-colors duration-150 no-print print:hidden ${
         isDark
           ? 'bg-[#040e20] border-b border-slate-800 text-slate-100 shadow-md'
           : 'bg-white border-b border-slate-200 text-slate-900 shadow-xs'
@@ -228,6 +270,77 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {/* Persistent Connectivity & Offline-Readiness Status Badge (Green: Online, Yellow: Syncing, Red: Offline) */}
+          <div
+            data-testid="header-connectivity-badge"
+            data-connectivity-status={connectivityMode}
+            onClick={() => {
+              if (!syncStatus.isSyncing) {
+                syncEngine.triggerSync(true);
+              }
+            }}
+            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold border transition-all cursor-pointer select-none ${
+              connectivityMode === 'online'
+                ? isDark
+                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25'
+                  : 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                : connectivityMode === 'syncing'
+                ? isDark
+                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25'
+                  : 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
+                : isDark
+                ? 'bg-rose-500/15 border-rose-500/40 text-rose-300 hover:bg-rose-500/25'
+                : 'bg-rose-50 border-rose-300 text-rose-800 hover:bg-rose-100'
+            }`}
+            title={
+              connectivityMode === 'online'
+                ? `Online & Offline-Ready • Local outbox & cache active (${syncStatus.pendingCount} pending)`
+                : connectivityMode === 'syncing'
+                ? `Syncing changes with authoritative database (${syncStatus.pendingCount} pending)...`
+                : `Offline Mode Active • ERP ready for offline operation (${syncStatus.pendingCount} queued in outbox)`
+            }
+          >
+            <span className="relative flex h-2 w-2 shrink-0">
+              {connectivityMode !== 'offline' && (
+                <span
+                  className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
+                    connectivityMode === 'online' ? 'bg-emerald-400' : 'bg-amber-400'
+                  }`}
+                />
+              )}
+              <span
+                className={`relative inline-flex rounded-full h-2 w-2 ${
+                  connectivityMode === 'online'
+                    ? 'bg-emerald-500'
+                    : connectivityMode === 'syncing'
+                    ? 'bg-amber-400'
+                    : 'bg-rose-500'
+                }`}
+              />
+            </span>
+            {connectivityMode === 'syncing' ? (
+              <RefreshCw className="w-3 h-3 animate-spin text-amber-400 shrink-0" />
+            ) : connectivityMode === 'online' ? (
+              <Wifi className="w-3 h-3 text-emerald-500 shrink-0" />
+            ) : (
+              <WifiOff className="w-3 h-3 text-rose-400 shrink-0" />
+            )}
+            <span>
+              {connectivityMode === 'online'
+                ? 'Online'
+                : connectivityMode === 'syncing'
+                ? 'Syncing'
+                : 'Offline'}
+            </span>
+            <span className="hidden md:inline opacity-80 font-mono text-[9px]">
+              {connectivityMode === 'online'
+                ? '• Offline Ready'
+                : connectivityMode === 'syncing'
+                ? `• ${syncStatus.pendingCount} queued`
+                : `• Local Outbox (${syncStatus.pendingCount})`}
+            </span>
+          </div>
+
           {isSuperAdminUser && (
             <div className="hidden sm:flex items-center gap-1 bg-slate-900/90 border border-amber-500/30 rounded-lg px-2 py-0.5 text-[10px]">
               <span className="text-amber-400 font-bold uppercase text-[9px] mr-0.5">Test Plan:</span>

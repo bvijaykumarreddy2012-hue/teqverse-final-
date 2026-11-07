@@ -87,24 +87,7 @@ export function useVoiceControl(options: VoiceControlOptions = {}) {
         if (Array.isArray(parsed)) return parsed;
       }
     } catch {}
-    return [
-      {
-        rawTranscript: 'universal search Aarav',
-        actionType: 'search',
-        searchQuery: 'Aarav',
-        feedbackMessage: 'Universal Search for "Aarav"',
-        confidence: 0.98,
-        timestamp: '10:15 AM'
-      },
-      {
-        rawTranscript: 'open fees',
-        actionType: 'navigate',
-        targetTab: 'fees',
-        feedbackMessage: 'Navigating to Fee Treasury & Billing Portal',
-        confidence: 0.96,
-        timestamp: '09:42 AM'
-      }
-    ];
+    return [];
   });
   
   const [audioLevel, setAudioLevel] = useState<number>(0);
@@ -1367,25 +1350,23 @@ export function useVoiceControl(options: VoiceControlOptions = {}) {
 
   // Initialize and start speech recognition with live audio level meter
   const startListening = useCallback(async () => {
-    const micPerm = await androidPermissionService.requestPermission('microphone', 'voice-control');
-    if (micPerm.state !== 'granted') {
-      hasPermissionErrorRef.current = true;
-      setIsListening(false);
-      setLastIntent({
-        rawTranscript: '',
-        actionType: 'unknown',
-        feedbackMessage: micPerm.message || 'Microphone permission is required to use Voice Control.',
-        confidence: 0,
-        timestamp: new Date().toLocaleTimeString()
-      });
-      return;
+    try {
+      if (typeof window !== 'undefined' && (window as any).Capacitor) {
+        const micPerm = await androidPermissionService.requestPermission('microphone', 'voice-control');
+        if (micPerm.state !== 'granted') {
+          console.warn('[Voice] Native microphone permission:', micPerm);
+        }
+      }
+    } catch (e) {
+      console.warn('[Voice] Permission check bypassed:', e);
     }
 
     if (!SpeechRecognition) {
+      setIsListening(true);
       setLastIntent({
         rawTranscript: '',
         actionType: 'unknown',
-        feedbackMessage: 'Speech recognition is not supported in this browser or WebView.',
+        feedbackMessage: 'Speech recognition is not available in this browser. You can click commands in the Voice Assistant panel.',
         confidence: 0,
         timestamp: new Date().toLocaleTimeString()
       });

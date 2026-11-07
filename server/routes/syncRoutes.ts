@@ -22,7 +22,15 @@ export interface SyncOperationPayload {
     | 'permission_settings'
     | 'admission_enquiry'
     | 'homework_assignment'
-    | 'support_ticket';
+    | 'support_ticket'
+    | 'library_book'
+    | 'library_circulation'
+    | 'transport_vehicle'
+    | 'hostel_allocation'
+    | 'hostel_leave'
+    | 'school_event'
+    | 'campus_voucher'
+    | 'inventory_asset';
   action: 'CREATE' | 'UPDATE' | 'DELETE';
   recordId: string;
   expectedVersion?: number;
@@ -323,10 +331,17 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
         op.entityType === 'permission_settings' ||
         op.entityType === 'admission_enquiry' ||
         op.entityType === 'homework_assignment' ||
-        op.entityType === 'support_ticket'
+        op.entityType === 'support_ticket' ||
+        op.entityType === 'library_book' ||
+        op.entityType === 'library_circulation' ||
+        op.entityType === 'transport_vehicle' ||
+        op.entityType === 'hostel_allocation' ||
+        op.entityType === 'hostel_leave' ||
+        op.entityType === 'school_event' ||
+        op.entityType === 'campus_voucher' ||
+        op.entityType === 'inventory_asset'
       ) {
-        // Authenticated institutional users are permitted to sync device permission settings,
-        // admission enquiries, homework assignments, and support tickets for their tenant.
+        // Authenticated institutional users are permitted to sync domain modules for their tenant.
       } else {
         results.rejected.push({
           operationId: op.operationId,
@@ -353,6 +368,16 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
           else if (op.entityType === 'class') tableName = 'classes';
           else if (op.entityType === 'exam') tableName = 'exams';
           else if (op.entityType === 'exam_mark') tableName = 'exam_marks';
+          else if (op.entityType === 'library_book') tableName = 'library_books';
+          else if (op.entityType === 'library_circulation') tableName = 'library_circulations';
+          else if (op.entityType === 'transport_vehicle') tableName = 'transport_vehicles';
+          else if (op.entityType === 'hostel_allocation') tableName = 'hostel_allocations';
+          else if (op.entityType === 'hostel_leave') tableName = 'hostel_leaves';
+          else if (op.entityType === 'admission_enquiry') tableName = 'admission_enquiries';
+          else if (op.entityType === 'homework_assignment') tableName = 'homework_assignments';
+          else if (op.entityType === 'school_event') tableName = 'school_events';
+          else if (op.entityType === 'campus_voucher') tableName = 'campus_vouchers';
+          else if (op.entityType === 'inventory_asset') tableName = 'inventory_assets';
 
           if (tableName) {
             const anyRows = await db.query(`SELECT * FROM ${tableName} WHERE id = $1 LIMIT 1`, [op.recordId]);
@@ -381,6 +406,14 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
       else if (op.entityType === 'admission_enquiry') localCollection = (state as any).admission_enquiries || [];
       else if (op.entityType === 'homework_assignment') localCollection = (state as any).homework_assignments || [];
       else if (op.entityType === 'support_ticket') localCollection = (state as any).support_tickets || [];
+      else if (op.entityType === 'library_book') localCollection = (state as any).library_books || [];
+      else if (op.entityType === 'library_circulation') localCollection = (state as any).library_circulations || [];
+      else if (op.entityType === 'transport_vehicle') localCollection = (state as any).transport_vehicles || [];
+      else if (op.entityType === 'hostel_allocation') localCollection = (state as any).hostel_allocations || [];
+      else if (op.entityType === 'hostel_leave') localCollection = (state as any).hostel_leaves || [];
+      else if (op.entityType === 'school_event') localCollection = (state as any).school_events || [];
+      else if (op.entityType === 'campus_voucher') localCollection = (state as any).campus_vouchers || [];
+      else if (op.entityType === 'inventory_asset') localCollection = (state as any).inventory_assets || [];
 
       const anyLocalRecord = localCollection.find((item: any) => item.id === op.recordId);
       if (anyLocalRecord) {
@@ -633,6 +666,13 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
             else if (op.entityType === 'exam') tableName = 'exams';
             else if (op.entityType === 'exam_mark') tableName = 'exam_marks';
             else if (op.entityType === 'attendance') tableName = 'student_attendance';
+            else if (op.entityType === 'library_book') tableName = 'library_books';
+            else if (op.entityType === 'transport_vehicle') tableName = 'transport_vehicles';
+            else if (op.entityType === 'hostel_allocation') tableName = 'hostel_allocations';
+            else if (op.entityType === 'hostel_leave') tableName = 'hostel_leaves';
+            else if (op.entityType === 'admission_enquiry') tableName = 'admission_enquiries';
+            else if (op.entityType === 'homework_assignment') tableName = 'homework_assignments';
+            else if (op.entityType === 'school_event') tableName = 'school_events';
             if (tableName) {
               await db.query(`DELETE FROM ${tableName} WHERE id = $1 AND institution_id = $2`, [
                 op.recordId,
@@ -875,6 +915,257 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
                 WHERE id = $2 AND institution_id = $3
               `, [amt, p.studentId || p.student_id, user.institutionId]);
             }
+          } else if (op.entityType === 'library_book') {
+            const b = op.payload || {};
+            await db.query(`
+              INSERT INTO library_books (
+                id, institution_id, title, author, isbn, accession_no, category,
+                total_copies, available_copies, shelf_location, status, issued_to, due_date, version, created_at, updated_at
+              ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW(), NOW())
+              ON CONFLICT (id) DO UPDATE SET
+                title = EXCLUDED.title,
+                author = EXCLUDED.author,
+                isbn = EXCLUDED.isbn,
+                accession_no = EXCLUDED.accession_no,
+                category = EXCLUDED.category,
+                total_copies = EXCLUDED.total_copies,
+                available_copies = EXCLUDED.available_copies,
+                shelf_location = EXCLUDED.shelf_location,
+                status = EXCLUDED.status,
+                issued_to = EXCLUDED.issued_to,
+                due_date = EXCLUDED.due_date,
+                version = library_books.version + 1,
+                updated_at = NOW()
+              WHERE library_books.institution_id = EXCLUDED.institution_id
+            `, [
+              op.recordId, user.institutionId,
+              b.title || 'Book Title', b.author || 'Author', b.isbn || '', b.accessionNo || b.accession_no || '',
+              b.category || 'Academic', Number(b.totalCopies ?? b.total_copies ?? 1), Number(b.availableCopies ?? b.available_copies ?? 1),
+              b.shelfLocation || b.shelf_location || 'A-1', b.status || 'Available',
+              b.issuedTo || b.issued_to || null, b.dueDate || b.due_date || null, serverVersion
+            ]);
+          } else if (op.entityType === 'library_circulation') {
+            const lc = op.payload || {};
+            await db.query(`
+              INSERT INTO library_circulations (
+                id, institution_id, book_id, book_title, borrower_type, borrower_id, borrower_name,
+                issue_date, due_date, return_date, fine_amount, status, remarks, issued_by, version, created_at, updated_at
+              ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW(), NOW())
+              ON CONFLICT (id) DO UPDATE SET
+                return_date = EXCLUDED.return_date,
+                fine_amount = EXCLUDED.fine_amount,
+                status = EXCLUDED.status,
+                remarks = EXCLUDED.remarks,
+                version = library_circulations.version + 1,
+                updated_at = NOW()
+              WHERE library_circulations.institution_id = EXCLUDED.institution_id
+            `, [
+              op.recordId, user.institutionId,
+              lc.bookId || lc.book_id || '', lc.bookTitle || lc.book_title || '',
+              lc.borrowerType || lc.borrower_type || 'Student', lc.borrowerId || lc.borrower_id || '',
+              lc.borrowerName || lc.borrower_name || '', lc.issueDate || lc.issue_date || nowIso.split('T')[0],
+              lc.dueDate || lc.due_date || nowIso.split('T')[0], lc.returnDate || lc.return_date || null,
+              Number(lc.fineAmount ?? lc.fine_amount ?? 0), lc.status || 'Issued', lc.remarks || '',
+              lc.issuedBy || lc.issued_by || user.fullName, serverVersion
+            ]);
+          } else if (op.entityType === 'transport_vehicle') {
+            const v = op.payload || {};
+            await db.query(`
+              INSERT INTO transport_vehicles (
+                id, institution_id, bus_no, registration_no, route_name, stops, driver_name, driver_phone,
+                capacity, occupied, status, fitness_expiry, insurance_expiry, monthly_fee, version, created_at, updated_at
+              ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW(), NOW())
+              ON CONFLICT (id) DO UPDATE SET
+                bus_no = EXCLUDED.bus_no,
+                registration_no = EXCLUDED.registration_no,
+                route_name = EXCLUDED.route_name,
+                stops = EXCLUDED.stops,
+                driver_name = EXCLUDED.driver_name,
+                driver_phone = EXCLUDED.driver_phone,
+                capacity = EXCLUDED.capacity,
+                occupied = EXCLUDED.occupied,
+                status = EXCLUDED.status,
+                monthly_fee = EXCLUDED.monthly_fee,
+                version = transport_vehicles.version + 1,
+                updated_at = NOW()
+              WHERE transport_vehicles.institution_id = EXCLUDED.institution_id
+            `, [
+              op.recordId, user.institutionId,
+              v.busNo || v.bus_no || 'BUS-01', v.registrationNo || v.registration_no || '',
+              v.routeName || v.route_name || '', JSON.stringify(Array.isArray(v.stops) ? v.stops : []),
+              v.driverName || v.driver_name || '', v.driverPhone || v.driver_phone || '',
+              Number(v.capacity || 40), Number(v.occupied || 0), v.status || 'On Route',
+              v.fitnessExpiry || v.fitness_expiry || null, v.insuranceExpiry || v.insurance_expiry || null,
+              Number(v.monthlyFee ?? v.monthly_fee ?? 0), serverVersion
+            ]);
+          } else if (op.entityType === 'hostel_allocation') {
+            const ha = op.payload || {};
+            await db.query(`
+              INSERT INTO hostel_allocations (
+                id, institution_id, student_id, student_name, class_grade, gender, block_name,
+                room_no, bed_no, warden_name, mess_plan, parent_phone, room_type, hostel_fee, fee_paid, status, version, created_at, updated_at
+              ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, NOW(), NOW())
+              ON CONFLICT (id) DO UPDATE SET
+                block_name = EXCLUDED.block_name,
+                room_no = EXCLUDED.room_no,
+                bed_no = EXCLUDED.bed_no,
+                mess_plan = EXCLUDED.mess_plan,
+                fee_paid = EXCLUDED.fee_paid,
+                status = EXCLUDED.status,
+                version = hostel_allocations.version + 1,
+                updated_at = NOW()
+              WHERE hostel_allocations.institution_id = EXCLUDED.institution_id
+            `, [
+              op.recordId, user.institutionId,
+              ha.studentId || ha.student_id || '', ha.studentName || ha.student_name || '',
+              ha.classGrade || ha.class_grade || '', ha.gender || 'Male',
+              ha.block || ha.blockName || ha.block_name || 'Block A', ha.roomNo || ha.room_no || '101',
+              ha.bedNo || ha.bed_no || 'B1', ha.wardenName || ha.warden_name || '',
+              ha.messPlan || ha.mess_plan || 'Veg', ha.parentPhone || ha.parent_phone || '',
+              ha.roomType || ha.room_type || 'Non-AC (4 Sharing)', Number(ha.hostelFee ?? ha.hostel_fee ?? 0),
+              Boolean(ha.feePaid ?? ha.fee_paid ?? false), ha.status || 'In Hostel', serverVersion
+            ]);
+          } else if (op.entityType === 'hostel_leave') {
+            const hl = op.payload || {};
+            await db.query(`
+              INSERT INTO hostel_leaves (
+                id, institution_id, hostel_student_id, student_name, room_no, block_name,
+                leave_type, reason, out_date, out_time, expected_return_date, expected_return_time,
+                actual_return_date, guardian_name, guardian_phone, status, approved_by, version, created_at, updated_at
+              ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NOW(), NOW())
+              ON CONFLICT (id) DO UPDATE SET
+                actual_return_date = EXCLUDED.actual_return_date,
+                status = EXCLUDED.status,
+                approved_by = EXCLUDED.approved_by,
+                version = hostel_leaves.version + 1,
+                updated_at = NOW()
+              WHERE hostel_leaves.institution_id = EXCLUDED.institution_id
+            `, [
+              op.recordId, user.institutionId,
+              hl.hostelStudentId || hl.hostel_student_id || '', hl.studentName || hl.student_name || '',
+              hl.roomNo || hl.room_no || '', hl.block || hl.blockName || hl.block_name || '',
+              hl.leaveType || hl.leave_type || 'Weekend Pass', hl.reason || '',
+              hl.outDate || hl.out_date || nowIso.split('T')[0], hl.outTime || hl.out_time || '09:00',
+              hl.expectedReturnDate || hl.expected_return_date || nowIso.split('T')[0],
+              hl.expectedReturnTime || hl.expected_return_time || '18:00',
+              hl.actualReturnDate || hl.actual_return_date || null,
+              hl.guardianName || hl.guardian_name || '', hl.guardianPhone || hl.guardian_phone || '',
+              hl.status || 'Approved', hl.approvedBy || hl.approved_by || user.fullName, serverVersion
+            ]);
+          } else if (op.entityType === 'admission_enquiry') {
+            const enq = op.payload || {};
+            await db.query(`
+              INSERT INTO admission_enquiries (
+                id, institution_id, enquiry_no, student_name, applying_for_class, parent_name,
+                parent_phone, parent_email, previous_school, source, status, follow_up_date, remarks, assigned_to, version, created_at, updated_at
+              ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW(), NOW())
+              ON CONFLICT (id) DO UPDATE SET
+                student_name = EXCLUDED.student_name,
+                applying_for_class = EXCLUDED.applying_for_class,
+                parent_name = EXCLUDED.parent_name,
+                parent_phone = EXCLUDED.parent_phone,
+                status = EXCLUDED.status,
+                follow_up_date = EXCLUDED.follow_up_date,
+                remarks = EXCLUDED.remarks,
+                version = admission_enquiries.version + 1,
+                updated_at = NOW()
+              WHERE admission_enquiries.institution_id = EXCLUDED.institution_id
+            `, [
+              op.recordId, user.institutionId,
+              enq.enquiryNo || enq.enquiry_no || `ENQ-${Date.now()}`,
+              enq.studentName || enq.student_name || '', enq.applyingForClass || enq.applying_for_class || enq.classGrade || 'Grade 1',
+              enq.parentName || enq.parent_name || '', enq.parentPhone || enq.parent_phone || '',
+              enq.parentEmail || enq.parent_email || '', enq.previousSchool || enq.previous_school || '',
+              enq.source || 'Walk-In', enq.status || 'New', enq.followUpDate || enq.follow_up_date || null,
+              enq.remarks || enq.notes || '', enq.assignedTo || enq.assigned_to || user.fullName, serverVersion
+            ]);
+          } else if (op.entityType === 'homework_assignment') {
+            const hw = op.payload || {};
+            await db.query(`
+              INSERT INTO homework_assignments (
+                id, institution_id, title, subject, class_grade, section, description,
+                due_date, assigned_by, attachment_url, max_marks, status, version, created_at, updated_at
+              ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW(), NOW())
+              ON CONFLICT (id) DO UPDATE SET
+                title = EXCLUDED.title,
+                subject = EXCLUDED.subject,
+                description = EXCLUDED.description,
+                due_date = EXCLUDED.due_date,
+                status = EXCLUDED.status,
+                version = homework_assignments.version + 1,
+                updated_at = NOW()
+              WHERE homework_assignments.institution_id = EXCLUDED.institution_id
+            `, [
+              op.recordId, user.institutionId,
+              hw.title || 'Homework Assignment', hw.subject || 'General',
+              hw.classGrade || hw.class_grade || 'Grade 10', hw.section || 'A',
+              hw.description || '', hw.dueDate || hw.due_date || nowIso.split('T')[0],
+              hw.assignedBy || hw.assigned_by || user.fullName, hw.attachmentUrl || hw.attachment_url || '',
+              Number(hw.maxMarks ?? hw.max_marks ?? 100), hw.status || 'Active', serverVersion
+            ]);
+          } else if (op.entityType === 'school_event') {
+            const ev = op.payload || {};
+            await db.query(`
+              INSERT INTO school_events (
+                id, institution_id, title, date, category, description, audience, location, organizer, version, created_at, updated_at
+              ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), NOW())
+              ON CONFLICT (id) DO UPDATE SET
+                title = EXCLUDED.title,
+                date = EXCLUDED.date,
+                category = EXCLUDED.category,
+                description = EXCLUDED.description,
+                audience = EXCLUDED.audience,
+                location = EXCLUDED.location,
+                version = school_events.version + 1,
+                updated_at = NOW()
+              WHERE school_events.institution_id = EXCLUDED.institution_id
+            `, [
+              op.recordId, user.institutionId,
+              ev.title || 'School Event', ev.date || nowIso.split('T')[0],
+              ev.category || 'Academic', ev.description || '', ev.audience || 'All',
+              ev.location || 'Main Campus', ev.organizer || user.fullName, serverVersion
+            ]);
+          } else if (op.entityType === 'campus_voucher') {
+            const vc = op.payload || {};
+            await db.query(`
+              INSERT INTO campus_vouchers (
+                id, institution_id, voucher_no, date, category, type, description,
+                amount, payment_mode, authorized_by, created_at
+              ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
+              ON CONFLICT (id) DO UPDATE SET
+                description = EXCLUDED.description,
+                amount = EXCLUDED.amount,
+                payment_mode = EXCLUDED.payment_mode
+              WHERE campus_vouchers.institution_id = EXCLUDED.institution_id
+            `, [
+              op.recordId, user.institutionId,
+              vc.voucherNo || vc.voucher_no || `VCH-${Date.now()}`,
+              vc.date || nowIso.split('T')[0], vc.category || 'Operational',
+              vc.type || 'Expense', vc.description || '', Number(vc.amount || 0),
+              vc.paymentMode || vc.payment_mode || 'Bank Transfer',
+              vc.authorizedBy || vc.authorized_by || user.fullName
+            ]);
+          } else if (op.entityType === 'inventory_asset') {
+            const ia = op.payload || {};
+            await db.query(`
+              INSERT INTO inventory_assets (
+                id, institution_id, item_name, category, quantity, unit, location, condition_status, last_updated, created_at
+              ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
+              ON CONFLICT (id) DO UPDATE SET
+                item_name = EXCLUDED.item_name,
+                category = EXCLUDED.category,
+                quantity = EXCLUDED.quantity,
+                location = EXCLUDED.location,
+                condition_status = EXCLUDED.condition_status,
+                last_updated = EXCLUDED.last_updated
+              WHERE inventory_assets.institution_id = EXCLUDED.institution_id
+            `, [
+              op.recordId, user.institutionId,
+              ia.itemName || ia.item_name || 'Asset', ia.category || 'General',
+              Number(ia.quantity || 1), ia.unit || 'Units', ia.location || 'Store Room',
+              ia.condition || ia.conditionStatus || ia.condition_status || 'Good',
+              nowIso.split('T')[0]
+            ]);
           }
 
           // Authoritative sync log entry
@@ -945,6 +1236,22 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
         } else if (op.entityType === 'attendance') {
           state.student_attendance = state.student_attendance.filter(
             (a: any) => !(a.id === op.recordId && a.institution_id === user.institutionId)
+          );
+        } else if (op.entityType === 'library_book') {
+          state.library_books = (state.library_books || []).filter(
+            (b: any) => !(b.id === op.recordId && b.institution_id === user.institutionId)
+          );
+        } else if (op.entityType === 'transport_vehicle') {
+          state.transport_vehicles = (state.transport_vehicles || []).filter(
+            (v: any) => !(v.id === op.recordId && v.institution_id === user.institutionId)
+          );
+        } else if (op.entityType === 'hostel_allocation') {
+          state.hostel_allocations = (state.hostel_allocations || []).filter(
+            (h: any) => !(h.id === op.recordId && h.institution_id === user.institutionId)
+          );
+        } else if (op.entityType === 'school_event') {
+          state.school_events = (state.school_events || []).filter(
+            (ev: any) => !(ev.id === op.recordId && ev.institution_id === user.institutionId)
           );
         }
       } else if (op.entityType === 'student') {
@@ -1151,16 +1458,31 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
         op.entityType === 'permission_settings' ||
         op.entityType === 'admission_enquiry' ||
         op.entityType === 'homework_assignment' ||
-        op.entityType === 'support_ticket'
+        op.entityType === 'support_ticket' ||
+        op.entityType === 'library_book' ||
+        op.entityType === 'library_circulation' ||
+        op.entityType === 'transport_vehicle' ||
+        op.entityType === 'hostel_allocation' ||
+        op.entityType === 'hostel_leave' ||
+        op.entityType === 'school_event' ||
+        op.entityType === 'campus_voucher' ||
+        op.entityType === 'inventory_asset'
       ) {
-        const collectionKey =
-          op.entityType === 'permission_settings'
-            ? 'permission_settings'
-            : op.entityType === 'admission_enquiry'
-            ? 'admission_enquiries'
-            : op.entityType === 'homework_assignment'
-            ? 'homework_assignments'
-            : 'support_tickets';
+        const collectionKeyMap: Record<string, string> = {
+          permission_settings: 'permission_settings',
+          admission_enquiry: 'admission_enquiries',
+          homework_assignment: 'homework_assignments',
+          support_ticket: 'support_tickets',
+          library_book: 'library_books',
+          library_circulation: 'library_circulations',
+          transport_vehicle: 'transport_vehicles',
+          hostel_allocation: 'hostel_allocations',
+          hostel_leave: 'hostel_leaves',
+          school_event: 'school_events',
+          campus_voucher: 'campus_vouchers',
+          inventory_asset: 'inventory_assets'
+        };
+        const collectionKey = collectionKeyMap[op.entityType] || 'support_tickets';
         if (!Array.isArray((state as any)[collectionKey])) {
           (state as any)[collectionKey] = [];
         }
@@ -1289,6 +1611,16 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
         serviceRequests,
         documentRequests,
         payrollRecords,
+        libraryBooks,
+        libraryCirculations,
+        transportVehicles,
+        hostelAllocations,
+        hostelLeaves,
+        admissionEnquiriesTbl,
+        homeworkAssignmentsTbl,
+        schoolEvents,
+        campusVouchers,
+        inventoryAssets,
         deletedOps,
         studentCounts
       ] = await Promise.all([
@@ -1304,6 +1636,16 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
         db.query('SELECT * FROM service_requests WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]),
         db.query('SELECT * FROM document_requests WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]),
         db.query('SELECT * FROM payroll_records WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]),
+        db.query('SELECT * FROM library_books WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]).catch(() => []),
+        db.query('SELECT * FROM library_circulations WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]).catch(() => []),
+        db.query('SELECT * FROM transport_vehicles WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]).catch(() => []),
+        db.query('SELECT * FROM hostel_allocations WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]).catch(() => []),
+        db.query('SELECT * FROM hostel_leaves WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]).catch(() => []),
+        db.query('SELECT * FROM admission_enquiries WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]).catch(() => []),
+        db.query('SELECT * FROM homework_assignments WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]).catch(() => []),
+        db.query('SELECT * FROM school_events WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]).catch(() => []),
+        db.query('SELECT * FROM campus_vouchers WHERE institution_id = $1 AND created_at > $2', [user.institutionId, sinceTimestamp]).catch(() => []),
+        db.query('SELECT * FROM inventory_assets WHERE institution_id = $1 AND created_at > $2', [user.institutionId, sinceTimestamp]).catch(() => []),
         db.query(
           "SELECT entity_type, record_id FROM sync_operations_log WHERE institution_id = $1 AND action = 'DELETE' AND processed_at > $2",
           [user.institutionId, sinceTimestamp]
@@ -1367,9 +1709,17 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
         serviceRequests,
         documentRequests,
         payrollRecords,
+        libraryBooks,
+        libraryCirculations,
+        transportVehicles,
+        hostelAllocations,
+        hostelLeaves,
+        schoolEvents,
+        campusVouchers,
+        inventoryAssets,
         permissionSettings: extractLatestByType('permission_settings'),
-        admissionEnquiries: extractLatestByType('admission_enquiry'),
-        homeworkAssignments: extractLatestByType('homework_assignment'),
+        admissionEnquiries: admissionEnquiriesTbl.length > 0 ? admissionEnquiriesTbl : extractLatestByType('admission_enquiry'),
+        homeworkAssignments: homeworkAssignmentsTbl.length > 0 ? homeworkAssignmentsTbl : extractLatestByType('homework_assignment'),
         supportTickets: extractLatestByType('support_ticket'),
         deletedIds,
         authoritativeCounts
@@ -1428,6 +1778,14 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
     serviceRequests: filterSince(state.service_requests),
     documentRequests: filterSince(state.document_requests),
     payrollRecords: filterSince(state.payroll_records),
+    libraryBooks: filterSince(state.library_books || []),
+    libraryCirculations: filterSince(state.library_circulations || []),
+    transportVehicles: filterSince(state.transport_vehicles || []),
+    hostelAllocations: filterSince(state.hostel_allocations || []),
+    hostelLeaves: filterSince(state.hostel_leaves || []),
+    schoolEvents: filterSince(state.school_events || []),
+    campusVouchers: filterSince(state.campus_vouchers || []),
+    inventoryAssets: filterSince(state.inventory_assets || []),
     permissionSettings: filterSince((state as any).permission_settings || []),
     admissionEnquiries: filterSince((state as any).admission_enquiries || []),
     homeworkAssignments: filterSince((state as any).homework_assignments || []),
@@ -1802,14 +2160,16 @@ router.post('/backup/upload', authenticateToken, async (req: AuthenticatedReques
     if (db.engine === 'PostgreSQL') {
       try {
         await db.query(
-          `INSERT INTO audit_logs (id, institution_id, actor_id, actor_name, action, details, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, NOW())`,
+          `INSERT INTO audit_logs (id, institution_id, action, category, actor_id, actor_name, actor_role, details, timestamp, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW())`,
           [
             `audit-${crypto.randomUUID()}`,
             institutionId,
-            user.id,
-            user.fullName,
             'DATABASE_BACKUP_UPLOADED',
+            'System',
+            user.id || 'system',
+            user.fullName || user.username || 'System Admin',
+            user.role || 'Super Admin',
             JSON.stringify({ snapshotId, r2Key, sizeBytes: payloadBuffer.length, sha256: finalChecksum, r2Uploaded })
           ]
         );
@@ -1874,4 +2234,241 @@ router.get('/backup/status', authenticateToken, async (req: AuthenticatedRequest
   }
 });
 
+function decryptOrParseSnapshotBuffer(buf: Buffer): any {
+  // 1. Try direct JSON parse (when client uploaded JSON snapshotData)
+  try {
+    const str = buf.toString('utf8');
+    if (str.trim().startsWith('{')) {
+      return JSON.parse(str);
+    }
+  } catch {}
+
+  // 2. Decrypt AES-256-CBC (first 16 bytes = IV)
+  if (buf.length <= 16) {
+    throw new Error('Encrypted snapshot buffer is truncated or invalid');
+  }
+  const secretKey = crypto
+    .createHash('sha256')
+    .update(process.env.JWT_SECRET || 'teqverse-backup-secret-key-2026')
+    .digest();
+  const iv = buf.subarray(0, 16);
+  const encrypted = buf.subarray(16);
+  const decipher = crypto.createDecipheriv('aes-256-cbc', secretKey, iv);
+  const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]);
+  return JSON.parse(decrypted.toString('utf8'));
+}
+
+router.get('/backup/verify/:snapshotId', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const user = req.user!;
+    const institutionId = user.institutionId || 'INST-001';
+    const rawSnapshotId = path.basename(String(req.params.snapshotId || '')).replace(/\.enc$/, '');
+    const backupFile = path.join(process.cwd(), 'data', 'backups', institutionId, `${rawSnapshotId}.enc`);
+
+    if (!fs.existsSync(backupFile)) {
+      res.status(404).json({ error: 'Backup snapshot not found for this institution', snapshotId: rawSnapshotId });
+      return;
+    }
+
+    const buf = fs.readFileSync(backupFile);
+    const sha256Checksum = crypto.createHash('sha256').update(buf).digest('hex');
+    const parsed = decryptOrParseSnapshotBuffer(buf);
+
+    res.json({
+      verified: true,
+      snapshotId: rawSnapshotId,
+      institutionId,
+      sizeBytes: buf.length,
+      sha256Checksum,
+      recordCounts: {
+        students: Array.isArray(parsed.students) ? parsed.students.length : 0,
+        staff: Array.isArray(parsed.staff) ? parsed.staff.length : 0,
+        attendance: Array.isArray(parsed.attendance) ? parsed.attendance.length : 0,
+        payments: Array.isArray(parsed.payments) ? parsed.payments.length : 0
+      },
+      snapshotTimestamp: parsed.snapshotTimestamp || null
+    });
+  } catch (err: any) {
+    res.status(400).json({ verified: false, error: 'Snapshot verification failed', message: err.message });
+  }
+});
+
+router.post(
+  '/backup/restore',
+  authenticateToken,
+  requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    try {
+      const user = req.user!;
+      const institutionId = user.institutionId || 'INST-001';
+      const { snapshotId, snapshotData, expectedChecksum } = req.body || {};
+
+      let parsed: any = null;
+      let verifiedChecksum = '';
+
+      if (snapshotId) {
+        const cleanId = path.basename(String(snapshotId)).replace(/\.enc$/, '');
+        const backupFile = path.join(process.cwd(), 'data', 'backups', institutionId, `${cleanId}.enc`);
+        if (!fs.existsSync(backupFile)) {
+          res.status(404).json({ error: 'Backup snapshot file not found for institution', snapshotId: cleanId });
+          return;
+        }
+        const buf = fs.readFileSync(backupFile);
+        verifiedChecksum = crypto.createHash('sha256').update(buf).digest('hex');
+        if (expectedChecksum && expectedChecksum !== verifiedChecksum) {
+          res.status(400).json({
+            error: 'Snapshot SHA-256 checksum mismatch; restore aborted to protect data integrity',
+            expectedChecksum,
+            actualChecksum: verifiedChecksum
+          });
+          return;
+        }
+        parsed = decryptOrParseSnapshotBuffer(buf);
+      } else if (snapshotData) {
+        const rawStr = typeof snapshotData === 'string' ? snapshotData : JSON.stringify(snapshotData);
+        const buf = Buffer.from(rawStr, 'utf8');
+        verifiedChecksum = crypto.createHash('sha256').update(buf).digest('hex');
+        parsed = typeof snapshotData === 'string' ? JSON.parse(snapshotData) : snapshotData;
+      } else {
+        res.status(400).json({ error: 'Provide snapshotId or snapshotData to restore' });
+        return;
+      }
+
+      if (parsed.institutionId && parsed.institutionId !== institutionId) {
+        res.status(403).json({ error: 'Cross-tenant restore blocked: Snapshot belongs to another institution' });
+        return;
+      }
+
+      let restoredStudents = 0;
+      let restoredStaff = 0;
+      const studentsToRestore = Array.isArray(parsed.students) ? parsed.students : [];
+      const staffToRestore = Array.isArray(parsed.staff) ? parsed.staff : [];
+
+      if (db.engine === 'PostgreSQL') {
+        for (const s of studentsToRestore) {
+          if (!s || !s.id) continue;
+          const admissionNo = s.admission_no || s.admissionNo || `TV-${String(s.id).slice(-6)}`;
+          await db.query(
+            `INSERT INTO students (
+              id, institution_id, admission_no, roll_no, first_name, last_name,
+              class_grade, section, gender, dob, parent_phone, fee_balance, status, is_deleted, version, created_at, updated_at
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW(), NOW())
+            ON CONFLICT (id) DO UPDATE SET
+              first_name = EXCLUDED.first_name,
+              last_name = EXCLUDED.last_name,
+              class_grade = EXCLUDED.class_grade,
+              section = EXCLUDED.section,
+              parent_phone = EXCLUDED.parent_phone,
+              fee_balance = EXCLUDED.fee_balance,
+              status = EXCLUDED.status,
+              is_deleted = EXCLUDED.is_deleted,
+              updated_at = NOW()
+            WHERE students.institution_id = EXCLUDED.institution_id`,
+            [
+              s.id,
+              institutionId,
+              admissionNo,
+              s.roll_no || s.rollNo || '',
+              s.first_name || s.firstName || 'Student',
+              s.last_name || s.lastName || '',
+              s.class_grade || s.classGrade || 'Grade 1',
+              s.section || 'A',
+              s.gender || 'Male',
+              s.dob || '2012-05-15',
+              s.parent_phone || s.parentPhone || '+91 98765 00000',
+              Number(s.fee_balance ?? s.feeBalance ?? 0),
+              s.status || 'Active',
+              Boolean(s.is_deleted ?? s.isDeleted ?? false),
+              Number(s.version || 1)
+            ]
+          ).catch(() => {});
+          restoredStudents++;
+        }
+
+        for (const st of staffToRestore) {
+          if (!st || !st.id) continue;
+          await db.query(
+            `INSERT INTO staff (
+              id, institution_id, emp_id, name, role, designation, department, phone, email, salary_basic, status, version, created_at, updated_at
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NOW(), NOW())
+            ON CONFLICT (id) DO UPDATE SET
+              name = EXCLUDED.name,
+              designation = EXCLUDED.designation,
+              phone = EXCLUDED.phone,
+              salary_basic = EXCLUDED.salary_basic,
+              status = EXCLUDED.status,
+              updated_at = NOW()
+            WHERE staff.institution_id = EXCLUDED.institution_id`,
+            [
+              st.id,
+              institutionId,
+              st.emp_id || st.empId || `EMP-${String(st.id).slice(-6)}`,
+              st.name || 'Staff Member',
+              st.role || 'Teacher',
+              st.designation || 'Faculty',
+              st.department || 'Academic',
+              st.phone || '',
+              st.email || '',
+              Number(st.salary_basic ?? st.salaryBasic ?? 35000),
+              st.status || 'Active',
+              Number(st.version || 1)
+            ]
+          ).catch(() => {});
+          restoredStaff++;
+        }
+
+        await db.query(
+          `INSERT INTO audit_logs (id, institution_id, action, category, actor_id, actor_name, actor_role, details, timestamp, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW())`,
+          [
+            `audit-${crypto.randomUUID()}`,
+            institutionId,
+            'DATABASE_BACKUP_RESTORED',
+            'System',
+            user.id || 'system',
+            user.fullName || user.username || 'System Admin',
+            user.role || 'Super Admin',
+            JSON.stringify({ snapshotId: snapshotId || 'inline', restoredStudents, restoredStaff, sha256: verifiedChecksum })
+          ]
+        ).catch(() => {});
+      }
+
+      const local = db.getLocalState();
+      for (const s of studentsToRestore) {
+        if (!s || !s.id) continue;
+        const idx = local.students.findIndex((item: any) => item.id === s.id && item.institution_id === institutionId);
+        const rec = { ...s, institution_id: institutionId, updated_at: new Date().toISOString() };
+        if (idx !== -1) local.students[idx] = rec;
+        else local.students.push(rec);
+        if (db.engine !== 'PostgreSQL') restoredStudents++;
+      }
+      for (const st of staffToRestore) {
+        if (!st || !st.id) continue;
+        const idx = local.staff.findIndex((item: any) => item.id === st.id && item.institution_id === institutionId);
+        const rec = { ...st, institution_id: institutionId, updated_at: new Date().toISOString() };
+        if (idx !== -1) local.staff[idx] = rec;
+        else local.staff.push(rec);
+        if (db.engine !== 'PostgreSQL') restoredStaff++;
+      }
+      db.saveLocalState();
+
+      res.json({
+        success: true,
+        snapshotId: snapshotId || 'inline',
+        institutionId,
+        sha256Checksum: verifiedChecksum,
+        restoredCounts: {
+          students: restoredStudents,
+          staff: restoredStaff
+        },
+        restoredAt: new Date().toISOString()
+      });
+    } catch (err: any) {
+      console.error('[Backup Restore Error]:', err);
+      res.status(500).json({ error: 'Failed to restore backup snapshot', message: err.message });
+    }
+  }
+);
+
 export default router;
+

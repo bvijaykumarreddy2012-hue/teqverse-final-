@@ -77167,7 +77167,7 @@ var init_referrer = __esm({
 // node_modules/firebase-admin/node_modules/google-auth-library/node_modules/gaxios/node_modules/node-fetch/src/request.js
 import { format as formatUrl } from "node:url";
 import { deprecate as deprecate2 } from "node:util";
-var INTERNALS3, isRequest, doBadDataWarn, Request3, getNodeRequestOptions;
+var INTERNALS3, isRequest, doBadDataWarn, Request4, getNodeRequestOptions;
 var init_request = __esm({
   "node_modules/firebase-admin/node_modules/google-auth-library/node_modules/gaxios/node_modules/node-fetch/src/request.js"() {
     init_headers();
@@ -77185,7 +77185,7 @@ var init_request = __esm({
       ".data is not a valid RequestInit property, use .body instead",
       "https://github.com/node-fetch/node-fetch/issues/1000 (request)"
     );
-    Request3 = class _Request extends Body {
+    Request4 = class _Request extends Body {
       constructor(input, init = {}) {
         let parsedURL;
         if (isRequest(input)) {
@@ -77300,7 +77300,7 @@ var init_request = __esm({
         return "Request";
       }
     };
-    Object.defineProperties(Request3.prototype, {
+    Object.defineProperties(Request4.prototype, {
       method: { enumerable: true },
       url: { enumerable: true },
       headers: { enumerable: true },
@@ -77391,7 +77391,7 @@ __export(src_exports, {
   File: () => file_default,
   FormData: () => FormData2,
   Headers: () => Headers2,
-  Request: () => Request3,
+  Request: () => Request4,
   Response: () => Response5,
   blobFrom: () => blobFrom,
   blobFromSync: () => blobFromSync,
@@ -77407,7 +77407,7 @@ import Stream2, { PassThrough as PassThrough3, pipeline as pump } from "node:str
 import { Buffer as Buffer3 } from "node:buffer";
 async function fetch2(url, options_) {
   return new Promise((resolve, reject) => {
-    const request = new Request3(url, options_);
+    const request = new Request4(url, options_);
     const { parsedURL, options } = getNodeRequestOptions(request);
     if (!supportedSchemas.has(parsedURL.protocol)) {
       throw new TypeError(`node-fetch cannot load ${url}. URL scheme "${parsedURL.protocol.replace(/:$/, "")}" is not supported.`);
@@ -77537,7 +77537,7 @@ async function fetch2(url, options_) {
             if (responseReferrerPolicy) {
               requestOptions.referrerPolicy = responseReferrerPolicy;
             }
-            resolve(fetch2(new Request3(locationURL, requestOptions)));
+            resolve(fetch2(new Request4(locationURL, requestOptions)));
             finalize();
             return;
           }
@@ -91574,7 +91574,7 @@ var init_referrer2 = __esm({
 // node_modules/gaxios/node_modules/node-fetch/src/request.js
 import { format as formatUrl2 } from "node:url";
 import { deprecate as deprecate4 } from "node:util";
-var INTERNALS6, isRequest2, doBadDataWarn2, Request6, getNodeRequestOptions2;
+var INTERNALS6, isRequest2, doBadDataWarn2, Request7, getNodeRequestOptions2;
 var init_request2 = __esm({
   "node_modules/gaxios/node_modules/node-fetch/src/request.js"() {
     init_headers2();
@@ -91592,7 +91592,7 @@ var init_request2 = __esm({
       ".data is not a valid RequestInit property, use .body instead",
       "https://github.com/node-fetch/node-fetch/issues/1000 (request)"
     );
-    Request6 = class _Request extends Body2 {
+    Request7 = class _Request extends Body2 {
       constructor(input, init = {}) {
         let parsedURL;
         if (isRequest2(input)) {
@@ -91707,7 +91707,7 @@ var init_request2 = __esm({
         return "Request";
       }
     };
-    Object.defineProperties(Request6.prototype, {
+    Object.defineProperties(Request7.prototype, {
       method: { enumerable: true },
       url: { enumerable: true },
       headers: { enumerable: true },
@@ -91798,7 +91798,7 @@ __export(src_exports2, {
   File: () => file_default,
   FormData: () => FormData2,
   Headers: () => Headers3,
-  Request: () => Request6,
+  Request: () => Request7,
   Response: () => Response13,
   blobFrom: () => blobFrom,
   blobFromSync: () => blobFromSync,
@@ -91814,7 +91814,7 @@ import Stream4, { PassThrough as PassThrough5, pipeline as pump2 } from "node:st
 import { Buffer as Buffer5 } from "node:buffer";
 async function fetch3(url, options_) {
   return new Promise((resolve, reject) => {
-    const request = new Request6(url, options_);
+    const request = new Request7(url, options_);
     const { parsedURL, options } = getNodeRequestOptions2(request);
     if (!supportedSchemas2.has(parsedURL.protocol)) {
       throw new TypeError(`node-fetch cannot load ${url}. URL scheme "${parsedURL.protocol.replace(/:$/, "")}" is not supported.`);
@@ -91944,7 +91944,7 @@ async function fetch3(url, options_) {
             if (responseReferrerPolicy) {
               requestOptions.referrerPolicy = responseReferrerPolicy;
             }
-            resolve(fetch3(new Request6(locationURL, requestOptions)));
+            resolve(fetch3(new Request7(locationURL, requestOptions)));
             finalize();
             return;
           }
@@ -106712,7 +106712,7 @@ var require_lib8 = __commonJS({
       const proto = signal && typeof signal === "object" && Object.getPrototypeOf(signal);
       return !!(proto && proto.constructor.name === "AbortSignal");
     }
-    var Request9 = class _Request {
+    var Request10 = class _Request {
       constructor(input) {
         let init = arguments.length > 1 && arguments[1] !== void 0 ? arguments[1] : {};
         let parsedURL;
@@ -106784,14 +106784,14 @@ var require_lib8 = __commonJS({
         return new _Request(this);
       }
     };
-    Body3.mixIn(Request9.prototype);
-    Object.defineProperty(Request9.prototype, Symbol.toStringTag, {
+    Body3.mixIn(Request10.prototype);
+    Object.defineProperty(Request10.prototype, Symbol.toStringTag, {
       value: "Request",
       writable: false,
       enumerable: false,
       configurable: true
     });
-    Object.defineProperties(Request9.prototype, {
+    Object.defineProperties(Request10.prototype, {
       method: { enumerable: true },
       url: { enumerable: true },
       headers: { enumerable: true },
@@ -106870,7 +106870,7 @@ var require_lib8 = __commonJS({
       }
       Body3.Promise = fetch4.Promise;
       return new fetch4.Promise(function(resolve, reject) {
-        const request = new Request9(url, opts);
+        const request = new Request10(url, opts);
         const options = getNodeRequestOptions3(request);
         const send = (options.protocol === "https:" ? https3 : http6).request;
         const signal = request.signal;
@@ -107002,7 +107002,7 @@ var require_lib8 = __commonJS({
                   requestOpts.body = void 0;
                   requestOpts.headers.delete("content-length");
                 }
-                resolve(fetch4(new Request9(locationURL, requestOpts)));
+                resolve(fetch4(new Request10(locationURL, requestOpts)));
                 finalize();
                 return;
             }
@@ -107102,7 +107102,7 @@ var require_lib8 = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.default = exports;
     exports.Headers = Headers4;
-    exports.Request = Request9;
+    exports.Request = Request10;
     exports.Response = Response17;
     exports.FetchError = FetchError3;
     exports.AbortError = AbortError3;
@@ -107725,6 +107725,12 @@ console.warn = (...args) => {
   }
   originalWarn(...args);
 };
+if (typeof process !== "undefined" && process.on) {
+  process.on("unhandledRejection", (reason) => {
+    const msg = reason?.message || String(reason || "Unhandled Promise Rejection");
+    console.warn("[Process Event - Handled] Unhandled Promise Rejection:", msg);
+  });
+}
 
 // server/serverApp.ts
 var import_express13 = __toESM(require_express2(), 1);
@@ -107777,6 +107783,9 @@ var DatabaseAdapter = class {
           idleTimeoutMillis: 3e4,
           connectionTimeoutMillis: 8e3,
           ssl: useSsl ? { rejectUnauthorized: false } : void 0
+        });
+        this.pgPool.on("error", (err) => {
+          console.warn("[DB Pool Background Connection Reset Handled]:", err.message);
         });
         this.engine = "PostgreSQL";
         console.log("[DB] Configured PostgreSQL database engine (authoritative cloud pool)");
@@ -107898,6 +107907,17 @@ var DatabaseAdapter = class {
         const result = await this.pgPool.query(sql, params);
         return result.rows;
       } catch (err) {
+        const isConnReset = err && (err.code === "ECONNRESET" || err.code === "57P01" || err.code === "08006" || err.code === "08001" || typeof err.message === "string" && (err.message.includes("ECONNRESET") || err.message.includes("connection terminated") || err.message.includes("Connection ended unexpectedly")));
+        if (isConnReset) {
+          console.warn("[DB] Retrying query after connection reset:", err.message);
+          try {
+            const retryResult = await this.pgPool.query(sql, params);
+            return retryResult.rows;
+          } catch (retryErr) {
+            console.error("[DB] PostgreSQL Query Retry Error:", retryErr.message, "\nSQL:", sql);
+            throw retryErr;
+          }
+        }
         console.error("[DB] PostgreSQL Query Error:", err.message, "\nSQL:", sql);
         throw err;
       }
@@ -112620,6 +112640,68 @@ function mapUserRow(u) {
     createdAt: u.created_at || u.createdAt || (/* @__PURE__ */ new Date()).toISOString()
   };
 }
+router3.get("/check-username", async (req, res) => {
+  const raw = String(req.query.username || "").trim();
+  const firstName = String(req.query.firstName || "").trim();
+  if (!raw && !firstName) {
+    res.status(400).json({ error: "Username query parameter is required", code: "PARAM_REQUIRED" });
+    return;
+  }
+  const candidate = (raw || firstName).toLowerCase().replace(/[^a-z0-9._-]/g, "");
+  const validation = validateUsername(candidate);
+  if (!validation.valid) {
+    res.status(400).json({
+      available: false,
+      username: candidate,
+      error: validation.error || "Invalid username format.",
+      code: "INVALID_FORMAT"
+    });
+    return;
+  }
+  const normalized = validation.normalized;
+  let isTaken = false;
+  if (db.engine === "PostgreSQL") {
+    try {
+      const rows = await db.query(
+        "SELECT id FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1",
+        [normalized]
+      );
+      isTaken = rows.length > 0;
+    } catch {
+      const state3 = db.getLocalState();
+      isTaken = (state3.users || []).some((u) => u.username?.toLowerCase() === normalized.toLowerCase());
+    }
+  } else {
+    const state3 = db.getLocalState();
+    isTaken = (state3.users || []).some((u) => u.username?.toLowerCase() === normalized.toLowerCase());
+  }
+  if (!isTaken) {
+    res.json({
+      available: true,
+      username: normalized,
+      message: "Username available."
+    });
+    return;
+  }
+  const base = normalized.replace(/[0-9]+$/, "") || normalized;
+  const currentYear = (/* @__PURE__ */ new Date()).getFullYear();
+  const rawSuggestions = [
+    `${base}01`,
+    `${base}123`,
+    `${base}${currentYear}`,
+    `${base}2026`,
+    `${base}99`
+  ];
+  const state2 = db.getLocalState();
+  const takenSet = new Set((state2.users || []).map((u) => u.username?.toLowerCase()));
+  const suggestions = rawSuggestions.filter((s4) => !takenSet.has(s4.toLowerCase())).slice(0, 3);
+  res.json({
+    available: false,
+    username: normalized,
+    message: "Username already exists. Please choose another username.",
+    suggestions
+  });
+});
 router3.get("/users", authenticateToken, async (req, res) => {
   const user = req.user;
   const { role, status, search } = req.query;
@@ -112825,19 +112907,19 @@ router3.post(
     }
     if (db.engine === "PostgreSQL") {
       const existing = await db.query(
-        "SELECT id FROM users WHERE institution_id = $1 AND LOWER(username) = LOWER($2) LIMIT 1",
-        [actor.institutionId, username]
+        "SELECT id, institution_id FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1",
+        [username]
       );
       if (existing.length > 0) {
-        res.status(409).json({ error: `Username '${username}' already exists`, code: "DUPLICATE_USERNAME" });
+        res.status(409).json({ error: "Username already exists. Please choose another username.", code: "DUPLICATE_USERNAME" });
         return;
       }
     } else {
       const duplicate = (state2.users || []).find(
-        (u) => (u.institution_id || u.institutionId) === actor.institutionId && u.username?.toLowerCase() === username.toLowerCase()
+        (u) => u.username?.toLowerCase() === username.toLowerCase()
       );
       if (duplicate) {
-        res.status(409).json({ error: `Username '${username}' already exists`, code: "DUPLICATE_USERNAME" });
+        res.status(409).json({ error: "Username already exists. Please choose another username.", code: "DUPLICATE_USERNAME" });
         return;
       }
     }

@@ -1808,60 +1808,39 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               </div>
             </div>
             <div className="space-y-2.5">
-              {(
-                ((store as any).studentBehaviorRecords as any[]) || [
-                  {
-                    id: 'beh-default-1',
-                    studentName: store.students[0] ? `${store.students[0].firstName} ${store.students[0].lastName}` : 'Aarav Sharma',
-                    admissionNo: store.students[0]?.admissionNo || 'TV-2026-0101',
-                    classGrade: store.students[0]?.classGrade || 'Grade 10',
-                    section: store.students[0]?.section || 'A',
-                    category: 'Merit / Commendation',
-                    title: '1st Rank in Inter-School Robotics & STEM Championship',
-                    remarks: 'Awarded Principal Honour Badge and Certificate of Excellence.',
-                    recordedBy: 'Principal Desk',
-                    date: new Date().toISOString().split('T')[0]
-                  },
-                  {
-                    id: 'beh-default-2',
-                    studentName: store.students[1] ? `${store.students[1].firstName} ${store.students[1].lastName}` : 'Diya Nair',
-                    admissionNo: store.students[1]?.admissionNo || 'TV-2026-0102',
-                    classGrade: store.students[1]?.classGrade || 'Grade 9',
-                    section: store.students[1]?.section || 'B',
-                    category: 'Counseling Session',
-                    title: 'Academic Stream & Olympiad Preparation Guidance',
-                    remarks: 'One-on-one counseling session completed with student and parents.',
-                    recordedBy: 'Student Counselor',
-                    date: new Date().toISOString().split('T')[0]
-                  }
-                ]
-              ).map((rec: any) => (
-                <div
-                  key={rec.id}
-                  className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                          rec.category === 'Merit / Commendation'
-                            ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
-                            : rec.category === 'Counseling Session'
-                            ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20'
-                            : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'
-                        }`}
-                      >
-                        {rec.category}
-                      </span>
-                      <span className="text-xs font-bold text-slate-900 dark:text-white">{rec.title}</span>
-                    </div>
-                    <p className="text-xs text-slate-600 dark:text-slate-300">{rec.remarks}</p>
-                    <div className="text-[11px] text-slate-400">
-                      Scholar: <strong>{rec.studentName}</strong> ({rec.classGrade}-{rec.section} • {rec.admissionNo}) • Logged by {rec.recordedBy} on {rec.date}
+              {(!Array.isArray((store as any).studentBehaviorRecords) || (store as any).studentBehaviorRecords.length === 0) ? (
+                <div className="p-6 text-center rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-xs text-slate-400">
+                  No student conduct, merit, or counseling records logged yet.
+                </div>
+              ) : (
+                ((store as any).studentBehaviorRecords as any[]).map((rec: any) => (
+                  <div
+                    key={rec.id}
+                    className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                            rec.category === 'Merit / Commendation'
+                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
+                              : rec.category === 'Counseling Session'
+                              ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20'
+                              : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'
+                          }`}
+                        >
+                          {rec.category}
+                        </span>
+                        <span className="text-xs font-bold text-slate-900 dark:text-white">{rec.title}</span>
+                      </div>
+                      <p className="text-xs text-slate-600 dark:text-slate-300">{rec.remarks}</p>
+                      <div className="text-[11px] text-slate-400">
+                        Scholar: <strong>{rec.studentName}</strong> ({rec.classGrade}-{rec.section} • {rec.admissionNo}) • Logged by {rec.recordedBy} on {rec.date}
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </div>
         </div>

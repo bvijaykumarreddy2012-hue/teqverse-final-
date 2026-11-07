@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Users,
   GraduationCap,
@@ -275,19 +275,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const activeRoles: string[] =
     store.roles && store.roles.length > 0 ? store.roles.map(r => r.name) : ['Super Admin'];
 
-  // Demo notices
-  const schoolNotices = [
-    { id: 1, title: 'Term 1 Mid-Term Examination Schedule Published', date: 'Today, 09:30 AM', priority: 'High', category: 'Examinations' },
-    { id: 2, title: 'Annual Inter-School Athletics Meet - Registrations Open', date: 'Yesterday', priority: 'Normal', category: 'Sports' },
-    { id: 3, title: 'Parent-Teacher Conference (PTM) for Grade 8 - 10 on Oct 28th', date: '2 days ago', priority: 'High', category: 'Academics' }
-  ];
+  // Real notices derived from store.events or official circulars
+  const schoolNotices = useMemo(() => {
+    const eventsList = store.events || [];
+    return eventsList.map((ev, idx) => ({
+      id: ev.id || `not-${idx}`,
+      title: ev.title,
+      date: ev.startDate ? new Date(ev.startDate).toLocaleDateString([], { month: 'short', day: 'numeric' }) : 'Scheduled',
+      priority: ev.type === 'Holiday' ? 'High' : 'Normal',
+      category: ev.type || 'Notice'
+    }));
+  }, [store.events]);
 
-  // Upcoming birthdays
-  const birthdays = [
-    { name: 'Aarav Sharma', class: 'Grade 10-A', date: 'Tomorrow, Oct 12' },
-    { name: 'Ananya Iyer', class: 'Grade 10-A', date: 'Oct 15' },
-    { name: 'Vihaan Patel', class: 'Grade 10-B', date: 'Oct 19' }
-  ];
+  // Real upcoming student birthdays derived from store.students
+  const birthdays = useMemo(() => {
+    const today = new Date();
+    const currentMonth = today.getMonth() + 1;
+    return (store.students || [])
+      .filter(s => {
+        if (!s.dob) return false;
+        const parts = s.dob.split('-');
+        return Number(parts[1]) === currentMonth;
+      })
+      .slice(0, 5)
+      .map(s => ({
+        name: `${s.firstName} ${s.lastName}`,
+        class: `${s.classGrade || 'Class'} - ${s.section || 'A'}`,
+        date: s.dob
+      }));
+  }, [store.students]);
 
   // Render individual widget contents by ID
   const renderWidgetContent = (widgetId: string) => {
@@ -623,28 +639,34 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
 
               <div className="space-y-3">
-                {(store?.exams || []).map(exam => (
-                  <div
-                    key={exam.id}
-                    className={`p-3 rounded-xl border flex items-center justify-between ${
-                      isDark
-                        ? 'bg-slate-950/60 border-slate-800/80'
-                        : 'bg-slate-50 border-slate-200'
-                    }`}
-                  >
-                    <div>
-                      <div className={`text-xs font-bold ${isDark ? 'text-slate-200' : 'text-slate-900'}`}>
-                        {exam.name}
-                      </div>
-                      <div className={`text-[11px] mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                        {exam.startDate} to {exam.endDate}
-                      </div>
-                    </div>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-400 border border-sky-500/30">
-                      {exam.status}
-                    </span>
+                {(store?.exams || []).length === 0 ? (
+                  <div className={`text-xs py-4 text-center ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>
+                    No upcoming examinations scheduled.
                   </div>
-                ))}
+                ) : (
+                  (store?.exams || []).map(exam => (
+                    <div
+                      key={exam.id}
+                      className={`p-3 rounded-xl border flex items-center justify-between ${
+                        isDark
+                          ? 'bg-slate-950/60 border-slate-800/80'
+                          : 'bg-slate-50 border-slate-200'
+                      }`}
+                    >
+                      <div>
+                        <div className={`text-xs font-bold ${isDark ? 'text-slate-200' : 'text-slate-900'}`}>
+                          {exam.name}
+                        </div>
+                        <div className={`text-[11px] mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                          {exam.startDate} to {exam.endDate}
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-400 border border-sky-500/30">
+                        {exam.status}
+                      </span>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
 
@@ -669,26 +691,32 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
 
               <div className="space-y-2.5">
-                {schoolNotices.map(notice => (
-                  <div
-                    key={notice.id}
-                    className={`p-2.5 rounded-xl border text-xs ${
-                      isDark
-                        ? 'bg-slate-950/60 border-slate-800/80'
-                        : 'bg-slate-50 border-slate-200'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-sky-500/10 text-sky-400 border border-sky-500/20">
-                        {notice.category}
-                      </span>
-                      <span className={`text-[10px] ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>{notice.date}</span>
-                    </div>
-                    <div className={`font-semibold leading-snug ${isDark ? 'text-slate-200' : 'text-slate-900'}`}>
-                      {notice.title}
-                    </div>
+                {schoolNotices.length === 0 ? (
+                  <div className={`text-xs py-4 text-center ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>
+                    No official circulars published yet.
                   </div>
-                ))}
+                ) : (
+                  schoolNotices.map(notice => (
+                    <div
+                      key={notice.id}
+                      className={`p-2.5 rounded-xl border text-xs ${
+                        isDark
+                          ? 'bg-slate-950/60 border-slate-800/80'
+                          : 'bg-slate-50 border-slate-200'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-sky-500/10 text-sky-400 border border-sky-500/20">
+                          {notice.category}
+                        </span>
+                        <span className={`text-[10px] ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>{notice.date}</span>
+                      </div>
+                      <div className={`font-semibold leading-snug ${isDark ? 'text-slate-200' : 'text-slate-900'}`}>
+                        {notice.title}
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
           </div>
@@ -708,7 +736,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               }
             }}
             onNavigate={onNavigate}
-            userName={store.profile?.principalName?.split(',')?.[0] || 'Dr. Rajesh Rathore'}
+            userName={store.profile?.principalName?.split(',')?.[0] || 'Administrator'}
           />
         );
 
@@ -727,7 +755,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 }
               }}
               currentRole={currentRole}
-              authorName={store.profile?.principalName?.split(',')?.[0] || 'Dr. Rajesh Rathore'}
+              authorName={store.profile?.principalName?.split(',')?.[0] || 'Administrator'}
             />
           </ErrorBoundary>
         );
@@ -752,11 +780,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </h4>
                 </div>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                  4/4 Active
+                  {(store.vehicles || []).filter(v => v.status === 'Active' || (v.status as string) === 'On Route').length}/{(store.vehicles || []).length} Active
                 </span>
               </div>
               <div className={`text-sm font-bold ${isDark ? 'text-slate-200' : 'text-slate-900'}`}>
-                {(store.vehicles || []).length} School Buses on Track
+                {(store.vehicles || []).length} School Buses Registered
               </div>
               <div className={`text-xs mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                 Real-time GPS telemetry broadcasting on school network.
@@ -805,16 +833,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </h4>
                 </div>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-pink-500/10 text-pink-400 border border-pink-500/20">
-                  This Week
+                  This Month
                 </span>
               </div>
               <div className="space-y-1.5 text-xs">
-                {birthdays.map((b, i) => (
-                  <div key={i} className={`flex items-center justify-between ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                    <span className={`font-semibold ${isDark ? 'text-white' : 'text-slate-900'}`}>{b.name} ({b.class})</span>
-                    <span className="text-[10.5px] text-pink-400 font-medium">{b.date}</span>
+                {birthdays.length === 0 ? (
+                  <div className={`py-2 ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>
+                    No student birthdays recorded this month.
                   </div>
-                ))}
+                ) : (
+                  birthdays.map((b, i) => (
+                    <div key={i} className={`flex items-center justify-between ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                      <span className={`font-semibold ${isDark ? 'text-white' : 'text-slate-900'}`}>{b.name} ({b.class})</span>
+                      <span className="text-[10.5px] text-pink-400 font-medium">{b.date}</span>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
           </div>

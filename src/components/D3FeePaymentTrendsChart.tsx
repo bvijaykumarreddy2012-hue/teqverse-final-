@@ -47,38 +47,39 @@ export const D3FeePaymentTrendsChart: React.FC<D3FeePaymentTrendsChartProps> = (
   const [chartMode, setChartMode] = useState<'line' | 'bar'>('line');
   const [hoveredPoint, setHoveredPoint] = useState<MonthlyTrendPoint | null>(null);
 
-  // 1. Calculate Monthly Trend Points comparing Target vs Actual
+  // 1. Calculate Monthly Trend Points comparing Target vs Actual from real store payments
   const monthlyData: MonthlyTrendPoint[] = useMemo(() => {
     const months = [
-      { key: '04', month: 'Apr 2026', short: 'Apr', baseTarget: 380000, fallbackActual: 360000 },
-      { key: '05', month: 'May 2026', short: 'May', baseTarget: 220000, fallbackActual: 235000 },
-      { key: '06', month: 'Jun 2026', short: 'Jun', baseTarget: 520000, fallbackActual: 510000 },
-      { key: '07', month: 'Jul 2026', short: 'Jul', baseTarget: 480000, fallbackActual: 495000 },
-      { key: '08', month: 'Aug 2026', short: 'Aug', baseTarget: 420000, fallbackActual: 412000 },
-      { key: '09', month: 'Sep 2026', short: 'Sep', baseTarget: 390000, fallbackActual: 385000 },
-      { key: '10', month: 'Oct 2026', short: 'Oct', baseTarget: 450000, fallbackActual: 420000 },
-      { key: '11', month: 'Nov 2026', short: 'Nov', baseTarget: 320000, fallbackActual: 310000 },
-      { key: '12', month: 'Dec 2026', short: 'Dec', baseTarget: 280000, fallbackActual: 275000 },
-      { key: '01', month: 'Jan 2027', short: 'Jan', baseTarget: 490000, fallbackActual: 470000 },
-      { key: '02', month: 'Feb 2027', short: 'Feb', baseTarget: 340000, fallbackActual: 330000 },
-      { key: '03', month: 'Mar 2027', short: 'Mar', baseTarget: 410000, fallbackActual: 425000 },
+      { key: '04', month: 'Apr 2026', short: 'Apr' },
+      { key: '05', month: 'May 2026', short: 'May' },
+      { key: '06', month: 'Jun 2026', short: 'Jun' },
+      { key: '07', month: 'Jul 2026', short: 'Jul' },
+      { key: '08', month: 'Aug 2026', short: 'Aug' },
+      { key: '09', month: 'Sep 2026', short: 'Sep' },
+      { key: '10', month: 'Oct 2026', short: 'Oct' },
+      { key: '11', month: 'Nov 2026', short: 'Nov' },
+      { key: '12', month: 'Dec 2026', short: 'Dec' },
+      { key: '01', month: 'Jan 2027', short: 'Jan' },
+      { key: '02', month: 'Feb 2027', short: 'Feb' },
+      { key: '03', month: 'Mar 2027', short: 'Mar' },
     ];
 
-    const studentMultiplier = Math.max(1, (store.students.length || 10) / 10);
+    const safePayments = Array.isArray(store?.payments) ? store.payments : [];
 
     return months.map(m => {
       // Find actual recorded payments in this month
-      const paymentsInMonth = store.payments.filter(p => {
-        if (!p.date) return false;
+      const paymentsInMonth = safePayments.filter(p => {
+        if (!p?.date) return false;
         const parts = p.date.split('-');
         return parts[1] === m.key;
       });
 
-      const recordedSum = paymentsInMonth.reduce((acc, p) => acc + (p.paidAmount || 0), 0);
-      const actual = recordedSum > 0 ? recordedSum : Math.round(m.fallbackActual * studentMultiplier);
-      const target = Math.round(m.baseTarget * studentMultiplier);
+      const recordedPaid = paymentsInMonth.reduce((acc, p) => acc + (p?.paidAmount || 0), 0);
+      const recordedDue = paymentsInMonth.reduce((acc, p) => acc + (p?.dueAmount || 0), 0);
+      const actual = recordedPaid;
+      const target = recordedPaid + recordedDue;
       const variance = actual - target;
-      const rate = target > 0 ? Math.round((actual / target) * 100) : 100;
+      const rate = target > 0 ? Math.round((actual / target) * 100) : 0;
 
       return {
         key: m.key,
@@ -88,10 +89,10 @@ export const D3FeePaymentTrendsChart: React.FC<D3FeePaymentTrendsChartProps> = (
         actual,
         variance,
         rate,
-        transactionsCount: paymentsInMonth.length || Math.round(actual / 12000)
+        transactionsCount: paymentsInMonth.length
       };
     });
-  }, [store.payments, store.students.length]);
+  }, [store?.payments]);
 
   // Overall Financial Health KPIs
   const totalTarget = useMemo(() => monthlyData.reduce((acc, m) => acc + m.target, 0), [monthlyData]);

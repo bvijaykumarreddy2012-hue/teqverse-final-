@@ -1718,7 +1718,7 @@ export const SAMPLE_OCR_DOCUMENTS: OcrExtractedDocument[] = [
   }
 ];
 
-const STORAGE_KEY_SCHOOL_STORE = 'teqverse_school_store_v2';
+const STORAGE_KEY_SCHOOL_STORE = 'teqverse_school_store_v3';
 
 export function loadSchoolStore(): SchoolStoreData {
   try {
@@ -1726,19 +1726,19 @@ export function loadSchoolStore(): SchoolStoreData {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (!parsed.stickyNotes || !Array.isArray(parsed.stickyNotes)) {
-        parsed.stickyNotes = SAMPLE_STICKY_NOTES;
+        parsed.stickyNotes = [];
       }
       if (!parsed.notes || !Array.isArray(parsed.notes)) {
-        parsed.notes = SAMPLE_STICKY_NOTES;
+        parsed.notes = [];
       }
       if (!parsed.students || !Array.isArray(parsed.students)) {
-        parsed.students = SAMPLE_STUDENTS;
+        parsed.students = [];
       }
       if (!parsed.staff || !Array.isArray(parsed.staff)) {
-        parsed.staff = SAMPLE_STAFF;
+        parsed.staff = [];
       }
       if (!parsed.exams || !Array.isArray(parsed.exams)) {
-        parsed.exams = SAMPLE_EXAMS;
+        parsed.exams = [];
       }
       if (!parsed.classes || !Array.isArray(parsed.classes)) {
         parsed.classes = INITIAL_CLASSES;
@@ -1750,13 +1750,13 @@ export function loadSchoolStore(): SchoolStoreData {
         parsed.feeHeads = SAMPLE_FEE_HEADS;
       }
       if (!parsed.payments || !Array.isArray(parsed.payments)) {
-        parsed.payments = SAMPLE_PAYMENTS;
+        parsed.payments = [];
       }
       if (!parsed.vehicles || !Array.isArray(parsed.vehicles)) {
-        parsed.vehicles = SAMPLE_VEHICLES;
+        parsed.vehicles = [];
       }
       if (!parsed.books || !Array.isArray(parsed.books)) {
-        parsed.books = SAMPLE_BOOKS;
+        parsed.books = [];
       }
       if (!parsed.hostelBlocks || !Array.isArray(parsed.hostelBlocks)) {
         parsed.hostelBlocks = INITIAL_HOSTEL_BLOCKS;
@@ -1765,45 +1765,60 @@ export function loadSchoolStore(): SchoolStoreData {
         parsed.hostelRooms = INITIAL_HOSTEL_ROOMS;
       }
       if (!parsed.hostelStudents || !Array.isArray(parsed.hostelStudents)) {
-        parsed.hostelStudents = INITIAL_HOSTEL_STUDENTS;
+        parsed.hostelStudents = [];
       }
       if (!parsed.hostelLeaves || !Array.isArray(parsed.hostelLeaves)) {
-        parsed.hostelLeaves = INITIAL_HOSTEL_LEAVES;
+        parsed.hostelLeaves = [];
       }
       if (!parsed.vouchers || !Array.isArray(parsed.vouchers)) {
-        parsed.vouchers = INITIAL_ACCOUNT_VOUCHERS;
+        parsed.vouchers = [];
       }
       if (!parsed.staffAttendance || !Array.isArray(parsed.staffAttendance)) {
-        parsed.staffAttendance = SAMPLE_STAFF_ATTENDANCE;
+        parsed.staffAttendance = [];
       }
       if (!parsed.staffLeaveRequests || !Array.isArray(parsed.staffLeaveRequests)) {
-        parsed.staffLeaveRequests = SAMPLE_STAFF_LEAVE_REQUESTS;
+        parsed.staffLeaveRequests = [];
       }
       if (!parsed.itemDistributions || !Array.isArray(parsed.itemDistributions)) {
-        parsed.itemDistributions = SAMPLE_ITEM_DISTRIBUTIONS;
+        parsed.itemDistributions = [];
       }
       if (!parsed.parents || !Array.isArray(parsed.parents)) {
-        parsed.parents = SAMPLE_PARENTS;
+        parsed.parents = [];
       }
       if (!parsed.syllabus || !Array.isArray(parsed.syllabus)) {
-        parsed.syllabus = SAMPLE_SYLLABUS;
+        parsed.syllabus = [];
       }
       if (!parsed.calendarEvents || !Array.isArray(parsed.calendarEvents)) {
-        parsed.calendarEvents = SAMPLE_CALENDAR_EVENTS;
+        parsed.calendarEvents = [];
       }
       if (!parsed.inventoryTransactions || !Array.isArray(parsed.inventoryTransactions)) {
-        parsed.inventoryTransactions = SAMPLE_INVENTORY_TRANSACTIONS;
+        parsed.inventoryTransactions = [];
       }
-      if (!parsed.questionPapers || !Array.isArray(parsed.questionPapers) || parsed.questionPapers.length === 0) {
-        parsed.questionPapers = SAMPLE_BOARD_QUESTION_PAPERS;
+      if (!parsed.questionPapers || !Array.isArray(parsed.questionPapers)) {
+        parsed.questionPapers = [];
       }
-      if (!parsed.auditLogs || !Array.isArray(parsed.auditLogs) || parsed.auditLogs.length === 0) {
-        parsed.auditLogs = SAMPLE_ROLE_AUDIT_LOGS;
+      if (!parsed.auditLogs || !Array.isArray(parsed.auditLogs)) {
+        parsed.auditLogs = [];
+      }
+      if (!parsed.examSchedules || !Array.isArray(parsed.examSchedules)) {
+        parsed.examSchedules = [];
+      }
+      if (!parsed.meetings || !Array.isArray(parsed.meetings)) {
+        parsed.meetings = [];
+      }
+      if (!parsed.events || !Array.isArray(parsed.events)) {
+        parsed.events = [];
+      }
+      if (!parsed.inventory || !Array.isArray(parsed.inventory)) {
+        parsed.inventory = [];
+      }
+      if (!parsed.certificates || !Array.isArray(parsed.certificates)) {
+        parsed.certificates = [];
       }
       
       // PURGE ALL PREDEFINED DEMO ROLES COMPLETELY (Preserve ONLY Super Admin and user-created custom roles)
       const legacyDemoRoleNames = ['Teacher', 'Accountant', 'HR Manager', 'Transport Manager', 'Transport Fleet Manager', 'Librarian', 'Principal', 'School Admin', 'Receptionist', 'Staff'];
-      let existingRoles: CustomRole[] = Array.isArray(parsed.roles) && parsed.roles.length > 0 ? parsed.roles : INITIAL_CUSTOM_ROLES;
+      let existingRoles: CustomRole[] = Array.isArray(parsed.roles) && parsed.roles.length > 0 ? parsed.roles : [INITIAL_CUSTOM_ROLES[0]];
       existingRoles = existingRoles.filter(r => !legacyDemoRoleNames.includes(r.name));
       
       // Always ensure Super Admin is active with full 10 permissions
@@ -1815,7 +1830,7 @@ export function loadSchoolStore(): SchoolStoreData {
       parsed.roles = existingRoles;
 
       // Ensure appUsers respects deletions and contains only admin unless client created accounts
-      let existingUsers: AppUser[] = Array.isArray(parsed.appUsers) && parsed.appUsers.length > 0 ? parsed.appUsers : INITIAL_APP_USERS;
+      let existingUsers: AppUser[] = Array.isArray(parsed.appUsers) && parsed.appUsers.length > 0 ? parsed.appUsers : [INITIAL_APP_USERS[0]];
       const legacyDemoEmails = ['teacher@teqverse.edu', 'accounts@teqverse.edu', 'hr@teqverse.edu', 'transport@teqverse.edu', 'librarian@teqverse.edu', 'principal@teqverse.edu'];
       existingUsers = existingUsers.filter(u => !legacyDemoEmails.includes(u.email.toLowerCase()));
       if (!existingUsers.some(u => u.username === 'admin@teqverse.edu' || u.username === 'admin')) {
@@ -1838,25 +1853,25 @@ export function loadSchoolStore(): SchoolStoreData {
         };
       }
       if (!Array.isArray(parsed.ocrDocuments)) {
-        parsed.ocrDocuments = SAMPLE_OCR_DOCUMENTS;
+        parsed.ocrDocuments = [];
       }
       if (!Array.isArray(parsed.aiAuditLogs)) {
         parsed.aiAuditLogs = [];
       }
-      if (!Array.isArray(parsed.rawBiometricPunches) || parsed.rawBiometricPunches.length === 0) {
-        parsed.rawBiometricPunches = SAMPLE_RAW_BIOMETRIC_PUNCHES;
+      if (!Array.isArray(parsed.rawBiometricPunches)) {
+        parsed.rawBiometricPunches = [];
       }
       if (!Array.isArray(parsed.halfDayApprovals)) {
-        parsed.halfDayApprovals = SAMPLE_HALF_DAY_APPROVALS;
+        parsed.halfDayApprovals = [];
       }
       if (!Array.isArray(parsed.attendanceCorrections)) {
-        parsed.attendanceCorrections = SAMPLE_ATTENDANCE_CORRECTIONS;
+        parsed.attendanceCorrections = [];
       }
       if (!parsed.payrollPolicy) {
         parsed.payrollPolicy = DEFAULT_PAYROLL_POLICY;
       }
-      if (!Array.isArray(parsed.salaryStructures) || parsed.salaryStructures.length === 0) {
-        parsed.salaryStructures = (parsed.staff || SAMPLE_STAFF).map((s: TeacherStaff) => createDefaultSalaryStructure(s));
+      if (!Array.isArray(parsed.salaryStructures)) {
+        parsed.salaryStructures = (parsed.staff || []).map((s: TeacherStaff) => createDefaultSalaryStructure(s));
       }
 
       saveSchoolStore(parsed);
@@ -1870,39 +1885,39 @@ export function loadSchoolStore(): SchoolStoreData {
     profile: INITIAL_SCHOOL_PROFILE,
     classes: INITIAL_CLASSES,
     subjects: INITIAL_SUBJECTS,
-    students: SAMPLE_STUDENTS,
-    staff: SAMPLE_STAFF,
+    students: [],
+    staff: [],
     feeHeads: SAMPLE_FEE_HEADS,
-    payments: SAMPLE_PAYMENTS,
-    vouchers: INITIAL_ACCOUNT_VOUCHERS,
+    payments: [],
+    vouchers: [],
     hostelBlocks: INITIAL_HOSTEL_BLOCKS,
     hostelRooms: INITIAL_HOSTEL_ROOMS,
-    hostelStudents: INITIAL_HOSTEL_STUDENTS,
-    hostelLeaves: INITIAL_HOSTEL_LEAVES,
-    roles: INITIAL_CUSTOM_ROLES,
-    appUsers: INITIAL_APP_USERS,
-    exams: SAMPLE_EXAMS,
-    examSchedules: SAMPLE_EXAM_SCHEDULES,
-    questionPapers: SAMPLE_BOARD_QUESTION_PAPERS,
-    meetings: SAMPLE_MEETINGS,
-    events: SAMPLE_EVENTS,
-    vehicles: SAMPLE_VEHICLES,
-    books: SAMPLE_BOOKS,
-    inventory: SAMPLE_INVENTORY,
-    itemDistributions: SAMPLE_ITEM_DISTRIBUTIONS,
-    staffAttendance: SAMPLE_STAFF_ATTENDANCE,
-    staffLeaveRequests: SAMPLE_STAFF_LEAVE_REQUESTS,
-    rawBiometricPunches: SAMPLE_RAW_BIOMETRIC_PUNCHES,
-    halfDayApprovals: SAMPLE_HALF_DAY_APPROVALS,
-    attendanceCorrections: SAMPLE_ATTENDANCE_CORRECTIONS,
+    hostelStudents: [],
+    hostelLeaves: [],
+    roles: [INITIAL_CUSTOM_ROLES[0]],
+    appUsers: [INITIAL_APP_USERS[0]],
+    exams: [],
+    examSchedules: [],
+    questionPapers: [],
+    meetings: [],
+    events: [],
+    vehicles: [],
+    books: [],
+    inventory: [],
+    itemDistributions: [],
+    staffAttendance: [],
+    staffLeaveRequests: [],
+    rawBiometricPunches: [],
+    halfDayApprovals: [],
+    attendanceCorrections: [],
     payrollPolicy: DEFAULT_PAYROLL_POLICY,
-    salaryStructures: SAMPLE_STAFF.map(s => createDefaultSalaryStructure(s)),
-    stickyNotes: SAMPLE_STICKY_NOTES,
-    parents: SAMPLE_PARENTS,
-    syllabus: SAMPLE_SYLLABUS,
-    calendarEvents: SAMPLE_CALENDAR_EVENTS,
-    inventoryTransactions: SAMPLE_INVENTORY_TRANSACTIONS,
-    auditLogs: SAMPLE_ROLE_AUDIT_LOGS,
+    salaryStructures: [],
+    stickyNotes: [],
+    parents: [],
+    syllabus: [],
+    calendarEvents: [],
+    inventoryTransactions: [],
+    auditLogs: [],
     aiSettings: {
       mode: 'Hybrid',
       aiAssistantEnabled: true,
@@ -1915,49 +1930,9 @@ export function loadSchoolStore(): SchoolStoreData {
       preferredLanguage: 'English',
       documentRetentionDays: 365
     },
-    ocrDocuments: SAMPLE_OCR_DOCUMENTS,
+    ocrDocuments: [],
     aiAuditLogs: [],
-    certificates: [
-      {
-        id: 'cert-01',
-        certificateNo: 'TV-BONA-2026-0041',
-        studentId: 'std-001',
-        studentName: 'Aarav Sharma',
-        fatherName: 'Rajesh Sharma',
-        admissionNo: 'TV-2026-0101',
-        classGrade: 'Grade 10',
-        section: 'A',
-        type: 'Bonafide',
-        issueDate: '2026-09-10',
-        reason: 'Passport and Visa Application',
-        conduct: 'Exemplary',
-        academicYear: '2026-2027',
-        issuedBy: 'Dr. K. S. Ramanathan'
-      },
-      {
-        id: 'cert-02',
-        certificateNo: 'TV-STUD-2026-0082',
-        studentId: 'std-001',
-        studentName: 'Aarav Sharma',
-        fatherName: 'Rajesh Sharma',
-        admissionNo: 'TV-2026-0101',
-        classGrade: 'Grade 10',
-        section: 'A',
-        type: 'Study-cum-Conduct',
-        fromClass: 'Grade 1',
-        toClass: 'Grade 3',
-        fromAcademicYear: '2023-2024',
-        toAcademicYear: '2025-2026',
-        dob: '2011-04-14',
-        mediumOfInstruction: 'English',
-        motherTongue: 'Hindi',
-        issueDate: '2026-09-25',
-        reason: 'Higher Admission & Residential State Certificate Verification',
-        conduct: 'Exemplary & Diligent',
-        academicYear: '2026-2027',
-        issuedBy: 'Dr. K. S. Ramanathan'
-      }
-    ]
+    certificates: []
   };
 
   saveSchoolStore(initial);
@@ -2003,7 +1978,7 @@ export function resetToCleanSchool(schoolName = 'My School'): SchoolStoreData {
     classes: INITIAL_CLASSES,
     subjects: INITIAL_SUBJECTS,
     students: [],
-    staff: [SAMPLE_STAFF[0]], // Leave admin/principal
+    staff: [],
     feeHeads: SAMPLE_FEE_HEADS,
     payments: [],
     vouchers: [],
@@ -2011,17 +1986,33 @@ export function resetToCleanSchool(schoolName = 'My School'): SchoolStoreData {
     hostelRooms: INITIAL_HOSTEL_ROOMS,
     hostelStudents: [],
     hostelLeaves: [],
-    roles: INITIAL_CUSTOM_ROLES,
-    appUsers: INITIAL_APP_USERS,
+    roles: [INITIAL_CUSTOM_ROLES[0]],
+    appUsers: [INITIAL_APP_USERS[0]],
     exams: [],
     examSchedules: [],
+    questionPapers: [],
     meetings: [],
     events: [],
     vehicles: [],
     books: [],
     inventory: [],
-    certificates: [],
-    stickyNotes: []
+    itemDistributions: [],
+    staffAttendance: [],
+    staffLeaveRequests: [],
+    rawBiometricPunches: [],
+    halfDayApprovals: [],
+    attendanceCorrections: [],
+    payrollPolicy: DEFAULT_PAYROLL_POLICY,
+    salaryStructures: [],
+    stickyNotes: [],
+    parents: [],
+    syllabus: [],
+    calendarEvents: [],
+    inventoryTransactions: [],
+    auditLogs: [],
+    ocrDocuments: [],
+    aiAuditLogs: [],
+    certificates: []
   };
   saveSchoolStore(clean);
   return clean;

@@ -55,90 +55,128 @@ export const ReferenceDashboardOverview: React.FC<ReferenceDashboardOverviewProp
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
-  // 1. Core Metrics Computation with defensive array checks
+  // 1. Core Metrics Computation with defensive array checks (strictly real store counts)
   const safeStudents = Array.isArray(store?.students) ? store.students : [];
   const safeStaff = Array.isArray(store?.staff) ? store.staff : [];
   const safeClasses = Array.isArray(store?.classes) ? store.classes : [];
   const safePayments = Array.isArray(store?.payments) ? store.payments : [];
 
-  const totalStudents = safeStudents.length > 0 ? safeStudents.length : 1248;
-  const activeStudents = safeStudents.filter(s => s?.status === 'Active').length || totalStudents;
-  const totalStaff = safeStaff.length > 0 ? safeStaff.length : 86;
-  const totalClasses = safeClasses.length > 0 ? safeClasses.length : 42;
+  const totalStudents = safeStudents.length;
+  const activeStudents = safeStudents.filter(s => s?.status === 'Active').length;
+  const totalStaff = safeStaff.length;
+  const totalClasses = safeClasses.length;
 
   const totalFeesCollected = useMemo(() => {
-    const sum = safePayments.reduce((acc, p) => acc + (p?.paidAmount || 0), 0);
-    return sum > 0 ? sum : 2875000;
+    return safePayments.reduce((acc, p) => acc + (p?.paidAmount || 0), 0);
   }, [safePayments]);
 
   const totalFeesPending = useMemo(() => {
-    const sum = safePayments.reduce((acc, p) => acc + (p?.dueAmount || 0), 0);
-    return sum > 0 ? sum : 510000;
+    return safePayments.reduce((acc, p) => acc + (p?.dueAmount || 0), 0);
   }, [safePayments]);
 
-  const realizationRate = Math.round(
-    (totalFeesCollected / (totalFeesCollected + totalFeesPending)) * 100
-  ) || 85;
+  const realizationRate =
+    totalFeesCollected + totalFeesPending > 0
+      ? Math.round((totalFeesCollected / (totalFeesCollected + totalFeesPending)) * 100)
+      : 0;
 
-  // 2. Student Strength Bar Chart Data by Grade
+  // 2. Student Strength Bar Chart Data by Grade (real counts)
   const studentStrengthData = useMemo(() => {
     const grades = ['G-1', 'G-2', 'G-3', 'G-4', 'G-5', 'G-6', 'G-7', 'G-8', 'G-9', 'G-10'];
     return grades.map((g, idx) => {
-      const matchCount = safeStudents.filter(s =>
-        (s?.classGrade || '').includes(String(idx + 1))
-      ).length;
+      const gradeNum = String(idx + 1);
+      const matchCount = safeStudents.filter(s => {
+        const cg = s?.classGrade || '';
+        return cg === `Grade ${gradeNum}` || cg === `Class ${gradeNum}` || cg.endsWith(` ${gradeNum}`);
+      }).length;
       return {
         grade: g,
-        students: matchCount > 0 ? matchCount : 110 + ((idx * 17) % 35)
+        students: matchCount
       };
     });
   }, [safeStudents]);
 
   // 3. Fee Collection Donut Data
-  const feeDonutData = useMemo(() => [
-    { name: 'Collected', value: totalFeesCollected, color: '#10b981' },
-    { name: 'Pending', value: totalFeesPending, color: '#f59e0b' }
-  ], [totalFeesCollected, totalFeesPending]);
-
-  // 4. Recent Activities Feed matching reference image
-  const recentActivities = [
-    {
-      id: 1,
-      title: 'New Admission - Grade 6',
-      subtitle: 'Admitted Aarav Sharma • Roll #104',
-      time: '2 mins ago',
-      color: 'blue' as const,
-      icon: GraduationCap,
-      tab: 'students' as NavItemKey
-    },
-    {
-      id: 2,
-      title: 'Fee Payment Received',
-      subtitle: '₹14,500 Term 1 Tuition • Rec #8892',
-      time: '10 mins ago',
-      color: 'green' as const,
-      icon: IndianRupee,
-      tab: 'fees' as NavItemKey
-    },
-    {
-      id: 3,
-      title: 'Attendance Updated',
-      subtitle: 'Grade 10-A Roll Call Marked (97.4%)',
-      time: '15 mins ago',
-      color: 'orange' as const,
-      icon: CalendarCheck,
-      tab: 'attendance' as NavItemKey
-    },
-    {
-      id: 4,
-      title: 'Exam Marks Published',
-      subtitle: 'Term 1 Mid-Term Science Results',
-      time: '30 mins ago',
-      color: 'purple' as const,
-      icon: ClipboardCheck,
-      tab: 'exams' as NavItemKey
+  const feeDonutData = useMemo(() => {
+    if (totalFeesCollected === 0 && totalFeesPending === 0) {
+      return [
+        { name: 'Collected', value: 0, color: '#10b981' },
+        { name: 'Pending', value: 1, color: '#334155' }
+      ];
     }
-  ];
+    return [
+      { name: 'Collected', value: totalFeesCollected, color: '#10b981' },
+      { name: 'Pending', value: totalFeesPending, color: '#f59e0b' }
+    ];
+  }, [totalFeesCollected, totalFeesPending]);
+
+  // 4. Real Recent Activities Feed derived from live store records
+  const recentActivities = useMemo(() => {
+    const items: Array<{
+      id: string | number;
+      title: string;
+      subtitle: string;
+      time: string;
+      color: 'blue' | 'green' | 'orange' | 'purple';
+      icon: any;
+      tab: NavItemKey;
+    }> = [];
+
+    if (safeStudents.length > 0) {
+      const latestStudent = safeStudents[0];
+      items.push({
+        id: `stu-${latestStudent.id}`,
+        title: `Student Enrolled - ${latestStudent.classGrade || 'Class'}`,
+        subtitle: `${latestStudent.firstName} ${latestStudent.lastName} • Adm #${latestStudent.admissionNo || 'N/A'}`,
+        time: latestStudent.admissionDate || 'Recorded',
+        color: 'blue',
+        icon: GraduationCap,
+        tab: 'students'
+      });
+    }
+
+    if (safePayments.length > 0) {
+      const latestPayment = safePayments[0];
+      items.push({
+        id: `pay-${latestPayment.id}`,
+        title: 'Fee Payment Recorded',
+        subtitle: `₹${(latestPayment.paidAmount || 0).toLocaleString()} ${latestPayment.feeHeadName || 'Fee'} • ${latestPayment.receiptNo || ''}`,
+        time: latestPayment.date || 'Recorded',
+        color: 'green',
+        icon: IndianRupee,
+        tab: 'fees'
+      });
+    }
+
+    const safeExams = Array.isArray(store?.exams) ? store.exams : [];
+    if (safeExams.length > 0) {
+      const latestExam = safeExams[0];
+      items.push({
+        id: `exm-${latestExam.id}`,
+        title: `Examination (${latestExam.status || 'Scheduled'})`,
+        subtitle: `${latestExam.name} • ${latestExam.classGrade || 'All Grades'}`,
+        time: latestExam.startDate || 'Scheduled',
+        color: 'purple',
+        icon: ClipboardCheck,
+        tab: 'exams'
+      });
+    }
+
+    const safeLogs = Array.isArray(store?.auditLogs) ? store.auditLogs : [];
+    if (safeLogs.length > 0) {
+      const latestLog = safeLogs[0];
+      items.push({
+        id: `log-${latestLog.id}`,
+        title: latestLog.action || 'System Audit Event',
+        subtitle: `${latestLog.details || latestLog.module} • ${latestLog.performedBy || 'Admin'}`,
+        time: latestLog.timestamp ? new Date(latestLog.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recent',
+        color: 'orange',
+        icon: CalendarCheck,
+        tab: 'attendance'
+      });
+    }
+
+    return items;
+  }, [safeStudents, safePayments, store?.exams, store?.auditLogs]);
 
   // 5. Six Quick Action Launchers matching reference image filtered by role permission
   const quickLauncherItems = [
@@ -307,8 +345,8 @@ export const ReferenceDashboardOverview: React.FC<ReferenceDashboardOverviewProp
           </div>
 
           <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Average per section: <strong>38 scholars</strong></span>
-            <span className="text-emerald-500 font-bold">100% capacity</span>
+            <span>Average per class: <strong>{totalClasses > 0 ? Math.round(totalStudents / totalClasses) : 0} scholars</strong></span>
+            <span className="text-emerald-500 font-bold">{totalStudents > 0 ? 'Active Enrolment' : 'Ready for Enrolment'}</span>
           </div>
         </div>
 
@@ -405,38 +443,44 @@ export const ReferenceDashboardOverview: React.FC<ReferenceDashboardOverviewProp
             </div>
 
             <div className="space-y-2.5">
-              {recentActivities.map(act => (
-                <div
-                  key={act.id}
-                  onClick={() => onNavigate(act.tab)}
-                  className={`p-2.5 rounded-xl border flex items-center justify-between gap-3 cursor-pointer transition-colors ${
-                    isDark
-                      ? 'bg-slate-900/60 border-slate-800 hover:bg-slate-900 hover:border-slate-700'
-                      : 'bg-slate-50/70 border-slate-200/80 hover:bg-slate-100 hover:border-slate-300'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <ModuleIcon
-                      name={act.tab}
-                      color={act.color}
-                      size="sm"
-                      shadow={false}
-                    />
-                    <div className="truncate">
-                      <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                        {act.title}
-                      </div>
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                        {act.subtitle}
+              {recentActivities.length === 0 ? (
+                <div className="py-8 text-center text-xs text-slate-400 dark:text-slate-500">
+                  No recent operational events recorded yet. Enrol students or record payments to see live activity.
+                </div>
+              ) : (
+                recentActivities.map(act => (
+                  <div
+                    key={act.id}
+                    onClick={() => onNavigate(act.tab)}
+                    className={`p-2.5 rounded-xl border flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                      isDark
+                        ? 'bg-slate-900/60 border-slate-800 hover:bg-slate-900 hover:border-slate-700'
+                        : 'bg-slate-50/70 border-slate-200/80 hover:bg-slate-100 hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <ModuleIcon
+                        name={act.tab}
+                        color={act.color}
+                        size="sm"
+                        shadow={false}
+                      />
+                      <div className="truncate">
+                        <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                          {act.title}
+                        </div>
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                          {act.subtitle}
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <span className="text-[10px] font-medium text-slate-400 shrink-0 whitespace-nowrap">
-                    {act.time}
-                  </span>
-                </div>
-              ))}
+                    <span className="text-[10px] font-medium text-slate-400 shrink-0 whitespace-nowrap">
+                      {act.time}
+                    </span>
+                  </div>
+                ))
+              )}
             </div>
           </div>
 

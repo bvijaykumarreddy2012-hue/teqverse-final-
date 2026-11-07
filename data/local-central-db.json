@@ -777,8 +777,8 @@
       "institution_id": "inst-teqverse-main",
       "username": "admin",
       "email": "admin@teqverse.in",
-      "password_hash": "scrypt$d0ac669efe2a4695f09b5cf02fbb7f4054c00b16cfa313d597ae287c25de1dd9ca15cbedc4a6baa1b9ef79fd2fcc159875b51f13bb573bd8878d15eec28989ef",
-      "password_salt": "62a7e112ce7695958cdcc923c4a3f814",
+      "password_hash": "scrypt$38076998bc232879381a5b91dfdb6fb2d9156a26b12cf3835c0da0f6999900d689a8387ae6cdcfb436eef81407d9f9799c98b4d51f9c9bfdf1995c374b28a00b",
+      "password_salt": "47babe58406e147e00fc8381dde1d1ea",
       "full_name": "Principal Dr. Rajesh Sharma",
       "role": "Super Admin",
       "phone": "+91 98765 43210",
@@ -786,16 +786,16 @@
       "status": "Active",
       "is_locked": false,
       "failed_attempts": 0,
-      "created_at": "2026-11-04T16:06:25.190Z",
-      "last_login_at": "2026-11-04T14:43:34.482Z"
+      "created_at": "2026-11-06T15:45:05.194Z",
+      "last_login_at": "2026-11-05T01:00:28.914Z"
     },
     {
       "id": "usr-principal-01",
       "institution_id": "inst-teqverse-main",
       "username": "principal",
       "email": "principal@teqverse.in",
-      "password_hash": "scrypt$0cc837d2d3eb504ae2de5bb78027bb6e9c06a71267f3ec6089bc94e3bc3ea4e61ea74e31603f7613cdc9330b03f5ca9c46b33c794733e294ac9b5850ee993307",
-      "password_salt": "98c4143bf764f2099307c23184c39257",
+      "password_hash": "scrypt$f3a4ee82d9787cae746d5d943c107478ce057a60f5f5c54161168a1ccabb341d6a8443d8ad1d8484a28e0c5708cf92c1d02abb8344fa2d84bf39891863267050",
+      "password_salt": "af26651d1a92cb206b2332026d0b14de",
       "full_name": "Dr. A. K. Sharma",
       "role": "Principal",
       "phone": "+91 98765 43211",
@@ -803,7 +803,7 @@
       "status": "Active",
       "is_locked": false,
       "failed_attempts": 0,
-      "created_at": "2026-11-04T16:06:25.251Z",
+      "created_at": "2026-11-06T15:45:05.255Z",
       "last_login_at": "2026-10-28T03:50:09.262Z"
     },
     {
@@ -811,8 +811,8 @@
       "institution_id": "inst-teqverse-main",
       "username": "teacher",
       "email": "teacher@teqverse.in",
-      "password_hash": "scrypt$d6180b00b61607008eea01347b27cc166de323847a78a5a2f833a604512dc4119d02bb9c9a81dcd30451a102bbfe8b2f1000263bf73725d46a582156d275e06d",
-      "password_salt": "f1f3942e4d45fc39e056c3304ab21573",
+      "password_hash": "scrypt$a488d0d8016f52a5101947c7b1916afae8de237e228b02a941073c9caee7b18df266a1b364ddaf3f40a2d71d80c3f65f876832e1d7c0e77e08a072643b436a74",
+      "password_salt": "7887ebaa9e69e2dd0fbc3b3d84d1afd8",
       "full_name": "Smt. Lakshmi Priya",
       "role": "Teacher",
       "phone": "+91 98765 43212",
@@ -820,7 +820,7 @@
       "status": "Active",
       "is_locked": false,
       "failed_attempts": 0,
-      "created_at": "2026-11-04T16:06:25.297Z",
+      "created_at": "2026-11-06T15:45:05.314Z",
       "last_login_at": "2026-10-28T03:50:09.970Z"
     },
     {
@@ -828,8 +828,8 @@
       "institution_id": "inst-teqverse-main",
       "username": "accountant",
       "email": "accounts@teqverse.in",
-      "password_hash": "scrypt$145e313df9e3219a23c26938ac2280349cb3ca722481690411696053206b60bb23584af758b1df778684fea84f738eab88d334e958964fe9a32a762a78e98c30",
-      "password_salt": "6f72631cff71f07ca0511792e7be37dc",
+      "password_hash": "scrypt$bd5dbf263e7bd35ce33e1a6509770dae583514d8c15a8f7423c05c0569bbf9b6ab960742651d30776133bf07699019deca40bc832937738688715c2b501236e5",
+      "password_salt": "fbe36d3868e8a4c7d2e5635f936ea2ce",
       "full_name": "Sri. R. Venkat",
       "role": "Accountant",
       "phone": "+91 98765 43213",
@@ -837,15 +837,15 @@
       "status": "Active",
       "is_locked": false,
       "failed_attempts": 0,
-      "created_at": "2026-11-04T16:06:25.344Z"
+      "created_at": "2026-11-06T15:45:05.369Z"
     },
     {
       "id": "usr-librarian-01",
       "institution_id": "inst-teqverse-main",
       "username": "librarian",
       "email": "library@teqverse.in",
-      "password_hash": "scrypt$09553d41c577454a34019e3825723dfe66682ac7f64b8375e1bf14238563153727fb452f3fc80bc46c9365ba9b0cd40862dd343bd06d7c57c137d439475f4216",
-      "password_salt": "1370d4bf65c6ee7ecb7ddb64daa6d015",
+      "password_hash": "scrypt$3b85f1b5f8602332170a519c0537e56b036d8861153ed16ecc32ce8856f65bf0c18fc0e49e3468e1a71cb9d20692c948c68566fc1d8ba5a9c385d03d7df51dc6",
+      "password_salt": "f1682dba505c7bce7f7b473ce6912c00",
       "full_name": "Ms. P. Aruna",
       "role": "Librarian",
       "phone": "+91 98765 43214",
@@ -853,15 +853,15 @@
       "status": "Active",
       "is_locked": false,
       "failed_attempts": 0,
-      "created_at": "2026-11-04T16:06:25.391Z"
+      "created_at": "2026-11-06T15:45:05.426Z"
     },
     {
       "id": "usr-transport-01",
       "institution_id": "inst-teqverse-main",
       "username": "transport",
       "email": "transport@teqverse.in",
-      "password_hash": "scrypt$cd1ba53bbffc2131b4db50904a4032bc501b35c381c60ceb8306663f20d75f7dc0e558de82da2782cb930c9057b0a27eaaafe16bf89d846cc8057bc4f55f6ad8",
-      "password_salt": "4a7c7d86f3dbdf358e7171b87254ae1b",
+      "password_hash": "scrypt$ceadc891204d6ee312dc894906b5f889eaca5d3f01cac229a669713b82f08bc87961166a5a4b5c5b27b6e558ce38dfd46861be1bde9330141ff162cf6313c338",
+      "password_salt": "001a0e17a7022eba859c57ddaffd85d2",
       "full_name": "Sri. K. Ramesh",
       "role": "Transport Manager",
       "phone": "+91 98765 43215",
@@ -869,7 +869,7 @@
       "status": "Active",
       "is_locked": false,
       "failed_attempts": 0,
-      "created_at": "2026-11-04T16:06:25.438Z",
+      "created_at": "2026-11-06T15:45:05.489Z",
       "last_login_at": "2026-10-28T03:50:12.100Z"
     },
     {
@@ -877,8 +877,8 @@
       "institution_id": "inst-teqverse-main",
       "username": "reception",
       "email": "admissions@teqverse.in",
-      "password_hash": "scrypt$2318e263f79d9f2f9d19af01575074014da8a4b6f936622126fbcba12fdd9e52f7ff23af9b6c524abd32ba7d127eeab20374e1b67e47660a48c6431003d6d1a7",
-      "password_salt": "17b3f6b381bedea7d136f5fac4162331",
+      "password_hash": "scrypt$97085f083d6430f60d798d321d11efc3ec2cd0c3bb472b178fe2d36bb394d0133d4a6f59418451d91303627796973b2362884a1a10198b45858c345119acac09",
+      "password_salt": "696530e334b5172c1221c673b1e97207",
       "full_name": "Ms. Divya M.",
       "role": "Reception / Admissions",
       "phone": "+91 98765 43216",
@@ -886,7 +886,7 @@
       "status": "Active",
       "is_locked": false,
       "failed_attempts": 0,
-      "created_at": "2026-11-04T16:06:25.485Z",
+      "created_at": "2026-11-06T15:45:05.546Z",
       "last_login_at": "2026-10-28T03:50:12.809Z"
     },
     {
@@ -894,8 +894,8 @@
       "institution_id": "inst-teqverse-main",
       "username": "hr",
       "email": "hr@teqverse.in",
-      "password_hash": "scrypt$7bd10577809bfe1f20fe780e1d4158f87fd33192b3282adb5fab2a3d401016eef517b0991ab31ee00a9515b8339c2f93439fc31a28c9160c7f2ab75302bdc7e6",
-      "password_salt": "114d548eac96852d9d0003aafc7140b1",
+      "password_hash": "scrypt$e1316111e32ee85489f4eee032f3d5c7a9f65e09ca64f193dc4ec11b7242c798e85c6e129171207105af8dfcffaad64083788948ea234cb0c213362b3a5ae405",
+      "password_salt": "23f0383aea21407c59c2239ec626476f",
       "full_name": "Sri. Mohan Rao",
       "role": "HR / Payroll",
       "phone": "+91 98765 43217",
@@ -903,15 +903,15 @@
       "status": "Active",
       "is_locked": false,
       "failed_attempts": 0,
-      "created_at": "2026-11-04T16:06:25.532Z"
+      "created_at": "2026-11-06T15:45:05.599Z"
     },
     {
       "id": "usr-parent-01",
       "institution_id": "inst-teqverse-main",
       "username": "parent",
       "email": "parent@teqverse.in",
-      "password_hash": "scrypt$073a1cfc61a2ef2767fee0866b9dec37aabad07168088c053f40f926447264ab5cc77267093e46bdd370917f98f8c546b002f05613dd20107898aa7721de31f6",
-      "password_salt": "034a682169ea58eb92f0b057dd2b7695",
+      "password_hash": "scrypt$54dbfaa6db4c4deee6ed7977475c41e2ef89e08b851df5059e9fb11908c00fa70cf40eace07b6ea52a11f7742027b473d8d40b81bdc279ac89eefcaba793a28f",
+      "password_salt": "163deb8553271b1317ad15801b4ba3d1",
       "full_name": "Sri. S. N. Reddy",
       "role": "Parent",
       "phone": "+91 98765 43218",
@@ -919,7 +919,7 @@
       "status": "Active",
       "is_locked": false,
       "failed_attempts": 0,
-      "created_at": "2026-11-04T16:06:25.579Z",
+      "created_at": "2026-11-06T15:45:05.654Z",
       "last_login_at": "2026-10-28T03:50:14.223Z"
     },
     {
@@ -927,8 +927,8 @@
       "institution_id": "inst-teqverse-main",
       "username": "student",
       "email": "student@teqverse.in",
-      "password_hash": "scrypt$ea6e1374ff7b52984624d1ef1be7cdf8a9ddf478f907cdf3a2f8bccb53c4f4ee95f10d0615d474734d400f8aebb5a1d3fdf0d7d8c4071c53624d9a86a038c11a",
-      "password_salt": "5761c033c17bd19534cd75c0dea4bfe4",
+      "password_hash": "scrypt$ff71c53f3ae746f15175fce492bea5ffca8e513ae8abdabfae6d78521ab027452ee513d911cea5836233b74a167b296f20210dc3f187fc1d76efcbc92c7ffeb3",
+      "password_salt": "b7cb08514f0df9b7bad6f67c0635ced2",
       "full_name": "Master Aadhya Reddy",
       "role": "Student",
       "phone": "+91 98765 43219",
@@ -936,7 +936,7 @@
       "status": "Active",
       "is_locked": false,
       "failed_attempts": 0,
-      "created_at": "2026-11-04T16:06:25.626Z",
+      "created_at": "2026-11-06T15:45:05.709Z",
       "last_login_at": "2026-10-28T03:50:14.931Z"
     },
     {
@@ -1928,6 +1928,17 @@
       "is_revoked": false,
       "expires_at": "2026-11-05T14:43:34.493Z",
       "created_at": "2026-11-04T14:43:34.493Z"
+    },
+    {
+      "id": "cc077370-8454-4dcb-a44a-08ad48709c4d",
+      "user_id": "usr-root-admin",
+      "institution_id": "inst-teqverse-main",
+      "token_hash": "c871586d92db93a0413f479eea914fa2ab624aad938bb9bca7ceb9ef88a413a6",
+      "device_info": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Mobile Safari/537.36",
+      "ip_address": "117.231.192.6",
+      "is_revoked": false,
+      "expires_at": "2026-11-06T01:00:28.931Z",
+      "created_at": "2026-11-05T01:00:28.931Z"
     }
   ],
   "roles": [],
@@ -7988,6 +7999,222 @@
       "status": "COMMITTED",
       "payload": {
         "id": "std-test-del-1793809904599",
+        "isDeleted": false
+      }
+    },
+    {
+      "operation_id": "op-del-e020bf67-11a4-444a-9cd1-92fad13d06c7",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1793840536431-DELETE-1793840536574",
+      "entity_type": "student",
+      "record_id": "std-test-del-1793840536431",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-11-05T01:02:16.574Z",
+      "processed_at": "2026-11-05T01:02:16.574Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1793840536431",
+        "isDeleted": true
+      }
+    },
+    {
+      "operation_id": "op-del-dad03954-8bc4-4ee4-9233-f16de82396ed",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1793840536431-DELETE-1793840536604",
+      "entity_type": "student",
+      "record_id": "std-test-del-1793840536431",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-11-05T01:02:16.604Z",
+      "processed_at": "2026-11-05T01:02:16.604Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1793840536431",
+        "isDeleted": true
+      }
+    },
+    {
+      "operation_id": "op-del-8b239475-7b56-46cc-b5ff-bd717d31a4af",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1793840536431-DELETE-1793840536646",
+      "entity_type": "student",
+      "record_id": "std-test-del-1793840536431",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-11-05T01:02:16.646Z",
+      "processed_at": "2026-11-05T01:02:16.646Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1793840536431",
+        "isDeleted": false
+      }
+    },
+    {
+      "operation_id": "op-del-c96584ff-613e-421d-86f2-0b606acd2e4e",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1793841850151-DELETE-1793841850286",
+      "entity_type": "student",
+      "record_id": "std-test-del-1793841850151",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-11-05T01:24:10.286Z",
+      "processed_at": "2026-11-05T01:24:10.286Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1793841850151",
+        "isDeleted": true
+      }
+    },
+    {
+      "operation_id": "op-del-6cf3a157-e5e8-46c0-b168-0a1d05257a93",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1793841850151-DELETE-1793841850317",
+      "entity_type": "student",
+      "record_id": "std-test-del-1793841850151",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-11-05T01:24:10.317Z",
+      "processed_at": "2026-11-05T01:24:10.317Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1793841850151",
+        "isDeleted": true
+      }
+    },
+    {
+      "operation_id": "op-del-2f0a44e3-105d-4102-8ee4-c37e1c72a364",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1793841850151-DELETE-1793841850358",
+      "entity_type": "student",
+      "record_id": "std-test-del-1793841850151",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-11-05T01:24:10.358Z",
+      "processed_at": "2026-11-05T01:24:10.358Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1793841850151",
+        "isDeleted": false
+      }
+    },
+    {
+      "operation_id": "op-del-cf858843-85f7-426b-8c2e-e55510a72513",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1793857862365-DELETE-1793857862512",
+      "entity_type": "student",
+      "record_id": "std-test-del-1793857862365",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-11-05T05:51:02.512Z",
+      "processed_at": "2026-11-05T05:51:02.512Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1793857862365",
+        "isDeleted": true
+      }
+    },
+    {
+      "operation_id": "op-del-9c936623-d6e5-44b4-a047-1b57975e4b7a",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1793857862365-DELETE-1793857862545",
+      "entity_type": "student",
+      "record_id": "std-test-del-1793857862365",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-11-05T05:51:02.545Z",
+      "processed_at": "2026-11-05T05:51:02.545Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1793857862365",
+        "isDeleted": true
+      }
+    },
+    {
+      "operation_id": "op-del-010a5a57-5cff-4bab-b123-d93c11e422c4",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1793857862365-DELETE-1793857862587",
+      "entity_type": "student",
+      "record_id": "std-test-del-1793857862365",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-11-05T05:51:02.587Z",
+      "processed_at": "2026-11-05T05:51:02.587Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1793857862365",
+        "isDeleted": false
+      }
+    },
+    {
+      "operation_id": "op-del-151a4900-6191-41e0-9e1f-f776a8733533",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1793981987684-DELETE-1793981987807",
+      "entity_type": "student",
+      "record_id": "std-test-del-1793981987684",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-11-06T16:19:47.807Z",
+      "processed_at": "2026-11-06T16:19:47.807Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1793981987684",
+        "isDeleted": true
+      }
+    },
+    {
+      "operation_id": "op-del-b8d09788-ac72-4079-babd-b6f61fec2ec6",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1793981987684-DELETE-1793981987840",
+      "entity_type": "student",
+      "record_id": "std-test-del-1793981987684",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-11-06T16:19:47.840Z",
+      "processed_at": "2026-11-06T16:19:47.840Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1793981987684",
+        "isDeleted": true
+      }
+    },
+    {
+      "operation_id": "op-del-e3c2a24c-3a1a-49da-be70-95ec602497cb",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1793981987684-DELETE-1793981987911",
+      "entity_type": "student",
+      "record_id": "std-test-del-1793981987684",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-11-06T16:19:47.911Z",
+      "processed_at": "2026-11-06T16:19:47.911Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1793981987684",
         "isDeleted": false
       }
     }
@@ -21303,6 +21530,89 @@
       },
       "ip_address": "127.0.0.1",
       "timestamp": "2026-11-04T16:31:44.993Z"
+    },
+    {
+      "id": "aud-1793840428931-7d00c2",
+      "institution_id": "inst-teqverse-main",
+      "user_id": "usr-root-admin",
+      "username": "admin",
+      "event_type": "LOGIN_SUCCESS",
+      "actor_id": "usr-root-admin",
+      "actor_name": "Principal Dr. Rajesh Sharma",
+      "actor_role": "Super Admin",
+      "details": {
+        "platform": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Mobile Safari/537.36"
+      },
+      "ip_address": "117.231.192.6",
+      "timestamp": "2026-11-05T01:00:28.931Z"
+    },
+    {
+      "id": "aud-1793840536830-66d901",
+      "institution_id": "inst-001",
+      "user_id": "usr-411ab7e2-cec4-4888-b1b2-a120f1aaf6be",
+      "username": "stu.optional.2793",
+      "event_type": "CREATED",
+      "actor_id": "usr-superadmin-test",
+      "actor_name": "Master Super Admin",
+      "actor_role": "Super Admin",
+      "details": {
+        "autoProvisionedFromAdmission": true,
+        "studentId": "std-api-regression-1793840536733",
+        "admissionNo": "TV-API-1793840536733"
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-11-05T01:02:16.830Z"
+    },
+    {
+      "id": "aud-1793841850538-c12a37",
+      "institution_id": "inst-001",
+      "user_id": "usr-4567b1f6-2783-4ea8-b584-398b39a55319",
+      "username": "stu.optional.6802",
+      "event_type": "CREATED",
+      "actor_id": "usr-superadmin-test",
+      "actor_name": "Master Super Admin",
+      "actor_role": "Super Admin",
+      "details": {
+        "autoProvisionedFromAdmission": true,
+        "studentId": "std-api-regression-1793841850438",
+        "admissionNo": "TV-API-1793841850438"
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-11-05T01:24:10.538Z"
+    },
+    {
+      "id": "aud-1793857862766-e9768f",
+      "institution_id": "inst-001",
+      "user_id": "usr-182d45bb-fbbd-4dfa-9606-1a2c371ddcf5",
+      "username": "stu.optional.4764",
+      "event_type": "CREATED",
+      "actor_id": "usr-superadmin-test",
+      "actor_name": "Master Super Admin",
+      "actor_role": "Super Admin",
+      "details": {
+        "autoProvisionedFromAdmission": true,
+        "studentId": "std-api-regression-1793857862667",
+        "admissionNo": "TV-API-1793857862667"
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-11-05T05:51:02.766Z"
+    },
+    {
+      "id": "aud-1793981988099-929fb3",
+      "institution_id": "inst-001",
+      "user_id": "usr-743f3898-86d5-436a-8f63-44837dfc145a",
+      "username": "stu.optional.6433",
+      "event_type": "CREATED",
+      "actor_id": "usr-superadmin-test",
+      "actor_name": "Master Super Admin",
+      "actor_role": "Super Admin",
+      "details": {
+        "autoProvisionedFromAdmission": true,
+        "studentId": "std-api-regression-1793981988008",
+        "admissionNo": "TV-API-1793981988008"
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-11-06T16:19:48.099Z"
     }
   ],
   "documents": [
@@ -21841,5 +22151,52 @@
     }
   ],
   "meeting_invites": [],
+  "library_books": [
+    {
+      "id": "bk-5b581657-87d5-475d-b60a-1a5f567de873",
+      "institution_id": "INST-MASTER-TEST",
+      "title": "Introduction to Algorithms (CLRS)",
+      "author": "Cormen, Leiserson, Rivest, Stein",
+      "isbn": "978-0262046305",
+      "accession_no": "ACC-2026-001",
+      "category": "Computer Science",
+      "shelf_no": "A-1",
+      "total_copies": 5,
+      "available_copies": 5,
+      "status": "Available",
+      "version": 1,
+      "created_at": "2026-11-06T16:11:18.885Z",
+      "updated_at": "2026-11-06T16:11:18.886Z"
+    }
+  ],
+  "library_circulations": [
+    {
+      "id": "circ-aa33efd9-b239-4bf6-ba85-b5e2ebbf6659",
+      "institution_id": "INST-MASTER-TEST",
+      "book_id": "bk-5b581657-87d5-475d-b60a-1a5f567de873",
+      "book_title": "Introduction to Algorithms (CLRS)",
+      "accession_no": "",
+      "borrower_type": "Student",
+      "borrower_id": "stu-lib-01",
+      "borrower_name": "Aarav Sharma",
+      "class_or_dept": "",
+      "issue_date": "2026-11-06",
+      "due_date": "2026-12-01",
+      "return_date": null,
+      "renewal_count": 0,
+      "fine_amount": 0,
+      "status": "Issued",
+      "remarks": "",
+      "version": 1,
+      "created_at": "2026-11-06T16:11:18.922Z",
+      "updated_at": "2026-11-06T16:11:18.922Z"
+    }
+  ],
+  "transport_vehicles": [],
+  "hostel_allocations": [],
+  "hostel_leaves": [],
+  "admission_enquiries": [],
+  "homework_assignments": [],
+  "school_events": [],
   "student_certificates": []
 }

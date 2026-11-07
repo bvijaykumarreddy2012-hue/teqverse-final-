@@ -26,7 +26,7 @@
     "clean": "rm -rf dist server.js",
     "test": "tsc --noEmit",
     "test:stability": "tsx tests/test-stability-regression-gate.ts",
-    "test:integrity": "tsx tests/test-student-deletion-and-conflicts.ts && tsx tests/test-stability-regression-gate.ts && tsx tests/test-security-rbac-tenant-isolation.ts && tsx tests/test-null-safety-regression.ts && tsx tests/test-students-directory-regression.ts && npm run test:db-fail-closed",
+    "test:integrity": "tsx tests/test-master-schema-and-backup-restore.ts && tsx tests/test-student-deletion-and-conflicts.ts && tsx tests/test-stability-regression-gate.ts && tsx tests/test-security-rbac-tenant-isolation.ts && tsx tests/test-null-safety-regression.ts && tsx tests/test-students-directory-regression.ts && npm run test:db-fail-closed",
     "lint": "tsc --noEmit",
     "build:apk:local": "vite build && node scripts/verify-dist.cjs && node scripts/package-android-apk.cjs",
     "test:db-fail-closed": "tsx tests/test-production-db-fail-closed.ts"

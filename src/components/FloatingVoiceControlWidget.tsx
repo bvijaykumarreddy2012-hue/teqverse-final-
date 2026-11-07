@@ -111,16 +111,13 @@ export const FloatingVoiceControlWidget: React.FC<FloatingVoiceControlWidgetProp
       const saved = localStorage.getItem('teqverse_floating_quick_notes');
       if (saved) return JSON.parse(saved);
     } catch {}
-    return [
-      { id: 'note-1', text: 'Verify Grade 10 fee receipt clearance', color: 'amber', createdAt: '10:15 AM' },
-      { id: 'note-2', text: 'Confirm Science Lab attendance with Principal', color: 'sky', createdAt: '09:30 AM' }
-    ];
+    return [];
   });
 
   // Sync state if store updates from cloud or other modules
   useEffect(() => {
     const storeNotesList = store?.notes || store?.stickyNotes;
-    if (Array.isArray(storeNotesList) && storeNotesList.length > 0) {
+    if (Array.isArray(storeNotesList)) {
       const mapped = storeNotesList.map((n: any) => ({
         id: n.id || `qn-${Math.random()}`,
         text: n.text || n.content || n.title || 'Voice Note',
@@ -244,12 +241,14 @@ export const FloatingVoiceControlWidget: React.FC<FloatingVoiceControlWidgetProp
 
   return (
     <div
+      id="floating-voice-control-widget"
+      data-floating-widget="true"
       style={{ left: `${position.x}px`, top: `${position.y}px` }}
-      className={`fixed z-[9980] transition-all duration-150 select-none ${
+      className={`fixed z-[9980] transition-all duration-150 select-none floating-widget floating-voice-widget no-print print:hidden ${
         isDragging ? 'opacity-90 scale-[1.02]' : ''
       }`}
     >
-      {/* MODE 1: COMPACT FLOATING MIC & CONTROL PILL */}
+      {/* MODE 1: COMPACT FLOATING MIC & STICKY NOTES PILL */}
       {activeMode === 'compact' && (
         <div className="flex items-center gap-1.5 p-1.5 rounded-full bg-slate-900/90 dark:bg-slate-950/95 border border-slate-700/80 shadow-2xl backdrop-blur-md text-white animate-in fade-in zoom-in duration-150">
           {/* Drag Handle */}
@@ -263,79 +262,52 @@ export const FloatingVoiceControlWidget: React.FC<FloatingVoiceControlWidgetProp
             <GripVertical className="w-4 h-4" />
           </div>
 
-          {/* Voice Mic Toggle Button */}
+          {/* Voice Mic Toggle & Voice Assistant Button */}
           <button
             type="button"
-            onClick={() => {
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenVoiceModal();
               if (onToggleListening) {
                 onToggleListening();
-              } else {
-                onOpenVoiceModal();
               }
             }}
-            className={`p-2.5 rounded-full shadow-md flex items-center justify-center transition-all cursor-pointer ${
+            onDoubleClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onOpenVoiceModal();
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onOpenVoiceModal();
+            }}
+            className={`p-2.5 rounded-full shadow-md flex items-center justify-center transition-all cursor-pointer pointer-events-auto ${
               isListening
                 ? 'bg-rose-600 text-white animate-pulse ring-4 ring-rose-500/40'
-                : 'bg-gradient-to-r from-sky-600 via-indigo-600 to-purple-600 text-white hover:brightness-110'
+                : 'bg-gradient-to-r from-sky-600 via-indigo-600 to-purple-600 text-white hover:brightness-110 active:scale-95'
             }`}
-            title={isListening ? "Listening... Click to Pause Voice" : "TEQVERSE Voice Control - Click to Speak"}
+            title="TEQVERSE Voice Assistant - Click to Open & Speak"
           >
-            {isListening ? <Mic className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-          </button>
-
-          {/* Global Search Button */}
-          <button
-            type="button"
-            onClick={() => {
-              if (onOpenSearch) {
-                onOpenSearch();
-              } else {
-                setActiveMode('search');
-              }
-            }}
-            className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-slate-200 hover:text-white transition-colors cursor-pointer"
-            title="Global Search & Spotlight Command Palette"
-          >
-            <Search className="w-4 h-4" />
+            <Mic className="w-4 h-4" />
           </button>
 
           {/* Sticky Notes Toggle Button */}
           <button
             type="button"
-            onClick={() => setActiveMode('sticky')}
-            className="p-2 rounded-full bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 transition-colors cursor-pointer relative"
-            title="Toggle Floating Sticky Notes & Quick Voice Memos"
+            onClick={(e) => {
+              e.stopPropagation();
+              setActiveMode(prev => (prev === 'sticky' ? 'compact' : 'sticky'));
+            }}
+            className="p-2.5 rounded-full bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 transition-colors cursor-pointer pointer-events-auto active:scale-95 relative flex items-center justify-center"
+            title="Toggle Quick Floating Sticky Notes"
           >
             <StickyNote className="w-4 h-4" />
             {notes.length > 0 && (
-              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-amber-500 text-slate-950 font-extrabold text-[9px] flex items-center justify-center">
+              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-amber-500 text-slate-950 font-extrabold text-[9px] flex items-center justify-center shadow-xs">
                 {notes.length}
               </span>
             )}
-          </button>
-
-          {/* Voice Audio Feedback Toggle */}
-          {onToggleVoiceFeedback && (
-            <button
-              type="button"
-              onClick={() => onToggleVoiceFeedback(!voiceFeedbackEnabled)}
-              className={`p-2 rounded-full transition-colors cursor-pointer ${
-                voiceFeedbackEnabled ? 'bg-indigo-500/20 text-indigo-300' : 'bg-white/10 text-slate-400'
-              }`}
-              title={voiceFeedbackEnabled ? "Voice Feedback Enabled" : "Voice Feedback Muted"}
-            >
-              {voiceFeedbackEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-            </button>
-          )}
-
-          {/* Full Voice Modal Reference Trigger */}
-          <button
-            type="button"
-            onClick={onOpenVoiceModal}
-            className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white transition-colors cursor-pointer"
-            title="Open Full Voice Control Panel"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-sky-400" />
           </button>
         </div>
       )}

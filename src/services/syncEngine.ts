@@ -21,7 +21,15 @@ export interface QueuedSyncOperation {
     | 'permission_settings'
     | 'admission_enquiry'
     | 'homework_assignment'
-    | 'support_ticket';
+    | 'support_ticket'
+    | 'library_book'
+    | 'library_circulation'
+    | 'transport_vehicle'
+    | 'hostel_allocation'
+    | 'hostel_leave'
+    | 'school_event'
+    | 'campus_voucher'
+    | 'inventory_asset';
   action: 'CREATE' | 'UPDATE' | 'DELETE';
   recordId: string;
   expectedVersion: number;

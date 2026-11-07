@@ -132,20 +132,28 @@ body.light {
     background-color: #ffffff !important;
     background: #ffffff !important;
     color: #000000 !important;
+    width: 100% !important;
+    max-width: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
     height: auto !important;
     min-height: auto !important;
+    max-height: none !important;
     overflow: visible !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
 
-  /* Unclip all parent layout wrappers so multi-page and grids print completely */
+  /* Unclip all parent layout wrappers so multi-page documents and grids print completely without truncation */
   #root,
+  .h-screen,
   .min-h-screen,
   .flex-1,
+  .overflow-hidden,
+  .overflow-y-auto,
   main {
+    width: 100% !important;
+    max-width: 100% !important;
     height: auto !important;
     min-height: auto !important;
     max-height: none !important;
@@ -154,19 +162,29 @@ body.light {
     padding: 0 !important;
     margin: 0 !important;
     background: transparent !important;
+    box-sizing: border-box !important;
   }
 
-  /* Hide navigation, headers, footers, interactive elements, and standard action buttons */
+  /* Explicitly hide non-essential UI chrome: sidebar, header, navigation, footers, floating widgets, and action buttons */
   header,
+  #teqverse-app-header,
   aside,
+  #teqverse-app-sidebar,
+  .sidebar,
   nav,
   footer,
+  #floating-voice-control-widget,
+  .floating-widget,
+  .floating-voice-widget,
+  [data-floating-widget],
+  [data-testid="cloud-sync-diagnostics-panel"],
   .no-print,
   button,
   .btn,
   .print-hidden,
   .print\:hidden {
     display: none !important;
+    visibility: hidden !important;
   }
 
   /* Disable background colors, shadows, and filters on standard buttons and interactive inputs if visible */
@@ -189,11 +207,16 @@ body.light {
   .backdrop-blur-sm {
     position: relative !important;
     inset: auto !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
     background: transparent !important;
     backdrop-filter: none !important;
     box-shadow: none !important;
   }
 
+  /* Ensure generated documents (fee receipts, ID card grids, certificates, report cards, registers) render at 100% width */
   .print-area,
   #printable-certificate-card,
   #printable-receipt-card,
@@ -207,17 +230,34 @@ body.light {
   #printable-invitation-card,
   #official-invitation-card,
   #printable-voucher-card,
+  #printable-class-results-gazette,
   #printable-student-demographics-report,
   #printable-fee-summary-report {
     display: block !important;
     width: 100% !important;
     max-width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
     margin: 0 auto !important;
     padding: 0.5rem !important;
+    box-sizing: border-box !important;
     box-shadow: none !important;
+    border-radius: 0 !important;
     color: #000000 !important;
     background-color: #ffffff !important;
     overflow: visible !important;
+  }
+
+  /* Ensure fee receipts and single-sheet official cards avoid awkward mid-section truncation */
+  #official-fee-receipt,
+  #printable-receipt-card,
+  #printable-certificate-card,
+  #printable-voucher-card,
+  #printable-hall-ticket-card,
+  #printable-hallticket-card {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    break-inside: avoid-page !important;
   }
 
   /* ========================================================
@@ -231,20 +271,25 @@ body.light {
     display: block !important;
     width: 100% !important;
     max-width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
     margin: 0 auto !important;
     padding: 0 !important;
     background: transparent !important;
+    overflow: visible !important;
     page-break-inside: auto !important;
     break-inside: auto !important;
   }
 
-  /* Ensure CSS Grid container inside printable ID card area preserves grid columns */
+  /* Ensure CSS Grid container inside printable ID card area preserves grid columns at 100% width */
   #printable-idcard-grid > .grid,
   #printable-idcard-grid .grid,
   .idcard-grid > .grid,
   .id-card-grid > .grid {
     display: grid !important;
     width: 100% !important;
+    max-width: 100% !important;
+    overflow: visible !important;
     page-break-inside: auto !important;
     break-inside: auto !important;
   }
@@ -265,27 +310,61 @@ body.light {
     break-inside: avoid !important;
     break-inside: avoid-page !important;
     page-break-after: auto !important;
+    break-after: auto !important;
     page-break-before: auto !important;
+    break-before: auto !important;
     margin-bottom: 0.5rem !important;
     box-shadow: none !important;
     overflow: hidden !important;
   }
 
-  /* Keep table rows intact across printed page breaks */
+  /* Keep table rows intact across printed page breaks across all printable reports */
+  .print-area table,
+  #official-fee-receipt table,
+  #printable-report-card table,
+  #printable-register-card table,
+  #printable-class-results-gazette table,
   #printable-student-demographics-report table,
   #printable-fee-summary-report table {
+    width: 100% !important;
+    max-width: 100% !important;
+    border-collapse: collapse !important;
     page-break-inside: auto !important;
+    break-inside: auto !important;
   }
 
+  .print-area thead,
+  #official-fee-receipt thead,
+  #printable-report-card thead,
+  #printable-register-card thead,
+  #printable-class-results-gazette thead,
   #printable-student-demographics-report thead,
   #printable-fee-summary-report thead {
     display: table-header-group !important;
   }
 
+  .print-area tfoot,
+  #official-fee-receipt tfoot,
+  #printable-report-card tfoot,
+  #printable-register-card tfoot,
+  #printable-class-results-gazette tfoot,
+  #printable-student-demographics-report tfoot,
+  #printable-fee-summary-report tfoot {
+    display: table-footer-group !important;
+  }
+
+  .print-area tr,
+  #official-fee-receipt tr,
+  #printable-report-card tr,
+  #printable-register-card tr,
+  #printable-class-results-gazette tr,
   #printable-student-demographics-report tr,
   #printable-fee-summary-report tr {
     page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    break-inside: avoid-page !important;
     page-break-after: auto !important;
+    break-after: auto !important;
   }
 
   /* Automatic Printed Report Header & Left-Aligned Logo Styles */

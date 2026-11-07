@@ -270,6 +270,44 @@ function AppContent() {
               }
             });
           }
+
+          // Library Books, Transport Vehicles, Hostel Allocations, Hostel Leaves, Events, Vouchers, Inventory
+          const syncArrayMutations = (
+            nextArr: any[] | undefined,
+            prevArr: any[] | undefined,
+            entityType:
+              | 'library_book'
+              | 'transport_vehicle'
+              | 'hostel_allocation'
+              | 'hostel_leave'
+              | 'school_event'
+              | 'campus_voucher'
+              | 'inventory_asset'
+          ) => {
+            if (!nextArr || nextArr === prevArr) return;
+            const oldList = prevArr || [];
+            if (nextArr.length > oldList.length) {
+              const added = nextArr.filter(item => item?.id && !oldList.some(o => o.id === item.id));
+              added.slice(0, 10).forEach(item => syncEngine.enqueueOperation(entityType, 'CREATE', item.id, item, 1));
+            } else if (nextArr.length < oldList.length) {
+              const removed = oldList.filter(o => o?.id && !nextArr.some(item => item.id === o.id));
+              removed.slice(0, 10).forEach(o => syncEngine.enqueueOperation(entityType, 'DELETE', o.id, { id: o.id }, 1));
+            } else {
+              const modified = nextArr.filter(item => {
+                const old = oldList.find(o => o.id === item.id);
+                return old && JSON.stringify(old) !== JSON.stringify(item);
+              });
+              modified.slice(0, 10).forEach(item => syncEngine.enqueueOperation(entityType, 'UPDATE', item.id, item, 1));
+            }
+          };
+
+          syncArrayMutations(next.books, prev.books, 'library_book');
+          syncArrayMutations(next.vehicles, prev.vehicles, 'transport_vehicle');
+          syncArrayMutations(next.hostelStudents, prev.hostelStudents, 'hostel_allocation');
+          syncArrayMutations(next.hostelLeaves, prev.hostelLeaves, 'hostel_leave');
+          syncArrayMutations(next.events, prev.events, 'school_event');
+          syncArrayMutations(next.vouchers, prev.vouchers, 'campus_voucher');
+          syncArrayMutations(next.inventory, prev.inventory, 'inventory_asset');
         } catch (e) {
           console.error('[App] Failed to auto-enqueue mutation to sync engine:', e);
         }
@@ -1079,6 +1117,152 @@ function AppContent() {
           }
         }
 
+        let nextBooks = [...(prev.books || [])];
+        let nextVehicles = [...(prev.vehicles || [])];
+        let nextHostelStudents = [...(prev.hostelStudents || [])];
+        let nextHostelLeaves = [...(prev.hostelLeaves || [])];
+        let nextEvents = [...(prev.events || [])];
+        let nextVouchers = [...(prev.vouchers || [])];
+        let nextInventory = [...(prev.inventory || [])];
+
+        if (Array.isArray(delta.libraryBooks) && delta.libraryBooks.length > 0) {
+          for (const b of delta.libraryBooks) {
+            const mapped = {
+              ...b,
+              id: b.id,
+              title: b.title || '',
+              author: b.author || '',
+              isbn: b.isbn || '',
+              category: b.category || 'Academic',
+              totalCopies: Number(b.total_copies ?? b.totalCopies ?? 1),
+              availableCopies: Number(b.available_copies ?? b.availableCopies ?? 1),
+              shelfLocation: b.shelf_location || b.shelfLocation || 'A-1',
+              status: b.status || 'Available'
+            };
+            const idx = nextBooks.findIndex((item: any) => item.id === b.id);
+            if (idx !== -1) nextBooks[idx] = { ...nextBooks[idx], ...mapped };
+            else nextBooks.unshift(mapped);
+            changed = true;
+          }
+        }
+
+        if (Array.isArray(delta.transportVehicles) && delta.transportVehicles.length > 0) {
+          for (const v of delta.transportVehicles) {
+            const mapped = {
+              ...v,
+              id: v.id,
+              busNo: v.bus_no || v.busNo || 'BUS-01',
+              registrationNo: v.registration_no || v.registrationNo || '',
+              routeName: v.route_name || v.routeName || '',
+              stops: Array.isArray(v.stops) ? v.stops : [],
+              driverName: v.driver_name || v.driverName || '',
+              driverPhone: v.driver_phone || v.driverPhone || '',
+              capacity: Number(v.capacity || 40),
+              occupied: Number(v.occupied || 0),
+              status: v.status || 'On Route'
+            };
+            const idx = nextVehicles.findIndex((item: any) => item.id === v.id);
+            if (idx !== -1) nextVehicles[idx] = { ...nextVehicles[idx], ...mapped };
+            else nextVehicles.unshift(mapped);
+            changed = true;
+          }
+        }
+
+        if (Array.isArray(delta.hostelAllocations) && delta.hostelAllocations.length > 0) {
+          for (const ha of delta.hostelAllocations) {
+            const mapped = {
+              ...ha,
+              id: ha.id,
+              studentId: ha.student_id || ha.studentId || '',
+              studentName: ha.student_name || ha.studentName || '',
+              classGrade: ha.class_grade || ha.classGrade || '',
+              gender: ha.gender || 'Male',
+              block: ha.block_name || ha.blockName || ha.block || 'Block A',
+              roomNo: ha.room_no || ha.roomNo || '101',
+              bedNo: ha.bed_no || ha.bedNo || 'B1',
+              wardenName: ha.warden_name || ha.wardenName || '',
+              messPlan: ha.mess_plan || ha.messPlan || 'Veg',
+              parentPhone: ha.parent_phone || ha.parentPhone || '',
+              roomType: ha.room_type || ha.roomType || 'Non-AC (4 Sharing)',
+              hostelFee: Number(ha.hostel_fee ?? ha.hostelFee ?? 0),
+              feePaid: Boolean(ha.fee_paid ?? ha.feePaid ?? false),
+              status: ha.status || 'In Hostel'
+            };
+            const idx = nextHostelStudents.findIndex((item: any) => item.id === ha.id);
+            if (idx !== -1) nextHostelStudents[idx] = { ...nextHostelStudents[idx], ...mapped };
+            else nextHostelStudents.unshift(mapped);
+            changed = true;
+          }
+        }
+
+        if (Array.isArray(delta.hostelLeaves) && delta.hostelLeaves.length > 0) {
+          for (const hl of delta.hostelLeaves) {
+            const mapped = {
+              ...hl,
+              id: hl.id,
+              hostelStudentId: hl.hostel_student_id || hl.hostelStudentId || '',
+              studentName: hl.student_name || hl.studentName || '',
+              roomNo: hl.room_no || hl.roomNo || '',
+              block: hl.block_name || hl.blockName || hl.block || '',
+              leaveType: hl.leave_type || hl.leaveType || 'Weekend Pass',
+              reason: hl.reason || '',
+              outDate: hl.out_date || hl.outDate || '',
+              outTime: hl.out_time || hl.outTime || '09:00',
+              expectedReturnDate: hl.expected_return_date || hl.expectedReturnDate || '',
+              expectedReturnTime: hl.expected_return_time || hl.expectedReturnTime || '18:00',
+              guardianName: hl.guardian_name || hl.guardianName || '',
+              guardianPhone: hl.guardian_phone || hl.guardianPhone || '',
+              status: hl.status || 'Approved',
+              approvedBy: hl.approved_by || hl.approvedBy || ''
+            };
+            const idx = nextHostelLeaves.findIndex((item: any) => item.id === hl.id);
+            if (idx !== -1) nextHostelLeaves[idx] = { ...nextHostelLeaves[idx], ...mapped };
+            else nextHostelLeaves.unshift(mapped);
+            changed = true;
+          }
+        }
+
+        if (Array.isArray(delta.schoolEvents) && delta.schoolEvents.length > 0) {
+          for (const ev of delta.schoolEvents) {
+            const idx = nextEvents.findIndex((item: any) => item.id === ev.id);
+            if (idx !== -1) nextEvents[idx] = { ...nextEvents[idx], ...ev };
+            else nextEvents.unshift(ev);
+            changed = true;
+          }
+        }
+
+        if (Array.isArray(delta.campusVouchers) && delta.campusVouchers.length > 0) {
+          for (const vc of delta.campusVouchers) {
+            const mapped = {
+              ...vc,
+              id: vc.id,
+              voucherNo: vc.voucher_no || vc.voucherNo || vc.id,
+              paymentMode: vc.payment_mode || vc.paymentMode || 'Bank Transfer',
+              authorizedBy: vc.authorized_by || vc.authorizedBy || ''
+            };
+            const idx = nextVouchers.findIndex((item: any) => item.id === vc.id);
+            if (idx !== -1) nextVouchers[idx] = { ...nextVouchers[idx], ...mapped };
+            else nextVouchers.unshift(mapped);
+            changed = true;
+          }
+        }
+
+        if (Array.isArray(delta.inventoryAssets) && delta.inventoryAssets.length > 0) {
+          for (const ia of delta.inventoryAssets) {
+            const mapped = {
+              ...ia,
+              id: ia.id,
+              itemName: ia.item_name || ia.itemName || 'Asset',
+              condition: ia.condition_status || ia.condition || 'Good',
+              lastUpdated: ia.last_updated || ia.lastUpdated || ''
+            };
+            const idx = nextInventory.findIndex((item: any) => item.id === ia.id);
+            if (idx !== -1) nextInventory[idx] = { ...nextInventory[idx], ...mapped };
+            else nextInventory.unshift(mapped);
+            changed = true;
+          }
+        }
+
         if (!changed) return prev;
         const updatedStore = {
           ...prev,
@@ -1086,6 +1270,13 @@ function AppContent() {
           staff: nextStaff,
           attendanceRecords: nextAttendance,
           payments: nextPayments,
+          books: nextBooks,
+          vehicles: nextVehicles,
+          hostelStudents: nextHostelStudents,
+          hostelLeaves: nextHostelLeaves,
+          events: nextEvents,
+          vouchers: nextVouchers,
+          inventory: nextInventory,
           permissionAuditLogs: nextPermAuditLogs,
           admissionEnquiries: nextEnquiries,
           homeworkAssignments: nextHomework,
