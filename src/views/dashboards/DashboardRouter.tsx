@@ -16,6 +16,7 @@ export interface DashboardRouterProps {
   onOpenApkModal?: () => void;
   isSuperAdminUser?: boolean;
   currentUserHandle?: string;
+  currentUserIdentity?: any;
 }
 
 /**
@@ -35,6 +36,7 @@ export const DashboardRouter: React.FC<DashboardRouterProps> = (props) => {
         store={props.store}
         currentRole={currentRole}
         currentUserHandle={props.currentUserHandle || ''}
+        currentUserIdentity={props.currentUserIdentity}
         onUpdateStore={props.onUpdateStore || (() => undefined)}
       />
     );
