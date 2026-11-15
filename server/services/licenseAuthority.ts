@@ -36,6 +36,37 @@ export async function ensureLicenseSchema(): Promise<void> {
         )
       `);
       await db.query('CREATE INDEX IF NOT EXISTS idx_teqverse_licenses_status_expiry ON teqverse_institution_licenses(status, expires_at)');
+      // Automatically create the 7-day trial in the same transaction boundary as a new institution insert.
+      await db.query(`
+        CREATE OR REPLACE FUNCTION teqverse_start_institution_trial() RETURNS trigger AS $
+        BEGIN
+          INSERT INTO teqverse_institution_licenses
+            (institution_id, license_id, plan, status, issued_at, expires_at, is_evaluation)
+          VALUES (
+            NEW.id,
+            'TV-TRIAL-' || md5(NEW.id || clock_timestamp()::text || random()::text),
+            'ENTERPRISE',
+            'TRIAL',
+            NOW(),
+            NOW() + INTERVAL '7 days',
+            TRUE
+          )
+          ON CONFLICT (institution_id) DO NOTHING;
+          RETURN NEW;
+        END;
+        $ LANGUAGE plpgsql
+      `);
+      await db.query(`
+        DO $
+        BEGIN
+          IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_teqverse_institution_trial') THEN
+            CREATE TRIGGER trg_teqverse_institution_trial
+            AFTER INSERT ON institutions
+            FOR EACH ROW EXECUTE FUNCTION teqverse_start_institution_trial();
+          END IF;
+        END;
+        $
+      `);
       console.log('[Licensing] Central PostgreSQL license schema ready');
     })().catch(err => {
       schemaPromise = null;
