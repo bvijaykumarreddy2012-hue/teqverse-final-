@@ -161,6 +161,9 @@ export async function activateInstitutionLicense(institutionId: string, activati
     'SELECT status, expires_at FROM teqverse_institution_licenses WHERE institution_id = $1 LIMIT 1',
     [institutionId]
   );
+  if (currentRows[0]?.status === 'SUSPENDED' || currentRows[0]?.status === 'REVOKED') {
+    throw new Error('This institution license is suspended or revoked. Contact TEQVERSE platform support.');
+  }
   const currentExpiry = currentRows[0]?.expires_at ? new Date(currentRows[0].expires_at) : null;
   const startAt = currentExpiry && currentExpiry.getTime() > Date.now() ? currentExpiry : new Date();
   const expiresAt = Number(key.duration_days) === 0
