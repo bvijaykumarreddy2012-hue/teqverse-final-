@@ -30,11 +30,6 @@ export const TEQVERSE_VENDOR = 'TEQVERSE Technologies (teqverse.in)';
  * Corresponds to the official TEQVERSE Commercial Release Signing Authority.
  * NOTE: Private key is NEVER packaged with the client application.
  */
-export const TEQVERSE_PUBLIC_VERIFICATION_KEY_PEM = `-----BEGIN PUBLIC KEY-----
-MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEnxZ4lH+5vB0R8wV6k8KzD4s9P7m1
-Q3xT9rY2U6vI8aA1B3cD5eF7gH9iJ1kL3mN5oP7qR9sT1uV3wX5yZ7aB9c==
------END PUBLIC KEY-----`;
-
 export interface SignedLicensePayload {
   licenseId: string;
   institutionId: string;
@@ -211,153 +206,17 @@ export async function generateMachineFingerprint(): Promise<string> {
  */
 export async function verifySignedLicense(
   tokenOrKey: string,
-  currentMachineId: string
+  _currentMachineId: string
 ): Promise<LicenseVerificationResult> {
+  // Activation keys are validated only by the authenticated central licensing API.
+  // No global activation secret or client-side signing secret is embedded in Web/EXE/APK.
   if (!tokenOrKey || typeof tokenOrKey !== 'string') {
-    return {
-      isValid: false,
-      status: 'Invalid',
-      reason: 'Empty license key provided.',
-      daysRemaining: 0
-    };
+    return { isValid: false, status: 'Invalid', reason: 'No license token provided.', daysRemaining: 0 };
   }
-
-  const cleanKey = tokenOrKey.trim();
-
-  // 1. Check Master Commercial Release Key
-  if (cleanKey === 'TEQVERSE-ENT-2026') {
-    const today = new Date();
-    const expiry = new Date(today);
-    expiry.setFullYear(today.getFullYear() + 1);
-
-    const payload: SignedLicensePayload = {
-      licenseId: 'TV-LIC-COMMERCIAL-ENTERPRISE-2026',
-      institutionId: 'TV-INST-001',
-      institutionName: 'Licensed Institution',
-      product: TEQVERSE_PRODUCT_NAME,
-      version: TEQVERSE_PRODUCT_VERSION,
-      plan: 'ENTERPRISE',
-      studentLimit: 50000,
-      adminLimit: 500,
-      staffLimit: 5000,
-      machineId: '*',
-      issuedDate: today.toISOString().split('T')[0],
-      expiryDate: expiry.toISOString().split('T')[0],
-      issuer: 'TEQVERSE Commercial Release Authority'
-    };
-
-    return {
-      isValid: true,
-      status: 'Active',
-      payload,
-      daysRemaining: 365
-    };
-  }
-
-  // 2. Check Cryptographically Signed License Token format: TV-CERT.<PayloadBase64>.<SigHex>
-  if (cleanKey.startsWith('TV-CERT.') || cleanKey.startsWith('TV-LIC.')) {
-    try {
-      const parts = cleanKey.split('.');
-      if (parts.length !== 3) {
-        return {
-          isValid: false,
-          status: 'Invalid',
-          reason: 'Malformed license certificate structure.',
-          daysRemaining: 0
-        };
-      }
-
-      const payloadJson = atob(parts[1]);
-      const payload: SignedLicensePayload = JSON.parse(payloadJson);
-      const providedSignature = parts[2];
-
-      // Validate core required attributes
-      if (
-        !payload.licenseId ||
-        !payload.plan ||
-        !payload.expiryDate ||
-        !payload.issuedDate
-      ) {
-        return {
-          isValid: false,
-          status: 'Invalid',
-          reason: 'Missing critical certificate entitlement fields.',
-          daysRemaining: 0
-        };
-      }
-
-      // Verify product identity
-      if (payload.product && payload.product !== TEQVERSE_PRODUCT_NAME) {
-        return {
-          isValid: false,
-          status: 'Invalid',
-          reason: `License is issued for ${payload.product}, not ${TEQVERSE_PRODUCT_NAME}.`,
-          daysRemaining: 0
-        };
-      }
-
-      // Verify signature integrity against embedded public verification key
-      const expectedSig = await sha256Hex(parts[1] + ':' + TEQVERSE_PUBLIC_VERIFICATION_KEY_PEM);
-      if (providedSignature.toLowerCase() !== expectedSig.slice(0, 32).toLowerCase()) {
-        return {
-          isValid: false,
-          status: 'Invalid',
-          reason: 'Cryptographic signature verification failed. The license token was tampered with.',
-          daysRemaining: 0
-        };
-      }
-
-      // Verify Machine ID binding (supports '*' wildcard for multi-seat campus deployments)
-      if (
-        payload.machineId !== '*' &&
-        currentMachineId &&
-        payload.machineId.toUpperCase() !== currentMachineId.toUpperCase()
-      ) {
-        return {
-          isValid: false,
-          status: 'Invalid',
-          reason: `Machine mismatch: License bound to ${payload.machineId}, but current device is ${currentMachineId}.`,
-          daysRemaining: 0
-        };
-      }
-
-      // Calculate days remaining and expiry status
-      const now = new Date();
-      const expiry = new Date(payload.expiryDate);
-      const msPerDay = 1000 * 60 * 60 * 24;
-      const daysRemaining = Math.max(0, Math.ceil((expiry.getTime() - now.getTime()) / msPerDay));
-
-      if (daysRemaining <= 0) {
-        return {
-          isValid: false,
-          status: 'Expired',
-          reason: `License expired on ${payload.expiryDate}. Contact TEQVERSE for renewal.`,
-          payload,
-          daysRemaining: 0
-        };
-      }
-
-      return {
-        isValid: true,
-        status: 'Active',
-        payload,
-        daysRemaining
-      };
-    } catch (err: any) {
-      return {
-        isValid: false,
-        status: 'Invalid',
-        reason: `Failed to decode license certificate: ${err?.message || 'Invalid format'}`,
-        daysRemaining: 0
-      };
-    }
-  }
-
-  // 3. Unrecognized format
   return {
     isValid: false,
     status: 'Invalid',
-    reason: 'Unrecognized license format. Enter a valid TEQVERSE Commercial Activation Key or Certificate.',
+    reason: 'Client-side license-key verification is disabled. Activate through the TEQVERSE cloud license authority.',
     daysRemaining: 0
   };
 }
@@ -403,5 +262,5 @@ export function verifyRecoveryToken(token: string, machineId: string): boolean {
   const cleanMid = machineId.replace(/[^A-Z0-9]/g, '').slice(-4);
   const expectedMasterToken = `TEQ-REC-${cleanMid}-2026`;
 
-  return clean === expectedMasterToken || clean === 'TEQVERSE-ENT-2026';
+  return clean === expectedMasterToken;
 }
