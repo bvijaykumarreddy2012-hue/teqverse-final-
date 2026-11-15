@@ -22,6 +22,7 @@ import { APP_VERSION } from '../src/version';
 import { evaluateAttendanceAlerts } from './services/attendanceAlertService';
 import { authenticateToken } from './middleware/auth';
 import licenseVerifier from './middleware/licenseVerifier';
+import { ensureLicenseSchema } from './services/licenseAuthority';
 
 dotenv.config();
 
@@ -264,8 +265,10 @@ async function startServer() {
     console.log('================================================================');
 
     if (db.engine === 'PostgreSQL') {
-      runMigrations(true).catch((err: any) => {
-        console.warn('[Startup Migration Warning]:', err.message);
+      runMigrations(true).then(async () => {
+        await ensureLicenseSchema();
+      }).catch((err: any) => {
+        console.warn('[Startup Migration / License Schema Warning]:', err.message);
       });
     }
 
