@@ -4,6 +4,7 @@ import { DashboardView } from '../DashboardView';
 import { TeacherDashboardView } from './TeacherDashboardView';
 import { AccountantDashboardView } from './AccountantDashboardView';
 import { StaffDashboardView } from './StaffDashboardView';
+import { StudentParentDashboardView } from './StudentParentDashboardView';
 
 export interface DashboardRouterProps {
   store: SchoolStoreData;
@@ -14,6 +15,7 @@ export interface DashboardRouterProps {
   onUpdateStore?: (updater: (prev: SchoolStoreData) => SchoolStoreData) => void;
   onOpenApkModal?: () => void;
   isSuperAdminUser?: boolean;
+  currentUserHandle?: string;
 }
 
 /**
@@ -24,6 +26,19 @@ export interface DashboardRouterProps {
  */
 export const DashboardRouter: React.FC<DashboardRouterProps> = (props) => {
   const { currentRole } = props;
+
+  // Parent and Student identities receive a separate self-service portal, never the
+  // executive dashboard or operational ERP workspace.
+  if (currentRole === 'Parent' || currentRole === 'Student') {
+    return (
+      <StudentParentDashboardView
+        store={props.store}
+        currentRole={currentRole}
+        currentUserHandle={props.currentUserHandle || ''}
+        onUpdateStore={props.onUpdateStore || (() => undefined)}
+      />
+    );
+  }
 
   // 1. Teacher & Class Teacher Role Dashboard
   if (currentRole === 'Teacher' || currentRole === 'Class Teacher') {
