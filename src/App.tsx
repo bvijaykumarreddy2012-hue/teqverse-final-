@@ -154,6 +154,8 @@ function AppContent() {
       console.warn('[FCM] Automatic logout token cleanup notice:', error);
     });
     setIsAuthenticated(false);
+    setCurrentUserHandle('');
+    setCurrentUserIdentity(null);
     setCurrentTab('dashboard');
     setSessionExpiredMessage(
       'Security Lockout: Your session was automatically secured and logged out after 15 minutes of inactivity to protect school administrative records.'
@@ -1337,6 +1339,8 @@ function AppContent() {
     const clean = resetToCleanSchool(schoolName);
     setStore(clean);
     setIsAuthenticated(false);
+    setCurrentUserHandle('');
+    setCurrentUserIdentity(null);
   };
 
   const handleLoadSampleData = () => {
