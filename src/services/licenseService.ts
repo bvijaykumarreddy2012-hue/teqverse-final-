@@ -50,7 +50,7 @@ export const PLAN_RANKS: Record<string, number> = {
 };
 
 export function normalizePlan(plan?: PlanType | string): CanonicalPlan {
-  if (!plan) return 'ENTERPRISE';
+  if (!plan) return 'BASIC';
   const upper = plan.toUpperCase();
   if (upper === 'PRO' || upper === 'PROFESSIONAL') return 'PRO';
   if (upper === 'PREMIUM') return 'PREMIUM';
