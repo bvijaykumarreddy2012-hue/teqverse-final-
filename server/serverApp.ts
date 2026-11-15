@@ -6,6 +6,7 @@ import fs from 'fs';
 import dotenv from 'dotenv';
 import { db } from './db/connection';
 import authRoutes from './routes/authRoutes';
+import licenseRoutes from './routes/licenseRoutes';
 import syncRoutes from './routes/syncRoutes';
 import erpRoutes from './routes/erpRoutes';
 import identityRoutes from './routes/identityRoutes';
@@ -149,6 +150,7 @@ app.get('/api/health', async (req: Request, res: Response) => {
 // ==========================================
 // 2. MOUNT API ROUTERS
 // ==========================================
+app.use('/api/license', licenseRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/identity', identityRoutes);
