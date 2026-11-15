@@ -29,11 +29,11 @@ import {
   formatInr,
   getActiveEvaluatedPlan,
   getPreviewPlan,
-  MASTER_COMMERCIAL_KEY,
   normalizePlan,
   resetToTrial,
   setPreviewPlan
 } from '../services/licenseService';
+import { apiClient } from '../services/apiClient';
 
 interface SubscriptionLicenseViewProps {
   license: LicenseInfo;
@@ -50,8 +50,12 @@ export const SubscriptionLicenseView: React.FC<SubscriptionLicenseViewProps> = (
 }) => {
   const [inputKey, setInputKey] = useState('');
   const [keyResult, setKeyResult] = useState<{ success: boolean; message: string } | null>(null);
-  const [copiedMid, setCopiedMid] = useState(false);
-  const [copiedMaster, setCopiedMaster] = useState(false);
+  const [adminPlan, setAdminPlan] = useState<CanonicalPlan>('BASIC');
+  const [adminDuration, setAdminDuration] = useState('365');
+  const [generatedKey, setGeneratedKey] = useState('');
+  const [isPlatformLicenseAdmin, setIsPlatformLicenseAdmin] = useState(false);
+  const [isGeneratingKey, setIsGeneratingKey] = useState(false);
+  const [adminKeyMessage, setAdminKeyMessage] = useState('');
   const [contactModalOpen, setContactModalOpen] = useState(false);
 
   // Active evaluated plan (handles Super Admin preview test mode)
@@ -72,24 +76,37 @@ export const SubscriptionLicenseView: React.FC<SubscriptionLicenseViewProps> = (
     return () => window.removeEventListener('teqverse-preview-plan-changed', handlePlanChange);
   }, [license]);
 
-  const handleCopyMachineId = () => {
-    navigator.clipboard.writeText(license.machineId);
-    setCopiedMid(true);
-    setTimeout(() => setCopiedMid(false), 2000);
+  useEffect(() => {
+    if (currentRole !== 'Super Admin') {
+      setIsPlatformLicenseAdmin(false);
+      return;
+    }
+    apiClient.get('/api/license/admin/keys').then(result => {
+      setIsPlatformLicenseAdmin(result.status === 200 && Array.isArray(result.data?.keys));
+    }).catch(() => setIsPlatformLicenseAdmin(false));
+  }, [currentRole]);
+
+  const handleGenerateGlobalKey = async () => {
+    setIsGeneratingKey(true);
+    setAdminKeyMessage('');
+    setGeneratedKey('');
+    const result = await apiClient.post('/api/license/admin/keys', {
+      plan: adminPlan,
+      durationDays: Number(adminDuration)
+    });
+    setIsGeneratingKey(false);
+    if (result.status >= 200 && result.status < 300 && result.data?.activationKey) {
+      setGeneratedKey(result.data.activationKey);
+      setAdminKeyMessage('Key generated. Copy it now; the server stores only its hash.');
+    } else {
+      setAdminKeyMessage(result.error || 'Key generation failed. Only the authorized TEQVERSE platform admin can generate global keys.');
+    }
   };
 
-  const handleCopyMasterKey = () => {
-    navigator.clipboard.writeText(MASTER_COMMERCIAL_KEY);
-    setInputKey(MASTER_COMMERCIAL_KEY);
-    setCopiedMaster(true);
-    setTimeout(() => setCopiedMaster(false), 2000);
-  };
-
-  const handleActivate = (e: React.FormEvent) => {
+  const handleActivate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inputKey.trim()) return;
-
-    const res = activateLicenseKey(inputKey, license.schoolName);
+    const res = await activateLicenseKey(inputKey, license.schoolName);
     setKeyResult({ success: res.success, message: res.message });
     if (res.success && res.license) {
       onUpdateLicense(res.license);
@@ -640,8 +657,7 @@ export const SubscriptionLicenseView: React.FC<SubscriptionLicenseViewProps> = (
                       if (btnConfig.action === 'contact') {
                         setContactModalOpen(true);
                       } else if (btnConfig.action.startsWith('upgrade')) {
-                        setInputKey(MASTER_COMMERCIAL_KEY);
-                        handleActivate({ preventDefault: () => {} } as any);
+                        setContactModalOpen(true);
                       }
                     }}
                     disabled={btnConfig.variant === 'current'}
@@ -664,127 +680,77 @@ export const SubscriptionLicenseView: React.FC<SubscriptionLicenseViewProps> = (
         </div>
       </div>
 
-      {/* HARDWARE MACHINE BINDING & COMMERCIAL KEY ACTIVATION */}
+      {/* CENTRAL GLOBAL ACTIVATION */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6">
         <h3 className="text-sm font-bold text-white uppercase tracking-wider mb-2 flex items-center gap-2">
           <KeyRound className="w-4 h-4 text-sky-400" />
-          Hardware Machine Binding & License Key Activation
+          Secure TEQVERSE Global License Activation
         </h3>
-        <p className="text-xs text-slate-400 mb-5">
-          TEQVERSE School ERP binds directly to this machine hardware fingerprint for offline security compliance.
+        <p className="text-xs text-slate-400 mb-4">
+          One global activation key per plan works across Web, Windows EXE and Android APK. Activation is verified by the TEQVERSE cloud authority and linked to this institution, not to a machine.
         </p>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-5">
-          {/* Machine ID */}
-          <div className="p-4 bg-slate-950 rounded-xl border border-slate-800 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-400">HARDWARE MACHINE ID</span>
-              <button
-                onClick={handleCopyMachineId}
-                className="flex items-center gap-1 text-[11px] text-sky-400 hover:text-sky-300 font-semibold cursor-pointer"
-              >
-                <Copy className="w-3.5 h-3.5" />
-                <span>{copiedMid ? 'Copied!' : 'Copy ID'}</span>
-              </button>
-            </div>
-            <div className="font-mono text-xs font-bold text-white bg-slate-900 p-2.5 rounded-lg border border-slate-800 break-all select-all">
-              {license.machineId}
-            </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-5">
+          <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
+            <div className="text-[10px] text-slate-500 font-bold">INSTITUTION</div>
+            <div className="text-xs text-white font-mono mt-1 break-all">{license.institutionId || 'Resolved after secure login'}</div>
           </div>
-
-          {/* Master Commercial Key for Instant Verification */}
-          <div className="p-4 bg-slate-950 rounded-xl border border-slate-800 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-400">OFFICIAL COMMERCIAL LICENSE KEY</span>
-              <button
-                onClick={handleCopyMasterKey}
-                className="flex items-center gap-1 text-[11px] text-sky-400 hover:text-sky-300 font-semibold cursor-pointer"
-              >
-                <Copy className="w-3.5 h-3.5" />
-                <span>{copiedMaster ? 'Inserted!' : 'Paste Master Key'}</span>
-              </button>
-            </div>
-            <div className="font-mono text-xs font-bold text-emerald-400 bg-slate-900 p-2.5 rounded-lg border border-slate-800 break-all select-all">
-              {MASTER_COMMERCIAL_KEY}
-            </div>
+          <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
+            <div className="text-[10px] text-slate-500 font-bold">LICENSE STATUS</div>
+            <div className="text-xs text-white font-bold mt-1">{license.status}</div>
+          </div>
+          <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
+            <div className="text-[10px] text-slate-500 font-bold">DAYS REMAINING</div>
+            <div className="text-xs text-white font-bold mt-1">{license.daysRemaining}</div>
           </div>
         </div>
-
-        {/* License Key Input Form */}
-        <form onSubmit={handleActivate} className="flex flex-col sm:flex-row gap-3 mb-4">
+        <form onSubmit={handleActivate} className="flex flex-col sm:flex-row gap-3 mb-3">
           <input
-            type="text"
+            type="password"
             required
-            placeholder="Enter commercial key (e.g. BASIC-KEY, PRO-KEY, PREMIUM-KEY, or Master Key)"
+            autoComplete="off"
+            placeholder="Enter your TEQVERSE global activation key"
             value={inputKey}
             onChange={e => setInputKey(e.target.value)}
-            className="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white placeholder-slate-500 font-mono font-bold focus:border-sky-500 outline-none"
+            className="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-xs text-white placeholder-slate-500 font-mono focus:border-sky-500 outline-none"
           />
-          <button
-            type="submit"
-            className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-bold text-xs shadow-md shadow-sky-500/20 cursor-pointer transition-all"
-          >
+          <button type="submit" className="px-6 py-3 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 text-white font-bold text-xs shadow-md cursor-pointer">
             Activate License
           </button>
         </form>
-
-        {/* Quick Demo & Paid License Code Copier for Each Plan */}
-        <div className="p-4 bg-slate-950 rounded-xl border border-slate-800 space-y-3 mb-5">
-          <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-sky-400" />
-            <span>Ready-to-Use Demo & Paid Plan License Codes</span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-            {[
-              { plan: 'BASIC', code: 'TEQVERSE-BASIC-2026', desc: 'Basic plan trial/paid key' },
-              { plan: 'PRO', code: 'TEQVERSE-PRO-2026', desc: 'Professional plan paid key' },
-              { plan: 'PREMIUM', code: 'TEQVERSE-PREM-2026', desc: 'Premium AI plan paid key' },
-              { plan: 'ENTERPRISE', code: MASTER_COMMERCIAL_KEY, desc: 'Master Perpetual Key' }
-            ].map(item => (
-              <button
-                key={item.plan}
-                type="button"
-                onClick={() => {
-                  setInputKey(item.code);
-                  setCopiedMaster(true);
-                  setTimeout(() => setCopiedMaster(false), 2000);
-                }}
-                className="p-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-left cursor-pointer transition-all group"
-                title="Click to insert license code"
-              >
-                <div className="flex items-center justify-between text-[11px] font-black text-sky-400">
-                  <span>{item.plan}</span>
-                  <span className="text-[9px] text-slate-500 group-hover:text-slate-300">Insert</span>
-                </div>
-                <div className="font-mono text-[10px] text-slate-300 truncate mt-0.5">{item.code}</div>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Single-Device Hardware Binding & Multi-System Deployment Policy */}
-        <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200/90 space-y-2">
-          <div className="font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
-            <ShieldAlert className="w-4 h-4 shrink-0" />
-            <span>Single-Device Hardware Binding & Multi-System Licensing Terms</span>
-          </div>
-          <p className="leading-relaxed text-[11px] text-slate-300">
-            Each purchased or demo license works strictly on <strong>one hardware device</strong> (fingerprinted securely to this machine ID). 
-            If your institution requires deploying and running TEQVERSE ERP across multiple systems, server nodes, or branch terminals, an additional fee of 
-            <strong className="text-emerald-400 ml-1">₹5,000 per year per extra device/system</strong> applies, requiring mandatory developer-side installation, machine ID registration, and secure node syncing.
-          </p>
-        </div>
-
         {keyResult && (
-          <div
-            className={`mt-4 p-3 rounded-xl text-xs font-semibold flex items-center gap-2 ${
-              keyResult.success
-                ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
-                : 'bg-rose-500/10 text-rose-400 border border-rose-500/30'
-            }`}
-          >
+          <div className={`mt-3 p-3 rounded-xl text-xs font-semibold flex items-center gap-2 ${keyResult.success ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' : 'bg-rose-500/10 text-rose-400 border border-rose-500/30'}`}>
             {keyResult.success ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
             {keyResult.message}
+          </div>
+        )}
+        {isPlatformLicenseAdmin && (
+          <div className="mt-6 pt-5 border-t border-slate-800">
+            <h4 className="text-xs font-black text-emerald-400 uppercase tracking-wider mb-3">TEQVERSE Platform License Admin</h4>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <select value={adminPlan} onChange={e => setAdminPlan(e.target.value as CanonicalPlan)} className="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white">
+                <option value="BASIC">BASIC</option>
+                <option value="PRO">PRO</option>
+                <option value="PREMIUM">PREMIUM</option>
+                <option value="ENTERPRISE">ENTERPRISE</option>
+              </select>
+              <select value={adminDuration} onChange={e => setAdminDuration(e.target.value)} className="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white">
+                <option value="365">1 Year</option>
+                <option value="1095">3 Years</option>
+                <option value="1825">5 Years</option>
+                <option value="0">Lifetime</option>
+              </select>
+              <button type="button" onClick={handleGenerateGlobalKey} disabled={isGeneratingKey} className="rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 px-3 py-2 text-xs font-bold text-white">
+                {isGeneratingKey ? 'Generating…' : 'Generate Global Key'}
+              </button>
+            </div>
+            {generatedKey && (
+              <div className="mt-3 p-3 rounded-lg bg-slate-950 border border-emerald-500/30">
+                <div className="text-[10px] text-emerald-400 font-bold mb-2">COPY NOW — SHOWN ONLY ONCE</div>
+                <div className="font-mono text-xs text-white break-all select-all">{generatedKey}</div>
+                <button type="button" onClick={() => navigator.clipboard.writeText(generatedKey)} className="mt-2 text-[11px] text-sky-400 font-bold">Copy activation key</button>
+              </div>
+            )}
+            {adminKeyMessage && <p className="mt-2 text-[11px] text-slate-300">{adminKeyMessage}</p>}
           </div>
         )}
       </div>
