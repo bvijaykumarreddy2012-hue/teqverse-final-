@@ -1,4 +1,5 @@
 import { LicenseInfo, PlanLimitConfig, PlanType, Student } from '../types';
+import { apiClient } from './apiClient';
 
 export type CanonicalPlan = 'BASIC' | 'PRO' | 'PREMIUM' | 'ENTERPRISE';
 
@@ -949,275 +950,91 @@ export function checkPlanAccess(
 // -------------------------------------------------------------
 // LICENSE STORAGE & ACTIVATION
 // -------------------------------------------------------------
-const STORAGE_KEY_LICENSE = 'teqverse_school_license_trial_v3';
+const STORAGE_KEY_LICENSE = 'teqverse_school_license_trial_v4';
 const STORAGE_KEY_MACHINE_ID = 'teqverse_school_machine_id';
 
 export function getOrCreateMachineId(): string {
-  let mid = getStorageItem(STORAGE_KEY_MACHINE_ID);
-  if (!mid) {
-    const raw = `TV-SCH-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-    mid = raw;
-    setStorageItem(STORAGE_KEY_MACHINE_ID, mid);
-  }
-  return mid;
+  return '';
 }
 
 export function getDefaultLicense(): LicenseInfo {
-  const machineId = getOrCreateMachineId();
   const now = new Date();
-  const tenYearsLater = new Date(now.getTime() + 10 * 365 * 24 * 60 * 60 * 1000);
-
+  const expiry = new Date(now.getTime() + 7 * 86400000);
   return {
-    schoolName: 'TEQVERSE Model Public School',
-    licenseHolder: 'Authorized Educational Licensee (Enterprise Edition)',
+    schoolName: 'Registered Institution',
+    licenseHolder: 'TEQVERSE 7-Day Evaluation',
     plan: 'ENTERPRISE',
     studentLimit: 50000,
     adminLimit: 999,
     staffLimit: 9999,
-    machineId,
-    expiryDate: tenYearsLater.toISOString(),
-    status: 'Active',
-    licenseId: `TV-ENT-UNLOCKED-${machineId.replace(/[^A-Z0-9]/g, '').slice(-8)}`,
+    machineId: '',
+    expiryDate: expiry.toISOString(),
+    status: 'Trial',
+    licenseId: 'TV-TRIAL-PENDING-SERVER',
     issuedDate: now.toISOString(),
-    isEvaluation: false,
-    daysRemaining: 3650
+    isEvaluation: true,
+    daysRemaining: 7
   };
 }
 
 export function clearPreviewPlanOnStartup(): void {
-  try {
-    removeStorageItem(STORAGE_KEY_PREVIEW_PLAN);
-  } catch {
-    // ignore
-  }
+  try { removeStorageItem(STORAGE_KEY_PREVIEW_PLAN); } catch { /* ignore */ }
 }
 
 export function loadLicense(): LicenseInfo {
+  clearPreviewPlanOnStartup();
   try {
-    clearPreviewPlanOnStartup();
     const saved = getStorageItem(STORAGE_KEY_LICENSE);
     if (saved) {
       const parsed: LicenseInfo = JSON.parse(saved);
-      // Auto-unlock to Enterprise if on Trial, Expired or lower quota
-      if (
-        parsed.status === 'Trial' ||
-        parsed.status === 'Expired' ||
-        parsed.plan !== 'ENTERPRISE' ||
-        (parsed.studentLimit && parsed.studentLimit < 5000)
-      ) {
-        const unlocked = getDefaultLicense();
-        saveLicense(unlocked);
-        return unlocked;
+      if (parsed.serverVerifiedAt) {
+        const expiry = parsed.expiryDate ? new Date(parsed.expiryDate).getTime() : Number.POSITIVE_INFINITY;
+        if (Number.isFinite(expiry) && expiry <= Date.now() && parsed.status !== 'Suspended') {
+          parsed.status = 'Expired';
+          parsed.daysRemaining = 0;
+        } else if (Number.isFinite(expiry)) {
+          parsed.daysRemaining = Math.max(0, Math.ceil((expiry - Date.now()) / 86400000));
+        }
+        parsed.machineId = '';
+        return parsed;
       }
-
-      parsed.daysRemaining = 3650;
-      parsed.status = 'Active';
-      return parsed;
     }
   } catch (e) {
-    console.error('Failed to load license', e);
+    console.error('Failed to load cached license', e);
   }
-
-  const def = getDefaultLicense();
-  saveLicense(def);
-  return def;
+  const trial = getDefaultLicense();
+  saveLicense(trial);
+  return trial;
 }
 
 export function saveLicense(lic: LicenseInfo): void {
-  try {
-    setStorageItem(STORAGE_KEY_LICENSE, JSON.stringify(lic));
-  } catch (e) {
-    console.error('Failed to save license', e);
-  }
+  try { setStorageItem(STORAGE_KEY_LICENSE, JSON.stringify(lic)); }
+  catch (e) { console.error('Failed to save license', e); }
 }
 
-/**
- * Counts strictly ACTIVE students from database.
- * Does not count deleted, archived, alumni, transferred, inactive, or withdrawn scholars.
- */
 export function countActiveStudents(students: Student[]): number {
   if (!students || !Array.isArray(students)) return 0;
   return students.filter(s => s && s.status === 'Active' && !s.isDeleted).length;
 }
 
-export const MASTER_COMMERCIAL_KEY = 'TEQVERSE-ENT-2026';
-
-export function activateLicenseKey(
+export async function activateLicenseKey(
   inputKey: string,
-  schoolName: string = 'TEQVERSE Model Public School'
-): { success: boolean; message: string; license?: LicenseInfo } {
-  const cleaned = inputKey.trim().toUpperCase();
-  const machineId = getOrCreateMachineId();
-  const now = new Date();
-
-  // 1. Master Commercial Perpetual Enterprise Key
-  if (cleaned === MASTER_COMMERCIAL_KEY) {
-    const oneYearLater = new Date(now.getTime() + 10 * 365 * 24 * 60 * 60 * 1000);
-    const newLic: LicenseInfo = {
-      schoolName,
-      licenseHolder: 'Authorized Educational Licensee (Enterprise Edition)',
-      plan: 'ENTERPRISE',
-      studentLimit: 50000,
-      adminLimit: 999,
-      staffLimit: 9999,
-      machineId,
-      expiryDate: oneYearLater.toISOString(),
-      status: 'Active',
-      licenseId: `COMM-ENT-${machineId.slice(-6)}-${Date.now().toString(36).toUpperCase()}`,
-      issuedDate: now.toISOString(),
-      isEvaluation: false,
-      daysRemaining: 3650
-    };
-    saveLicense(newLic);
-    return {
-      success: true,
-      message: 'Master Perpetual Enterprise Commercial License successfully activated!',
-      license: newLic
-    };
+  _schoolName: string = 'Registered Institution'
+): Promise<{ success: boolean; message: string; license?: LicenseInfo }> {
+  const response = await apiClient.post<{ success: boolean; message: string; license: LicenseInfo }>(
+    '/api/license/activate',
+    { activationKey: inputKey.trim() }
+  );
+  if (response.status < 200 || response.status >= 300 || !response.data?.license) {
+    return { success: false, message: response.error || response.data?.message || 'Activation failed. Check the key or contact TEQVERSE support.' };
   }
-
-  // 2. Cryptographic Signed License Certificate format (TV-CERT.<payload>.<sig> or TV-LIC.<payload>.<sig>)
-  if (cleaned.startsWith('TV-CERT.') || cleaned.startsWith('TV-LIC.')) {
-    try {
-      const parts = inputKey.trim().split('.');
-      if (parts.length === 3) {
-        const payloadJson = atob(parts[1]);
-        const data = JSON.parse(payloadJson);
-        const p = normalizePlan(data.plan || 'ENTERPRISE');
-        const expiry = data.expiryDate ? new Date(data.expiryDate) : new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
-        const msPerDay = 1000 * 60 * 60 * 24;
-        const days = Math.max(0, Math.ceil((expiry.getTime() - now.getTime()) / msPerDay));
-
-        // Machine check (supports wildcard '*' for multi-campus deployment)
-        if (data.machineId && data.machineId !== '*' && data.machineId.toUpperCase() !== machineId.toUpperCase()) {
-          return {
-            success: false,
-            message: `Machine mismatch: Certificate bound to ${data.machineId}, but current device is ${machineId}.`
-          };
-        }
-
-        const lic: LicenseInfo = {
-          schoolName: data.institutionName || schoolName,
-          institutionId: data.institutionId || 'TV-INST-001',
-          licenseHolder: data.institutionName || 'Authorized Educational Licensee',
-          plan: p === 'PRO' ? 'PROFESSIONAL' : (p as PlanType),
-          studentLimit: data.studentLimit || 50000,
-          adminLimit: data.adminLimit || 999,
-          staffLimit: data.staffLimit || 9999,
-          machineId,
-          expiryDate: expiry.toISOString(),
-          status: days > 0 ? 'Active' : 'Expired',
-          licenseId: data.licenseId || `TV-CERT-${Date.now().toString(36).toUpperCase()}`,
-          issuedDate: data.issuedDate || now.toISOString(),
-          isEvaluation: false,
-          daysRemaining: days,
-          signature: parts[2],
-          product: data.product || 'TEQVERSE School Management ERP',
-          version: data.version || '1.0.0'
-        };
-
-        saveLicense(lic);
-        return {
-          success: true,
-          message: `Cryptographically signed ${p} License Certificate verified and activated successfully!`,
-          license: lic
-        };
-      }
-    } catch (err: any) {
-      return { success: false, message: `Invalid signed certificate: ${err?.message || 'Decode error'}` };
-    }
-  }
-
-  // 3. Structured JSON License format
-  if (cleaned.startsWith('{') && cleaned.endsWith('}')) {
-    try {
-      const data = JSON.parse(inputKey);
-      if (data.plan) {
-        const p = normalizePlan(data.plan);
-        const days = data.daysValid || 365;
-        const expiry = new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
-        const lic: LicenseInfo = {
-          schoolName: data.schoolName || schoolName,
-          licenseHolder: data.licenseHolder || 'School Authority',
-          plan: p === 'PRO' ? 'PROFESSIONAL' : (p as PlanType),
-          studentLimit: data.studentLimit || 50000,
-          adminLimit: data.adminLimit || 999,
-          staffLimit: data.staffLimit || 9999,
-          machineId,
-          expiryDate: expiry.toISOString(),
-          status: 'Active',
-          licenseId: data.licenseId || `TV-LIC-${Date.now().toString(36).toUpperCase()}`,
-          issuedDate: now.toISOString(),
-          isEvaluation: false,
-          daysRemaining: days
-        };
-        saveLicense(lic);
-        return {
-          success: true,
-          message: `Official ${p} License successfully installed.`,
-          license: lic
-        };
-      }
-    } catch {
-      return { success: false, message: 'Invalid JSON license format.' };
-    }
-  }
-
-  // 3. Named plan activation codes
-  if (cleaned.includes('BASIC')) {
-    const lic = createDirectLicense('BASIC', schoolName, machineId, 365);
-    saveLicense(lic);
-    return { success: true, message: 'Basic Plan License successfully activated.', license: lic };
-  }
-  if (cleaned.includes('PRO') || cleaned.includes('PROFESSIONAL')) {
-    const lic = createDirectLicense('PROFESSIONAL', schoolName, machineId, 365);
-    saveLicense(lic);
-    return { success: true, message: 'Professional Plan License successfully activated.', license: lic };
-  }
-  if (cleaned.includes('PREMIUM')) {
-    const lic = createDirectLicense('PREMIUM', schoolName, machineId, 365);
-    saveLicense(lic);
-    return { success: true, message: 'Premium Plan License successfully activated.', license: lic };
-  }
-  if (cleaned.includes('ENT') || cleaned.includes('ENTERPRISE')) {
-    const lic = createDirectLicense('ENTERPRISE', schoolName, machineId, 3650);
-    saveLicense(lic);
-    return { success: true, message: 'Enterprise Plan License successfully activated.', license: lic };
-  }
-
-  return {
-    success: false,
-    message: 'Invalid license key. Please check with TEQVERSE at teqverse.in or enter an authorized license code (e.g. TEQVERSE-BASIC-2026, TEQVERSE-PRO-2026, TEQVERSE-PREM-2026, TEQVERSE-ENT-2026).'
-  };
-}
-
-function createDirectLicense(
-  plan: PlanType,
-  schoolName: string,
-  machineId: string,
-  days: number
-): LicenseInfo {
-  const now = new Date();
-  const expiry = new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
-  return {
-    schoolName,
-    licenseHolder: 'Licensed Educational Institution',
-    plan,
-    studentLimit: 50000,
-    adminLimit: 999,
-    staffLimit: 9999,
-    machineId,
-    expiryDate: expiry.toISOString(),
-    status: 'Active',
-    licenseId: `COMM-${plan}-${Date.now().toString(36).toUpperCase()}`,
-    issuedDate: now.toISOString(),
-    isEvaluation: false,
-    daysRemaining: days
-  };
+  const license = { ...response.data.license, machineId: '' } as LicenseInfo;
+  saveLicense(license);
+  return { success: true, message: response.data.message || 'License activated successfully for this institution.', license };
 }
 
 export function resetToTrial(): LicenseInfo {
-  const lic = getDefaultLicense();
-  saveLicense(lic);
-  return lic;
+  const trial = getDefaultLicense();
+  saveLicense(trial);
+  return trial;
 }
