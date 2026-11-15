@@ -821,28 +821,35 @@ function AppContent() {
     saveLicense(license);
   }, [license]);
 
-  // The cloud license authority is the source of truth for every institution.
-  // A missing record starts the institution's non-resettable 7-day server trial.
+  // The cloud license authority is the source of truth.
+  // Verify at login and every five minutes; loss of authority fails closed.
   useEffect(() => {
     if (!isAuthenticated) return;
     let cancelled = false;
-    apiClient.get('/api/license/status').then(result => {
-      if (cancelled) return;
-      if (result.status === 200 && result.data?.license) {
-        const serverLicense = { ...result.data.license, machineId: '' } as LicenseInfo;
-        setLicense(serverLicense);
-        saveLicense(serverLicense);
-      } else {
-        console.error('[License] Central license verification failed:', result.error || result.status);
-        setLicense(prev => ({ ...prev, status: 'Invalid', daysRemaining: 0 }));
-      }
-    }).catch(error => {
-      if (!cancelled) {
-        console.error('[License] Status refresh failed:', error);
-        setLicense(prev => ({ ...prev, status: 'Invalid', daysRemaining: 0 }));
-      }
-    });
-    return () => { cancelled = true; };
+    const verifyLicense = () => {
+      apiClient.get('/api/license/status').then(result => {
+        if (cancelled) return;
+        if (result.status === 200 && result.data?.license) {
+          const serverLicense = { ...result.data.license, machineId: '' } as LicenseInfo;
+          setLicense(serverLicense);
+          saveLicense(serverLicense);
+        } else {
+          console.error('[License] Central license verification failed:', result.error || result.status);
+          setLicense(prev => ({ ...prev, status: 'Invalid', daysRemaining: 0 }));
+        }
+      }).catch(error => {
+        if (!cancelled) {
+          console.error('[License] Status refresh failed:', error);
+          setLicense(prev => ({ ...prev, status: 'Invalid', daysRemaining: 0 }));
+        }
+      });
+    };
+    verifyLicense();
+    const timer = window.setInterval(verifyLicense, 5 * 60 * 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
   }, [isAuthenticated, currentUserIdentity?.institutionId]);
 
   const activeStudentsCount = countActiveStudents(store.students);
