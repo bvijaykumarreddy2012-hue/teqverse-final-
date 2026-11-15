@@ -51,41 +51,38 @@ export function hashActivationKey(key: string): string {
 
 export async function getOrCreateInstitutionTrial(institutionId: string): Promise<any> {
   await ensureLicenseSchema();
-  const institution = await db.query('SELECT id, name FROM institutions WHERE id = $1 LIMIT 1', [institutionId]);
-  if (!institution.length) throw new Error('Institution was not found.');
-  const trialId = `TV-TRIAL-${crypto.randomUUID()}`;
-  await db.query(
-    `INSERT INTO teqverse_institution_licenses
-      (institution_id, license_id, plan, status, issued_at, expires_at, is_evaluation)
-     VALUES ($1, $2, 'ENTERPRISE', 'TRIAL', NOW(), NOW() + INTERVAL '7 days', TRUE)
-     ON CONFLICT (institution_id) DO NOTHING`,
-    [institutionId, trialId]
-  );
-  const rows = await db.query(
+  const load = () => db.query(
     `SELECT l.*, i.name AS institution_name
        FROM teqverse_institution_licenses l
        JOIN institutions i ON i.id = l.institution_id
       WHERE l.institution_id = $1 LIMIT 1`,
     [institutionId]
   );
+  let rows = await load();
+  if (!rows.length) {
+    const institution = await db.query('SELECT id, name FROM institutions WHERE id = $1 LIMIT 1', [institutionId]);
+    if (!institution.length) throw new Error('Institution was not found.');
+    const trialId = `TV-TRIAL-${crypto.randomUUID()}`;
+    await db.query(
+      `INSERT INTO teqverse_institution_licenses
+        (institution_id, license_id, plan, status, issued_at, expires_at, is_evaluation)
+       VALUES ($1, $2, 'ENTERPRISE', 'TRIAL', NOW(), NOW() + INTERVAL '7 days', TRUE)
+       ON CONFLICT (institution_id) DO NOTHING`,
+      [institutionId, trialId]
+    );
+    rows = await load();
+  }
   const lic = rows[0];
-  if (lic && lic.status === 'ACTIVE' && lic.expires_at && new Date(lic.expires_at).getTime() <= Date.now()) {
+  if (!lic) throw new Error('Institution license could not be initialized.');
+  if ((lic.status === 'ACTIVE' || lic.status === 'TRIAL') && lic.expires_at && new Date(lic.expires_at).getTime() <= Date.now()) {
     await db.query(
       `UPDATE teqverse_institution_licenses SET status = 'EXPIRED', updated_at = NOW()
-        WHERE institution_id = $1 AND status = 'ACTIVE' AND expires_at <= NOW()`,
+        WHERE institution_id = $1 AND status IN ('ACTIVE','TRIAL') AND expires_at <= NOW()`,
       [institutionId]
     );
     lic.status = 'EXPIRED';
   }
-  if (lic && lic.status === 'TRIAL' && lic.expires_at && new Date(lic.expires_at).getTime() <= Date.now()) {
-    await db.query(
-      `UPDATE teqverse_institution_licenses SET status = 'EXPIRED', updated_at = NOW()
-        WHERE institution_id = $1 AND status = 'TRIAL' AND expires_at <= NOW()`,
-      [institutionId]
-    );
-    lic.status = 'EXPIRED';
-  }
-  return { ...lic, institution_name: lic.institution_name || institution[0].name };
+  return lic;
 }
 
 export function serializeInstitutionLicense(row: any): any {
