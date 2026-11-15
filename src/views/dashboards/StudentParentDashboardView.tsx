@@ -14,6 +14,7 @@ interface Props {
   store: SchoolStoreData;
   currentRole: UserRole;
   currentUserHandle: string;
+  currentUserIdentity?: any;
   onUpdateStore: (updater: (prev: SchoolStoreData) => SchoolStoreData) => void;
 }
 
@@ -65,7 +66,7 @@ const moduleItems: Array<{ key: PortalModule; label: string; icon: React.Element
 ];
 
 export const StudentParentDashboardView: React.FC<Props> = ({
-  store, currentRole, currentUserHandle, onUpdateStore
+  store, currentRole, currentUserHandle, currentUserIdentity, onUpdateStore
 }) => {
   const [activeModule, setActiveModule] = useState<PortalModule>('overview');
   const [selectedStudentId, setSelectedStudentId] = useState('');
@@ -74,13 +75,13 @@ export const StudentParentDashboardView: React.FC<Props> = ({
 
   const account = useMemo(() => {
     const handle = normal(currentUserHandle);
-    return (store.appUsers || []).find((user: any) =>
+    return currentUserIdentity || (store.appUsers || []).find((user: any) =>
       normal(user.username) === handle ||
       normal(user.userName) === handle ||
       normal(user.email) === handle ||
       normal(user.mobileNumber || user.phone) === handle
     );
-  }, [store.appUsers, currentUserHandle]);
+  }, [store.appUsers, currentUserHandle, currentUserIdentity]);
 
   const authorizedStudents = useMemo(() => {
     const ids = linkedIdsFromAccount(account, currentRole);
