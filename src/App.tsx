@@ -108,6 +108,7 @@ function AppContent() {
   const [currentRole, setCurrentRole] = useState<UserRole>('Super Admin');
   const [loggedInRole, setLoggedInRole] = useState<UserRole>('Super Admin');
   const [currentUserHandle, setCurrentUserHandle] = useState<string>('');
+  const [currentUserIdentity, setCurrentUserIdentity] = useState<any>(null);
 
   // Modals state
   const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
@@ -1345,8 +1346,9 @@ function AppContent() {
     setStore(fresh);
   };
 
-  const handleLogin = (role: UserRole, userHandle: string, institutionId?: string, institutionData?: any) => {
+  const handleLogin = (role: UserRole, userHandle: string, institutionId?: string, institutionData?: any, identity?: any) => {
     setCurrentUserHandle(userHandle || '');
+    setCurrentUserIdentity(identity || null);
     setLoggedInRole(role);
     setCurrentRole(role);
     setIsAuthenticated(true);
@@ -1424,6 +1426,7 @@ function AppContent() {
     }
     setIsAuthenticated(false);
     setCurrentUserHandle('');
+    setCurrentUserIdentity(null);
     setLoggedInRole('Super Admin');
     setSessionExpiredMessage(null);
     setCurrentTab('dashboard');
@@ -1524,6 +1527,7 @@ function AppContent() {
             onNavigate={tab => setCurrentTab(tab)}
             currentRole={currentRole}
             currentUserHandle={currentUserHandle}
+            currentUserIdentity={currentUserIdentity}
             onRoleChange={setCurrentRole}
             onUpdateStore={handleUpdateStore}
             onOpenApkModal={() => setIsApkModalOpen(true)}
@@ -1590,6 +1594,7 @@ function AppContent() {
               store={store}
               currentRole={currentRole}
               currentUserHandle={currentUserHandle}
+              currentUserIdentity={currentUserIdentity}
               onUpdateStore={handleUpdateStore}
             />
           );
