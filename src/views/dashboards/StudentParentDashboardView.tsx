@@ -75,12 +75,16 @@ export const StudentParentDashboardView: React.FC<Props> = ({
 
   const account = useMemo(() => {
     const handle = normal(currentUserHandle);
-    return currentUserIdentity || (store.appUsers || []).find((user: any) =>
+    const localAccount = (store.appUsers || []).find((user: any) =>
       normal(user.username) === handle ||
       normal(user.userName) === handle ||
       normal(user.email) === handle ||
       normal(user.mobileNumber || user.phone) === handle
     );
+    // Prefer signed-in server identity, while retaining explicitly provisioned local linkage metadata.
+    return localAccount || currentUserIdentity
+      ? { ...(localAccount || {}), ...(currentUserIdentity || {}) }
+      : null;
   }, [store.appUsers, currentUserHandle, currentUserIdentity]);
 
   const authorizedStudents = useMemo(() => {
