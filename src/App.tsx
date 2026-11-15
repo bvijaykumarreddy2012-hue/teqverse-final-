@@ -1504,6 +1504,44 @@ function AppContent() {
     );
   }
 
+  // Expired or suspended institutions retain their data but must activate before using ERP modules.
+  if (license.status === 'Expired' || license.status === 'Suspended') {
+    return (
+      <div className="min-h-screen bg-slate-950 text-white p-4 md:p-8">
+        <div className="max-w-6xl mx-auto space-y-4">
+          <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-5">
+            <h1 className="text-lg font-black text-white">
+              {license.status === 'Suspended' ? 'Institution License Suspended' : '7-Day Demo / License Expired'}
+            </h1>
+            <p className="text-xs text-slate-300 mt-2">
+              ERP access is paused until a valid TEQVERSE activation key is entered. Your school records and database are preserved and will not be deleted.
+            </p>
+          </div>
+          <SubscriptionLicenseView
+            license={license}
+            students={store.students || []}
+            onUpdateLicense={updated => {
+              setLicense(updated);
+              saveLicense(updated);
+            }}
+            currentRole={currentRole}
+          />
+          <button
+            onClick={() => {
+              apiClient.post('/api/auth/logout', {}).finally(() => {
+                apiClient.setToken(null);
+                setIsAuthenticated(false);
+              });
+            }}
+            className="text-xs text-slate-400 hover:text-white underline"
+          >
+            Sign out
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   // Render view router when logged in
   const renderActiveView = () => {
     if (!hasPermission(store, currentRole, currentTab, 'view')) {
