@@ -42,6 +42,7 @@ import { FeedbackRequestsView } from './views/FeedbackRequestsView';
 import { OfflineAnalyticsDashboardView } from './views/OfflineAnalyticsDashboardView';
 import { AdmissionsEnrolmentsView } from './views/AdmissionsEnrolmentsView';
 import { ParentStudentPortalView } from './views/ParentStudentPortalView';
+import { StudentParentDashboardView } from './views/dashboards/StudentParentDashboardView';
 import { IntegrationsSupportView } from './views/IntegrationsSupportView';
 import { AuditHistoryView } from './views/AuditHistoryView';
 
@@ -1583,6 +1584,16 @@ function AppContent() {
         );
 
       case 'parent-portal':
+        if (currentRole === 'Parent' || currentRole === 'Student') {
+          return (
+            <StudentParentDashboardView
+              store={store}
+              currentRole={currentRole}
+              currentUserHandle={currentUserHandle}
+              onUpdateStore={handleUpdateStore}
+            />
+          );
+        }
         return (
           <ParentStudentPortalView
             store={store}
