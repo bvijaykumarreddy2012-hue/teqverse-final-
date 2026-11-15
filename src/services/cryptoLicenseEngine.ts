@@ -201,7 +201,7 @@ export async function generateMachineFingerprint(): Promise<string> {
  * Verifies a commercial signed TEQVERSE license key.
  * 
  * Supports:
- * 1. Master Commercial Activation Key (built-in enterprise unlock: TEQVERSE-ENT-2026)
+ * 1. License activation is performed only by the central TEQVERSE server
  * 2. Cryptographically signed License Certificates: TV-LIC-<PayloadBase64>.<SigHex>
  */
 export async function verifySignedLicense(
