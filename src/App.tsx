@@ -106,6 +106,7 @@ function AppContent() {
   const [currentTab, setCurrentTab] = useState<NavItemKey>('dashboard');
   const [currentRole, setCurrentRole] = useState<UserRole>('Super Admin');
   const [loggedInRole, setLoggedInRole] = useState<UserRole>('Super Admin');
+  const [currentUserHandle, setCurrentUserHandle] = useState<string>('');
 
   // Modals state
   const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
@@ -1343,7 +1344,8 @@ function AppContent() {
     setStore(fresh);
   };
 
-  const handleLogin = (role: UserRole, _userHandle: string, institutionId?: string, institutionData?: any) => {
+  const handleLogin = (role: UserRole, userHandle: string, institutionId?: string, institutionData?: any) => {
+    setCurrentUserHandle(userHandle || '');
     setLoggedInRole(role);
     setCurrentRole(role);
     setIsAuthenticated(true);
@@ -1420,6 +1422,7 @@ function AppContent() {
       console.warn('[VPN] Logout disconnect:', e);
     }
     setIsAuthenticated(false);
+    setCurrentUserHandle('');
     setLoggedInRole('Super Admin');
     setSessionExpiredMessage(null);
     setCurrentTab('dashboard');
@@ -1519,6 +1522,7 @@ function AppContent() {
             license={license}
             onNavigate={tab => setCurrentTab(tab)}
             currentRole={currentRole}
+            currentUserHandle={currentUserHandle}
             onRoleChange={setCurrentRole}
             onUpdateStore={handleUpdateStore}
             onOpenApkModal={() => setIsApkModalOpen(true)}
