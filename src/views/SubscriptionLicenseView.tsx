@@ -30,7 +30,6 @@ import {
   getActiveEvaluatedPlan,
   getPreviewPlan,
   normalizePlan,
-  resetToTrial,
   setPreviewPlan
 } from '../services/licenseService';
 import { apiClient } from '../services/apiClient';
@@ -116,13 +115,14 @@ export const SubscriptionLicenseView: React.FC<SubscriptionLicenseViewProps> = (
     }
   };
 
-  const handleResetTrial = () => {
-    if (window.confirm('Reset license to a fresh evaluation period?')) {
-      const reset = resetToTrial();
-      onUpdateLicense(reset);
-      setPreviewPlan(null);
-      setActivePlan('ENTERPRISE');
-      setKeyResult({ success: true, message: 'Reset to Commercial Perpetual Edition.' });
+  const handleRefreshLicense = async () => {
+    const result = await apiClient.get('/api/license/status');
+    if (result.status === 200 && result.data?.license) {
+      const updated = { ...result.data.license, machineId: '' } as LicenseInfo;
+      onUpdateLicense(updated);
+      setKeyResult({ success: true, message: 'License status refreshed from the TEQVERSE cloud authority.' });
+    } else {
+      setKeyResult({ success: false, message: result.error || 'Unable to verify license status with the cloud authority.' });
     }
   };
 
@@ -318,7 +318,7 @@ export const SubscriptionLicenseView: React.FC<SubscriptionLicenseViewProps> = (
 
           <div className="flex flex-wrap items-center gap-3">
             <button
-              onClick={handleResetTrial}
+              onClick={handleRefreshLicense}
               className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-slate-700 cursor-pointer transition-colors"
             >
               Verify License State
@@ -448,7 +448,7 @@ export const SubscriptionLicenseView: React.FC<SubscriptionLicenseViewProps> = (
             <div className="mt-3 p-2.5 bg-amber-500/10 border border-amber-500/20 rounded-xl text-[11px] text-amber-200 flex items-center gap-2">
               <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0" />
               <span>
-                <strong>Test Mode Active:</strong> Navigation and pages are now demonstrating the <strong>{currentPreviewMode}</strong> feature lock experience. The production license remains safe and perpetual.
+                <strong>Test Mode Active:</strong> Navigation and pages are now demonstrating the <strong>{currentPreviewMode}</strong> feature lock experience. The server-verified production license remains unchanged.
               </span>
             </div>
           )}
