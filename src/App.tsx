@@ -821,6 +821,26 @@ function AppContent() {
     saveLicense(license);
   }, [license]);
 
+  // The cloud license authority is the source of truth for every institution.
+  // A missing record starts the institution's non-resettable 7-day server trial.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let cancelled = false;
+    apiClient.get('/api/license/status').then(result => {
+      if (cancelled) return;
+      if (result.status === 200 && result.data?.license) {
+        const serverLicense = { ...result.data.license, machineId: '' } as LicenseInfo;
+        setLicense(serverLicense);
+        saveLicense(serverLicense);
+      } else if (result.status === 503) {
+        console.error('[License] Central license verification unavailable:', result.error);
+      }
+    }).catch(error => {
+      if (!cancelled) console.error('[License] Status refresh failed:', error);
+    });
+    return () => { cancelled = true; };
+  }, [isAuthenticated, currentUserIdentity?.institutionId]);
+
   const activeStudentsCount = countActiveStudents(store.students);
 
   // Active evaluated plan - reflects Super Admin Test Mode / live production license
