@@ -148,15 +148,15 @@ async function main() {
       }
     });
 
-    await runTest('1.4 Student & Parent roles are strictly read-only on academic views and denied admin/finance writes', () => {
+    await runTest('1.4 Parent & Student roles are limited to the dedicated self-service portal', () => {
       for (const role of ['Student', 'Parent'] as UserRole[]) {
-        assert.strictEqual(hasPermission(role, 'students', 'delete'), false);
-        assert.strictEqual(hasPermission(role, 'students', 'create'), false);
-        assert.strictEqual(hasPermission(role, 'fees', 'create'), false);
-        assert.strictEqual(hasPermission(role, 'accounts', 'read'), false);
-        assert.strictEqual(hasPermission(role, 'settings', 'update'), false);
-        assert.strictEqual(hasPermission(role, 'attendance', 'read'), true);
-        assert.strictEqual(hasPermission(role, 'exams', 'read'), true);
+        assert.strictEqual(hasPermission(role, 'dashboard', 'view'), true);
+        assert.strictEqual(hasPermission(role, 'parent-portal', 'view'), true);
+        for (const moduleKey of ['students', 'attendance', 'timetable', 'exams', 'fees', 'fee-history', 'id-cards', 'classes', 'accounts', 'staff', 'payroll', 'settings']) {
+          assert.strictEqual(hasPermission(role, moduleKey, 'view'), false, `${role} must use the scoped portal instead of the generic ${moduleKey} module`);
+        }
+        assert.strictEqual(hasPermission(role, 'parent-portal', 'create'), true);
+        assert.strictEqual(hasPermission(role, 'parent-portal', 'delete'), false);
       }
     });
 

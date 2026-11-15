@@ -202,41 +202,16 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     'id-cards': ['view', 'print'],
     requests: ['view', 'create', 'print']
   },
+  // Parent and Student access is intentionally limited to the dedicated self-service
+  // portal. Individual records are resolved from the authenticated account's explicit
+  // student linkage inside StudentParentDashboardView; generic ERP list views are denied.
   'Student': {
     dashboard: ['view'],
-    today: ['view'],
-    students: ['view'],
-    'parent-portal': ['view', 'create'],
-    attendance: ['view'],
-    timetable: ['view'],
-    exams: ['view', 'print'],
-    'hall-tickets': ['view', 'print'],
-    'id-cards': ['view', 'print'],
-    certificates: ['view', 'print'],
-    fees: ['view', 'print'],
-    'fee-statement': ['view', 'print'],
-    library: ['view'],
-    meetings: ['view'],
-    events: ['view'],
-    requests: ['view', 'create']
+    'parent-portal': ['view', 'create']
   },
   'Parent': {
     dashboard: ['view'],
-    today: ['view'],
-    students: ['view'],
-    'parent-portal': ['view', 'create'],
-    attendance: ['view'],
-    timetable: ['view'],
-    exams: ['view', 'print'],
-    'hall-tickets': ['view', 'print'],
-    'id-cards': ['view', 'print'],
-    certificates: ['view', 'print'],
-    fees: ['view', 'print'],
-    'fee-statement': ['view', 'print'],
-    meetings: ['view'],
-    events: ['view'],
-    transport: ['view'],
-    requests: ['view', 'create']
+    'parent-portal': ['view', 'create']
   }
 };
 

@@ -42,6 +42,7 @@ import { FeedbackRequestsView } from './views/FeedbackRequestsView';
 import { OfflineAnalyticsDashboardView } from './views/OfflineAnalyticsDashboardView';
 import { AdmissionsEnrolmentsView } from './views/AdmissionsEnrolmentsView';
 import { ParentStudentPortalView } from './views/ParentStudentPortalView';
+import { StudentParentDashboardView } from './views/dashboards/StudentParentDashboardView';
 import { IntegrationsSupportView } from './views/IntegrationsSupportView';
 import { AuditHistoryView } from './views/AuditHistoryView';
 
@@ -106,6 +107,8 @@ function AppContent() {
   const [currentTab, setCurrentTab] = useState<NavItemKey>('dashboard');
   const [currentRole, setCurrentRole] = useState<UserRole>('Super Admin');
   const [loggedInRole, setLoggedInRole] = useState<UserRole>('Super Admin');
+  const [currentUserHandle, setCurrentUserHandle] = useState<string>('');
+  const [currentUserIdentity, setCurrentUserIdentity] = useState<any>(null);
 
   // Modals state
   const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
@@ -151,6 +154,8 @@ function AppContent() {
       console.warn('[FCM] Automatic logout token cleanup notice:', error);
     });
     setIsAuthenticated(false);
+    setCurrentUserHandle('');
+    setCurrentUserIdentity(null);
     setCurrentTab('dashboard');
     setSessionExpiredMessage(
       'Security Lockout: Your session was automatically secured and logged out after 15 minutes of inactivity to protect school administrative records.'
@@ -1334,6 +1339,8 @@ function AppContent() {
     const clean = resetToCleanSchool(schoolName);
     setStore(clean);
     setIsAuthenticated(false);
+    setCurrentUserHandle('');
+    setCurrentUserIdentity(null);
   };
 
   const handleLoadSampleData = () => {
@@ -1343,7 +1350,9 @@ function AppContent() {
     setStore(fresh);
   };
 
-  const handleLogin = (role: UserRole, _userHandle: string, institutionId?: string, institutionData?: any) => {
+  const handleLogin = (role: UserRole, userHandle: string, institutionId?: string, institutionData?: any, identity?: any) => {
+    setCurrentUserHandle(userHandle || '');
+    setCurrentUserIdentity(identity || null);
     setLoggedInRole(role);
     setCurrentRole(role);
     setIsAuthenticated(true);
@@ -1420,6 +1429,8 @@ function AppContent() {
       console.warn('[VPN] Logout disconnect:', e);
     }
     setIsAuthenticated(false);
+    setCurrentUserHandle('');
+    setCurrentUserIdentity(null);
     setLoggedInRole('Super Admin');
     setSessionExpiredMessage(null);
     setCurrentTab('dashboard');
@@ -1519,6 +1530,8 @@ function AppContent() {
             license={license}
             onNavigate={tab => setCurrentTab(tab)}
             currentRole={currentRole}
+            currentUserHandle={currentUserHandle}
+            currentUserIdentity={currentUserIdentity}
             onRoleChange={setCurrentRole}
             onUpdateStore={handleUpdateStore}
             onOpenApkModal={() => setIsApkModalOpen(true)}
@@ -1579,6 +1592,17 @@ function AppContent() {
         );
 
       case 'parent-portal':
+        if (currentRole === 'Parent' || currentRole === 'Student') {
+          return (
+            <StudentParentDashboardView
+              store={store}
+              currentRole={currentRole}
+              currentUserHandle={currentUserHandle}
+              currentUserIdentity={currentUserIdentity}
+              onUpdateStore={handleUpdateStore}
+            />
+          );
+        }
         return (
           <ParentStudentPortalView
             store={store}

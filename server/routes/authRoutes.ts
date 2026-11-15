@@ -668,7 +668,11 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
         institutionId: targetUser.institution_id,
         institutionName: targetInstitution?.name,
         institutionCode: targetInstitution?.code,
-        academicYear: targetInstitution?.academic_year
+        academicYear: targetInstitution?.academic_year,
+        // Optional explicit student linkage is returned only when provisioned by the school.
+        linkedEntityId: targetUser.linked_entity_id || targetUser.linkedEntityId || null,
+        studentId: targetUser.student_id || targetUser.studentId || null,
+        linkedStudentIds: targetUser.linked_student_ids || targetUser.linkedStudentIds || targetUser.student_ids || targetUser.studentIds || []
       }
     });
   } catch (err: any) {
