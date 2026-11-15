@@ -23,6 +23,9 @@ import { getAttendanceDefaulters, evaluateAttendanceAlerts } from '../services/a
 
 const router = Router();
 
+// Enforce central institution license status for every authenticated ERP API route.
+router.use(authenticateToken, licenseVerifier);
+
 export function mapPgStudentToClient(raw: any): any {
   if (!raw) return raw;
   return {
@@ -161,53 +164,12 @@ router.get('/diagnostics', authenticateToken, requireRole('Super Admin', 'School
 // LICENSE & SUBSCRIPTION ENTITLEMENT API
 // ==========================================
 router.get('/license', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  const user = req.user!;
-
-  if (db.engine === 'PostgreSQL') {
-    try {
-      const rows = await db.query('SELECT * FROM institutions WHERE id = $1', [user.institutionId]);
-      if (rows.length > 0) {
-        const inst = rows[0];
-        const plan = (inst.subscription_plan || inst.plan || 'ENTERPRISE').toUpperCase();
-        res.json({
-          success: true,
-          license: {
-            licenseId: `TV-LIC-${user.institutionId.toUpperCase()}-2026`,
-            institutionId: user.institutionId,
-            institutionName: inst.name || 'TEQVERSE International Academy',
-            plan: plan,
-            status: 'Active',
-            studentLimit: 50000,
-            adminLimit: 500,
-            staffLimit: 5000,
-            daysRemaining: 3650,
-            issuedDate: inst.created_at || '2026-01-01',
-            expiryDate: '2036-01-01'
-          }
-        });
-        return;
-      }
-    } catch (e: any) {
-      console.warn('[License API] PostgreSQL query notice:', e.message);
-    }
+  try {
+    const row = await getOrCreateInstitutionTrial(req.user!.institutionId);
+    res.json({ success: true, license: serializeInstitutionLicense(row) });
+  } catch (error: any) {
+    res.status(503).json({ success: false, error: error.message || 'Central license service unavailable.', code: 'LICENSE_SERVICE_UNAVAILABLE' });
   }
-
-  res.json({
-    success: true,
-    license: {
-      licenseId: `TV-LIC-COMMERCIAL-ENTERPRISE-2026`,
-      institutionId: user.institutionId,
-      institutionName: 'TEQVERSE International Academy',
-      plan: 'ENTERPRISE',
-      status: 'Active',
-      studentLimit: 50000,
-      adminLimit: 500,
-      staffLimit: 5000,
-      daysRemaining: 3650,
-      issuedDate: '2026-01-01',
-      expiryDate: '2036-01-01'
-    }
-  });
 });
 
 // ==========================================
