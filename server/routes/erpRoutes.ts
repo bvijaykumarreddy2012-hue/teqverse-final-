@@ -23,9 +23,6 @@ import { getAttendanceDefaulters, evaluateAttendanceAlerts } from '../services/a
 
 const router = Router();
 
-// Enforce central institution license status for every authenticated ERP API route.
-router.use(authenticateToken, licenseVerifier);
-
 export function mapPgStudentToClient(raw: any): any {
   if (!raw) return raw;
   return {
