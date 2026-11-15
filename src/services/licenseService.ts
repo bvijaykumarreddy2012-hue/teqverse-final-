@@ -951,7 +951,6 @@ export function checkPlanAccess(
 // LICENSE STORAGE & ACTIVATION
 // -------------------------------------------------------------
 const STORAGE_KEY_LICENSE = 'teqverse_school_license_trial_v4';
-const STORAGE_KEY_MACHINE_ID = 'teqverse_school_machine_id';
 
 export function getOrCreateMachineId(): string {
   return '';
