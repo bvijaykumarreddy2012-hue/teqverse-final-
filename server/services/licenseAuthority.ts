@@ -1,0 +1,166 @@
+import crypto from 'crypto';
+import { db } from '../db/connection';
+
+export type TeqversePlan = 'BASIC' | 'PRO' | 'PREMIUM' | 'ENTERPRISE';
+
+let schemaPromise: Promise<void> | null = null;
+
+export async function ensureLicenseSchema(): Promise<void> {
+  if (db.engine !== 'PostgreSQL') throw new Error('Central licensing requires the authoritative PostgreSQL database.');
+  if (!schemaPromise) {
+    schemaPromise = (async () => {
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS teqverse_global_license_keys (
+          id VARCHAR(64) PRIMARY KEY,
+          plan VARCHAR(24) NOT NULL CHECK (plan IN ('BASIC','PRO','PREMIUM','ENTERPRISE')),
+          key_hash CHAR(64) NOT NULL UNIQUE,
+          duration_days INTEGER NOT NULL DEFAULT 365 CHECK (duration_days >= 0),
+          status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','REVOKED')),
+          activation_count BIGINT NOT NULL DEFAULT 0,
+          created_by VARCHAR(64) NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          revoked_at TIMESTAMPTZ
+        )
+      `);
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS teqverse_institution_licenses (
+          institution_id VARCHAR(64) PRIMARY KEY REFERENCES institutions(id) ON DELETE CASCADE,
+          license_id VARCHAR(64) NOT NULL UNIQUE,
+          plan VARCHAR(24) NOT NULL CHECK (plan IN ('BASIC','PRO','PREMIUM','ENTERPRISE')),
+          status VARCHAR(16) NOT NULL CHECK (status IN ('TRIAL','ACTIVE','EXPIRED','SUSPENDED','REVOKED')),
+          issued_at TIMESTAMPTZ NOT NULL,
+          expires_at TIMESTAMPTZ,
+          is_evaluation BOOLEAN NOT NULL DEFAULT FALSE,
+          source_key_id VARCHAR(64) REFERENCES teqverse_global_license_keys(id),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `);
+      await db.query('CREATE INDEX IF NOT EXISTS idx_teqverse_licenses_status_expiry ON teqverse_institution_licenses(status, expires_at)');
+      console.log('[Licensing] Central PostgreSQL license schema ready');
+    })().catch(err => {
+      schemaPromise = null;
+      throw err;
+    });
+  }
+  return schemaPromise;
+}
+
+export function hashActivationKey(key: string): string {
+  return crypto.createHash('sha256').update(key.trim().toUpperCase(), 'utf8').digest('hex');
+}
+
+export async function getOrCreateInstitutionTrial(institutionId: string): Promise<any> {
+  await ensureLicenseSchema();
+  const institution = await db.query('SELECT id, name FROM institutions WHERE id = $1 LIMIT 1', [institutionId]);
+  if (!institution.length) throw new Error('Institution was not found.');
+  const trialId = `TV-TRIAL-${crypto.randomUUID()}`;
+  await db.query(
+    `INSERT INTO teqverse_institution_licenses
+      (institution_id, license_id, plan, status, issued_at, expires_at, is_evaluation)
+     VALUES ($1, $2, 'ENTERPRISE', 'TRIAL', NOW(), NOW() + INTERVAL '7 days', TRUE)
+     ON CONFLICT (institution_id) DO NOTHING`,
+    [institutionId, trialId]
+  );
+  const rows = await db.query(
+    `SELECT l.*, i.name AS institution_name
+       FROM teqverse_institution_licenses l
+       JOIN institutions i ON i.id = l.institution_id
+      WHERE l.institution_id = $1 LIMIT 1`,
+    [institutionId]
+  );
+  const lic = rows[0];
+  if (lic && lic.status === 'ACTIVE' && lic.expires_at && new Date(lic.expires_at).getTime() <= Date.now()) {
+    await db.query(
+      `UPDATE teqverse_institution_licenses SET status = 'EXPIRED', updated_at = NOW()
+        WHERE institution_id = $1 AND status = 'ACTIVE' AND expires_at <= NOW()`,
+      [institutionId]
+    );
+    lic.status = 'EXPIRED';
+  }
+  if (lic && lic.status === 'TRIAL' && lic.expires_at && new Date(lic.expires_at).getTime() <= Date.now()) {
+    await db.query(
+      `UPDATE teqverse_institution_licenses SET status = 'EXPIRED', updated_at = NOW()
+        WHERE institution_id = $1 AND status = 'TRIAL' AND expires_at <= NOW()`,
+      [institutionId]
+    );
+    lic.status = 'EXPIRED';
+  }
+  return { ...lic, institution_name: lic.institution_name || institution[0].name };
+}
+
+export function serializeInstitutionLicense(row: any): any {
+  const expiry = row.expires_at ? new Date(row.expires_at) : null;
+  const daysRemaining = expiry ? Math.max(0, Math.ceil((expiry.getTime() - Date.now()) / 86400000)) : 365000;
+  const status = row.status === 'TRIAL' ? (daysRemaining > 0 ? 'Trial' : 'Expired')
+    : row.status === 'ACTIVE' ? (daysRemaining > 0 ? 'Active' : 'Expired')
+    : row.status === 'SUSPENDED' || row.status === 'REVOKED' ? 'Suspended' : 'Expired';
+  return {
+    institutionId: row.institution_id,
+    schoolName: row.institution_name || 'Registered Institution',
+    licenseHolder: row.institution_name || 'Registered Institution',
+    plan: row.plan,
+    studentLimit: row.plan === 'BASIC' ? 300 : row.plan === 'PRO' ? 750 : row.plan === 'PREMIUM' ? 1500 : 50000,
+    adminLimit: row.plan === 'ENTERPRISE' ? 999 : 50,
+    staffLimit: row.plan === 'ENTERPRISE' ? 9999 : 500,
+    machineId: '',
+    expiryDate: expiry ? expiry.toISOString() : '',
+    status,
+    licenseId: row.license_id,
+    issuedDate: new Date(row.issued_at).toISOString(),
+    isEvaluation: Boolean(row.is_evaluation),
+    daysRemaining,
+    product: 'TEQVERSE School Management ERP',
+    version: '1.1.3',
+    serverVerifiedAt: new Date().toISOString()
+  };
+}
+
+export async function activateInstitutionLicense(institutionId: string, activationKey: string): Promise<any> {
+  await ensureLicenseSchema();
+  const clean = String(activationKey || '').trim();
+  if (clean.length < 12 || clean.length > 256) throw new Error('Enter a valid TEQVERSE activation key.');
+  const keyHash = hashActivationKey(clean);
+  const keys = await db.query(
+    `SELECT id, plan, duration_days FROM teqverse_global_license_keys
+      WHERE key_hash = $1 AND status = 'ACTIVE' LIMIT 1`,
+    [keyHash]
+  );
+  if (!keys.length) throw new Error('Invalid or revoked activation key. Contact TEQVERSE support.');
+  const key = keys[0];
+  const institutions = await db.query('SELECT id, name FROM institutions WHERE id = $1 LIMIT 1', [institutionId]);
+  if (!institutions.length) throw new Error('Institution was not found.');
+  const currentRows = await db.query(
+    'SELECT status, expires_at FROM teqverse_institution_licenses WHERE institution_id = $1 LIMIT 1',
+    [institutionId]
+  );
+  const currentExpiry = currentRows[0]?.expires_at ? new Date(currentRows[0].expires_at) : null;
+  const startAt = currentExpiry && currentExpiry.getTime() > Date.now() ? currentExpiry : new Date();
+  const expiresAt = Number(key.duration_days) === 0
+    ? null
+    : new Date(startAt.getTime() + Number(key.duration_days) * 86400000);
+  const licenseId = `TV-LIC-${crypto.randomUUID()}`;
+  await db.query(
+    `INSERT INTO teqverse_institution_licenses
+      (institution_id, license_id, plan, status, issued_at, expires_at, is_evaluation, source_key_id, updated_at)
+     VALUES ($1, $2, $3, 'ACTIVE', NOW(), $4, FALSE, $5, NOW())
+     ON CONFLICT (institution_id) DO UPDATE SET
+       license_id = EXCLUDED.license_id,
+       plan = EXCLUDED.plan,
+       status = 'ACTIVE',
+       issued_at = NOW(),
+       expires_at = EXCLUDED.expires_at,
+       is_evaluation = FALSE,
+       source_key_id = EXCLUDED.source_key_id,
+       updated_at = NOW()`,
+    [institutionId, licenseId, key.plan, expiresAt ? expiresAt.toISOString() : null, key.id]
+  );
+  await db.query('UPDATE teqverse_global_license_keys SET activation_count = activation_count + 1 WHERE id = $1', [key.id]);
+  return getOrCreateInstitutionTrial(institutionId);
+}
+
+export function isLicensePlatformAdmin(user: { id: string; role: string }): boolean {
+  const configured = String(process.env.TEQVERSE_LICENSE_ADMIN_USER_IDS || '')
+    .split(',').map(v => v.trim()).filter(Boolean);
+  const allowedIds = new Set(['usr-root-admin', ...configured]);
+  return user.role === 'Super Admin' && allowedIds.has(user.id);
+}
