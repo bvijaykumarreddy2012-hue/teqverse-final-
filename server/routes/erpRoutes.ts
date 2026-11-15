@@ -20,6 +20,7 @@ import { getClientIp } from '../utils/clientIp';
 import { APP_VERSION } from '../../src/version';
 import serviceRequestRoutes, { createInAppNotification } from './serviceRequestRoutes';
 import { getAttendanceDefaulters, evaluateAttendanceAlerts } from '../services/attendanceAlertService';
+import { getOrCreateInstitutionTrial, serializeInstitutionLicense } from '../services/licenseAuthority';
 
 const router = Router();
 
