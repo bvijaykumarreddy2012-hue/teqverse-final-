@@ -42,7 +42,7 @@ export async function ensureLicenseSchema(): Promise<void> {
       throw err;
     });
   }
-  return schemaPromise;
+  return schemaPromise!;
 }
 
 export function hashActivationKey(key: string): string {
