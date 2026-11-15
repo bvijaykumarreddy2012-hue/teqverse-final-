@@ -103,8 +103,11 @@ jobs:
           IS_TEST: "true"
           CI: "true"
 
+      # Artifact storage is a convenience only; quota exhaustion must never fail
+      # source validation, regression tests, or production build verification.
       - name: Upload production build artifact
         if: success()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: school-erp-production-build
@@ -117,6 +120,7 @@ jobs:
 
       - name: Upload Android debug APK
         if: success()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: teqverse-school-erp-android-debug-apk
