@@ -34,7 +34,12 @@ const linkedIdsFromAccount = (account: any, role: UserRole): string[] => {
         account.linkedEntityId, account.linked_entity_id
       ];
   return values.flatMap(value => Array.isArray(value) ? value : value ? [value] : [])
-    .map(value => String(value).trim()).filter(Boolean);
+    .map(value => {
+      if (value && typeof value === 'object') {
+        return String(value.studentId || value.student_id || value.id || value.admissionNo || value.admission_no || '').trim();
+      }
+      return String(value).trim();
+    }).filter(Boolean);
 };
 
 const belongsToStudent = (row: any, student: Student): boolean => {
@@ -82,9 +87,21 @@ export const StudentParentDashboardView: React.FC<Props> = ({
       normal(user.mobileNumber || user.phone) === handle
     );
     // Prefer signed-in server identity, while retaining explicitly provisioned local linkage metadata.
-    return localAccount || currentUserIdentity
-      ? { ...(localAccount || {}), ...(currentUserIdentity || {}) }
-      : null;
+    if (!localAccount && !currentUserIdentity) return null;
+    const identity = currentUserIdentity || {};
+    return {
+      ...(localAccount || {}),
+      ...identity,
+      studentId: identity.studentId || identity.student_id || localAccount?.studentId || localAccount?.student_id,
+      linkedEntityId: identity.linkedEntityId || identity.linked_entity_id || localAccount?.linkedEntityId || localAccount?.linked_entity_id,
+      linkedStudentIds:
+        (Array.isArray(identity.linkedStudentIds) && identity.linkedStudentIds.length ? identity.linkedStudentIds : undefined) ||
+        identity.linked_student_ids ||
+        localAccount?.linkedStudentIds ||
+        localAccount?.linked_student_ids ||
+        localAccount?.studentIds ||
+        localAccount?.student_ids
+    };
   }, [store.appUsers, currentUserHandle, currentUserIdentity]);
 
   const authorizedStudents = useMemo(() => {
