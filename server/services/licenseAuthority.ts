@@ -189,9 +189,10 @@ export async function activateInstitutionLicense(institutionId: string, activati
   return getOrCreateInstitutionTrial(institutionId);
 }
 
-export function isLicensePlatformAdmin(user: { id: string; role: string }): boolean {
+export function isLicensePlatformAdmin(user: { id: string; role: string; institutionId?: string }): boolean {
   const configured = String(process.env.TEQVERSE_LICENSE_ADMIN_USER_IDS || '')
     .split(',').map(v => v.trim()).filter(Boolean);
   const allowedIds = new Set(['usr-root-admin', ...configured]);
-  return user.role === 'Super Admin' && allowedIds.has(user.id);
+  const platformInstitutionId = String(process.env.TEQVERSE_LICENSE_ADMIN_INSTITUTION_ID || 'inst-teqverse-main');
+  return user.role === 'Super Admin' && (allowedIds.has(user.id) || user.institutionId === platformInstitutionId);
 }
