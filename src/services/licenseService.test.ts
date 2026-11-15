@@ -43,8 +43,8 @@ async function runTests() {
   assert(normalizePlan('BASIC') === 'BASIC', "normalizePlan('BASIC') returns 'BASIC'");
   assert(normalizePlan('FREE') === 'BASIC', "normalizePlan('FREE') returns 'BASIC'");
   assert(normalizePlan('STARTER') === 'BASIC', "normalizePlan('STARTER') returns 'BASIC'");
-  assert(normalizePlan(undefined) === 'ENTERPRISE', "normalizePlan(undefined) defaults to 'ENTERPRISE'");
-  assert(normalizePlan('') === 'ENTERPRISE', "normalizePlan('') defaults to 'ENTERPRISE'");
+  assert(normalizePlan(undefined) === 'BASIC', "normalizePlan(undefined) defaults to least-privilege BASIC");
+  assert(normalizePlan('') === 'BASIC', "normalizePlan('') defaults to least-privilege BASIC");
   console.log('');
 
   // ----------------------------------------------------
