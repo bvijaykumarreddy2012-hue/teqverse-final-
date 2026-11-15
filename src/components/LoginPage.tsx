@@ -46,7 +46,7 @@ import { fetchReleaseManifest, ReleaseManifest } from '../services/appUpdateServ
 import { APP_VERSION } from '../version';
 
 interface LoginPageProps {
-  onLogin: (role: UserRole, username: string, institutionId?: string, institutionData?: any) => void;
+  onLogin: (role: UserRole, username: string, institutionId?: string, institutionData?: any, identity?: any) => void;
   sessionExpiredMessage?: string | null;
   onClearExpiredMessage?: () => void;
 }
@@ -215,7 +215,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         setErrorMessage('This account does not have an assigned role. Ask your school administrator to assign a role before signing in.');
         return;
       }
-      onLogin(firstTimeRole as UserRole, firstTimeUser.username, schoolId);
+      onLogin(firstTimeRole as UserRole, firstTimeUser.username, schoolId, undefined, firstTimeUser);
     }, 400);
   };
 
@@ -307,7 +307,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               name: serverUser?.institutionName,
               code: serverUser?.institutionCode,
               academicYear: serverUser?.academicYear
-            }
+            },
+            serverUser
           );
         }, 300);
         return;
@@ -418,7 +419,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             if (isMountedRef.current) {
               setIsLoading(false);
             }
-            onLogin(assignedRole, targetUser.username, schoolId.trim());
+            onLogin(assignedRole, targetUser.username, schoolId.trim(), undefined, targetUser);
           }, 300);
           return;
         }
