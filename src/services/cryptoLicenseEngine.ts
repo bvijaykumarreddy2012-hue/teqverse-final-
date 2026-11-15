@@ -19,7 +19,7 @@
  * ==============================================================================
  */
 
-import { LicenseInfo, PlanType } from '../types';
+import { LicenseInfo } from '../types';
 
 export const TEQVERSE_PRODUCT_NAME = 'TEQVERSE School Management ERP';
 export const TEQVERSE_PRODUCT_VERSION = '1.0.0';
