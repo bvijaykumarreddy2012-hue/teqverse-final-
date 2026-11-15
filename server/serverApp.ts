@@ -20,6 +20,8 @@ import aiSearchAgentRoutes from './routes/aiSearchAgentRoutes';
 import { runMigrations } from './db/migrate';
 import { APP_VERSION } from '../src/version';
 import { evaluateAttendanceAlerts } from './services/attendanceAlertService';
+import { authenticateToken } from './middleware/auth';
+import licenseVerifier from './middleware/licenseVerifier';
 
 dotenv.config();
 
@@ -153,6 +155,8 @@ app.get('/api/health', async (req: Request, res: Response) => {
 app.use('/api/license', licenseRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/v1/auth', authRoutes);
+// Every authenticated API namespace is centrally license-gated after the public auth routes.
+app.use('/api/v1', authenticateToken, licenseVerifier);
 app.use('/api/v1/identity', identityRoutes);
 app.use('/api/v1/sync', syncRoutes);
 app.use('/api/v1/vpn', vpnRoutes);
