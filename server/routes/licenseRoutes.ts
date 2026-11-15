@@ -40,6 +40,10 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res: 
 });
 
 router.post('/activate', authenticateToken, activationLimiter, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  if (!req.user || !['Super Admin', 'School Admin', 'Admin', 'Principal'].includes(req.user.role)) {
+    res.status(403).json({ error: 'Only institution administrators can activate a TEQVERSE license.', code: 'INSTITUTION_LICENSE_ADMIN_REQUIRED' });
+    return;
+  }
   try {
     const activationKey = String(req.body?.activationKey || req.body?.key || '');
     const row = await activateInstitutionLicense(req.user!.institutionId, activationKey);
