@@ -53,9 +53,9 @@ async function runTests() {
   console.log('[Test Group 2] License Loading & Recovery (loadLicense)');
   const defaultLic = loadLicense();
   assert(!!defaultLic, 'loadLicense() returns a valid license object');
-  assert(defaultLic.status === 'Active', 'Default loaded license status is Active');
+  assert(defaultLic.status === 'Trial', 'Default loaded license starts as a 7-day evaluation trial');
   assert(defaultLic.plan === 'ENTERPRISE', 'Default loaded license plan is ENTERPRISE');
-  assert(!!defaultLic.machineId, 'Default loaded license contains a machineId');
+  assert(defaultLic.machineId === '', 'Institution licensing does not require a machine ID');
 
   // Test custom license storage and load
   const customLic: LicenseInfo = {
