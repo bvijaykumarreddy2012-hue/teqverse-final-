@@ -832,11 +832,15 @@ function AppContent() {
         const serverLicense = { ...result.data.license, machineId: '' } as LicenseInfo;
         setLicense(serverLicense);
         saveLicense(serverLicense);
-      } else if (result.status === 503) {
-        console.error('[License] Central license verification unavailable:', result.error);
+      } else {
+        console.error('[License] Central license verification failed:', result.error || result.status);
+        setLicense(prev => ({ ...prev, status: 'Invalid', daysRemaining: 0 }));
       }
     }).catch(error => {
-      if (!cancelled) console.error('[License] Status refresh failed:', error);
+      if (!cancelled) {
+        console.error('[License] Status refresh failed:', error);
+        setLicense(prev => ({ ...prev, status: 'Invalid', daysRemaining: 0 }));
+      }
     });
     return () => { cancelled = true; };
   }, [isAuthenticated, currentUserIdentity?.institutionId]);
@@ -1505,16 +1509,16 @@ function AppContent() {
   }
 
   // Expired or suspended institutions retain their data but must activate before using ERP modules.
-  if (license.status === 'Expired' || license.status === 'Suspended') {
+  if (license.status === 'Expired' || license.status === 'Suspended' || license.status === 'Invalid') {
     return (
       <div className="min-h-screen bg-slate-950 text-white p-4 md:p-8">
         <div className="max-w-6xl mx-auto space-y-4">
           <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-5">
             <h1 className="text-lg font-black text-white">
-              {license.status === 'Suspended' ? 'Institution License Suspended' : '7-Day Demo / License Expired'}
+              {license.status === 'Suspended' ? 'Institution License Suspended' : license.status === 'Invalid' ? 'Online License Verification Required' : '7-Day Demo / License Expired'}
             </h1>
             <p className="text-xs text-slate-300 mt-2">
-              ERP access is paused until a valid TEQVERSE activation key is entered. Your school records and database are preserved and will not be deleted.
+              ERP access is paused until the TEQVERSE cloud authority verifies this institution and its license. Connect to the internet and retry; your school records and database are preserved and will not be deleted.
             </p>
           </div>
           <SubscriptionLicenseView
