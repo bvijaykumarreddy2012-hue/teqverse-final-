@@ -151,18 +151,25 @@ router.patch('/admin/keys/:id/revoke', authenticateToken, async (req: Authentica
 router.patch('/admin/licenses/:institutionId/:action', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   if (!requireLicenseAdmin(req, res)) return;
   const action = String(req.params.action || '').toLowerCase();
-  const status = action === 'suspend' ? 'SUSPENDED' : action === 'revoke' ? 'REVOKED' : null;
+  const status = action === 'suspend' ? 'SUSPENDED' : action === 'revoke' ? 'REVOKED' : action === 'reactivate' ? 'ACTIVE' : null;
   if (!status) {
-    res.status(400).json({ error: 'Supported actions are suspend and revoke.' });
+    res.status(400).json({ error: 'Supported actions are suspend, revoke, and reactivate.' });
     return;
   }
   try {
     await ensureLicenseSchema();
-    const rows = await db.query(
-      `UPDATE teqverse_institution_licenses SET status = $1, updated_at = NOW()
-        WHERE institution_id = $2 RETURNING institution_id, license_id, plan, status, expires_at`,
-      [status, req.params.institutionId]
-    );
+    const rows = action === 'reactivate'
+      ? await db.query(
+          `UPDATE teqverse_institution_licenses SET status = 'ACTIVE', updated_at = NOW()
+            WHERE institution_id = $1 AND status = 'SUSPENDED' AND (expires_at IS NULL OR expires_at > NOW())
+            RETURNING institution_id, license_id, plan, status, expires_at`,
+          [req.params.institutionId]
+        )
+      : await db.query(
+          `UPDATE teqverse_institution_licenses SET status = $1, updated_at = NOW()
+            WHERE institution_id = $2 RETURNING institution_id, license_id, plan, status, expires_at`,
+          [status, req.params.institutionId]
+        );
     if (!rows.length) {
       res.status(404).json({ error: 'Institution license not found.' });
       return;
