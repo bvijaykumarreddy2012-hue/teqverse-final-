@@ -127,7 +127,8 @@ jobs:
             fi
           done
 
-      - name: Upload APK files
+      - name: Upload APK files (optional diagnostic artifact)
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: teqverse-school-erp-apks
