@@ -406,7 +406,7 @@ async function main() {
       assert.strictEqual(capacitorConfig.server?.androidScheme, 'https');
       assert.strictEqual(
         APP_VERSION.productionOrigin,
-        'https://teqverse-school-management-software.vercel.app'
+        'https://teqverse.in'
       );
       assert.ok(
         !APP_VERSION.productionOrigin.includes('localhost') &&

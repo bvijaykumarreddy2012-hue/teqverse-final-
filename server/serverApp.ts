@@ -157,7 +157,25 @@ app.use('/api/license', licenseRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/v1/auth', authRoutes);
 // Every authenticated API namespace is centrally license-gated after the public auth routes.
-app.use('/api/v1', authenticateToken, licenseVerifier);
+// Signed document download/view URLs are self-authenticating: the document router
+// verifies their short-lived HMAC signature. Do not reject them at the global
+// bearer-token/license gate before that verification can run. All other /api/v1
+// requests remain protected by the central authentication and license middleware.
+app.use('/api/v1', (req, res, next) => {
+  const isSignedDocumentRead =
+    /^\/documents\/[^/]+\/(?:download|view)$/.test(req.path) &&
+    typeof req.query.expires === 'string' &&
+    typeof req.query.sig === 'string' &&
+    req.query.expires.length > 0 &&
+    req.query.sig.length > 0;
+
+  if (isSignedDocumentRead) {
+    next();
+    return;
+  }
+
+  authenticateToken(req as any, res, () => licenseVerifier(req as any, res, next));
+});
 app.use('/api/v1/identity', identityRoutes);
 app.use('/api/v1/sync', syncRoutes);
 app.use('/api/v1/vpn', vpnRoutes);

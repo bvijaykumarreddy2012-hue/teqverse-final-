@@ -1,8 +1,9 @@
-name: School ERP Pull Request Validation
+name: School ERP Validation (Hostinger Production Build)
 
 on:
   push:
     branches:
+      - main
       - ci/erp-pull-request-validation
   pull_request:
     branches:
@@ -44,7 +45,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
@@ -54,7 +55,7 @@ jobs:
         run: npm test
 
       - name: Build and smoke-test production API bundle
-        run: npm run vercel-build
+        run: npm run build:hostinger && npm run build:api
         env:
           NODE_ENV: production
           IS_TEST: "true"
