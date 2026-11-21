@@ -273,17 +273,50 @@ export function requirePermission(moduleKey: string, action: 'view' | 'create' |
 
     const state = db.getLocalState();
     let userPermissions: any[] = [];
-
-    // 1. Fetch user explicit permissions
-    const user = state.users.find((u: any) => u.id === req.user!.id);
-    if (user && Array.isArray(user.permissions) && user.permissions.length > 0) {
-      userPermissions = user.permissions;
-    } else {
-      // 2. Fetch role default permissions strictly within institution scope
-      const roleDef = state.roles.find((r: any) => r.name === req.user!.role && r.institution_id === req.user!.institutionId);
-      if (roleDef && Array.isArray(roleDef.permissions)) {
-        userPermissions = roleDef.permissions;
+    let rolePermissions: any[] = [];
+    const parsePermissions = (value: any): any[] => {
+      if (Array.isArray(value)) return value;
+      if (typeof value === 'string') {
+        try {
+          const parsed = JSON.parse(value);
+          return Array.isArray(parsed) ? parsed : [];
+        } catch {
+          return [];
+        }
       }
+      return [];
+    };
+
+    // Load explicit grants from the authoritative PostgreSQL user row in the same tenant.
+    // Never rely only on a browser/local-store copy for authorization decisions.
+    if (db.engine === 'PostgreSQL') {
+      try {
+        const rows = await db.query(
+          'SELECT permissions FROM users WHERE id = $1 AND institution_id = $2 LIMIT 1',
+          [req.user.id, req.user.institutionId]
+        );
+        if (rows.length > 0) userPermissions = parsePermissions(rows[0].permissions);
+      } catch (error: any) {
+        console.error('[RBAC] Could not load authoritative user permissions:', error?.message || error);
+        res.status(503).json({ error: 'Permission service temporarily unavailable', code: 'RBAC_PERMISSION_LOOKUP_FAILED' });
+        return;
+      }
+    } else {
+      const user = (state.users || []).find((u: any) =>
+        u.id === req.user!.id && (u.institution_id || u.institutionId) === req.user!.institutionId
+      );
+      userPermissions = parsePermissions(user?.permissions);
+    }
+
+    // Role overrides are tenant-scoped. If the account has no explicit grants,
+    // use its institution role definition before the built-in role matrix.
+    if (userPermissions.length === 0) {
+      const roleDef = (state.roles || []).find((r: any) =>
+        r.name === req.user!.role &&
+        (r.institution_id || r.institutionId) === req.user!.institutionId
+      );
+      rolePermissions = parsePermissions(roleDef?.permissions);
+      userPermissions = rolePermissions;
     }
 
     const modPerm = userPermissions.find((p: any) => p && typeof p === 'object' && p.module === moduleKey);

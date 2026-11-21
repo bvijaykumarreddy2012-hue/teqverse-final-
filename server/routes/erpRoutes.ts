@@ -20,7 +20,7 @@ import { getClientIp } from '../utils/clientIp';
 import { APP_VERSION } from '../../src/version';
 import serviceRequestRoutes, { createInAppNotification } from './serviceRequestRoutes';
 import { getAttendanceDefaulters, evaluateAttendanceAlerts } from '../services/attendanceAlertService';
-import { getOrCreateInstitutionTrial, serializeInstitutionLicense } from '../services/licenseAuthority';
+import { getOrCreateInstitutionTrial, serializeInstitutionLicense, checkInstitutionCapacity } from '../services/licenseAuthority';
 
 const router = Router();
 
@@ -514,6 +514,24 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
   if (!Number.isFinite(feeBalance) || feeBalance < 0) {
     res.status(400).json({ error: 'Fee balance must be a valid non-negative amount', code: 'INVALID_FEE_BALANCE' });
     return;
+  }
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      const capacity = await checkInstitutionCapacity(user.institutionId, 'students');
+      if (!capacity.allowed) {
+        res.status(403).json({
+          error: `Student quota reached (${capacity.current}/${capacity.limit}). Upgrade the institution plan to add students.`,
+          code: 'PLAN_LIMIT_REACHED',
+          resource: 'students',
+          ...capacity
+        });
+        return;
+      }
+    } catch (error: any) {
+      res.status(503).json({ error: 'License capacity could not be verified. Student creation is blocked until licensing is available.', code: 'LICENSE_CAPACITY_UNAVAILABLE' });
+      return;
+    }
   }
 
   const newStudent = {
@@ -1206,6 +1224,36 @@ router.post('/staff', authenticateToken, requirePermission('staff', 'create'), a
       code: 'FORBIDDEN_ROLE_ESCALATION'
     });
     return;
+  }
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      const staffCapacity = await checkInstitutionCapacity(user.institutionId, 'staff');
+      if (!staffCapacity.allowed) {
+        res.status(403).json({
+          error: `Staff quota reached (${staffCapacity.current}/${staffCapacity.limit}). Upgrade the institution plan to add staff.`,
+          code: 'PLAN_LIMIT_REACHED',
+          resource: 'staff',
+          ...staffCapacity
+        });
+        return;
+      }
+      if (role === 'Admin' || role === 'School Admin' || role === 'Principal' || role === 'Vice Principal') {
+        const adminCapacity = await checkInstitutionCapacity(user.institutionId, 'admins');
+        if (!adminCapacity.allowed) {
+          res.status(403).json({
+            error: `Admin account quota reached (${adminCapacity.current}/${adminCapacity.limit}). Upgrade the institution plan to add administrators.`,
+            code: 'PLAN_LIMIT_REACHED',
+            resource: 'admins',
+            ...adminCapacity
+          });
+          return;
+        }
+      }
+    } catch (error: any) {
+      res.status(503).json({ error: 'License capacity could not be verified. Staff creation is blocked until licensing is available.', code: 'LICENSE_CAPACITY_UNAVAILABLE' });
+      return;
+    }
   }
 
   const newStaff = {

@@ -189,6 +189,35 @@ export async function activateInstitutionLicense(institutionId: string, activati
   return getOrCreateInstitutionTrial(institutionId);
 }
 
+export type LicenseCapacityKind = 'students' | 'staff' | 'admins';
+
+export async function checkInstitutionCapacity(
+  institutionId: string,
+  kind: LicenseCapacityKind,
+  increment = 1
+): Promise<{ allowed: boolean; current: number; limit: number; remaining: number }> {
+  if (db.engine !== 'PostgreSQL') {
+    throw new Error('License capacity enforcement requires PostgreSQL.');
+  }
+  const license = await getOrCreateInstitutionTrial(institutionId);
+  const entitlement = serializeInstitutionLicense(license);
+  const limit = kind === 'students' ? Number(entitlement.studentLimit)
+    : kind === 'staff' ? Number(entitlement.staffLimit)
+    : Number(entitlement.adminLimit);
+  const table = kind === 'students' ? 'students' : 'staff';
+  const rows = kind === 'admins'
+    ? await db.query(
+        "SELECT COUNT(*)::int AS count FROM users WHERE institution_id = $1 AND role IN ('Admin','School Admin','Principal','Vice Principal')",
+        [institutionId]
+      )
+    : await db.query(
+        `SELECT COUNT(*)::int AS count FROM ${table} WHERE institution_id = $1 AND COALESCE(status, 'Active') <> 'Deleted'`,
+        [institutionId]
+      );
+  const current = Number(rows[0]?.count || 0);
+  return { allowed: current + increment <= limit, current, limit, remaining: Math.max(0, limit - current) };
+}
+
 export function isLicensePlatformAdmin(user: { id: string; role: string; institutionId?: string }): boolean {
   const configured = String(process.env.TEQVERSE_LICENSE_ADMIN_USER_IDS || '')
     .split(',').map(v => v.trim()).filter(Boolean);

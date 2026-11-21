@@ -2089,13 +2089,19 @@ function AppContent() {
         );
 
       default:
+        // Fail closed: an unknown tab must never fall through to the executive dashboard
+        // for Parent/Student or any other non-administrative role.
         return (
-          <DashboardView
+          <DashboardRouter
             store={store}
             license={license}
             onNavigate={tab => setCurrentTab(tab)}
             currentRole={currentRole}
+            currentUserHandle={currentUserHandle}
+            currentUserIdentity={currentUserIdentity}
             onRoleChange={setCurrentRole}
+            onUpdateStore={handleUpdateStore}
+            onOpenApkModal={() => setIsApkModalOpen(true)}
             isSuperAdminUser={loggedInRole === 'Super Admin' || loggedInRole === 'School Admin'}
           />
         );
