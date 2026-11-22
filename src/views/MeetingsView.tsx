@@ -864,7 +864,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
       if (res?.data?.joinToken) {
         setActiveLiveSession(res.data);
         setLiveStatusBanner(`Joined Live Room '${res.data.roomName}' as ${res.data.participantRole}`);
-        await startLocalCameraAndMic(true, true);
+        await startLocalCameraAndMic(false, false);
         const attRes = await apiClient.get(`/api/v1/meetings/${meetingId}/attendance`);
         if (attRes?.data?.participants) {
           setLiveAttendance(attRes.data.participants);
@@ -1444,7 +1444,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
                       <div className="mt-3 flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => startLocalCameraAndMic(true, true)}
+                          onClick={() => startLocalCameraAndMic(false, false)}
                           className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer"
                         >
                           Enable Camera &amp; Mic Feed
@@ -2580,7 +2580,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
           onGranted={() => {
             setPermissionModal({ isOpen: false, type: null });
             if (activeTab === 'live-classroom') {
-              startLocalCameraAndMic(true, true);
+              startLocalCameraAndMic(false, false);
             }
           }}
         />
