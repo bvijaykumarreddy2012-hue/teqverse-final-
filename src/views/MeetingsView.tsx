@@ -722,24 +722,17 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
         scheduledTime: `${nowTime} (Instant Live)`,
         agenda: 'Instant live video, audio, and screen-sharing collaboration room.'
       });
-      if (apiRes?.data?.meeting) {
-        setVirtualMeetings(prev => [apiRes.data.meeting, ...prev]);
-        await handleJoinVirtualClassroom(apiRes.data.meeting.id);
+      if (!apiRes?.data?.meeting?.id) {
+        setActiveLiveSession(null);
+        setLiveErrorBanner(apiRes?.error || 'Your account is not authorized to host a meeting. Sign in with an eligible school staff or teacher account.');
         return;
       }
-    } catch {
-      // Fallback local live session if offline
+      setVirtualMeetings(prev => [apiRes.data.meeting, ...prev]);
+      await handleJoinVirtualClassroom(apiRes.data.meeting.id);
+    } catch (err: any) {
+      setActiveLiveSession(null);
+      setLiveErrorBanner(err?.message || 'Unable to create the meeting. Check your host permissions and connection.');
     }
-
-    setActiveLiveSession({
-      meetingId: instantId,
-      roomName: `teqverse-live-${Date.now().toString().slice(-5)}`,
-      provider: 'WEBRTC_NATIVE',
-      participantRole: 'HOST_MODERATOR',
-      permissions: { canEndMeeting: true, canShareScreen: true }
-    });
-    await startLocalCameraAndMic(true, true);
-    setLiveStatusBanner('Instant Live Video, Audio & Screen Sharing session started.');
   };
 
   const makeMeetingInviteUrl = (meetingId: string, inviteToken?: string) => {
