@@ -13,9 +13,11 @@ on:
 permissions:
   contents: read
 
+# Keep queued/running validation jobs; a later push must not terminate
+# Android Gradle or tenant-isolation checks already in progress.
 concurrency:
-  group: school-erp-ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: school-erp-ci-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   validate:
