@@ -464,11 +464,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   };
 
   return (
-    <div className={`min-h-screen lg:h-screen lg:overflow-hidden w-full relative flex flex-col justify-between overflow-x-hidden font-sans selection:bg-sky-500 selection:text-white transition-colors duration-200 ${
+    <div className={`min-h-screen w-full relative flex flex-col overflow-x-hidden font-sans selection:bg-sky-500 selection:text-white transition-colors duration-200 ${
       isDark ? 'login-animated-bg-dark text-slate-100' : 'login-animated-bg-light text-slate-900'
     }`}>
       {/* 1. School-Related Animated Background with Floating Academic Elements & Transit Route */}
-      <SchoolAnimatedBackground />
+      {/* Lightweight static background for a fast, distraction-free sign-in page. */}
 
       {/* 2. Top Header Bar (With Official Logo, No Setup Button as Requested) */}
       <header className={`relative z-20 w-full px-6 lg:px-12 py-3.5 border-b backdrop-blur-md flex items-center justify-between transition-colors ${
@@ -564,9 +564,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       </header>
 
       {/* 3. Main Dual-Column Content - Fits cleanly on desktop screens without scrolling */}
-      <main className="relative z-10 flex-1 flex flex-col lg:flex-row items-center justify-center lg:justify-between px-4 sm:px-8 lg:px-12 py-3 lg:py-4 gap-6 lg:gap-10 max-w-[1500px] mx-auto w-full overflow-y-auto lg:overflow-hidden">
+      <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-8 sm:py-12 w-full overflow-y-auto">
         {/* LEFT COLUMN: Official Branding, School Management ERP, Academic Highlights */}
-        <div className="flex-1 max-w-xl lg:max-w-2xl space-y-3 lg:space-y-4">
+        <div className="hidden">
           {/* Official TEQVERSE Branding Logo with Tagline */}
           <div className="space-y-1">
             <TeqverseLogo variant={isDark ? 'white' : 'normal'} size="lg" showTagline={true} className="drop-shadow-md" />
@@ -701,8 +701,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         </div>
 
         {/* RIGHT COLUMN: Clean, Compact, Friendly Login Card */}
-        <div className="w-full lg:w-[410px] shrink-0">
-          <div className={`rounded-2xl border p-5 sm:p-6 backdrop-blur-xl relative overflow-hidden transition-all shadow-xl ${
+        <div className="w-full max-w-[440px] mx-auto shrink-0">
+          <div className={`rounded-2xl border p-6 sm:p-8 bg-white dark:bg-[#06142a] relative overflow-hidden transition-all shadow-2xl ${
             isDark
               ? 'bg-[#06142a]/95 border-slate-700/80 shadow-slate-950/80'
               : 'bg-white/95 border-slate-200/90 shadow-slate-200/60'
