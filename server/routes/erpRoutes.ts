@@ -4782,6 +4782,44 @@ router.post('/academics/homework', authenticateToken, requireRole('Super Admin',
     res.status(400).json({ error: 'title, classGrade, and subject are required' });
     return;
   }
+  const section = String(h.section || 'A').trim();
+  const isTeachingRole = ['Teacher', 'Class Teacher'].includes(String(user.role || ''));
+  if (isTeachingRole) {
+    // Fail closed: the current schema has a class-level teacher assignment,
+    // but no authoritative subject-assignment relation yet.
+    try {
+      if (db.engine === 'PostgreSQL') {
+        const assigned = await db.query(
+          `SELECT id FROM classes
+           WHERE institution_id = $1
+             AND class_teacher_id = $2
+             AND (name = $3 OR grade_level::text = $3)
+             AND sections ? $4
+           LIMIT 1`,
+          [user.institutionId, user.id, classGrade, section]
+        );
+        if (!assigned.length) {
+          res.status(403).json({ error: 'You are not assigned as class teacher for this class and section.' });
+          return;
+        }
+      } else {
+        const local = db.getLocalState();
+        const assigned = (local.classes || []).some((c: any) =>
+          (c.institution_id || c.institutionId) === user.institutionId &&
+          (c.class_teacher_id || c.classTeacherId) === user.id &&
+          (String(c.name || '') === classGrade || String(c.grade_level || c.gradeLevel || '') === classGrade) &&
+          (Array.isArray(c.sections) ? c.sections : ['A']).map(String).includes(section)
+        );
+        if (!assigned) {
+          res.status(403).json({ error: 'You are not assigned as class teacher for this class and section.' });
+          return;
+        }
+      }
+    } catch (err: any) {
+      res.status(503).json({ error: 'Teacher assignment could not be verified. Please retry.' });
+      return;
+    }
+  }
   const assignedDate = h.assignedDate || h.assigned_date || new Date().toISOString().split('T')[0];
   const dueDate = h.dueDate || h.due_date || new Date(Date.now() + 3 * 86400000).toISOString().split('T')[0];
 
@@ -4804,7 +4842,7 @@ router.post('/academics/homework', authenticateToken, requireRole('Super Admin',
           user.institutionId,
           title,
           classGrade,
-          h.section || 'A',
+          section,
           subject,
           user.id,
           h.teacherName || h.teacher_name || user.fullName,
@@ -4831,7 +4869,7 @@ router.post('/academics/homework', authenticateToken, requireRole('Super Admin',
     institution_id: user.institutionId,
     title,
     class_grade: classGrade,
-    section: h.section || 'A',
+    section,
     subject,
     teacher_id: user.id,
     teacher_name: h.teacherName || h.teacher_name || user.fullName,
