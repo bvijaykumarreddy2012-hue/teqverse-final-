@@ -2047,6 +2047,11 @@ router.post('/fees/collect', authenticateToken, requireRole('Super Admin', 'Scho
   if (db.engine === 'PostgreSQL') {
     try {
       await db.withTransaction(async (client: any) => {
+        // Serialize requests sharing the same receipt/provider reference, including when rows do not exist yet.
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [`${user.institutionId}:receipt`, String(receiptNo)]);
+        if (transactionRef) {
+          await client.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [`${user.institutionId}:transaction`, String(transactionRef)]);
+        }
         if (studentId) {
           const locked = await client.query('SELECT id FROM students WHERE id = $1 AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE FOR UPDATE', [studentId, user.institutionId]);
           if (locked.rows.length === 0) { const e: any = new Error('Student not found in this institution.'); e.code = 'STUDENT_NOT_FOUND'; throw e; }
