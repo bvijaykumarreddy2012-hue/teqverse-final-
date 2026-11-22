@@ -342,12 +342,41 @@ async function getAllowedStudentIdsForCaller(user: any): Promise<Set<string> | n
     if (callerRecord.linkedEntityId) allowed.add(String(callerRecord.linkedEntityId));
     const arr = Array.isArray(callerRecord.linked_student_ids)
       ? callerRecord.linked_student_ids
+      : typeof callerRecord.linked_student_ids === 'string'
+      ? (() => { try { const parsed = JSON.parse(callerRecord.linked_student_ids); return Array.isArray(parsed) ? parsed : []; } catch { return []; } })()
       : Array.isArray(callerRecord.linkedStudentIds)
       ? callerRecord.linkedStudentIds
       : [];
-    arr.forEach((sid: any) => {
-      if (sid) allowed.add(String(sid));
-    });
+    arr.forEach((sid: any) => { if (sid) allowed.add(String(sid)); });
+
+    // Repair legacy Parent accounts using exact guardian contact matches,
+    // always scoped to the authenticated institution.
+    if (user.role === 'Parent' && allowed.size === 0 && db.engine === 'PostgreSQL') {
+      const phoneDigits = String(callerRecord.phone || '').replace(/\\D/g, '');
+      const email = String(callerRecord.email || '').trim().toLowerCase();
+      if (phoneDigits.length >= 10 || email) {
+        const matches = await db.query(
+          'SELECT id FROM students WHERE institution_id = $1 AND COALESCE(is_deleted, FALSE) = FALSE AND (' +
+          '($2 <> \'\' AND (RIGHT(REGEXP_REPLACE(COALESCE(parent_phone, \'\'), \'\\\\D\', \'\', \'g\'), 10) = RIGHT($2, 10) ' +
+          'OR RIGHT(REGEXP_REPLACE(COALESCE(father_phone, \'\'), \'\\\\D\', \'\', \'g\'), 10) = RIGHT($2, 10) ' +
+          'OR RIGHT(REGEXP_REPLACE(COALESCE(mother_phone, \'\'), \'\\\\D\', \'\', \'g\'), 10) = RIGHT($2, 10))) ' +
+          'OR ($3 <> \'\' AND LOWER(COALESCE(parent_email, \'\')) = $3)) ORDER BY id ASC',
+          [user.institutionId, phoneDigits, email]
+        );
+        const matchedIds = Array.from(new Set(matches.map((row: any) => String(row.id)).filter(Boolean)));
+        if (matchedIds.length) {
+          matchedIds.forEach((sid) => allowed.add(sid));
+          await db.query(
+            'UPDATE users SET linked_student_ids = $1::jsonb, ' +
+            'student_id = CASE WHEN $2 = 1 THEN $3 ELSE student_id END, ' +
+            'linked_entity_type = \'Parent\', ' +
+            'linked_entity_id = CASE WHEN $2 = 1 THEN $3 ELSE linked_entity_id END, updated_at = NOW() ' +
+            'WHERE id = $4 AND institution_id = $5',
+            [JSON.stringify(matchedIds), matchedIds.length, matchedIds[0], user.id, user.institutionId]
+          );
+        }
+      }
+    }
   }
   return allowed;
 }
