@@ -1683,7 +1683,13 @@ router.post('/attendance/mark', authenticateToken, requirePermission('attendance
         const validSet = new Set(validStudents.map((s: any) => s.id));
         records = records.filter((r: any) => validSet.has(r.studentId || r.student_id));
       } catch (checkErr: any) {
-        console.warn('[Attendance Ownership Check Warning]:', checkErr.message);
+        // Fail closed: never persist attendance when student ownership cannot be verified.
+        console.error('[Attendance Ownership Check Failed]:', checkErr?.message || checkErr);
+        res.status(503).json({
+          error: 'Student ownership could not be verified. Attendance was not saved.',
+          code: 'ATTENDANCE_OWNERSHIP_CHECK_FAILED'
+        });
+        return;
       }
     } else {
       const state = db.getLocalState();
