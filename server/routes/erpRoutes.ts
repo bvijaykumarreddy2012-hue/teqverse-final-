@@ -331,7 +331,12 @@ async function getAllowedStudentIdsForCaller(user: any): Promise<Set<string> | n
     try {
       const rows = await db.query('SELECT * FROM users WHERE id = $1 AND institution_id = $2 LIMIT 1', [user.id, user.institutionId]);
       if (rows.length > 0) callerRecord = rows[0];
-    } catch {}
+      else return new Set<string>();
+    } catch (ownershipLookupError: any) {
+      // PostgreSQL is authoritative in production; never fall back to stale local user links.
+      console.error('[Student Ownership Lookup Failed]:', ownershipLookupError?.message || ownershipLookupError);
+      return new Set<string>();
+    }
   }
   if (!callerRecord) {
     callerRecord = (state.users || []).find((u: any) => u.id === user.id && (u.institution_id || u.institutionId) === user.institutionId);
