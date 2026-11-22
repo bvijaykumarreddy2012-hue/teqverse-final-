@@ -112,8 +112,8 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
   const [isSavingInvites, setIsSavingInvites] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [inviteNotice, setInviteNotice] = useState<string | null>(null);
-  const [isMicMuted, setIsMicMuted] = useState(false);
-  const [isCameraOff, setIsCameraOff] = useState(false);
+  const [isMicMuted, setIsMicMuted] = useState(true);
+  const [isCameraOff, setIsCameraOff] = useState(true);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [hasActiveMediaStream, setHasActiveMediaStream] = useState(false);
   const [liveStatusBanner, setLiveStatusBanner] = useState<string | null>(null);
@@ -370,6 +370,10 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
       if (localStreamRef.current) {
         localStreamRef.current.getTracks().forEach(t => t.stop());
       }
+      studioStream.getTracks().forEach(track => {
+        if (track.kind === 'video') track.enabled = videoEnabled;
+        if (track.kind === 'audio') track.enabled = audioEnabled;
+      });
       localStreamRef.current = studioStream;
       setHasActiveMediaStream(true);
       setIsCameraOff(!videoEnabled);
@@ -478,7 +482,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
         androidPermissionService.setPermissionEnabled('microphone', true, 'live-classroom')
       ]);
       if (activeLiveSession) {
-        await startLocalCameraAndMic(true, true);
+        await startLocalCameraAndMic(false, false);
       }
       setLiveStatusBanner('Camera, Microphone & File permissions enabled for Live Classroom.');
     } catch {
