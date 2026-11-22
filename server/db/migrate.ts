@@ -747,6 +747,21 @@ CREATE INDEX IF NOT EXISTS idx_staff_leaves_date ON staff_leaves(institution_id,
 `;
 
 const NEW_TABLE_DDLS = [
+  `CREATE TABLE IF NOT EXISTS teacher_subject_assignments (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    teacher_user_id VARCHAR(64) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    class_id VARCHAR(64) NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+    section VARCHAR(32) NOT NULL DEFAULT 'A',
+    subject_name VARCHAR(128) NOT NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    assigned_by_user_id VARCHAR(64) REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_teacher_subject_assignment UNIQUE
+      (institution_id, teacher_user_id, class_id, section, subject_name)
+  )`,
+  "CREATE INDEX IF NOT EXISTS idx_teacher_subject_assignments_lookup ON teacher_subject_assignments(institution_id, teacher_user_id, class_id, section, is_active)",
   `CREATE TABLE IF NOT EXISTS student_certificates (
     id VARCHAR(64) PRIMARY KEY,
     institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
@@ -1351,6 +1366,7 @@ export const REQUIRED_ERP_TABLES = [
   'hostel_leaves',
   'admission_enquiries',
   'homework_assignments',
+  'teacher_subject_assignments',
   'school_events'
 ] as const;
 
