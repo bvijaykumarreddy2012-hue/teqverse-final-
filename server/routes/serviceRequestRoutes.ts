@@ -657,7 +657,7 @@ router.put('/requests/:id/status', authenticateToken, async (req: AuthenticatedR
 // ==========================================
 
 // Staff creates document request for parent/student
-router.post('/document-requests', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Vice Principal', 'Teacher', 'Class Teacher', 'Administrative Officer', 'Receptionist', 'Accountant'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/document-requests', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Vice Principal', 'Teacher', 'Class Teacher', 'Administrative Officer', 'Receptionist', 'Accountant'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const {
     targetStudentId,
@@ -927,7 +927,7 @@ router.post('/document-requests/:id/upload', authenticateToken, async (req: Auth
 });
 
 // Staff reviews (accepts or rejects) document submission
-router.put('/document-requests/:id/review', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Vice Principal', 'Teacher', 'Class Teacher', 'Administrative Officer', 'Receptionist', 'Accountant'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.put('/document-requests/:id/review', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Vice Principal', 'Teacher', 'Class Teacher', 'Administrative Officer', 'Receptionist', 'Accountant'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
   const { status, feedback } = req.body;
@@ -1341,7 +1341,7 @@ router.put('/notifications/mark-all-read', authenticateToken, async (req: Authen
 // ==========================================
 
 // Confirm salary payment and generate payslip
-router.post('/payroll/confirm', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Accountant'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/payroll/confirm', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Accountant'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const {
     staffId,
@@ -1533,7 +1533,7 @@ router.post('/payroll/confirm', authenticateToken, requireRole('Super Admin', 'S
 });
 
 // List payroll records (with date filters)
-router.get('/payroll/records', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Accountant'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.get('/payroll/records', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Accountant'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { startDate, endDate, department, staffId, month } = req.query;
 
@@ -1875,7 +1875,7 @@ router.post('/staff-leaves', authenticateToken, async (req: AuthenticatedRequest
 });
 
 // Admin approves/rejects leave request
-router.put('/staff-leaves/:id/status', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Vice Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.put('/staff-leaves/:id/status', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Vice Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
   const { status, rejectionReason } = req.body;

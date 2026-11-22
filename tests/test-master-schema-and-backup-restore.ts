@@ -72,23 +72,59 @@ async function runTests() {
   const baseUrl = `http://127.0.0.1:${addr.port}`;
 
   try {
-    const token = generateToken({
-      id: 'usr-master-admin-01',
-      username: 'master.admin',
-      email: 'master.admin@teqverse.in',
-      role: 'Super Admin',
-      fullName: 'Master Verification Admin',
-      institutionId: 'INST-MASTER-TEST'
-    }).token;
+    // Seed disposable tenant-scoped identities and active sessions for strict auth middleware.
+    // These fixtures are restored with the original local-state snapshot in the finally block.
+    const state = db.getLocalState();
+    state.users = state.users || [];
+    state.user_sessions = state.user_sessions || [];
 
-    const rivalToken = generateToken({
-      id: 'usr-rival-admin-02',
-      username: 'rival.admin',
-      email: 'rival.admin@teqverse.in',
-      role: 'Super Admin',
-      fullName: 'Rival Tenant Admin',
-      institutionId: 'INST-RIVAL-999'
-    }).token;
+    const createTestIdentity = (id: string, username: string, email: string, institutionId: string, fullName: string) => {
+      const issued = generateToken({
+        id,
+        username,
+        email,
+        role: 'Super Admin',
+        fullName,
+        institutionId
+      });
+      state.users.push({
+        id,
+        institution_id: institutionId,
+        username,
+        email,
+        full_name: fullName,
+        role: 'Super Admin',
+        status: 'Active',
+        is_active: true,
+        is_locked: false,
+        permissions: []
+      });
+      state.user_sessions.push({
+        id: issued.sessionId,
+        user_id: id,
+        institution_id: institutionId,
+        token_hash: crypto.createHash('sha256').update(issued.token).digest('hex'),
+        is_revoked: false,
+        expires_at: issued.expiresAt.toISOString(),
+        created_at: new Date().toISOString()
+      });
+      return issued.token;
+    };
+
+    const token = createTestIdentity(
+      'usr-master-admin-01',
+      'master.admin',
+      'master.admin@teqverse.in',
+      'INST-MASTER-TEST',
+      'Master Verification Admin'
+    );
+    const rivalToken = createTestIdentity(
+      'usr-rival-admin-02',
+      'rival.admin',
+      'rival.admin@teqverse.in',
+      'INST-RIVAL-999',
+      'Rival Tenant Admin'
+    );
 
     // 3. Test Domain REST Endpoints (Library, Transport, Hostel, Admissions, Homework, Events, Inventory)
     console.log('2. Testing Domain REST CRUD Endpoints (Library, Transport, Hostel, Admissions, Homework, Events, Inventory)...');

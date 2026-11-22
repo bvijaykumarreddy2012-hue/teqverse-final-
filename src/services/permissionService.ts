@@ -13,7 +13,50 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     all: ['view', 'create', 'edit', 'delete', 'export', 'print', 'approve']
   },
   'School Admin': {
-    all: ['view', 'create', 'edit', 'delete', 'export', 'print', 'approve']
+    dashboard: ['view', 'create', 'edit', 'print', 'export'],
+    today: ['view', 'print', 'export'],
+    students: ['view', 'create', 'edit', 'delete', 'print', 'export'],
+    admissions: ['view', 'create', 'edit', 'delete', 'print', 'export'],
+    'parent-portal': ['view', 'create', 'edit', 'print', 'export'],
+    classes: ['view', 'create', 'edit', 'delete', 'print', 'export'],
+    attendance: ['view', 'create', 'edit', 'delete', 'approve', 'print', 'export'],
+    timetable: ['view', 'create', 'edit', 'delete', 'print', 'export'],
+    exams: ['view', 'create', 'edit', 'delete', 'approve', 'print', 'export'],
+    'hall-tickets': ['view', 'create', 'print', 'export'],
+    'id-cards': ['view', 'create', 'print', 'export'],
+    certificates: ['view', 'create', 'edit', 'print', 'export'],
+    invitations: ['view', 'create', 'edit', 'print', 'export'],
+    fees: ['view', 'create', 'edit', 'print', 'export'],
+    'fee-history': ['view', 'print', 'export'],
+    'fee-statement': ['view', 'print', 'export'],
+    'fee-reports': ['view', 'print', 'export'],
+    accounts: ['view', 'create', 'edit', 'print', 'export'],
+    'basic-reports': ['view', 'print', 'export'],
+    'advanced-reports': ['view', 'print', 'export'],
+    analytics: ['view', 'print', 'export'],
+    'ai-reports': ['view', 'print', 'export'],
+    staff: ['view', 'create', 'edit', 'delete', 'print', 'export'],
+    payroll: ['view', 'create', 'edit', 'print', 'export'],
+    transport: ['view', 'create', 'edit', 'delete', 'print', 'export'],
+    library: ['view', 'create', 'edit', 'delete', 'print', 'export'],
+    hostel: ['view', 'create', 'edit', 'delete', 'print', 'export'],
+    inventory: ['view', 'create', 'edit', 'delete', 'print', 'export'],
+    meetings: ['view', 'create', 'edit', 'print', 'export'],
+    events: ['view', 'create', 'edit', 'print', 'export'],
+    requests: ['view', 'create', 'edit', 'approve', 'print', 'export'],
+    sms: ['view', 'create'],
+    whatsapp: ['view', 'create'],
+    automation: ['view'],
+    'teqverse-ai': ['view'],
+    'ai-intelligence': ['view'],
+    'ai-document-intelligence': ['view'],
+    utilities: ['view'],
+    'school-branding': ['view', 'edit'],
+    'subscription-license': ['view'],
+    'integrations-support': ['view', 'create'],
+    'audit-history': ['view', 'export'],
+    'lan-offline': ['view'],
+    roles: ['view', 'create', 'edit', 'delete', 'export', 'print']
   },
   'Principal': {
     dashboard: ['view', 'print', 'export'],
@@ -189,8 +232,12 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     'integrations-support': ['view', 'create'],
     requests: ['view', 'create', 'edit', 'print', 'export']
   },
-  'Admin': {
-    all: ['view', 'create', 'edit', 'delete', 'export', 'print', 'approve']
+  'HR/Staff Admin': {
+    dashboard: ['view'],
+    staff: ['view', 'create', 'edit', 'print', 'export'],
+    attendance: ['view', 'create', 'edit', 'print', 'export'],
+    payroll: ['view', 'create', 'edit', 'print', 'export'],
+    requests: ['view', 'create', 'edit', 'print']
   },
   'Receptionist': {
     dashboard: ['view'],
@@ -249,38 +296,28 @@ export function hasPermission(
 
   if (!role || typeof role !== 'string' || !tab || typeof tab !== 'string') return false;
 
-  // 1. Super Admin and School Admin have universal access
-  if (role === 'Super Admin' || role === 'School Admin') {
-    return true;
-  }
-
-  // 2. Custom Role permissions defined dynamically in the SchoolStore
+  // Custom role permissions are explicit allow-lists and override built-in defaults.
   if (store && Array.isArray(store.roles)) {
-    const roleObj = store.roles.find(r => r.name === role);
+    const roleObj = store.roles.find(r => String(r.name || '').trim().toLowerCase() === role.trim().toLowerCase());
     if (roleObj && Array.isArray(roleObj.permissions) && roleObj.permissions.length > 0) {
-      // Direct string list check (e.g. ['dashboard', 'students', 'all'])
-      if (roleObj.permissions.includes(tab as any) || roleObj.permissions.includes('all' as any)) {
-        return true;
-      }
-      // Granular module permission object check (e.g. [{ module: 'students', view: true }])
-      const modPerm = roleObj.permissions.find(
-        (p: any) => p && typeof p === 'object' && (p.module === tab || p.module === 'all')
-      );
-      if (modPerm) {
-        if (typeof modPerm[action] === 'boolean') {
-          return modPerm[action];
+      let allowed = false;
+      for (const permission of roleObj.permissions as any[]) {
+        if (typeof permission === 'string') {
+          const key = permission.trim().toLowerCase();
+          if ((key === tab.toLowerCase() || key === 'all') && action === 'view') allowed = true;
+        } else if (permission && typeof permission === 'object') {
+          const module = String(permission.module || '').trim().toLowerCase();
+          if (module === tab.toLowerCase() || module === 'all') {
+            allowed = permission[action] === true;
+            break;
+          }
         }
-        return Boolean(modPerm.view ?? false);
       }
-      // If granular permission objects exist for this role, deny access to unlisted modules
-      const hasGranularObjects = roleObj.permissions.some((p: any) => p && typeof p === 'object' && p.module);
-      if (hasGranularObjects) {
-        return false;
-      }
+      return allowed;
     }
   }
 
-  // 3. Fallback to authoritative Default Role Matrix (Fail-Closed)
+  // Built-in role defaults are also least-privilege allow-lists.
   const roleMatrix = DEFAULT_ROLE_PERMISSIONS[role];
   if (!roleMatrix) {
     return false; // Unknown role: strictly deny

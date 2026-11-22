@@ -235,7 +235,7 @@ router.post('/revoke', authenticateToken, async (req: AuthenticatedRequest, res:
 router.get(
   '/devices',
   authenticateToken,
-  requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'),
+  requireRole('Super Admin', 'School Admin', 'Principal'),
   async (req: AuthenticatedRequest, res: Response) => {
     const user = req.user!;
     const state = db.getLocalState();

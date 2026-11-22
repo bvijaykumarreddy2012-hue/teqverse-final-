@@ -393,7 +393,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
   const [newPhone, setNewPhone] = useState('');
   const [newUserDesignation, setNewUserDesignation] = useState('');
   const [newPassword, setNewPassword] = useState(() => (import.meta as any).env?.VITE_DEMO_PASSWORD || 'TeqVerse@2026!');
-  const [newUserRole, setNewUserRole] = useState<string>('Super Admin');
+  const [newUserRole, setNewUserRole] = useState<string>('Teacher');
   const [newStaffDirectorySearch, setNewStaffDirectorySearch] = useState('');
   const [newStaffDirectoryType, setNewStaffDirectoryType] = useState<'All' | 'Teacher' | 'Staff'>('All');
   const [newStaffDirectoryDepartmentFilter, setNewStaffDirectoryDepartmentFilter] = useState('All');
@@ -449,11 +449,11 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
     ALL_MODULES.map(m => ({
       module: m.key,
       label: m.label,
-      view: true,
+      view: false,
       create: false,
       edit: false,
       delete: false,
-      print: true,
+      print: false,
       export: false,
       import: false,
       approve: false,
@@ -471,11 +471,11 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
     ALL_MODULES.map(m => ({
       module: m.key,
       label: m.label,
-      view: true,
+      view: false,
       create: false,
       edit: false,
       delete: false,
-      print: true,
+      print: false,
       export: false,
       import: false,
       approve: false,

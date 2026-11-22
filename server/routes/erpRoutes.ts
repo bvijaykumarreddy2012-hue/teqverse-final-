@@ -70,7 +70,7 @@ export function mapPgStudentToClient(raw: any): any {
 // ==========================================
 // 0. DIAGNOSTICS & SYSTEM AUDIT ENDPOINT
 // ==========================================
-router.get('/diagnostics', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.get('/diagnostics', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const user = req.user!;
     const dbHealth = await db.checkHealth();
@@ -1030,7 +1030,7 @@ router.put('/students/:id', authenticateToken, requirePermission('students', 'ed
   res.json({ success: true, student: mapPgStudentToClient(state.students[idx]) });
 });
 
-router.delete('/students/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.delete('/students/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
   const isPermanent = req.query.permanent === 'true';
@@ -1134,7 +1134,7 @@ router.delete('/students/:id', authenticateToken, requireRole('Super Admin', 'Sc
   res.json({ success: true, deletedId: id, isDeleted: !isPermanent, permanent: isPermanent });
 });
 
-router.post('/students/:id/restore', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/students/:id/restore', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
 
@@ -1548,7 +1548,7 @@ router.put('/staff/:id', authenticateToken, requirePermission('staff', 'edit'), 
   res.json({ success: true, staff: state.staff[idx] });
 });
 
-router.delete('/staff/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.delete('/staff/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
 
@@ -1828,7 +1828,7 @@ router.get('/attendance/defaulters', authenticateToken, requirePermission('atten
 });
 
 // POST /api/attendance/check-alerts - Manual trigger to evaluate and dispatch notifications
-router.post('/attendance/check-alerts', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/attendance/check-alerts', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
 
   try {
@@ -2309,7 +2309,7 @@ router.put('/classes/:id', authenticateToken, requirePermission('classes', 'edit
   res.json({ success: true, class: state.classes[idx] });
 });
 
-router.delete('/classes/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.delete('/classes/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
 
@@ -2505,7 +2505,7 @@ router.put('/exams/:id', authenticateToken, requirePermission('exams', 'edit'), 
   res.json({ success: true, exam: state.exams[idx] });
 });
 
-router.delete('/exams/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.delete('/exams/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
 
@@ -2801,7 +2801,7 @@ router.post('/exam-marks/bulk', authenticateToken, requirePermission('exams', 'c
   res.json({ success: true, count: records.length });
 });
 
-router.delete('/exam-marks/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.delete('/exam-marks/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
 
@@ -2835,7 +2835,7 @@ router.delete('/exam-marks/:id', authenticateToken, requireRole('Super Admin', '
 // ==========================================
 // 8. AUDIT LOGS
 // ==========================================
-router.get('/audit-logs', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.get('/audit-logs', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const page = Math.max(1, Math.min(100000, Number.parseInt(String(req.query.page || '1'), 10) || 1));
   const limit = Math.max(1, Math.min(100, Number.parseInt(String(req.query.limit || '50'), 10) || 50));
@@ -2932,7 +2932,7 @@ router.get('/institution', authenticateToken, async (req: AuthenticatedRequest, 
   res.json({ institution: inst });
 });
 
-router.put('/institution', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.put('/institution', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const update = req.body;
 
@@ -3177,7 +3177,7 @@ router.get('/students/:id/lifecycle', authenticateToken, requirePermission('stud
 });
 
 // Create Government Scheme Record for Student
-router.post('/students/:id/schemes', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Teacher'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/students/:id/schemes', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Teacher'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const studentId = req.params.id;
   const body = req.body;
@@ -3223,7 +3223,7 @@ router.post('/students/:id/schemes', authenticateToken, requireRole('Super Admin
 });
 
 // Create Issued Item Record for Student
-router.post('/students/:id/issued-items', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Store Manager'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/students/:id/issued-items', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Store Manager'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const studentId = req.params.id;
   const body = req.body;
@@ -3383,7 +3383,7 @@ router.get('/staff/:id/lifecycle', authenticateToken, async (req: AuthenticatedR
 });
 
 // Create Qualification for Staff
-router.post('/staff/:id/qualifications', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'HR Manager'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/staff/:id/qualifications', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'HR Manager'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const staffId = req.params.id;
   const body = req.body;
@@ -3423,7 +3423,7 @@ router.post('/staff/:id/qualifications', authenticateToken, requireRole('Super A
 });
 
 // Create Employment History for Staff
-router.post('/staff/:id/employment-history', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'HR Manager'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/staff/:id/employment-history', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'HR Manager'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const staffId = req.params.id;
   const body = req.body;
@@ -3512,7 +3512,7 @@ router.get('/students/:id/certificates', authenticateToken, requirePermission('s
   }
 });
 
-router.post('/students/:id/certificates', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/students/:id/certificates', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const studentId = req.params.id;
   const body = req.body || {};
@@ -3591,7 +3591,7 @@ router.post('/students/:id/certificates', authenticateToken, requireRole('Super 
 // ==========================================
 
 // GET /api/certificates/custody - List certificate custody records
-router.get('/certificates/custody', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Teacher', 'Front Desk'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.get('/certificates/custody', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Teacher', 'Front Desk'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const status = req.query.status as string | undefined;
   const search = req.query.search as string | undefined;
@@ -3646,7 +3646,7 @@ router.get('/certificates/custody', authenticateToken, requireRole('Super Admin'
 });
 
 // POST /api/certificates/custody - Deposit original certificate into vault
-router.post('/certificates/custody', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Front Desk'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/certificates/custody', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Front Desk'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const body = req.body;
 
@@ -3790,7 +3790,7 @@ router.put('/certificates/custody/:id/request-return', authenticateToken, async 
 });
 
 // PUT /api/certificates/custody/:id/approve-return - Admin approves certificate return
-router.put('/certificates/custody/:id/approve-return', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.put('/certificates/custody/:id/approve-return', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
 
@@ -3829,7 +3829,7 @@ router.put('/certificates/custody/:id/approve-return', authenticateToken, requir
 });
 
 // POST /api/certificates/custody/:id/handover - Finalize physical return with recipient verification
-router.post('/certificates/custody/:id/handover', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Front Desk'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/certificates/custody/:id/handover', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Front Desk'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
   const { returnedToName, recipientIdType, recipientIdProof, handoverStaffName, notes } = req.body;
@@ -3894,7 +3894,7 @@ router.post('/certificates/custody/:id/handover', authenticateToken, requireRole
 // ==========================================
 
 // GET /api/accounts/campus-vouchers - List vouchers
-router.get('/accounts/campus-vouchers', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Accountant'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.get('/accounts/campus-vouchers', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Accountant'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const workflowStatus = req.query.status as string | undefined;
 
@@ -3926,7 +3926,7 @@ router.get('/accounts/campus-vouchers', authenticateToken, requireRole('Super Ad
 });
 
 // POST /api/accounts/campus-vouchers - Create voucher
-router.post('/accounts/campus-vouchers', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Accountant'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/accounts/campus-vouchers', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Accountant'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const b = req.body;
 
@@ -3994,7 +3994,7 @@ router.post('/accounts/campus-vouchers', authenticateToken, requireRole('Super A
 });
 
 // PUT /api/accounts/campus-vouchers/:id/workflow - Progress voucher workflow
-router.put('/accounts/campus-vouchers/:id/workflow', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Accountant'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.put('/accounts/campus-vouchers/:id/workflow', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Accountant'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
   const { status } = req.body;
@@ -4061,7 +4061,7 @@ router.get('/library/books', authenticateToken, async (req: AuthenticatedRequest
   res.json({ books });
 });
 
-router.post('/library/books', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Librarian'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/library/books', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Librarian'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const b = req.body || {};
   const id = b.id || `bk-${crypto.randomUUID()}`;
@@ -4139,7 +4139,7 @@ router.post('/library/books', authenticateToken, requireRole('Super Admin', 'Sch
   res.status(201).json({ success: true, book });
 });
 
-router.delete('/library/books/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Librarian'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.delete('/library/books/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Librarian'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
   if (db.engine === 'PostgreSQL') {
@@ -4173,7 +4173,7 @@ router.get('/library/circulations', authenticateToken, async (req: Authenticated
   res.json({ circulations });
 });
 
-router.post('/library/circulations', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Librarian', 'Teacher'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/library/circulations', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Librarian', 'Teacher'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const c = req.body || {};
   const id = c.id || `circ-${crypto.randomUUID()}`;
@@ -4311,7 +4311,7 @@ router.get('/transport/vehicles', authenticateToken, async (req: AuthenticatedRe
   res.json({ vehicles });
 });
 
-router.post('/transport/vehicles', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Transport Manager'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/transport/vehicles', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Transport Manager'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const v = req.body || {};
   const id = v.id || `veh-${crypto.randomUUID()}`;
@@ -4401,7 +4401,7 @@ router.post('/transport/vehicles', authenticateToken, requireRole('Super Admin',
   res.status(201).json({ success: true, vehicle });
 });
 
-router.delete('/transport/vehicles/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Transport Manager'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.delete('/transport/vehicles/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Transport Manager'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
   if (db.engine === 'PostgreSQL') {
@@ -4438,7 +4438,7 @@ router.get('/hostel/allocations', authenticateToken, async (req: AuthenticatedRe
   res.json({ allocations });
 });
 
-router.post('/hostel/allocations', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Hostel Warden'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/hostel/allocations', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Hostel Warden'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const h = req.body || {};
   const id = h.id || `hst-${crypto.randomUUID()}`;
@@ -4640,7 +4640,7 @@ router.get('/admissions/enquiries', authenticateToken, async (req: Authenticated
   res.json({ enquiries });
 });
 
-router.post('/admissions/enquiries', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Receptionist', 'Front Desk', 'Administrative Officer'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/admissions/enquiries', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Receptionist', 'Front Desk', 'Administrative Officer'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const e = req.body || {};
   const id = e.id || `enq-${crypto.randomUUID()}`;
@@ -4746,7 +4746,7 @@ router.get('/academics/homework', authenticateToken, async (req: AuthenticatedRe
   res.json({ homework });
 });
 
-router.post('/academics/homework', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Vice Principal', 'Teacher', 'Class Teacher'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/academics/homework', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Vice Principal', 'Teacher', 'Class Teacher'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const h = req.body || {};
   const id = h.id || `hw-${crypto.randomUUID()}`;
@@ -4849,7 +4849,7 @@ router.get('/events', authenticateToken, async (req: AuthenticatedRequest, res: 
   res.json({ events });
 });
 
-router.post('/events', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Vice Principal', 'Teacher'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/events', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Vice Principal', 'Teacher'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const ev = req.body || {};
   const id = ev.id || `evt-${crypto.randomUUID()}`;
@@ -4948,7 +4948,7 @@ router.get('/inventory/assets', authenticateToken, async (req: AuthenticatedRequ
   res.json({ assets });
 });
 
-router.post('/inventory/assets', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal', 'Store Manager', 'Accountant'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/inventory/assets', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Store Manager', 'Accountant'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const a = req.body || {};
   const id = a.id || `inv-${crypto.randomUUID()}`;

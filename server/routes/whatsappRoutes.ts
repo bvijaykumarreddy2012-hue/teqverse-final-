@@ -126,7 +126,7 @@ router.get('/config', authenticateToken, async (req: AuthenticatedRequest, res: 
 });
 
 // 2. UPDATE CONFIG
-router.post('/config', authenticateToken, requireRole('Super Admin', 'Admin', 'School Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/config', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { phoneNumberId, businessAccountId, accessToken, senderPhone, isEnabled, isMockMode, rateLimitPerMinute } = req.body;
   const state = db.getLocalState();

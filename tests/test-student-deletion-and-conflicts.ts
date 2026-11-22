@@ -66,6 +66,56 @@ async function runTests() {
     }
   }
 
+  // Seed disposable tenant-scoped users before issuing tokens. The production
+  // middleware deliberately resolves the account from the authoritative store;
+  // a correctly signed JWT without a matching active user must remain unauthorized.
+  const authState = db.getLocalState();
+  authState.users = authState.users || [];
+  const authFixtures = [
+    {
+      id: 'usr-superadmin-test',
+      institution_id: targetInstitutionId,
+      username: 'superadmin',
+      email: 'admin@teqverse.edu',
+      full_name: 'Master Super Admin',
+      role: 'Super Admin'
+    },
+    {
+      id: 'usr-parent-test',
+      institution_id: targetInstitutionId,
+      username: 'parentuser',
+      email: 'parent@teqverse.edu',
+      full_name: 'Test Parent',
+      role: 'Parent'
+    },
+    {
+      id: 'usr-other-school-admin',
+      institution_id: 'inst-999-isolated',
+      username: 'otherschool',
+      email: 'admin@otherschool.edu',
+      full_name: 'Other School Admin',
+      role: 'School Admin'
+    }
+  ];
+  for (const fixture of authFixtures) {
+    const existing = authState.users.find((user: any) =>
+      String(user.id) === fixture.id &&
+      String(user.institution_id || user.institutionId || '') === fixture.institution_id
+    );
+    if (existing) {
+      Object.assign(existing, fixture, { status: 'Active', is_active: true, is_locked: false });
+    } else {
+      authState.users.push({
+        ...fixture,
+        status: 'Active',
+        is_active: true,
+        is_locked: false,
+        permissions: []
+      });
+    }
+  }
+  db.saveLocalState();
+
   // Tokens for different roles
   const superAdminToken = generateToken({
     id: 'usr-superadmin-test',

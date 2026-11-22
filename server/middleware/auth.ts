@@ -150,46 +150,63 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
     return;
   }
 
+  // PostgreSQL is authoritative in production: database failures must fail closed.
   if (db.engine === 'PostgreSQL') {
     try {
-      const rows = await db.query('SELECT is_revoked FROM user_sessions WHERE token_hash = $1', [tokenHash]);
-      if (rows.length > 0 && rows[0].is_revoked) {
-        res.status(401).json({
-          error: 'Session Revoked',
-          code: 'SESSION_REVOKED',
-          diagnostics: { authorizationHeaderPresent, tokenPresent }
-        });
+      const rows = await db.query(
+        'SELECT is_revoked FROM user_sessions WHERE token_hash = $1 AND user_id = $2 AND institution_id = $3 LIMIT 1',
+        [tokenHash, payload.id, payload.institutionId]
+      );
+      if (rows.length === 0 || rows[0].is_revoked) {
+        res.status(401).json({ error: 'Session is not active', code: 'SESSION_REVOKED' });
         return;
       }
-    } catch {
-      // Non-blocking fallback
+    } catch (error: any) {
+      console.error('[AUTH] PostgreSQL session verification failed:', error?.message || error);
+      res.status(503).json({ error: 'Authentication service temporarily unavailable', code: 'AUTH_SESSION_LOOKUP_FAILED' });
+      return;
     }
+  } else if (localSession?.is_revoked) {
+    res.status(401).json({ error: 'Session is not active', code: 'SESSION_REVOKED' });
+    return;
   }
 
-  // Verify user status in DB / local state
+  // Load the current account from its tenant-scoped authoritative record.
   let dbUser: any = null;
   if (db.engine === 'PostgreSQL') {
     try {
-      const uRows = await db.query('SELECT status, is_locked, role, permissions FROM users WHERE id = $1', [payload.id]);
-      if (uRows.length > 0) dbUser = uRows[0];
-    } catch {
-      // Fallback to local state
+      const uRows = await db.query(
+        'SELECT * FROM users WHERE id = $1 AND institution_id = $2 LIMIT 1',
+        [payload.id, payload.institutionId]
+      );
+      dbUser = uRows[0] || null;
+    } catch (error: any) {
+      console.error('[AUTH] PostgreSQL user verification failed:', error?.message || error);
+      res.status(503).json({ error: 'Authentication service temporarily unavailable', code: 'AUTH_USER_LOOKUP_FAILED' });
+      return;
     }
+  } else {
+    dbUser = (state.users || []).find((u: any) =>
+      String(u.id) === String(payload.id) &&
+      String(u.institution_id || u.institutionId || '') === String(payload.institutionId)
+    ) || null;
   }
+
   if (!dbUser) {
-    dbUser = state.users.find((u: any) => u.id === payload.id);
+    res.status(401).json({ error: 'Account not found in this institution', code: 'AUTH_ACCOUNT_NOT_FOUND' });
+    return;
   }
 
   if (dbUser) {
-    if (dbUser.status === 'Suspended') {
+    if (String(dbUser.status || '').toLowerCase() === 'suspended') {
       res.status(403).json({ error: 'Account has been suspended by School Administration', code: 'ACCOUNT_SUSPENDED' });
       return;
     }
-    if (dbUser.status === 'Deactivated' || dbUser.status === 'Inactive') {
+    if (['deactivated', 'inactive'].includes(String(dbUser.status || '').toLowerCase()) || dbUser.is_active === false) {
       res.status(403).json({ error: 'Account has been deactivated', code: 'ACCOUNT_DEACTIVATED' });
       return;
     }
-    if (dbUser.status === 'Pending Activation') {
+    if (String(dbUser.status || '').toLowerCase() === 'pending activation') {
       res.status(403).json({ error: 'Account pending initial activation. Please complete account activation.', code: 'ACCOUNT_PENDING_ACTIVATION' });
       return;
     }
@@ -220,11 +237,11 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
     username: payload.username,
     email: payload.email,
     fullName: payload.fullName,
-    role: dbUser?.role || payload.role,
+    role: String(dbUser.role || '').trim(),
     sessionId: payload.sessionId,
-    linkedEntityId: payload.linkedEntityId,
-    studentId: payload.studentId,
-    classGrade: payload.classGrade
+    linkedEntityId: dbUser.linked_entity_id || dbUser.linkedEntityId || payload.linkedEntityId,
+    studentId: dbUser.student_id || dbUser.studentId || payload.studentId,
+    classGrade: dbUser.class_grade || dbUser.classGrade || payload.classGrade
   } as any;
 
   next();
@@ -237,114 +254,128 @@ export function requireRole(...allowedRoles: string[]) {
       res.status(401).json({ error: 'Authentication Required', code: 'AUTH_REQUIRED' });
       return;
     }
-
-    // Super Admin, School Admin, and Admin have universal access
-    if (req.user.role === 'Super Admin' || req.user.role === 'School Admin' || req.user.role === 'Admin') {
-      next();
-      return;
-    }
-
-    if (!allowedRoles.includes(req.user.role)) {
+    const role = String(req.user.role || '').trim().toLowerCase();
+    const allowed = allowedRoles.map(value => String(value || '').trim().toLowerCase());
+    // No implicit administrator bypass. A route must explicitly list every permitted role.
+    if (!role || !allowed.includes(role)) {
       res.status(403).json({
-        error: `Access Denied: Role '${req.user.role}' is not authorized to access this resource`,
-        code: 'FORBIDDEN_ROLE',
-        allowedRoles
+        error: 'Access denied for this role',
+        code: 'FORBIDDEN_ROLE'
       });
       return;
     }
-
     next();
   };
 }
 
-// 5. Granular Action-Level Module Permission Guard
+function parsePermissionList(value: any): any[] {
+  if (Array.isArray(value)) return value;
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function permissionEntryAllows(entries: any[], moduleKey: string, action: string): boolean | null {
+  if (!Array.isArray(entries) || entries.length === 0) return null;
+  const normalizedModule = moduleKey.trim().toLowerCase();
+  for (const entry of entries) {
+    if (typeof entry === 'string') {
+      const key = entry.trim().toLowerCase();
+      if ((key === 'all' || key === normalizedModule) && action === 'view') return true;
+      continue;
+    }
+    if (entry && typeof entry === 'object') {
+      const module = String(entry.module || '').trim().toLowerCase();
+      if (module !== normalizedModule && module !== 'all') continue;
+      return entry[action] === true;
+    }
+  }
+  // A non-empty explicit grant list is an allow-list, not an additive grant.
+  return false;
+}
+
 export function requirePermission(moduleKey: string, action: 'view' | 'create' | 'edit' | 'delete' | 'approve' | 'export' | 'print' = 'view') {
   return async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
     if (!req.user) {
       res.status(401).json({ error: 'Authentication Required', code: 'AUTH_REQUIRED' });
       return;
     }
-
-    // Super Admin, School Admin, and Admin have full permissions by default
-    if (req.user.role === 'Super Admin' || req.user.role === 'School Admin' || req.user.role === 'Admin') {
-      next();
+    const role = String(req.user.role || '').trim();
+    if (!role || !moduleKey || !action) {
+      res.status(403).json({ error: 'Permission denied', code: 'FORBIDDEN_ACTION' });
       return;
     }
 
-    const state = db.getLocalState();
     let userPermissions: any[] = [];
     let rolePermissions: any[] = [];
-    const parsePermissions = (value: any): any[] => {
-      if (Array.isArray(value)) return value;
-      if (typeof value === 'string') {
-        try {
-          const parsed = JSON.parse(value);
-          return Array.isArray(parsed) ? parsed : [];
-        } catch {
-          return [];
-        }
-      }
-      return [];
-    };
 
-    // Load explicit grants from the authoritative PostgreSQL user row in the same tenant.
-    // Never rely only on a browser/local-store copy for authorization decisions.
     if (db.engine === 'PostgreSQL') {
       try {
-        const rows = await db.query(
+        const users = await db.query(
           'SELECT permissions FROM users WHERE id = $1 AND institution_id = $2 LIMIT 1',
           [req.user.id, req.user.institutionId]
         );
-        if (rows.length > 0) userPermissions = parsePermissions(rows[0].permissions);
+        if (users.length === 0) {
+          res.status(401).json({ error: 'Account not found in this institution', code: 'AUTH_ACCOUNT_NOT_FOUND' });
+          return;
+        }
+        userPermissions = parsePermissionList(users[0].permissions);
+
+        // The production schema stores effective user grants on the users row.
+        // There is no authoritative PostgreSQL roles table in the current migrations.
+        // Empty grants intentionally fall back to the reviewed built-in role matrix.
       } catch (error: any) {
-        console.error('[RBAC] Could not load authoritative user permissions:', error?.message || error);
+        console.error('[RBAC] PostgreSQL permission lookup failed:', error?.message || error);
         res.status(503).json({ error: 'Permission service temporarily unavailable', code: 'RBAC_PERMISSION_LOOKUP_FAILED' });
         return;
       }
     } else {
+      const state = db.getLocalState();
       const user = (state.users || []).find((u: any) =>
-        u.id === req.user!.id && (u.institution_id || u.institutionId) === req.user!.institutionId
+        String(u.id) === String(req.user!.id) &&
+        String(u.institution_id || u.institutionId || '') === String(req.user!.institutionId)
       );
-      userPermissions = parsePermissions(user?.permissions);
-    }
-
-    // Role overrides are tenant-scoped. If the account has no explicit grants,
-    // use its institution role definition before the built-in role matrix.
-    if (userPermissions.length === 0) {
-      const roleDef = (state.roles || []).find((r: any) =>
-        r.name === req.user!.role &&
-        (r.institution_id || r.institutionId) === req.user!.institutionId
-      );
-      rolePermissions = parsePermissions(roleDef?.permissions);
-      userPermissions = rolePermissions;
-    }
-
-    const modPerm = userPermissions.find((p: any) => p && typeof p === 'object' && p.module === moduleKey);
-    let isAllowed = false;
-
-    if (modPerm) {
-      isAllowed = Boolean(modPerm[action]);
-    } else {
-      const rolePerms = DEFAULT_ROLE_PERMISSIONS[req.user.role];
-      if (rolePerms) {
-        if (rolePerms.all && rolePerms.all.includes(action)) {
-          isAllowed = true;
-        } else if (rolePerms[moduleKey] && rolePerms[moduleKey].includes(action)) {
-          isAllowed = true;
-        }
+      if (!user) {
+        res.status(401).json({ error: 'Account not found in this institution', code: 'AUTH_ACCOUNT_NOT_FOUND' });
+        return;
       }
+      userPermissions = parsePermissionList(user.permissions);
+      if (userPermissions.length === 0) {
+        const roleDef = (state.roles || []).find((r: any) =>
+          String(r.name || '').toLowerCase() === role.toLowerCase() &&
+          String(r.institution_id || r.institutionId || '') === String(req.user!.institutionId)
+        );
+        rolePermissions = parsePermissionList(roleDef?.permissions);
+      }
+    }
+
+    // Explicit user/role permissions are authoritative allow-lists. Only an account
+    // with no custom grants uses the built-in role defaults.
+    const explicitPermissions = userPermissions.length > 0 ? userPermissions : rolePermissions;
+    let isAllowed: boolean;
+    if (explicitPermissions.length > 0) {
+      isAllowed = permissionEntryAllows(explicitPermissions, moduleKey, action) === true;
+    } else {
+      const rolePerms = DEFAULT_ROLE_PERMISSIONS[role];
+      const actions = rolePerms?.[moduleKey];
+      isAllowed = Boolean(rolePerms?.all?.includes(action) || actions?.includes(action));
     }
 
     if (!isAllowed) {
       res.status(403).json({
-        error: `Permission Denied: User with role '${req.user.role}' lacks '${action}' permission for module '${moduleKey}'`,
+        error: 'Permission Denied',
         code: 'FORBIDDEN_ACTION',
         module: moduleKey,
         action
       });
       return;
     }
-
     next();
   };
 }

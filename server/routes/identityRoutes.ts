@@ -337,7 +337,7 @@ router.get('/check-username', async (req: Request, res: Response): Promise<void>
 });
 
 // 1. GET /api/v1/identity/users
-router.get('/users', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.get('/users', authenticateToken, requireRole('Super Admin', 'School Admin'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { role, status, search } = req.query;
 
@@ -904,7 +904,7 @@ router.post(
 router.put(
   '/users/:userId/profile',
   authenticateToken,
-  requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'),
+  requireRole('Super Admin', 'School Admin'),
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const actor = req.user!;
     const userId = String(req.params.userId || '').trim();
@@ -1049,7 +1049,7 @@ router.put(
 router.put(
   '/users/:userId/status',
   authenticateToken,
-  requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'),
+  requireRole('Super Admin', 'School Admin'),
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const actor = req.user!;
     const { userId } = req.params;
@@ -1147,7 +1147,7 @@ router.put(
 router.put(
   '/users/:userId/link-directory',
   authenticateToken,
-  requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'),
+  requireRole('Super Admin', 'School Admin', 'Principal'),
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const actor = req.user!;
     const userId = String(req.params.userId || '').trim();
@@ -1327,7 +1327,7 @@ router.put(
 router.put(
   '/users/:userId/role',
   authenticateToken,
-  requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'),
+  requireRole('Super Admin', 'School Admin', 'Principal'),
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const actor = req.user!;
     const { userId } = req.params;
@@ -1338,6 +1338,15 @@ router.put(
       res.status(403).json({
         error: 'Privilege Escalation Forbidden: Users cannot modify or elevate their own role.',
         code: 'FORBIDDEN_SELF_ELEVATION'
+      });
+      return;
+    }
+
+    // School Admin cannot grant another account School Admin or platform-level privileges.
+    if (role === 'School Admin' && actor.role !== 'Super Admin') {
+      res.status(403).json({
+        error: 'Privilege Escalation Forbidden: Only Super Admin can grant School Admin role.',
+        code: 'FORBIDDEN_ROLE_ESCALATION'
       });
       return;
     }
@@ -1511,7 +1520,7 @@ router.get('/policy', authenticateToken, async (req: AuthenticatedRequest, res: 
 router.put(
   '/policy',
   authenticateToken,
-  requireRole('Super Admin', 'School Admin', 'Principal'),
+  requireRole('Super Admin', 'School Admin'),
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const actor = req.user!;
     const current = getInstitutionPolicy(actor.institutionId);
@@ -1564,7 +1573,7 @@ router.put(
 );
 
 // 10. GET /api/v1/identity/audit-logs
-router.get('/audit-logs', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.get('/audit-logs', authenticateToken, requireRole('Super Admin', 'School Admin'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const actor = req.user!;
   if (db.engine === 'PostgreSQL') {
     try {

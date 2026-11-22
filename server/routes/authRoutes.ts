@@ -648,7 +648,12 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
           expiresAt.toISOString()
         ]);
       } catch (pgLogErr: any) {
-        console.warn('[PostgreSQL Session Logging Warning]:', pgLogErr.message);
+        console.error('[PostgreSQL Session Logging Failure]:', pgLogErr?.message || pgLogErr);
+        res.status(503).json({
+          error: 'Could not establish a secure session. Please retry.',
+          code: 'AUTH_SESSION_PERSIST_FAILED'
+        });
+        return;
       }
     }
 

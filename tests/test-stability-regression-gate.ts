@@ -352,6 +352,47 @@ async function main() {
     // -------------------------------------------------------------------------
     // GATE 10: Role-based permissions and institution/tenant isolation are enforced
     // -------------------------------------------------------------------------
+    // Seed real disposable tenant-scoped accounts for the JWT identities below.
+    // Authentication intentionally rejects signed tokens whose account is absent.
+    const gateAuthState = db.getLocalState();
+    gateAuthState.users = gateAuthState.users || [];
+    const gateAuthFixtures = [
+      {
+        id: 'disp-student-gate',
+        institution_id: 'INST-ALPHA',
+        username: 'student_gate',
+        email: 'student_gate@teqverse.in',
+        full_name: 'Gate Student',
+        role: 'Student'
+      },
+      {
+        id: 'disp-admin-beta',
+        institution_id: 'INST-BETA-ISOLATED',
+        username: 'admin_beta',
+        email: 'admin_beta@teqverse.in',
+        full_name: 'Beta Admin',
+        role: 'School Admin'
+      }
+    ];
+    for (const fixture of gateAuthFixtures) {
+      const existing = gateAuthState.users.find((user: any) =>
+        String(user.id) === fixture.id &&
+        String(user.institution_id || user.institutionId || '') === fixture.institution_id
+      );
+      if (existing) {
+        Object.assign(existing, fixture, { status: 'Active', is_active: true, is_locked: false });
+      } else {
+        gateAuthState.users.push({
+          ...fixture,
+          status: 'Active',
+          is_active: true,
+          is_locked: false,
+          permissions: []
+        });
+      }
+    }
+    db.saveLocalState();
+
     await runGateCheck(10, 'RBAC & Multi-Tenant Isolation block unauthorized roles (403) and cross-school access', async () => {
       const studentToken = generateToken({
         id: 'disp-student-gate',

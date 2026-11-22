@@ -47,18 +47,17 @@ async function runTest(name: string, fn: () => Promise<void> | void): Promise<vo
 const ALL_15_ROLES: UserRole[] = [
   'Super Admin',
   'School Admin',
-  'Admin',
   'Principal',
   'Vice Principal',
-  'Administrative Officer',
+  'Class Teacher',
+  'Teacher',
   'Accountant',
   'Cashier',
-  'Teacher',
-  'Class Teacher',
+  'HR/Staff Admin',
   'Librarian',
-  'Receptionist',
   'Transport Manager',
   'Hostel Warden',
+  'Receptionist',
   'Student',
   'Parent'
 ] as UserRole[];
@@ -90,8 +89,24 @@ async function main() {
   // Helper to issue signed JWT tokens for disposable test users in INST-ALPHA or INST-BETA
   function makeToken(role: string, institutionId = 'INST-ALPHA', userId?: string, username?: string): string {
     const uname = username || `${role.toLowerCase().replace(/\s+/g, '_')}_${institutionId.toLowerCase()}`;
+    const id = userId || `disp-${role.toLowerCase().replace(/\s+/g, '-')}-${institutionId.toLowerCase()}`;
+    const testState = db.getLocalState();
+    testState.users = testState.users || [];
+    if (!testState.users.some((entry: any) => String(entry.id) === id && String(entry.institution_id || entry.institutionId) === institutionId)) {
+      testState.users.push({
+        id,
+        institution_id: institutionId,
+        username: uname,
+        email: `${uname}@teqverse.in`,
+        full_name: `Disposable ${role} (${institutionId})`,
+        role,
+        status: 'Active',
+        is_active: true,
+        permissions: []
+      });
+    }
     return generateToken({
-      id: userId || `disp-${role.toLowerCase().replace(/\s+/g, '-')}-${institutionId.toLowerCase()}`,
+      id,
       institutionId,
       username: uname,
       email: `${uname}@teqverse.in`,
@@ -133,14 +148,14 @@ async function main() {
       assert.strictEqual(hasPermission('NonExistentRole' as UserRole, 'students', 'read'), false);
     });
 
-    await runTest('1.2 Unknown module fails closed for non-admin roles', () => {
+    await runTest('1.2 Legacy Admin alias and unknown modules fail closed', () => {
+      assert.strictEqual(hasPermission('Admin' as UserRole, 'students', 'view'), false);
       assert.strictEqual(hasPermission('Teacher', 'non_existent_module', 'view'), false);
       assert.strictEqual(hasPermission('Accountant', 'non_existent_module', 'create'), false);
     });
 
-    await runTest('1.3 All 15 standard ERP roles are defined in DEFAULT_ROLE_PERMISSIONS', () => {
+    await runTest('1.3 All 15 canonical ERP roles are defined in DEFAULT_ROLE_PERMISSIONS', () => {
       for (const role of ALL_15_ROLES) {
-        if (role === ('Admin' as any)) continue; // 'Admin' is alias for 'School Admin'
         assert.ok(
           DEFAULT_ROLE_PERMISSIONS[role],
           `Role '${role}' must exist in DEFAULT_ROLE_PERMISSIONS`
@@ -148,7 +163,19 @@ async function main() {
       }
     });
 
-    await runTest('1.4 Parent & Student roles are limited to the dedicated self-service portal', () => {
+    await runTest('1.4 School Admin is limited to school-level modules and custom grants are explicit', () => {
+      assert.strictEqual(hasPermission('School Admin', 'students', 'create'), true);
+      assert.strictEqual(hasPermission('School Admin', 'subscription-license', 'create'), false);
+      assert.strictEqual(hasPermission('School Admin', 'subscription-license', 'view'), true);
+      const customStore = {
+        roles: [{ name: 'Limited Custom', permissions: [{ module: 'students', view: true }] }]
+      } as any;
+      assert.strictEqual(hasPermission(customStore, 'Limited Custom', 'students', 'view'), true);
+      assert.strictEqual(hasPermission(customStore, 'Limited Custom', 'students', 'create'), false);
+      assert.strictEqual(hasPermission(customStore, 'Limited Custom', 'fees', 'view'), false);
+    });
+
+    await runTest('1.5 Parent & Student roles are limited to the dedicated self-service portal', () => {
       for (const role of ['Student', 'Parent'] as UserRole[]) {
         assert.strictEqual(hasPermission(role, 'dashboard', 'view'), true);
         assert.strictEqual(hasPermission(role, 'parent-portal', 'view'), true);
@@ -160,7 +187,7 @@ async function main() {
       }
     });
 
-    await runTest('1.5 Teacher & Class Teacher roles can mark attendance and enter exam marks but cannot collect fees or manage payroll', () => {
+    await runTest('1.6 Teacher & Class Teacher roles can mark attendance and enter exam marks but cannot collect fees or manage payroll', () => {
       for (const role of ['Teacher', 'Class Teacher'] as UserRole[]) {
         assert.strictEqual(hasPermission(role, 'attendance', 'create'), true);
         assert.strictEqual(hasPermission(role, 'exams', 'update'), true);
@@ -170,7 +197,7 @@ async function main() {
       }
     });
 
-    await runTest('1.6 Accountant & Cashier roles can collect fees but cannot modify classes, exams, or system settings', () => {
+    await runTest('1.7 Accountant & Cashier roles can collect fees but cannot modify classes, exams, or system settings', () => {
       assert.strictEqual(hasPermission('Accountant', 'fees', 'create'), true);
       assert.strictEqual(hasPermission('Cashier', 'fees', 'create'), true);
       assert.strictEqual(hasPermission('Accountant', 'classes', 'create'), false);

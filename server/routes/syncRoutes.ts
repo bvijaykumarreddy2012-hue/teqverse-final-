@@ -1865,7 +1865,7 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res: 
 // =========================================================================
 // 4. RETRIEVE QUARANTINED SYNC CONFLICTS (ADMIN)
 // =========================================================================
-router.get('/conflicts', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.get('/conflicts', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
 
   const state = db.getLocalState();
@@ -1913,7 +1913,7 @@ router.get('/conflicts', authenticateToken, requireRole('Super Admin', 'School A
 // =========================================================================
 // 5. ADJUDICATE & RESOLVE SYNC CONFLICT (ADMIN)
 // =========================================================================
-router.post('/conflicts/:id/resolve', authenticateToken, requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/conflicts/:id/resolve', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const conflictId = req.params.id;
   const { resolution } = req.body; // 'KEEP_SERVER' | 'APPLY_LOCAL'
@@ -2296,7 +2296,7 @@ router.get('/backup/verify/:snapshotId', authenticateToken, async (req: Authenti
 router.post(
   '/backup/restore',
   authenticateToken,
-  requireRole('Super Admin', 'School Admin', 'Admin', 'Principal'),
+  requireRole('Super Admin', 'School Admin', 'Principal'),
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
       const user = req.user!;
