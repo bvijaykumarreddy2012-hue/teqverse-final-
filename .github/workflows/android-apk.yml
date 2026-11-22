@@ -12,9 +12,11 @@ on:
 permissions:
   contents: write
 
+# Give every APK request its own concurrency group so a newer push
+# cannot cancel a build that is already queued or running.
 concurrency:
-  group: android-apk-${{ github.ref }}
-  cancel-in-progress: true
+  group: android-apk-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   build-apk:
