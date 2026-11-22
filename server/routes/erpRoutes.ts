@@ -1942,7 +1942,11 @@ router.get('/fees/reports/reconciliation', authenticateToken, requireRole('Super
   const endDate = String(req.query.endDate || '').trim();
   const paymentMode = String(req.query.paymentMode || 'ALL').trim();
 
-  const validDate = (value: string): boolean => /^\\d{4}-\\d{2}-\\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
+  const validDate = (value: string): boolean => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const parsed = new Date(value + 'T00:00:00Z');
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+  };
   if ((startDate && !validDate(startDate)) || (endDate && !validDate(endDate))) {
     res.status(400).json({ error: 'Dates must use YYYY-MM-DD format.', code: 'INVALID_DATE_FORMAT' });
     return;
