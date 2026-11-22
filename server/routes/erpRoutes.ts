@@ -1934,6 +1934,144 @@ router.get('/fees/payments', authenticateToken, requirePermission('fees', 'view'
   res.json({ payments });
 });
 
+// Fee collection reports and internal ledger reconciliation.
+// Finance roles only; parent/student accounts must use their own payment history.
+router.get('/fees/reports/reconciliation', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Vice Principal', 'Accountant'), requirePermission('fees', 'view'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const startDate = String(req.query.startDate || '').trim();
+  const endDate = String(req.query.endDate || '').trim();
+  const paymentMode = String(req.query.paymentMode || 'ALL').trim();
+
+  const validDate = (value: string): boolean => /^\\d{4}-\\d{2}-\\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
+  if ((startDate && !validDate(startDate)) || (endDate && !validDate(endDate))) {
+    res.status(400).json({ error: 'Dates must use YYYY-MM-DD format.', code: 'INVALID_DATE_FORMAT' });
+    return;
+  }
+  if (startDate && endDate && startDate > endDate) {
+    res.status(400).json({ error: 'Start date cannot be after end date.', code: 'INVALID_DATE_RANGE' });
+    return;
+  }
+
+  try {
+    let payments: any[] = [];
+    if (db.engine === 'PostgreSQL') {
+      let sql = 'SELECT id, receipt_no, student_id, student_name, admission_no, class_grade, amount_paid, payment_mode, payment_date, transaction_ref, collected_by, is_cancelled, cancellation_reason, created_at FROM fee_payments WHERE institution_id = $1';
+      const params: any[] = [user.institutionId];
+      if (startDate) { params.push(startDate); sql += ` AND payment_date >= ${params.length}`; }
+      if (endDate) { params.push(endDate); sql += ` AND payment_date <= ${params.length}`; }
+      if (paymentMode !== 'ALL') { params.push(paymentMode); sql += ` AND payment_mode = ${params.length}`; }
+      sql += ' ORDER BY payment_date DESC, created_at DESC LIMIT 10000';
+      payments = await db.query(sql, params);
+    } else {
+      const state = db.getLocalState();
+      payments = (state.fee_payments || []).filter((p: any) =>
+        (p.institution_id || p.institutionId) === user.institutionId &&
+        (!startDate || String(p.payment_date || p.paymentDate || '').slice(0, 10) >= startDate) &&
+        (!endDate || String(p.payment_date || p.paymentDate || '').slice(0, 10) <= endDate) &&
+        (paymentMode === 'ALL' || String(p.payment_mode || p.paymentMode || '') === paymentMode)
+      );
+    }
+
+    const amountOf = (p: any): number => {
+      const value = Number(p.amount_paid ?? p.amountPaid ?? 0);
+      return Number.isFinite(value) ? Math.round(value * 100) / 100 : 0;
+    };
+    const isCancelled = (p: any): boolean => p.is_cancelled === true || p.is_cancelled === 'true' || p.isCancelled === true;
+    const active = payments.filter(p => !isCancelled(p));
+    const cancelled = payments.filter(isCancelled);
+    const sum = (rows: any[]): number => Math.round(rows.reduce((total, p) => total + amountOf(p), 0) * 100) / 100;
+    const groupBy = (rows: any[], keyOf: (p: any) => string): Array<{ key: string; count: number; amount: number }> => {
+      const groups = new Map<string, { key: string; count: number; amount: number }>();
+      for (const p of rows) {
+        const key = keyOf(p) || 'Unspecified';
+        const item = groups.get(key) || { key, count: 0, amount: 0 };
+        item.count += 1;
+        item.amount = Math.round((item.amount + amountOf(p)) * 100) / 100;
+        groups.set(key, item);
+      }
+      return Array.from(groups.values()).sort((a, b) => a.key.localeCompare(b.key));
+    };
+
+    const electronicModes = new Set(['UPI', 'CARD', 'ONLINE', 'NET BANKING', 'NETBANKING', 'BANK TRANSFER']);
+    const missingReference = active.filter(p =>
+      electronicModes.has(String(p.payment_mode || p.paymentMode || '').trim().toUpperCase()) &&
+      !String(p.transaction_ref || p.transactionRef || '').trim()
+    );
+    const referenceGroups = new Map<string, any[]>();
+    for (const p of active) {
+      const ref = String(p.transaction_ref || p.transactionRef || '').trim().toLowerCase();
+      if (!ref) continue;
+      const key = `${String(p.payment_mode || p.paymentMode || '').trim().toUpperCase()}:${ref}`;
+      referenceGroups.set(key, [...(referenceGroups.get(key) || []), p]);
+    }
+    const duplicateReferences = Array.from(referenceGroups.values())
+      .filter(rows => rows.length > 1)
+      .flatMap(rows => rows.map(p => ({
+        id: p.id,
+        receiptNo: p.receipt_no || p.receiptNo,
+        transactionRef: p.transaction_ref || p.transactionRef,
+        studentName: p.student_name || p.studentName || '',
+        amount: amountOf(p),
+        paymentDate: p.payment_date || p.paymentDate
+      })));
+
+    const reconciliation = [
+      ...missingReference.map(p => ({
+        type: 'MISSING_TRANSACTION_REFERENCE',
+        severity: 'warning',
+        id: p.id,
+        receiptNo: p.receipt_no || p.receiptNo,
+        studentName: p.student_name || p.studentName || '',
+        paymentMode: p.payment_mode || p.paymentMode,
+        amount: amountOf(p),
+        paymentDate: p.payment_date || p.paymentDate,
+        message: 'Electronic payment is missing its transaction reference.'
+      })),
+      ...duplicateReferences.map(p => ({
+        type: 'DUPLICATE_TRANSACTION_REFERENCE',
+        severity: 'review',
+        ...p,
+        message: 'Transaction reference appears on more than one active payment.'
+      }))
+    ];
+
+    const responsePayments = payments.map(p => ({
+      ...p,
+      amount_paid: amountOf(p),
+      is_cancelled: isCancelled(p)
+    }));
+    res.json({
+      success: true,
+      filters: { startDate: startDate || null, endDate: endDate || null, paymentMode },
+      summary: {
+        totalCollected: sum(active),
+        activePaymentCount: active.length,
+        cancelledAmount: sum(cancelled),
+        cancelledPaymentCount: cancelled.length,
+        netCollected: sum(active),
+        reconciliationIssueCount: reconciliation.length,
+        truncated: db.engine === 'PostgreSQL' && payments.length === 10000
+      },
+      byPaymentMode: groupBy(active, p => String(p.payment_mode || p.paymentMode || 'Unspecified')),
+      daily: groupBy(active, p => String(p.payment_date || p.paymentDate || '').slice(0, 10)),
+      monthly: groupBy(active, p => String(p.payment_date || p.paymentDate || '').slice(0, 7)),
+      cancelledPayments: cancelled.map(p => ({
+        id: p.id,
+        receiptNo: p.receipt_no || p.receiptNo,
+        studentName: p.student_name || p.studentName || '',
+        amount: amountOf(p),
+        paymentDate: p.payment_date || p.paymentDate,
+        cancellationReason: p.cancellation_reason || p.cancellationReason || ''
+      })),
+      reconciliation,
+      payments: responsePayments
+    });
+  } catch (error: any) {
+    console.error('[Fee Reports] Reconciliation report failed:', error?.message || error);
+    res.status(503).json({ error: 'Fee reports could not be generated. No ledger data was changed.', code: 'FEE_REPORTS_UNAVAILABLE' });
+  }
+});
+
 router.post('/fees/collect', authenticateToken, requirePermission('fees', 'create'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const paymentData = req.body;
