@@ -1865,40 +1865,52 @@ router.get('/fees/payments', authenticateToken, requirePermission('fees', 'view'
     return;
   }
 
+  // Parents and students may only read payment rows for linked student identities.
+  let allowedStudentIds: Set<string> | null = null;
+  if (user.role === 'Parent' || user.role === 'Student') {
+    try {
+      allowedStudentIds = await getAllowedStudentIdsForCaller(user);
+    } catch (ownershipError: any) {
+      console.error('[Fee Payment Ownership Check Failed]:', ownershipError?.message || ownershipError);
+      res.status(503).json({
+        error: 'Student ownership could not be verified. Fee payments were not returned.',
+        code: 'FEE_PAYMENT_OWNERSHIP_CHECK_FAILED'
+      });
+      return;
+    }
+    if (!allowedStudentIds || allowedStudentIds.size === 0) {
+      res.json({ payments: [] });
+      return;
+    }
+    if (studentId && !allowedStudentIds.has(String(studentId))) {
+      res.status(403).json({
+        error: 'You are not authorized to view fee payments for this student.',
+        code: 'FORBIDDEN_STUDENT_PAYMENT_ACCESS'
+      });
+      return;
+    }
+  }
+
   if (db.engine === 'PostgreSQL') {
     try {
       let query = 'SELECT * FROM fee_payments WHERE institution_id = $1';
       const params: any[] = [user.institutionId];
       let pIdx = 2;
-
-      if (startDate) {
-        query += ` AND payment_date >= $${pIdx}`;
-        params.push(startDate);
-        pIdx++;
+      if (startDate) { query += ` AND payment_date >= $${pIdx}`; params.push(startDate); pIdx++; }
+      if (endDate) { query += ` AND payment_date <= $${pIdx}`; params.push(endDate); pIdx++; }
+      if (paymentMode && paymentMode !== 'ALL') { query += ` AND payment_mode = $${pIdx}`; params.push(paymentMode); pIdx++; }
+      if (studentId) { query += ` AND student_id::text = $${pIdx}`; params.push(studentId); pIdx++; }
+      if (allowedStudentIds !== null) {
+        query += ` AND student_id::text = ANY($${pIdx}::text[])`;
+        params.push(Array.from(allowedStudentIds));
       }
-      if (endDate) {
-        query += ` AND payment_date <= $${pIdx}`;
-        params.push(endDate);
-        pIdx++;
-      }
-      if (paymentMode && paymentMode !== 'ALL') {
-        query += ` AND payment_mode = $${pIdx}`;
-        params.push(paymentMode);
-        pIdx++;
-      }
-      if (studentId) {
-        query += ` AND student_id = $${pIdx}`;
-        params.push(studentId);
-        pIdx++;
-      }
-
       query += ' ORDER BY payment_date DESC, created_at DESC';
       const rows = await db.query(query, params);
       res.json({ payments: rows });
       return;
     } catch (err: any) {
       console.error('[ERP Routes] PostgreSQL fee payments query error:', err.message);
-      res.status(500).json({ error: 'Database error fetching fee payments', details: err.message });
+      res.status(500).json({ error: 'Database error fetching fee payments', code: 'FEE_PAYMENTS_QUERY_FAILED' });
       return;
     }
   }
@@ -1906,10 +1918,12 @@ router.get('/fees/payments', authenticateToken, requirePermission('fees', 'view'
   const state = db.getLocalState();
   const payments = state.fee_payments.filter((p: any) => {
     if ((p.institution_id || p.institutionId) !== user.institutionId) return false;
+    const paymentStudentId = String(p.student_id || p.studentId || '');
+    if (allowedStudentIds !== null && !allowedStudentIds.has(paymentStudentId)) return false;
     if (startDate && p.payment_date < startDate) return false;
     if (endDate && p.payment_date > endDate) return false;
     if (paymentMode && paymentMode !== 'ALL' && p.payment_mode !== paymentMode) return false;
-    if (studentId && p.student_id !== studentId) return false;
+    if (studentId && paymentStudentId !== String(studentId)) return false;
     return true;
   });
   res.json({ payments });
