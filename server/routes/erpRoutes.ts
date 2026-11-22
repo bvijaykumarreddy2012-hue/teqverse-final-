@@ -1934,7 +1934,7 @@ router.get('/fees/payments', authenticateToken, requirePermission('fees', 'view'
   res.json({ payments });
 });
 
-router.post('/fees/collect', authenticateToken, requirePermission('fees', 'create'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/fees/collect', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Vice Principal', 'Accountant'), requirePermission('fees', 'create'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const paymentData = req.body;
 
@@ -1955,32 +1955,29 @@ router.post('/fees/collect', authenticateToken, requirePermission('fees', 'creat
     return d.includes('T') ? d.split('T')[0] : d;
   }
 
-  if (isNaN(amountPaid) || amountPaid <= 0) {
+  if (!Number.isFinite(amountPaid) || amountPaid <= 0) {
     res.status(400).json({ error: 'Payment amount must be a positive number', code: 'INVALID_PAYMENT_AMOUNT' });
     return;
   }
 
-  const state = db.getLocalState();
-
-  // 1. Check idempotency in LocalState or PostgreSQL first
-  const existingPayIdx = state.fee_payments.findIndex(
-    (p: any) => (p.institution_id || p.institutionId) === user.institutionId && (p.id === id || p.receipt_no === receiptNo)
-  );
-  if (existingPayIdx !== -1) {
-    res.status(200).json({
-      success: true,
-      payment: state.fee_payments[existingPayIdx],
-      duplicateSkipped: true,
-      idempotentReplay: true
-    });
-    return;
+  // PostgreSQL is authoritative in production; local state is offline-only.
+  const state = db.engine === 'PostgreSQL' ? null : db.getLocalState();
+  if (db.engine !== 'PostgreSQL' && state) {
+    const existingPay = (state.fee_payments || []).find((p: any) =>
+      (p.institution_id || p.institutionId) === user.institutionId &&
+      (p.id === id || p.receipt_no === receiptNo || (transactionRef && p.transaction_ref === transactionRef))
+    );
+    if (existingPay) {
+      res.status(200).json({ success: true, payment: existingPay, duplicateSkipped: true, idempotentReplay: true });
+      return;
+    }
   }
 
   if (db.engine === 'PostgreSQL') {
     try {
       const existingPg = await db.query(
-        'SELECT * FROM fee_payments WHERE institution_id = $1 AND (id = $2 OR receipt_no = $3) LIMIT 1',
-        [user.institutionId, id, receiptNo]
+        "SELECT * FROM fee_payments WHERE institution_id = $1 AND (id = $2 OR receipt_no = $3 OR ($4 <> '' AND transaction_ref = $4)) LIMIT 1",
+        [user.institutionId, id, receiptNo, transactionRef]
       );
       if (existingPg.length > 0) {
         res.status(200).json({
@@ -2050,6 +2047,12 @@ router.post('/fees/collect', authenticateToken, requirePermission('fees', 'creat
   if (db.engine === 'PostgreSQL') {
     try {
       await db.withTransaction(async (client: any) => {
+        if (studentId) {
+          const locked = await client.query('SELECT id FROM students WHERE id = $1 AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE FOR UPDATE', [studentId, user.institutionId]);
+          if (locked.rows.length === 0) { const e: any = new Error('Student not found in this institution.'); e.code = 'STUDENT_NOT_FOUND'; throw e; }
+        }
+        const replay = await client.query("SELECT * FROM fee_payments WHERE institution_id = $1 AND (id = $2 OR receipt_no = $3 OR ($4 <> '' AND transaction_ref = $4)) LIMIT 1 FOR UPDATE", [user.institutionId, id, receiptNo, transactionRef]);
+        if (replay.rows.length) { const e: any = new Error('Payment already recorded.'); e.code = 'IDEMPOTENT_REPLAY'; e.payment = replay.rows[0]; throw e; }
         await client.query(`
           INSERT INTO fee_payments (
             id, institution_id, receipt_no, student_id, student_name, admission_no,
@@ -2067,7 +2070,7 @@ router.post('/fees/collect', authenticateToken, requirePermission('fees', 'creat
         if (studentId) {
           await client.query(`
             UPDATE students
-            SET fee_balance = GREATEST(0, fee_balance - $1), updated_at = NOW()
+            SET fee_balance = GREATEST(0, COALESCE(fee_balance, 0) - $1), updated_at = NOW()
             WHERE id = $2 AND institution_id = $3
           `, [amountPaid, studentId, user.institutionId]);
         }
@@ -2121,32 +2124,28 @@ router.post('/fees/collect', authenticateToken, requirePermission('fees', 'creat
         }
       }
     } catch (feeErr: any) {
+      if (feeErr?.code === 'IDEMPOTENT_REPLAY' && feeErr.payment) { res.status(200).json({ success: true, payment: feeErr.payment, duplicateSkipped: true, idempotentReplay: true }); return; }
+      if (feeErr?.code === '23505') {
+        try {
+          const replay = await db.query("SELECT * FROM fee_payments WHERE institution_id = $1 AND (id = $2 OR receipt_no = $3 OR ($4 <> '' AND transaction_ref = $4)) LIMIT 1", [user.institutionId, id, receiptNo, transactionRef]);
+          if (replay.length) { res.status(200).json({ success: true, payment: replay[0], duplicateSkipped: true, idempotentReplay: true }); return; }
+        } catch (lookupError: any) { console.error('[ERP Routes] Duplicate payment lookup failed:', lookupError?.message || lookupError); }
+        res.status(409).json({ error: 'A payment with this receipt or transaction reference already exists.', code: 'DUPLICATE_PAYMENT' }); return;
+      }
+      if (feeErr?.code === 'STUDENT_NOT_FOUND') { res.status(403).json({ error: feeErr.message, code: 'TENANT_VIOLATION' }); return; }
       console.error('[ERP Routes] PostgreSQL fee collection transaction error:', feeErr.message);
-      res.status(500).json({ error: 'Database persistence error collecting fee', details: feeErr.message });
+      res.status(500).json({ error: 'Database persistence error collecting fee' });
       return;
     }
   }
 
-  state.fee_payments.push(newPayment);
-
-  const student = state.students.find((s: any) => s.id === studentId && (s.institution_id || s.institutionId) === user.institutionId);
-  if (student && student.fee_balance !== undefined) {
-    student.fee_balance = Math.max(0, Number(student.fee_balance) - amountPaid);
+  if (db.engine !== 'PostgreSQL' && state) {
+    state.fee_payments.push(newPayment);
+    const student = (state.students || []).find((s: any) => s.id === studentId && (s.institution_id || s.institutionId) === user.institutionId);
+    if (student && student.fee_balance !== undefined) student.fee_balance = Math.max(0, Number(student.fee_balance) - amountPaid);
+    state.audit_logs.push({ id: `audit-${crypto.randomUUID()}`, institution_id: user.institutionId, action: 'FEE_PAYMENT_COLLECTED', category: 'Finance', actor_id: user.id, actor_name: user.fullName, actor_role: user.role, details: `Collected ₹${amountPaid} from student ${studentName} (${admissionNo}). Receipt #${receiptNo}`, timestamp: new Date().toISOString() });
+    db.saveLocalState();
   }
-
-  state.audit_logs.push({
-    id: `audit-${crypto.randomUUID()}`,
-    institution_id: user.institutionId,
-    action: 'FEE_PAYMENT_COLLECTED',
-    category: 'Finance',
-    actor_id: user.id,
-    actor_name: user.fullName,
-    actor_role: user.role,
-    details: `Collected ₹${amountPaid} from student ${studentName} (${admissionNo}). Receipt #${receiptNo}`,
-    timestamp: new Date().toISOString()
-  });
-
-  db.saveLocalState();
 
   broadcastSyncEvent(user.institutionId, {
     type: 'RECORD_COMMITTED',
