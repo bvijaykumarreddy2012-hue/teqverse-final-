@@ -4771,6 +4771,158 @@ router.get('/academics/homework', authenticateToken, async (req: AuthenticatedRe
   res.json({ homework });
 });
 
+// Teacher-subject assignments are managed by school leadership and enforced by teaching APIs.
+router.get('/teacher-subject-assignments', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Vice Principal', 'Teacher', 'Class Teacher'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const isAdmin = ['Super Admin', 'School Admin', 'Principal', 'Vice Principal'].includes(user.role);
+  try {
+    if (db.engine === 'PostgreSQL') {
+      const rows = await db.query(
+        `SELECT tsa.*, u.full_name AS teacher_name, c.name AS class_name, c.grade_level
+         FROM teacher_subject_assignments tsa
+         JOIN users u ON u.id = tsa.teacher_user_id AND u.institution_id = tsa.institution_id
+         JOIN classes c ON c.id = tsa.class_id AND c.institution_id = tsa.institution_id
+         WHERE tsa.institution_id = $1 AND ($2::boolean = TRUE OR tsa.teacher_user_id = $3)
+         ORDER BY c.grade_level, c.name, tsa.section, tsa.subject_name`,
+        [user.institutionId, isAdmin, user.id]
+      );
+      res.json({ success: true, assignments: rows });
+      return;
+    }
+    const state = db.getLocalState();
+    const assignments = (state.teacher_subject_assignments || [])
+      .filter((a: any) => (a.institution_id || a.institutionId) === user.institutionId &&
+        (isAdmin || (a.teacher_user_id || a.teacherUserId) === user.id));
+    res.json({ success: true, assignments });
+  } catch (error: any) {
+    res.status(503).json({ error: 'Teacher assignments could not be loaded.' });
+  }
+});
+
+router.post('/teacher-subject-assignments', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Vice Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const body = req.body || {};
+  const teacherUserId = String(body.teacherUserId || body.teacher_user_id || '').trim();
+  const classId = String(body.classId || body.class_id || '').trim();
+  const section = String(body.section || 'A').trim();
+  const subjectName = String(body.subjectName || body.subject_name || body.subject || '').trim();
+  if (!teacherUserId || !classId || !section || !subjectName) {
+    res.status(400).json({ error: 'teacherUserId, classId, section and subjectName are required.' });
+    return;
+  }
+  if (subjectName.length > 128 || section.length > 32) {
+    res.status(400).json({ error: 'Subject or section value exceeds the allowed length.' });
+    return;
+  }
+  const id = `tsa-${crypto.randomUUID()}`;
+  try {
+    if (db.engine === 'PostgreSQL') {
+      const teacher = await db.query(
+        `SELECT id FROM users
+         WHERE id = $1 AND institution_id = $2 AND status = 'Active'
+           AND COALESCE(is_active, TRUE) = TRUE
+           AND role IN ('Teacher', 'Class Teacher') LIMIT 1`,
+        [teacherUserId, user.institutionId]
+      );
+      if (!teacher.length) {
+        res.status(404).json({ error: 'Active teacher account was not found in this school.' });
+        return;
+      }
+      const classRows = await db.query(
+        `SELECT id, sections FROM classes
+         WHERE id = $1 AND institution_id = $2 LIMIT 1`,
+        [classId, user.institutionId]
+      );
+      if (!classRows.length) {
+        res.status(404).json({ error: 'Class was not found in this school.' });
+        return;
+      }
+      const sections = Array.isArray(classRows[0].sections) ? classRows[0].sections : [];
+      if (!sections.map(String).includes(section)) {
+        res.status(400).json({ error: 'The selected section does not belong to this class.' });
+        return;
+      }
+      const rows = await db.query(
+        `INSERT INTO teacher_subject_assignments
+          (id, institution_id, teacher_user_id, class_id, section, subject_name, assigned_by_user_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (institution_id, teacher_user_id, class_id, section, subject_name)
+         DO UPDATE SET is_active = TRUE, assigned_by_user_id = EXCLUDED.assigned_by_user_id, updated_at = NOW()
+         RETURNING * `,
+        [id, user.institutionId, teacherUserId, classId, section, subjectName, user.id]
+      );
+      res.status(201).json({ success: true, assignment: rows[0] });
+      return;
+    }
+    const state = db.getLocalState();
+    const teacher = (state.users || []).find((u: any) =>
+      u.id === teacherUserId && (u.institution_id || u.institutionId) === user.institutionId &&
+      ['Teacher', 'Class Teacher'].includes(u.role) && String(u.status || 'Active') === 'Active'
+    );
+    const schoolClass = (state.classes || []).find((c: any) =>
+      c.id === classId && (c.institution_id || c.institutionId) === user.institutionId
+    );
+    if (!teacher || !schoolClass) {
+      res.status(404).json({ error: 'Active teacher or class was not found in this school.' });
+      return;
+    }
+    const sections = Array.isArray(schoolClass.sections) ? schoolClass.sections.map(String) : ['A'];
+    if (!sections.includes(section)) {
+      res.status(400).json({ error: 'The selected section does not belong to this class.' });
+      return;
+    }
+    state.teacher_subject_assignments ||= [];
+    let assignment = state.teacher_subject_assignments.find((a: any) =>
+      (a.institution_id || a.institutionId) === user.institutionId &&
+      (a.teacher_user_id || a.teacherUserId) === teacherUserId &&
+      (a.class_id || a.classId) === classId && a.section === section &&
+      String(a.subject_name || a.subjectName).toLowerCase() === subjectName.toLowerCase()
+    );
+    if (assignment) assignment.is_active = true;
+    else {
+      assignment = { id, institution_id: user.institutionId, teacher_user_id: teacherUserId, class_id: classId, section, subject_name: subjectName, is_active: true, assigned_by_user_id: user.id, created_at: new Date().toISOString() };
+      state.teacher_subject_assignments.push(assignment);
+    }
+    db.saveLocalState();
+    res.status(201).json({ success: true, assignment });
+  } catch (error: any) {
+    console.error('[Teacher Subject Assignment] Save failed:', error?.message || error);
+    res.status(503).json({ error: 'Teacher assignment could not be saved. No assignment was confirmed.' });
+  }
+});
+
+router.delete('/teacher-subject-assignments/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Vice Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const id = String(req.params.id || '');
+  try {
+    if (db.engine === 'PostgreSQL') {
+      const rows = await db.query(
+        `UPDATE teacher_subject_assignments SET is_active = FALSE, updated_at = NOW()
+         WHERE id = $1 AND institution_id = $2 RETURNING id`,
+        [id, user.institutionId]
+      );
+      if (!rows.length) {
+        res.status(404).json({ error: 'Teacher assignment was not found in this school.' });
+        return;
+      }
+    } else {
+      const state = db.getLocalState();
+      const assignment = (state.teacher_subject_assignments || []).find((a: any) =>
+        a.id === id && (a.institution_id || a.institutionId) === user.institutionId
+      );
+      if (!assignment) {
+        res.status(404).json({ error: 'Teacher assignment was not found in this school.' });
+        return;
+      }
+      assignment.is_active = false;
+      db.saveLocalState();
+    }
+    res.json({ success: true, message: 'Teacher assignment deactivated.' });
+  } catch (error: any) {
+    res.status(503).json({ error: 'Teacher assignment could not be updated.' });
+  }
+});
+
 router.post('/academics/homework', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Vice Principal', 'Teacher', 'Class Teacher'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const h = req.body || {};
@@ -4781,6 +4933,62 @@ router.post('/academics/homework', authenticateToken, requireRole('Super Admin',
   if (!title || !classGrade || !subject) {
     res.status(400).json({ error: 'title, classGrade, and subject are required' });
     return;
+  }
+  const section = String(h.section || 'A').trim();
+  const isTeachingRole = ['Teacher', 'Class Teacher'].includes(String(user.role || ''));
+  if (isTeachingRole) {
+    try {
+      let authorized = false;
+      if (db.engine === 'PostgreSQL') {
+        const assigned = await db.query(
+          `SELECT c.id
+           FROM classes c
+           LEFT JOIN teacher_subject_assignments tsa
+             ON tsa.institution_id = c.institution_id
+            AND tsa.class_id = c.id
+            AND tsa.teacher_user_id = $2
+            AND tsa.section = $4
+            AND LOWER(tsa.subject_name) = LOWER($5)
+            AND tsa.is_active = TRUE
+           WHERE c.institution_id = $1
+             AND (c.name = $3 OR c.grade_level::text = $3)
+             AND c.sections ? $4
+             AND (
+               tsa.id IS NOT NULL
+               OR ($6 = 'Class Teacher' AND c.class_teacher_id = $2)
+             )
+           LIMIT 1`,
+          [user.institutionId, user.id, classGrade, section, subject, user.role]
+        );
+        authorized = assigned.length > 0;
+      } else {
+        const local = db.getLocalState();
+        const classes = (local.classes || []).filter((c: any) =>
+          (c.institution_id || c.institutionId) === user.institutionId &&
+          (String(c.name || '') === classGrade || String(c.grade_level || c.gradeLevel || '') === classGrade) &&
+          (Array.isArray(c.sections) ? c.sections : ['A']).map(String).includes(section)
+        );
+        const classIds = new Set(classes.map((c: any) => c.id));
+        const subjectAssigned = (local.teacher_subject_assignments || []).some((a: any) =>
+          (a.institution_id || a.institutionId) === user.institutionId &&
+          (a.teacher_user_id || a.teacherUserId) === user.id &&
+          classIds.has(a.class_id || a.classId) && a.section === section &&
+          String(a.subject_name || a.subjectName).toLowerCase() === subject.toLowerCase() &&
+          a.is_active !== false
+        );
+        const classTeacherAssigned = user.role === 'Class Teacher' &&
+          classes.some((c: any) => (c.class_teacher_id || c.classTeacherId) === user.id);
+        authorized = subjectAssigned || classTeacherAssigned;
+      }
+      if (!authorized) {
+        res.status(403).json({ error: 'You are not assigned to teach this subject in the requested class and section.' });
+        return;
+      }
+    } catch (err: any) {
+      console.error('[Homework] Teacher assignment verification failed:', err?.message || err);
+      res.status(503).json({ error: 'Teacher assignment could not be verified. Please retry.' });
+      return;
+    }
   }
   const assignedDate = h.assignedDate || h.assigned_date || new Date().toISOString().split('T')[0];
   const dueDate = h.dueDate || h.due_date || new Date(Date.now() + 3 * 86400000).toISOString().split('T')[0];
@@ -4804,7 +5012,7 @@ router.post('/academics/homework', authenticateToken, requireRole('Super Admin',
           user.institutionId,
           title,
           classGrade,
-          h.section || 'A',
+          section,
           subject,
           user.id,
           h.teacherName || h.teacher_name || user.fullName,
@@ -4831,7 +5039,7 @@ router.post('/academics/homework', authenticateToken, requireRole('Super Admin',
     institution_id: user.institutionId,
     title,
     class_grade: classGrade,
-    section: h.section || 'A',
+    section,
     subject,
     teacher_id: user.id,
     teacher_name: h.teacherName || h.teacher_name || user.fullName,
