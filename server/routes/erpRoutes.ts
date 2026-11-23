@@ -1667,6 +1667,52 @@ router.get('/attendance', authenticateToken, requirePermission('attendance', 'vi
   res.json({ attendance, startDate: exactDate || startDate, endDate: exactDate || endDate });
 });
 
+// Shared fail-closed teacher scope check for class/section and optional subject.
+async function teacherHasClassScope(user: any, classGrade: string, section: string, subjectName?: string): Promise<boolean> {
+  if (!['Teacher', 'Class Teacher'].includes(String(user.role || ''))) return true;
+  if (!classGrade || !section) return false;
+  if (db.engine === 'PostgreSQL') {
+    const rows = await db.query(
+      `SELECT c.id
+       FROM classes c
+       LEFT JOIN teacher_subject_assignments tsa
+         ON tsa.institution_id = c.institution_id
+        AND tsa.class_id = c.id
+        AND tsa.teacher_user_id = $2
+        AND tsa.section = $4
+        AND tsa.is_active = TRUE
+        AND ($5::text IS NULL OR LOWER(tsa.subject_name) = LOWER($5))
+       WHERE c.institution_id = $1
+         AND (c.name = $3 OR c.grade_level::text = $3)
+         AND c.sections ? $4
+         AND (
+           tsa.id IS NOT NULL
+           OR ($6 = 'Class Teacher' AND c.class_teacher_id = $2)
+         )
+       LIMIT 1`,
+      [user.institutionId, user.id, classGrade, section, subjectName || null, user.role]
+    );
+    return rows.length > 0;
+  }
+  const state = db.getLocalState();
+  const classes = (state.classes || []).filter((c: any) =>
+    (c.institution_id || c.institutionId) === user.institutionId &&
+    (String(c.name || '') === classGrade || String(c.grade_level || c.gradeLevel || '') === classGrade) &&
+    (Array.isArray(c.sections) ? c.sections : ['A']).map(String).includes(section)
+  );
+  const classIds = new Set(classes.map((c: any) => c.id));
+  const assignments = (state.teacher_subject_assignments || []).some((a: any) =>
+    (a.institution_id || a.institutionId) === user.institutionId &&
+    (a.teacher_user_id || a.teacherUserId) === user.id &&
+    classIds.has(a.class_id || a.classId) && String(a.section) === section &&
+    a.is_active !== false &&
+    (!subjectName || String(a.subject_name || a.subjectName).toLowerCase() === subjectName.toLowerCase())
+  );
+  const classTeacher = user.role === 'Class Teacher' &&
+    classes.some((c: any) => (c.class_teacher_id || c.classTeacherId) === user.id);
+  return assignments || classTeacher;
+}
+
 router.post('/attendance/mark', authenticateToken, requirePermission('attendance', 'create'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   let records = req.body.records;
@@ -1677,6 +1723,39 @@ router.post('/attendance/mark', authenticateToken, requirePermission('attendance
   }
 
   // Tenant Security Validation: verify students belong to user's institution
+  if (['Teacher', 'Class Teacher'].includes(String(user.role || ''))) {
+    try {
+      for (const record of records) {
+        const sid = record.studentId || record.student_id;
+        if (!sid) {
+          res.status(400).json({ error: 'Every attendance record must include a studentId.' });
+          return;
+        }
+        let student: any;
+        if (db.engine === 'PostgreSQL') {
+          const rows = await db.query(
+            'SELECT class_grade, section FROM students WHERE id = $1 AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE LIMIT 1',
+            [sid, user.institutionId]
+          );
+          student = rows[0];
+        } else {
+          student = (db.getLocalState().students || []).find((st: any) =>
+            st.id === sid && (st.institution_id || st.institutionId) === user.institutionId &&
+            st.is_deleted !== true
+          );
+        }
+        if (!student || !(await teacherHasClassScope(user, String(student.class_grade || student.classGrade || ''), String(student.section || 'A')))) {
+          res.status(403).json({ error: 'You are not assigned to this student\'s class and section. Attendance was not saved.', code: 'TEACHER_CLASS_SCOPE_DENIED' });
+          return;
+        }
+      }
+    } catch (scopeError: any) {
+      console.error('[Attendance] Teacher scope verification failed:', scopeError?.message || scopeError);
+      res.status(503).json({ error: 'Teacher class assignment could not be verified. Attendance was not saved.' });
+      return;
+    }
+  }
+
   const studentIds = records.map((r: any) => r.studentId || r.student_id).filter(Boolean);
   if (studentIds.length > 0) {
     if (db.engine === 'PostgreSQL') {
@@ -2627,6 +2706,34 @@ router.post('/exam-marks', authenticateToken, requirePermission('exams', 'create
     return;
   }
 
+  if (['Teacher', 'Class Teacher'].includes(String(user.role || ''))) {
+    try {
+      let student: any;
+      if (db.engine === 'PostgreSQL') {
+        const rows = await db.query(
+          'SELECT class_grade, section FROM students WHERE id = $1 AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE LIMIT 1',
+          [studentId, user.institutionId]
+        );
+        student = rows[0];
+      } else {
+        student = (db.getLocalState().students || []).find((st: any) =>
+          st.id === studentId && (st.institution_id || st.institutionId) === user.institutionId &&
+          st.is_deleted !== true
+        );
+      }
+      const classGrade = String(student?.class_grade || student?.classGrade || '');
+      const section = String(student?.section || 'A');
+      if (!student || !(await teacherHasClassScope(user, classGrade, section, String(subjectId)))) {
+        res.status(403).json({ error: 'You are not assigned to this student\'s class, section and subject.', code: 'TEACHER_SUBJECT_SCOPE_DENIED' });
+        return;
+      }
+    } catch (scopeError: any) {
+      console.error('[Exam Marks] Teacher scope verification failed:', scopeError?.message || scopeError);
+      res.status(503).json({ error: 'Teacher class/subject assignment could not be verified. Marks were not saved.' });
+      return;
+    }
+  }
+
   const newMark = {
     id,
     institution_id: user.institutionId,
@@ -2724,6 +2831,46 @@ router.post('/exam-marks/bulk', authenticateToken, requirePermission('exams', 'c
   if (!examId || !Array.isArray(records)) {
     res.status(400).json({ error: 'examId and array of marks records are required' });
     return;
+  }
+
+  if (['Teacher', 'Class Teacher'].includes(String(user.role || ''))) {
+    if (records.length === 0) {
+      res.status(400).json({ error: 'At least one marks record is required.' });
+      return;
+    }
+    try {
+      for (const markData of records) {
+        const studentId = markData.student_id || markData.studentId;
+        const subjectId = markData.subject_id || markData.subjectId || markData.subject || 'GENERAL';
+        if (!studentId) {
+          res.status(400).json({ error: 'Every marks record must include a studentId.' });
+          return;
+        }
+        let student: any;
+        if (db.engine === 'PostgreSQL') {
+          const rows = await db.query(
+            'SELECT class_grade, section FROM students WHERE id = $1 AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE LIMIT 1',
+            [studentId, user.institutionId]
+          );
+          student = rows[0];
+        } else {
+          student = (db.getLocalState().students || []).find((st: any) =>
+            st.id === studentId && (st.institution_id || st.institutionId) === user.institutionId &&
+            st.is_deleted !== true
+          );
+        }
+        const classGrade = String(student?.class_grade || student?.classGrade || '');
+        const section = String(student?.section || 'A');
+        if (!student || !(await teacherHasClassScope(user, classGrade, section, String(subjectId)))) {
+          res.status(403).json({ error: 'One or more marks records are outside your assigned class, section or subject. No marks were saved.', code: 'TEACHER_SUBJECT_SCOPE_DENIED' });
+          return;
+        }
+      }
+    } catch (scopeError: any) {
+      console.error('[Bulk Exam Marks] Teacher scope verification failed:', scopeError?.message || scopeError);
+      res.status(503).json({ error: 'Teacher class/subject assignments could not be verified. No marks were saved.' });
+      return;
+    }
   }
 
   if (db.engine === 'PostgreSQL') {
