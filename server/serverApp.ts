@@ -134,7 +134,7 @@ app.post('/api/mcp', (req: Request, res: Response) => {
   }
   if (message.method === 'initialize') {
     respond({
-      protocolVersion: message.params?.protocolVersion || '2025-03-26',
+      protocolVersion: message.params?.protocolVersion || '2025-06-18',
       capabilities: { tools: { listChanged: false } },
       serverInfo: { name: 'teqverse-public-info', version: '1.0.0', title: 'TEQVERSE Public Information' }
     });
@@ -352,10 +352,12 @@ async function startServer() {
             description: 'Read-only public information about TEQVERSE Technologies and its School Management ERP.',
             websiteUrl: 'https://teqverse.in/'
           },
-          transport: { type: 'streamable-http', url: 'https://teqverse.in/api/mcp' },
-          capabilities: { tools: true },
-          authentication: { required: false },
-          endpoint: 'https://teqverse.in/api/mcp'
+          protocolVersion: '2025-06-18',
+          description: 'Read-only public information about TEQVERSE Technologies and its School Management ERP.',
+          transport: { type: 'streamable-http', endpoint: '/api/mcp' },
+          capabilities: { tools: { listChanged: false } },
+          authentication: { required: false, schemes: [] },
+          tools: 'dynamic'
         });
       });
       app.use(express.static(distPath, { index: false, extensions: ['html'] }));
