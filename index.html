@@ -16,7 +16,7 @@
         }
       })();
     </script>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes" />
+    <link rel="canonical" href="https://teqverse.in/" />\n    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes" />
     <title>TEQVERSE School Management ERP - Technology Beyond Boundaries</title>
     <meta name="description" content="TEQVERSE School Management ERP - Technology Beyond Boundaries. Real commercial school ERP with Smart AI, Universal OCR, Voice Control, and Document Intelligence for Indian schools (CBSE, ICSE, State Boards)." />
     
@@ -61,18 +61,28 @@
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
-      "@type": "WebApplication",
-      "name": "TEQVERSE School Management ERP",
-      "applicationCategory": "EducationalApplication",
-      "operatingSystem": "All",
-      "image": "/og-image.png",
-      "logo": "/logo.png",
-      "description": "Standalone enterprise school management ERP with offline desktop support, attendance, fees, exams, ID card generator, hall tickets, and licensing.",
-      "offers": {
-        "@type": "Offer",
-        "price": "0",
-        "priceCurrency": "USD"
-      }
+      "@graph": [
+        {
+          "@type": "Organization",
+          "@id": "https://teqverse.in/#organization",
+          "name": "TEQVERSE Technologies",
+          "url": "https://teqverse.in/",
+          "email": "hello@teqverse.in",
+          "telephone": ["+91 9676142165", "+91 7702461336"],
+          "logo": "https://teqverse.in/logo.png",
+          "sameAs": []
+        },
+        {
+          "@type": "WebApplication",
+          "@id": "https://teqverse.in/#school-erp",
+          "name": "TEQVERSE School Management ERP",
+          "applicationCategory": "EducationalApplication",
+          "operatingSystem": "Windows, Android, Web",
+          "image": "https://teqverse.in/og-image.png",
+          "description": "School management software for student records, attendance, fee management, examinations, staff administration and school operations.",
+          "publisher": {"@id": "https://teqverse.in/#organization"}
+        }
+      ]
     }
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -80,7 +90,34 @@
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Outfit:wght@500;600;700;800;900&display=swap" rel="stylesheet">
   </head>
   <body class="font-sans antialiased selection:bg-sky-500 selection:text-white">
+    <script>
+      // WebMCP is experimental; register only where the browser exposes the API.
+      (() => {
+        const modelContext = navigator && navigator.modelContext;
+        if (!modelContext || typeof modelContext.registerTool !== 'function') return;
+        try {
+          modelContext.registerTool({
+            name: 'teqverse_public_site_info',
+            description: 'Returns public information about TEQVERSE Technologies and its School Management ERP.',
+            inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+            execute: async () => ({
+              content: [{
+                type: 'text',
+                text: 'TEQVERSE Technologies develops school and institutional software. Product: TEQVERSE School Management ERP. Public contact: hello@teqverse.in, +91 9676142165, +91 7702461336. Website: https://teqverse.in/'
+              }]
+            })
+          });
+        } catch (error) {
+          console.debug('WebMCP registration unavailable:', error);
+        }
+      })();
+    </script>
     <div id="root"></div>
+    <footer class="sr-only" aria-label="Company information">
+      <a href="/about.html">About TEQVERSE</a>
+      <a href="/contact.html">Contact</a>
+      <a href="/terms.html">Terms of Use</a>
+    </footer>
     <script type="module" src="/src/main.tsx"></script>
     <script>
       if ('serviceWorker' in navigator) {

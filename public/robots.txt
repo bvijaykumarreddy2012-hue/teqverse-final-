@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+
+# Permit search discovery while opting out of AI model training.
+Content-Signal: search=yes, ai-train=no
+
+Sitemap: https://teqverse.in/sitemap.xml

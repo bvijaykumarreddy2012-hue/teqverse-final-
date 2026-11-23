@@ -118,6 +118,49 @@ app.use((req, res, next) => {
 // ==========================================
 // 1. HEALTHCHECK ENDPOINT
 // ==========================================
+// Public, read-only MCP endpoint for agent discovery. No secrets or account data are exposed.
+app.post('/api/mcp', (req: Request, res: Response) => {
+  const message = req.body;
+  if (!message || typeof message !== 'object' || message.jsonrpc !== '2.0' || typeof message.method !== 'string') {
+    res.status(400).json({ jsonrpc: '2.0', id: message?.id ?? null, error: { code: -32600, message: 'Invalid JSON-RPC request' } });
+    return;
+  }
+  const id = message.id;
+  const respond = (result: unknown) => res.type('application/json').json({ jsonrpc: '2.0', id, result });
+  const fail = (code: number, text: string) => res.type('application/json').json({ jsonrpc: '2.0', id, error: { code, message: text } });
+  if (message.method === 'notifications/initialized' || message.method.startsWith('notifications/')) {
+    res.status(202).end();
+    return;
+  }
+  if (message.method === 'initialize') {
+    respond({
+      protocolVersion: message.params?.protocolVersion || '2025-06-18',
+      capabilities: { tools: { listChanged: false } },
+      serverInfo: { name: 'teqverse-public-info', version: '1.0.0', title: 'TEQVERSE Public Information' }
+    });
+    return;
+  }
+  if (message.method === 'ping') { respond({}); return; }
+  if (message.method === 'tools/list') {
+    respond({ tools: [{
+      name: 'get_public_site_info',
+      description: 'Get public company and product contact information for TEQVERSE Technologies.',
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+    }] });
+    return;
+  }
+  if (message.method === 'tools/call') {
+    if (message.params?.name !== 'get_public_site_info') { fail(-32602, 'Unknown tool'); return; }
+    respond({
+      content: [{ type: 'text', text: 'TEQVERSE Technologies develops school and institutional software. Product: TEQVERSE School Management ERP. Website: https://teqverse.in/. Email: hello@teqverse.in. Phone: +91 9676142165; +91 7702461336.' }],
+      structuredContent: { organization: 'TEQVERSE Technologies', website: 'https://teqverse.in/', product: 'TEQVERSE School Management ERP', email: 'hello@teqverse.in', telephone: ['+91 9676142165', '+91 7702461336'] },
+      isError: false
+    });
+    return;
+  }
+  fail(-32601, 'Method not found');
+});
+
 app.get('/api/health', async (req: Request, res: Response) => {
   const dbHealth = await db.checkHealth();
   const uptimeSeconds = Math.floor(process.uptime());
@@ -258,16 +301,75 @@ async function startServer() {
       }
     });
   } else {
-    // Production mode: Serve pre-built static bundle
+    // Production mode: serve static assets and explicit public agent resources.
+    // Never turn unknown URLs into index.html: crawlers need truthful HTTP 404 responses.
     const distPath = path.join(process.cwd(), 'dist');
     if (fs.existsSync(distPath)) {
-      app.use(express.static(distPath));
-      app.get('*', (req: Request, res: Response) => {
+      const publicMarkdown = [
+        '# TEQVERSE Technologies',
+        '',
+        '> TEQVERSE builds school management and institutional software. The TEQVERSE School Management ERP supports school administration workflows including students, attendance, fees, examinations, staff, communication and reporting.',
+        '',
+        '## Website',
+        '- [Homepage](https://teqverse.in/)',
+        '- [About TEQVERSE](https://teqverse.in/about.html)',
+        '- [Contact TEQVERSE](https://teqverse.in/contact.html)',
+        '- [Terms of Use](https://teqverse.in/terms.html)',
+        '',
+        '## Product',
+        '- [TEQVERSE School Management ERP](https://teqverse.in/)',
+        '',
+        '## Contact',
+        '- Email: hello@teqverse.in',
+        '- Phone: +91 9676142165',
+        '- Phone: +91 7702461336',
+        ''
+      ].join('\\n');
+
+      app.use((req: Request, res: Response, next: express.NextFunction) => {
+        if (req.path === '/' ) {
+          res.setHeader('Link', '</llms.txt>; rel="describedby", </index.md>; rel="alternate"; type="text/markdown"');
+          if ((req.get('accept') || '').toLowerCase().includes('text/markdown')) {
+            res.status(200).type('text/markdown; charset=utf-8').send(publicMarkdown);
+            return;
+          }
+        }
+        if (req.path === '/index.md') {
+          res.status(200).type('text/markdown; charset=utf-8').send(publicMarkdown);
+          return;
+        }
+        next();
+      });
+
+      app.get('/.well-known/mcp/server-card.json', (_req: Request, res: Response) => {
+        res.type('application/json').json({
+          '$schema': 'https://static.modelcontextprotocol.io/schemas/mcp-server-card/v1.json',
+          version: '1.0',
+          serverInfo: {
+            name: 'teqverse-public-info',
+            title: 'TEQVERSE Public Information',
+            version: '1.0.0',
+            description: 'Read-only public information about TEQVERSE Technologies and its School Management ERP.',
+            websiteUrl: 'https://teqverse.in/'
+          },
+          protocolVersion: '2025-06-18',
+          description: 'Read-only public information about TEQVERSE Technologies and its School Management ERP.',
+          transport: { type: 'streamable-http', endpoint: '/api/mcp' },
+          capabilities: { tools: { listChanged: false } },
+          authentication: { required: false, schemes: [] },
+          tools: 'dynamic'
+        });
+      });
+      app.use(express.static(distPath, { index: false, extensions: ['html'] }));
+      app.get('/', (_req: Request, res: Response) => {
         res.sendFile(path.join(distPath, 'index.html'));
       });
-      console.log('[Server] Serving production static assets from /dist');
+      app.use((req: Request, res: Response) => {
+        res.status(404).type('text/plain; charset=utf-8').send('404 Not Found');
+      });
+      console.log('[Server] Serving production static assets from /dist with explicit 404 handling');
     } else {
-      app.get('*', (req: Request, res: Response) => {
+      app.use((req: Request, res: Response) => {
         res.status(503).send('Production build not found. Run `npm run build` first.');
       });
     }

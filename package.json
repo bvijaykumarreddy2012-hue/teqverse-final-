@@ -30,7 +30,7 @@
     "lint": "tsc --noEmit",
     "build:apk:local": "vite build && node scripts/verify-dist.cjs && node scripts/package-android-apk.cjs",
     "test:db-fail-closed": "tsx tests/test-production-db-fail-closed.ts",
-    "build:hostinger": "vite build && node scripts/verify-dist.cjs && npm run build:server"
+    "build:hostinger": "node scripts/update-sitemap-lastmod.cjs && vite build && node scripts/verify-dist.cjs && npm run build:server"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1156.0",
