@@ -258,16 +258,56 @@ async function startServer() {
       }
     });
   } else {
-    // Production mode: Serve pre-built static bundle
+    // Production mode: serve static assets and explicit public agent resources.
+    // Never turn unknown URLs into index.html: crawlers need truthful HTTP 404 responses.
     const distPath = path.join(process.cwd(), 'dist');
     if (fs.existsSync(distPath)) {
-      app.use(express.static(distPath));
-      app.get('*', (req: Request, res: Response) => {
+      const publicMarkdown = [
+        '# TEQVERSE Technologies',
+        '',
+        '> TEQVERSE builds school management and institutional software. The TEQVERSE School Management ERP supports school administration workflows including students, attendance, fees, examinations, staff, communication and reporting.',
+        '',
+        '## Website',
+        '- [Homepage](https://teqverse.in/)',
+        '- [About TEQVERSE](https://teqverse.in/about.html)',
+        '- [Contact TEQVERSE](https://teqverse.in/contact.html)',
+        '- [Terms of Use](https://teqverse.in/terms.html)',
+        '',
+        '## Product',
+        '- [TEQVERSE School Management ERP](https://teqverse.in/)',
+        '',
+        '## Contact',
+        '- Email: hello@teqverse.in',
+        '- Phone: +91 9676142165',
+        '- Phone: +91 7702461336',
+        ''
+      ].join('\\n');
+
+      app.use((req: Request, res: Response, next: express.NextFunction) => {
+        if (req.path === '/' ) {
+          res.setHeader('Link', '</llms.txt>; rel="describedby", </index.md>; rel="alternate"; type="text/markdown"');
+          if ((req.get('accept') || '').toLowerCase().includes('text/markdown')) {
+            res.status(200).type('text/markdown; charset=utf-8').send(publicMarkdown);
+            return;
+          }
+        }
+        if (req.path === '/index.md') {
+          res.status(200).type('text/markdown; charset=utf-8').send(publicMarkdown);
+          return;
+        }
+        next();
+      });
+
+      app.use(express.static(distPath, { index: false, extensions: ['html'] }));
+      app.get('/', (_req: Request, res: Response) => {
         res.sendFile(path.join(distPath, 'index.html'));
       });
-      console.log('[Server] Serving production static assets from /dist');
+      app.use((req: Request, res: Response) => {
+        res.status(404).type('text/plain; charset=utf-8').send('404 Not Found');
+      });
+      console.log('[Server] Serving production static assets from /dist with explicit 404 handling');
     } else {
-      app.get('*', (req: Request, res: Response) => {
+      app.use((req: Request, res: Response) => {
         res.status(503).send('Production build not found. Run `npm run build` first.');
       });
     }
