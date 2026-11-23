@@ -16,7 +16,7 @@
         }
       })();
     </script>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes" />
+    <link rel="canonical" href="https://teqverse.in/" />\n    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes" />
     <title>TEQVERSE School Management ERP - Technology Beyond Boundaries</title>
     <meta name="description" content="TEQVERSE School Management ERP - Technology Beyond Boundaries. Real commercial school ERP with Smart AI, Universal OCR, Voice Control, and Document Intelligence for Indian schools (CBSE, ICSE, State Boards)." />
     
@@ -61,18 +61,28 @@
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
-      "@type": "WebApplication",
-      "name": "TEQVERSE School Management ERP",
-      "applicationCategory": "EducationalApplication",
-      "operatingSystem": "All",
-      "image": "/og-image.png",
-      "logo": "/logo.png",
-      "description": "Standalone enterprise school management ERP with offline desktop support, attendance, fees, exams, ID card generator, hall tickets, and licensing.",
-      "offers": {
-        "@type": "Offer",
-        "price": "0",
-        "priceCurrency": "USD"
-      }
+      "@graph": [
+        {
+          "@type": "Organization",
+          "@id": "https://teqverse.in/#organization",
+          "name": "TEQVERSE Technologies",
+          "url": "https://teqverse.in/",
+          "email": "hello@teqverse.in",
+          "telephone": ["+91 9676142165", "+91 7702461336"],
+          "logo": "https://teqverse.in/logo.png",
+          "sameAs": []
+        },
+        {
+          "@type": "WebApplication",
+          "@id": "https://teqverse.in/#school-erp",
+          "name": "TEQVERSE School Management ERP",
+          "applicationCategory": "EducationalApplication",
+          "operatingSystem": "Windows, Android, Web",
+          "image": "https://teqverse.in/og-image.png",
+          "description": "School management software for student records, attendance, fee management, examinations, staff administration and school operations.",
+          "publisher": {"@id": "https://teqverse.in/#organization"}
+        }
+      ]
     }
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -81,6 +91,11 @@
   </head>
   <body class="font-sans antialiased selection:bg-sky-500 selection:text-white">
     <div id="root"></div>
+    <footer class="sr-only" aria-label="Company information">
+      <a href="/about.html">About TEQVERSE</a>
+      <a href="/contact.html">Contact</a>
+      <a href="/terms.html">Terms of Use</a>
+    </footer>
     <script type="module" src="/src/main.tsx"></script>
     <script>
       if ('serviceWorker' in navigator) {
