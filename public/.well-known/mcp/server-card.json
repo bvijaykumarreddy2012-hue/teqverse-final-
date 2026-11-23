@@ -1,22 +1,25 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/mcp-server-card/v1.json",
   "version": "1.0",
+  "protocolVersion": "2025-06-18",
   "serverInfo": {
     "name": "teqverse-public-info",
     "title": "TEQVERSE Public Information",
-    "version": "1.0.0",
-    "description": "Read-only public information about TEQVERSE Technologies and its School Management ERP.",
-    "websiteUrl": "https://teqverse.in/"
+    "version": "1.0.0"
   },
+  "description": "Read-only public information about TEQVERSE Technologies and its School Management ERP.",
   "transport": {
     "type": "streamable-http",
-    "url": "https://teqverse.in/api/mcp"
+    "endpoint": "/api/mcp"
   },
   "capabilities": {
-    "tools": true
+    "tools": {
+      "listChanged": false
+    }
   },
   "authentication": {
-    "required": false
+    "required": false,
+    "schemes": []
   },
-  "endpoint": "https://teqverse.in/api/mcp"
+  "tools": "dynamic"
 }
