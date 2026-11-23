@@ -341,6 +341,23 @@ async function startServer() {
         next();
       });
 
+      app.get('/.well-known/mcp/server-card.json', (_req: Request, res: Response) => {
+        res.type('application/json').json({
+          '$schema': 'https://static.modelcontextprotocol.io/schemas/mcp-server-card/v1.json',
+          version: '1.0',
+          serverInfo: {
+            name: 'teqverse-public-info',
+            title: 'TEQVERSE Public Information',
+            version: '1.0.0',
+            description: 'Read-only public information about TEQVERSE Technologies and its School Management ERP.',
+            websiteUrl: 'https://teqverse.in/'
+          },
+          transport: { type: 'streamable-http', url: 'https://teqverse.in/api/mcp' },
+          capabilities: { tools: true },
+          authentication: { required: false },
+          endpoint: 'https://teqverse.in/api/mcp'
+        });
+      });
       app.use(express.static(distPath, { index: false, extensions: ['html'] }));
       app.get('/', (_req: Request, res: Response) => {
         res.sendFile(path.join(distPath, 'index.html'));
