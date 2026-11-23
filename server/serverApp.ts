@@ -118,6 +118,49 @@ app.use((req, res, next) => {
 // ==========================================
 // 1. HEALTHCHECK ENDPOINT
 // ==========================================
+// Public, read-only MCP endpoint for agent discovery. No secrets or account data are exposed.
+app.post('/api/mcp', (req: Request, res: Response) => {
+  const message = req.body;
+  if (!message || typeof message !== 'object' || message.jsonrpc !== '2.0' || typeof message.method !== 'string') {
+    res.status(400).json({ jsonrpc: '2.0', id: message?.id ?? null, error: { code: -32600, message: 'Invalid JSON-RPC request' } });
+    return;
+  }
+  const id = message.id;
+  const respond = (result: unknown) => res.type('application/json').json({ jsonrpc: '2.0', id, result });
+  const fail = (code: number, text: string) => res.type('application/json').json({ jsonrpc: '2.0', id, error: { code, message: text } });
+  if (message.method === 'notifications/initialized' || message.method.startsWith('notifications/')) {
+    res.status(202).end();
+    return;
+  }
+  if (message.method === 'initialize') {
+    respond({
+      protocolVersion: message.params?.protocolVersion || '2025-03-26',
+      capabilities: { tools: { listChanged: false } },
+      serverInfo: { name: 'teqverse-public-info', version: '1.0.0', title: 'TEQVERSE Public Information' }
+    });
+    return;
+  }
+  if (message.method === 'ping') { respond({}); return; }
+  if (message.method === 'tools/list') {
+    respond({ tools: [{
+      name: 'get_public_site_info',
+      description: 'Get public company and product contact information for TEQVERSE Technologies.',
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+    }] });
+    return;
+  }
+  if (message.method === 'tools/call') {
+    if (message.params?.name !== 'get_public_site_info') { fail(-32602, 'Unknown tool'); return; }
+    respond({
+      content: [{ type: 'text', text: 'TEQVERSE Technologies develops school and institutional software. Product: TEQVERSE School Management ERP. Website: https://teqverse.in/. Email: hello@teqverse.in. Phone: +91 9676142165; +91 7702461336.' }],
+      structuredContent: { organization: 'TEQVERSE Technologies', website: 'https://teqverse.in/', product: 'TEQVERSE School Management ERP', email: 'hello@teqverse.in', telephone: ['+91 9676142165', '+91 7702461336'] },
+      isError: false
+    });
+    return;
+  }
+  fail(-32601, 'Method not found');
+});
+
 app.get('/api/health', async (req: Request, res: Response) => {
   const dbHealth = await db.checkHealth();
   const uptimeSeconds = Math.floor(process.uptime());
