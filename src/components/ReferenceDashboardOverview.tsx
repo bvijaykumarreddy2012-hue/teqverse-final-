@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import {
   ResponsiveContainer,
   BarChart,
@@ -34,6 +34,7 @@ import { ModuleLauncher } from './common/ModuleLauncher';
 import { StakeholderPortalSelector } from './common/StakeholderPortalSelector';
 import { PlatformCapabilitiesBanner } from './common/PlatformCapabilitiesBanner';
 import { hasPermission } from '../services/permissionService';
+import { apiClient } from '../services/apiClient';
 
 interface ReferenceDashboardOverviewProps {
   store: SchoolStoreData;
@@ -66,18 +67,38 @@ export const ReferenceDashboardOverview: React.FC<ReferenceDashboardOverviewProp
   const totalStaff = safeStaff.length;
   const totalClasses = safeClasses.length;
 
-  const totalFeesCollected = useMemo(() => {
-    return safePayments.reduce((acc, p) => acc + (p?.paidAmount || 0), 0);
-  }, [safePayments]);
+  const [feeSummary, setFeeSummary] = useState<{ assessed: number; collected: number; outstanding: number; realizationRate: number; source: string } | null>(null);
+  const [feeSummaryStatus, setFeeSummaryStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
 
-  const totalFeesPending = useMemo(() => {
-    return safePayments.reduce((acc, p) => acc + (p?.dueAmount || 0), 0);
-  }, [safePayments]);
+  useEffect(() => {
+    let active = true;
+    setFeeSummaryStatus('loading');
+    apiClient.get('/api/v1/fees/ledger/summary').then(response => {
+      if (!active) return;
+      const data = response.data;
+      if (response.status === 200 && data?.source === 'postgresql_fee_invoices_and_payment_allocations') {
+        setFeeSummary({
+          assessed: Number(data.assessed || 0),
+          collected: Number(data.collected || 0),
+          outstanding: Number(data.outstanding || 0),
+          realizationRate: Number(data.realizationRate || 0),
+          source: data.source
+        });
+        setFeeSummaryStatus('ready');
+      } else {
+        setFeeSummary(null);
+        setFeeSummaryStatus('unavailable');
+      }
+    }).catch(() => {
+      if (active) { setFeeSummary(null); setFeeSummaryStatus('unavailable'); }
+    });
+    return () => { active = false; };
+  }, [store.profile?.academicYear]);
 
-  const realizationRate =
-    totalFeesCollected + totalFeesPending > 0
-      ? Math.round((totalFeesCollected / (totalFeesCollected + totalFeesPending)) * 100)
-      : 0;
+  // Financial totals are shown only when returned by the tenant-scoped PostgreSQL fee ledger.
+  const totalFeesCollected = feeSummary?.collected ?? 0;
+  const totalFeesPending = feeSummary?.outstanding ?? 0;
+  const realizationRate = feeSummary?.realizationRate ?? 0;
 
   // 2. Student Strength Bar Chart Data by Grade (real counts)
   const studentStrengthData = useMemo(() => {
@@ -212,7 +233,7 @@ export const ReferenceDashboardOverview: React.FC<ReferenceDashboardOverviewProp
           </div>
           <div className="flex items-center justify-between text-xs text-blue-100 pt-2 border-t border-white/15">
             <span>Active: <strong>{activeStudents}</strong></span>
-            <span className="text-[11px] bg-white/20 px-2 py-0.5 rounded-full font-bold">100% Enrolled</span>
+            <span className="text-[11px] bg-white/20 px-2 py-0.5 rounded-full font-bold">{totalStudents ? Math.round(activeStudents / totalStudents * 100) : 0}% Active</span>
           </div>
         </div>
 
@@ -274,7 +295,7 @@ export const ReferenceDashboardOverview: React.FC<ReferenceDashboardOverviewProp
             </div>
           </div>
           <div className="text-2xl sm:text-3xl font-black font-['Outfit'] tracking-tight mb-2 truncate">
-            ₹ {totalFeesCollected.toLocaleString()}
+            {feeSummaryStatus === 'ready' ? `₹ ${totalFeesCollected.toLocaleString('en-IN')}` : '—'}
           </div>
           <div className="flex items-center justify-between text-xs text-amber-100 pt-2 border-t border-white/15">
             <span>Pending: <strong>₹ {totalFeesPending.toLocaleString()}</strong></span>
