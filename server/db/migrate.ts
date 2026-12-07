@@ -1607,9 +1607,10 @@ type MigrationQuery = (sql: string, params?: any[]) => Promise<any[]>;
 async function applyColumnPatches(query: MigrationQuery): Promise<void> {
   // Keep each declared SQL unit intact. Splitting SQL by semicolons corrupts
   // procedural function bodies and DO blocks; all failures must abort startup.
-  for (const statement of COLUMN_PATCH_STATEMENTS) {
-    await query(statement);
-  }
+  // PostgreSQL accepts a multi-statement simple query. Keep every declared SQL
+  // unit intact (including DO/function bodies) while avoiding one network
+  // round-trip per ALTER/CREATE statement during application cold starts.
+  await query(`${COLUMN_PATCH_STATEMENTS.join(';\\n')}\\n`);
 }
 
 export const REQUIRED_ERP_TABLES = [
