@@ -2054,35 +2054,27 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
 
   const handleResetPassword = async (userId: string, username: string) => {
     const targetUser = appUsers.find(u => u.id === userId);
+    setResetTokenData(null);
+    setIsTokenCopied(false);
+
     try {
       const res = await identityService.resetUserPassword(userId);
-      if (res.data?.resetToken) {
-        setResetTokenData({
-          username,
-          fullName: targetUser?.fullName || username,
-          resetToken: res.data.resetToken,
-          expiresAt: res.data.expiresAt || new Date(Date.now() + 2 * 3600 * 1000).toISOString()
-        });
-        setIsTokenCopied(false);
-        return;
+      if (!res.data?.resetToken) {
+        throw new Error(res.error || 'The server did not issue a password-reset token.');
       }
-      if (res.error) {
-        alert(`Reset Password Failed: ${res.error}`);
-        return;
-      }
-    } catch (err: any) {
-      console.warn('Server reset failed, generating client token:', err);
-    }
 
-    // Secure fallback: Generate secure one-time activation/reset token
-    const fallbackToken = `rst-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-    setResetTokenData({
-      username,
-      fullName: targetUser?.fullName || username,
-      resetToken: fallbackToken,
-      expiresAt: new Date(Date.now() + 2 * 3600 * 1000).toISOString()
-    });
-    setIsTokenCopied(false);
+      setResetTokenData({
+        username,
+        fullName: targetUser?.fullName || username,
+        resetToken: res.data.resetToken,
+        expiresAt: res.data.expiresAt || new Date(Date.now() + 2 * 3600 * 1000).toISOString()
+      });
+    } catch (err: any) {
+      // Reset tokens must be generated and persisted by the server. Never
+      // fabricate a client-only token that cannot authenticate a reset.
+      console.error('Server password reset failed:', err);
+      alert(`Password reset failed: ${err?.message || 'The server could not issue a reset token. Please retry.'}`);
+    }
   };
 
   const handleToggleLockUser = async (userId: string) => {
@@ -2135,13 +2127,14 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
       if (res.data?.policy) {
         setIdentityPolicy(res.data.policy);
         setPolicySaveNotice('Central identity policy updated and synchronized successfully across all platforms.');
-      } else if (res.error) {
-        alert(`Failed to save policy: ${res.error}`);
       } else {
-        setPolicySaveNotice('Policy saved locally.');
+        throw new Error(res.error || 'The server did not confirm that the identity policy was saved.');
       }
     } catch (err: any) {
-      setPolicySaveNotice('Policy saved locally in current session.');
+      // The identity policy is institution-scoped server state. Do not report
+      // a local-only change as saved or synchronized across platforms.
+      setPolicySaveNotice(null);
+      alert(`Failed to save identity policy: ${err?.message || 'Server request failed. Please retry.'}`);
     } finally {
       setIsPolicySaving(false);
       setTimeout(() => setPolicySaveNotice(null), 4000);
