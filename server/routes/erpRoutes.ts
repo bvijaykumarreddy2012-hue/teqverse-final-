@@ -2131,7 +2131,7 @@ router.get('/attendance/defaulters', authenticateToken, requirePermission('atten
 });
 
 // POST /api/attendance/check-alerts - Manual trigger to evaluate and dispatch notifications
-router.post('/attendance/check-alerts', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/attendance/check-alerts', authenticateToken, requirePermission('attendance', 'edit'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
 
   try {
