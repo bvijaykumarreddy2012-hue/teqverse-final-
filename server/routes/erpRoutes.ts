@@ -2373,7 +2373,7 @@ router.get('/fees/reports/reconciliation', authenticateToken, requireRole('Super
 });
 
 
-router.post('/fees/collect', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Vice Principal', 'Accountant'), requirePermission('fees', 'create'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/fees/collect', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Vice Principal', 'Accountant', 'Cashier'), requirePermission('fees', 'create'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const paymentData = req.body;
 
