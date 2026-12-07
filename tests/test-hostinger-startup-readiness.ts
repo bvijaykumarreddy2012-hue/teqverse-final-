@@ -77,7 +77,7 @@ assert(
   loginSource.includes("apiRes?.code === 'SERVICE_STARTING'") &&
     loginSource.includes("health.data?.startup?.status === 'ready'") &&
     loginSource.includes("health.data?.database?.status === 'healthy'") &&
-    loginSource.includes('maxReadinessChecks = 10'),
+    loginSource.includes('maxReadinessChecks = 50'),
   'login must wait briefly for Hostinger cold-start readiness and retry only after PostgreSQL and startup are healthy'
 );
 assert(
