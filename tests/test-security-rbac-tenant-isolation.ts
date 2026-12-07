@@ -338,6 +338,14 @@ async function main() {
       });
       assert.strictEqual(feeRes.status, 403);
 
+      // Cashier has the explicit fees:create permission and must be allowed by the HTTP role guard.
+      const cashierToken = makeToken('Cashier', 'INST-ALPHA');
+      const cashierFeeRes = await apiReq('POST', '/api/v1/fees/collect', cashierToken, {
+        amountPaid: 100,
+        receiptNo: `REC-CASHIER-${Date.now()}`
+      });
+      assert.strictEqual(cashierFeeRes.status, 201, 'Cashier must be allowed to collect fees when fees:create is granted');
+
       // Accountant cannot mark attendance or create exams
       const accountantToken = makeToken('Accountant', 'INST-ALPHA');
       const attRes = await apiReq('POST', '/api/v1/attendance/mark', accountantToken, {
