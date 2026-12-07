@@ -65,6 +65,11 @@ function validExpiry(value: unknown): Date | null {
   return date;
 }
 
+function certificateName(value: string | string[] | undefined): string | undefined {
+  if (Array.isArray(value)) return value.filter(Boolean).join(', ') || undefined;
+  return value || undefined;
+}
+
 let controlCentreSchemaReady: Promise<void> | null = null;
 async function ensureControlCentreSchema(): Promise<void> {
   if (!controlCentreSchemaReady) controlCentreSchemaReady = (async () => {
@@ -202,8 +207,8 @@ function probeTls(host: string): Promise<{
     const socket = tls.connect({ host, port: 443, servername: host, minVersion: 'TLSv1.2', rejectUnauthorized: true }, () => {
       const peer = socket.getPeerCertificate();
       const certificate = peer && Object.keys(peer).length ? {
-        subject: peer.subject?.CN,
-        issuer: peer.issuer?.CN,
+        subject: certificateName(peer.subject?.CN),
+        issuer: certificateName(peer.issuer?.CN),
         validFrom: peer.valid_from,
         validTo: peer.valid_to,
         fingerprint256: peer.fingerprint256
@@ -219,8 +224,8 @@ function probeTls(host: string): Promise<{
       try {
         const peer = socket.getPeerCertificate();
         if (peer && Object.keys(peer).length) certificate = {
-          subject: peer.subject?.CN,
-          issuer: peer.issuer?.CN,
+          subject: certificateName(peer.subject?.CN),
+          issuer: certificateName(peer.issuer?.CN),
           validFrom: peer.valid_from,
           validTo: peer.valid_to,
           fingerprint256: peer.fingerprint256
@@ -231,7 +236,7 @@ function probeTls(host: string): Promise<{
         code: (error as NodeJS.ErrnoException).code || 'TLS_ERROR',
         message: error.message,
         remoteAddress: socket.remoteAddress,
-        authorizationError: socket.authorizationError || undefined,
+        authorizationError: typeof socket.authorizationError === 'string' ? socket.authorizationError : undefined,
         certificate
       });
     });
