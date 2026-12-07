@@ -145,7 +145,7 @@ router.post('/generate', authenticateToken, requirePermission('payroll', 'create
         ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,0,$13,$14,$15,$16,'CALCULATED',NULL,CURRENT_DATE,$17)
         RETURNING id,payroll_slip_no,staff_id,staff_name,payroll_month,basic_salary,deductions,gross_salary,net_salary,payment_status,salary_breakdown`,
         ['payroll-'+crypto.randomUUID(),req.user!.institutionId,slip,s.staffId,s.staffName,s.employeeId,s.department,s.designation,month,
-          Math.max(0,dates.days-s.unpaidUnits),s.absentDays,s.basicSalary,s.attendanceDeduction,s.grossSalary,s.netSalary,
+          Math.max(0,dates.days-s.absentDays-s.halfDays),s.absentDays,s.basicSalary,s.attendanceDeduction,s.grossSalary,s.netSalary,
           JSON.stringify(breakdown),req.user!.id]);
         saved.push(rows.rows[0]);
       }
