@@ -597,9 +597,9 @@ async function main() {
       if (db.engine === 'LocalPersistence') {
         assert.strictEqual(payrollRes.status, 503, `LocalPersistence payroll must be unavailable, got HTTP ${payrollRes.status}`);
         assert.strictEqual(
-          payrollRes.data?.code,
+          payrollRes.code,
           'POSTGRES_REQUIRED',
-          `Expected POSTGRES_REQUIRED from local payroll guard, got ${payrollRes.data?.code || payrollRes.error}`
+          `Expected POSTGRES_REQUIRED from local payroll guard, got ${payrollRes.code || payrollRes.error}`
         );
       } else {
         assert.strictEqual(payrollRes.status, 200, `PostgreSQL payroll records endpoint failed with HTTP ${payrollRes.status}`);
