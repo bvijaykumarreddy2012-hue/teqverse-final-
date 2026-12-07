@@ -1,5 +1,4 @@
-import jsPDF from 'jspdf';
-import html2canvas, { Options as Html2CanvasOptions } from 'html2canvas';
+import type { Options as Html2CanvasOptions } from 'html2canvas';
 
 export interface PdfExportOptions {
   orientation?: 'portrait' | 'landscape';
@@ -344,6 +343,7 @@ export async function safeHtml2Canvas(
     }
   };
 
+  const { default: html2canvas } = await import('html2canvas');
   return await html2canvas(element, combinedOptions);
 }
 
@@ -380,6 +380,7 @@ export async function exportElementToPdf(
       ? options.orientation === 'landscape'
       : canvas.width > canvas.height;
 
+    const { default: jsPDF } = await import('jspdf');
     const pdf = new jsPDF({
       orientation: isLandscape ? 'landscape' : 'portrait',
       unit: 'mm',
