@@ -12,6 +12,7 @@ const IdleTimeoutWarningModal = React.lazy(() => import('./components/IdleTimeou
 import { useIdleTimeout } from './hooks/useIdleTimeout';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { APP_VERSION } from './version';
+import { hasPermission } from './services/permissionService';
 
 const DashboardView = React.lazy(() => import('./views/DashboardView').then(module => ({ default: module.DashboardView })));
 const DashboardRouter = React.lazy(() => import('./views/dashboards/DashboardRouter').then(module => ({ default: module.DashboardRouter })));
@@ -100,7 +101,6 @@ import { performStartupIntegrityCheck } from './services/cryptoLicenseEngine';
 import { useVoiceControl } from './hooks/useVoiceControl';
 const UtilitiesView = React.lazy(() => import('./views/UtilitiesView').then(module => ({ default: module.UtilitiesView })));
 import { ShieldAlert } from 'lucide-react';
-import { hasPermission } from './services/permissionService';
 import { androidPermissionService } from './services/androidPermissionService';
 import { loadGoogleFont } from './utils/fontLoader';
 
@@ -1978,6 +1978,16 @@ function AppContent() {
               currentPlan={evaluatedPlan}
               onUpgradeClick={() => setCurrentTab('subscription-license')}
             />
+          );
+        }
+        // Attendance alerts include student and guardian contact data. Fail closed
+        // unless the active school role has explicit attendance:view permission.
+        if (!hasPermission(store, currentRole, 'attendance', 'view')) {
+          return (
+            <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-200" role="alert">
+              <h1 className="font-bold">Attendance permission required</h1>
+              <p className="mt-1">Your role does not have permission to view attendance records and guardian contact details.</p>
+            </section>
           );
         }
         return <AutomatedAlertsView store={store} onNavigate={tab => setCurrentTab(tab)} />;

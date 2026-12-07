@@ -82,15 +82,15 @@ export const LanOfflineView: React.FC = () => {
         </h4>
         <ol className="list-decimal list-inside space-y-2 text-slate-600 dark:text-slate-400 leading-relaxed">
           <li>
-            On the <strong className="text-slate-800 dark:text-slate-200">Main School Host PC</strong>, run <code className="text-amber-600 dark:text-amber-400 font-mono">START_DESKTOP.cmd</code>. Note the local IP address (e.g. <code className="text-sky-600 dark:text-sky-400 font-mono">SCHOOL_HOST_IP</code>).
+            On the <strong className="text-slate-800 dark:text-slate-200">Main School Host PC</strong>, run <code className="text-amber-600 dark:text-amber-400 font-mono">START_DESKTOP.cmd</code>. Note the host PC's actual local IPv4 address from its network settings; replace <code className="text-sky-600 dark:text-sky-400 font-mono">SCHOOL_HOST_IP</code> in the client URL with that address.
           </li>
           <li>
             Ensure the other school computers are connected to the same Wi-Fi router or Ethernet switch.
           </li>
           <li>
-            Open Google Chrome or Microsoft Edge on any office PC and type:{' '}
+            Open Google Chrome or Microsoft Edge on any office PC and type:
             <code className="text-sky-600 dark:text-sky-400 font-bold bg-slate-100 dark:bg-slate-950 px-2 py-0.5 rounded border border-slate-300 dark:border-slate-800 font-mono">
-              http://192.168.1.100:3000
+              http://SCHOOL_HOST_IP:3000
             </code>
           </li>
           <li>
