@@ -208,17 +208,8 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
 
   // Helper to determine fee status per student and fee head
   const getStudentFeeStatus = (student: Student, colKey: string) => {
-    const customOpt = studentFeeOptIns[student.id]?.[colKey];
-    if (customOpt !== undefined) return customOpt;
-
-    // Default heuristics
-    if (colKey === 'busFee') {
-      return Boolean(student.transportOpted || student.commuteType === 'Day Scholar (Bus)');
-    }
-    if (colKey === 'tour') {
-      return true; // Enrolled by default for annual tour
-    }
-    return true; // Enrolled for all standard heads
+    // A student is chargeable only when an explicit fee assignment exists.
+    return studentFeeOptIns[student.id]?.[colKey] === true;
   };
 
   const toggleStudentFeeHead = (studentId: string, colKey: string) => {
