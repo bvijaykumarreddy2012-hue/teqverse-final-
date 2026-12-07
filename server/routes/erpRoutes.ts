@@ -2512,6 +2512,40 @@ router.post('/fees/collect', authenticateToken, requireRole('Super Admin', 'Scho
         ]);
 
         if (studentId) {
+          // Allocate this newly persisted receipt against the student's oldest open invoices.
+          // Any excess remains explicitly unallocated; it is never applied to another student.
+          let remainingAmount = amountPaid;
+          const openInvoices = await client.query(`
+            SELECT i.id, i.invoice_number, i.total_amount,
+              GREATEST(i.total_amount - COALESCE(SUM(pa.allocated_amount), 0), 0)::numeric(14,2) AS balance_due
+            FROM fee_invoices i
+            LEFT JOIN payment_allocations pa
+              ON pa.institution_id = i.institution_id AND pa.invoice_id = i.id
+            WHERE i.institution_id = $1 AND i.student_id = $2
+              AND i.status NOT IN ('CANCELLED', 'VOID')
+            GROUP BY i.id, i.invoice_number, i.total_amount, i.issue_date, i.created_at
+            HAVING GREATEST(i.total_amount - COALESCE(SUM(pa.allocated_amount), 0), 0) > 0
+            ORDER BY i.issue_date ASC, i.created_at ASC
+            FOR UPDATE OF i
+          `, [user.institutionId, studentId]);
+          for (const invoice of openInvoices.rows) {
+            if (remainingAmount <= 0) break;
+            const allocationAmount = Math.min(remainingAmount, Number(invoice.balance_due || 0));
+            if (allocationAmount <= 0) continue;
+            const allocationId = `alloc-${crypto.randomUUID()}`;
+            await client.query(
+              'INSERT INTO payment_allocations (id, institution_id, payment_id, invoice_id, allocated_amount) VALUES ($1,$2,$3,$4,$5)',
+              [allocationId, user.institutionId, id, invoice.id, allocationAmount]
+            );
+            await client.query(`
+              INSERT INTO financial_ledger (id,institution_id,entry_type,source_type,source_id,debit_amount,credit_amount,entry_date,reference_number,description,created_by)
+              VALUES ($1,$2,'FEE_PAYMENT_ALLOCATED','PAYMENT_ALLOCATION',$3,0,$4,$5,$6,$7,$8)
+            `, [
+              `ledger-${crypto.randomUUID()}`, user.institutionId, allocationId, allocationAmount,
+              paymentDate, receiptNo, `Receipt ${receiptNo} allocated to invoice ${invoice.invoice_number}`, user.id
+            ]);
+            remainingAmount = Math.round((remainingAmount - allocationAmount) * 100) / 100;
+          }
           await client.query(`
             UPDATE students
             SET fee_balance = GREATEST(0, COALESCE(fee_balance, 0) - $1), updated_at = NOW()
