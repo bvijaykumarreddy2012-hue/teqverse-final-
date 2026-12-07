@@ -419,7 +419,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         // Wait briefly for the public health endpoint to become ready, then retry
         // the original login once; never fall back to local credentials online.
         if (apiRes?.code === 'SERVICE_STARTING') {
-          const maxReadinessChecks = 10;
+          const maxReadinessChecks = 50; // allow up to 100 seconds for Hostinger cold-start database initialization
           for (let attempt = 0; attempt < maxReadinessChecks; attempt += 1) {
             await new Promise(resolve => window.setTimeout(resolve, 2000));
             const health = await apiClient.get('/api/health', 6000);
