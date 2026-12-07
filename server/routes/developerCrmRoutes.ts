@@ -178,11 +178,24 @@ function probeTls(host: string): Promise<{ ok: boolean; protocol?: string; code?
 }
 
 let backupStorageTlsCheck: Promise<void> | null = null;
+let backupStorageTlsFailureUntil = 0;
+let backupStorageTlsLastFailure: unknown = null;
+const BACKUP_TLS_FAILURE_COOLDOWN_MS = 5 * 60 * 1000;
+
 async function verifyBackupStorageTls(config: BackupStorageConfig): Promise<void> {
+  if (backupStorageTlsFailureUntil > Date.now() && backupStorageTlsLastFailure) {
+    throw backupStorageTlsLastFailure;
+  }
+  if (backupStorageTlsFailureUntil <= Date.now()) {
+    backupStorageTlsFailureUntil = 0;
+    backupStorageTlsLastFailure = null;
+  }
   if (backupStorageTlsCheck) return backupStorageTlsCheck;
   backupStorageTlsCheck = (async () => {
     const configured = await probeTls(config.host);
     if (configured.ok) {
+      backupStorageTlsFailureUntil = 0;
+      backupStorageTlsLastFailure = null;
       console.log(`[Developer Backup Storage] R2 TLS handshake verified (${config.host}, ${configured.protocol || 'TLS'}).`);
       return;
     }
@@ -198,6 +211,8 @@ async function verifyBackupStorageTls(config: BackupStorageConfig): Promise<void
     throw Object.assign(new Error(`R2 TLS handshake failed for ${config.host}. ${guidance}`), { code: 'BACKUP_R2_TLS_HANDSHAKE_FAILED' });
   })().catch(error => {
     backupStorageTlsCheck = null;
+    backupStorageTlsLastFailure = error;
+    backupStorageTlsFailureUntil = Date.now() + BACKUP_TLS_FAILURE_COOLDOWN_MS;
     throw error;
   });
   return backupStorageTlsCheck;
@@ -1765,6 +1780,16 @@ export async function runDueDeveloperBackups(shouldContinue: () => boolean = () 
     console.warn('[Developer Backup Scheduler] Skipped: Cloudflare R2 and backup encryption configuration are required.');
     return { full: 0, incremental: 0, failed: 0 };
   }
+  // R2 is shared by every tenant. Verify it once before the tenant loop so
+  // an endpoint outage cannot trigger repeated TLS handshakes and duplicate
+  // tenant-level failures during the same scheduler cycle.
+  try {
+    await verifyBackupStorageTls(backupStorageConfig());
+  } catch (error: any) {
+    console.error('[Developer Backup Scheduler] Storage preflight failed; skipping this cycle without attempting tenant uploads:', error?.message || error);
+    return { full: 0, incremental: 0, failed: 1 };
+  }
+
   // Enumerate the global institution directory, then read/write each schedule
   // under that institution's database context so tenant RLS remains enforced.
   const institutions = await db.query(`SELECT id FROM institutions

@@ -63,6 +63,8 @@ async function runTests() {
   assert(developerSource.includes('BACKUP_READBACK_CHECKSUM_MISMATCH'), 'Backup upload must verify stored objects by reading them back');
   assert(developerSource.includes('R2_ENDPOINT'), 'Backup storage must support a verified custom Cloudflare R2 endpoint override');
   assert(developerSource.includes('verifyBackupStorageTls'), 'Backup storage must diagnose the configured R2 TLS endpoint before uploads');
+  assert(developerSource.includes('BACKUP_TLS_FAILURE_COOLDOWN_MS'), 'Shared R2 TLS failures must be cached briefly to avoid repeated probes');
+  assert(developerSource.includes('Storage preflight failed; skipping this cycle'), 'Backup scheduler must fail fast before attempting tenant uploads when shared R2 storage is unreachable');
   assert(developerSource.includes('BACKUP_R2_TLS_HANDSHAKE_FAILED'), 'R2 TLS failures must return a distinct actionable error code');
   assert(developerSource.includes('shouldContinue: () => boolean'), 'Scheduled backups must stop starting new tenant work during shutdown');
   assert(serverSource.includes('developerBackupSchedulerStopping = true'), 'Server shutdown must stop the backup scheduler before database closure');
