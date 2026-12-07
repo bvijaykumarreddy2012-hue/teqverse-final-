@@ -58,7 +58,7 @@ import { TeqverseLogo } from '../components/TeqverseLogo';
 import { useTheme } from '../context/ThemeContext';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { StickyNotesWidget } from '../components/StickyNotesWidget';
-import { RevenueTrendChartWidget } from '../components/RevenueTrendChartWidget';
+const RevenueTrendChartWidget = React.lazy(() => import('../components/RevenueTrendChartWidget').then(module => ({ default: module.RevenueTrendChartWidget })));
 import { QuickStatsCardWidget } from '../components/QuickStatsCardWidget';
 import { StaffDailyChecklistWidget } from '../components/StaffDailyChecklistWidget';
 import { QuickActionsWidget } from '../components/QuickActionsWidget';
@@ -502,10 +502,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       case 'revenue-trend-chart':
         return (
-          <RevenueTrendChartWidget
-            store={store}
-            onNavigateToFees={() => onNavigate('fees')}
-          />
+          <React.Suspense
+            fallback={
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-5 text-xs text-slate-500 dark:text-slate-400">
+                Loading revenue analytics…
+              </div>
+            }
+          >
+            <RevenueTrendChartWidget
+              store={store}
+              onNavigateToFees={() => onNavigate('fees')}
+            />
+          </React.Suspense>
         );
 
       case 'operations-hub-grid':
