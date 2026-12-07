@@ -333,7 +333,7 @@ async function main() {
       const principalToken = makeToken('Principal', 'INST-ALPHA', 'disp-principal-alpha', 'disp_principal_alpha');
       const deniedRequests = [
         ['DELETE', '/api/v1/students/disp-student-delete'],
-        ['POST', '/api/v1/students/disp-student-restore/restore'],
+        ['POST', '/api/v1/students/disp-student-restore'],
         ['DELETE', '/api/v1/staff/disp-staff-delete'],
         ['DELETE', '/api/v1/classes/disp-class-delete'],
         ['DELETE', '/api/v1/exams/disp-exam-delete'],
