@@ -182,8 +182,8 @@ let backupStorageTlsFailureUntil = 0;
 let backupStorageTlsLastFailure: unknown = null;
 const BACKUP_TLS_FAILURE_COOLDOWN_MS = 5 * 60 * 1000;
 
-async function verifyBackupStorageTls(config: BackupStorageConfig): Promise<void> {
-  if (backupStorageTlsFailureUntil > Date.now() && backupStorageTlsLastFailure) {
+async function verifyBackupStorageTls(config: BackupStorageConfig, forceFreshCheck = false): Promise<void> {
+  if (!forceFreshCheck && backupStorageTlsFailureUntil > Date.now() && backupStorageTlsLastFailure) {
     throw backupStorageTlsLastFailure;
   }
   if (backupStorageTlsFailureUntil <= Date.now()) {
@@ -243,12 +243,12 @@ async function readS3Body(body: any): Promise<Buffer> {
   for await (const chunk of body) chunks.push(Buffer.from(chunk));
   return Buffer.concat(chunks);
 }
-async function createInstitutionBackup(institutionId: string, actorId: string, backupType: 'PRE_CHANGE'|'FULL'|'INCREMENTAL'): Promise<any> {
+async function createInstitutionBackup(institutionId: string, actorId: string, backupType: 'PRE_CHANGE'|'FULL'|'INCREMENTAL', forceFreshTlsCheck = false): Promise<any> {
   return db.runWithTenantContext(institutionId, async () => {
   await ensureControlCentreSchema();
   const key = backupEncryptionKey();
   const storage = backupStorageConfig();
-  await verifyBackupStorageTls(storage);
+  await verifyBackupStorageTls(storage, forceFreshTlsCheck);
   const client = backupObjectClient(storage);
   const tables = await db.query(`SELECT c.table_name,
       BOOL_OR(c.column_name = 'updated_at') AS has_updated_at,
@@ -1658,7 +1658,8 @@ router.post('/me/clients/:institutionId/backups/run', requireRole('Developer'), 
     if (!(await requireActiveDeveloper(req.user!.id))) { res.status(403).json({ success: false, code: 'DEVELOPER_ACCESS_DENIED' }); return; }
     const type = String(req.body?.backupType || 'FULL').toUpperCase();
     if (!['FULL','PRE_CHANGE','INCREMENTAL'].includes(type)) { res.status(400).json({ success: false, code: 'INVALID_BACKUP_TYPE' }); return; }
-    const result = await createInstitutionBackup(institutionId, req.user!.id, type as any);
+    // An operator-triggered backup must bypass the scheduler's cached TLS failure and recheck R2 immediately.
+    const result = await createInstitutionBackup(institutionId, req.user!.id, type as any, true);
     await audit(req.user!.id, 'CLIENT_BACKUP_CREATED', 'backup', result.snapshotId, { institutionId, ...result });
     res.status(201).json({ success: true, backup: result });
   } catch (error: any) {
@@ -1681,7 +1682,7 @@ router.post('/me/clients/:institutionId/backups/:snapshotId/restore', requireRol
       return;
     }
     const storage = backupStorageConfig();
-    await verifyBackupStorageTls(storage);
+    await verifyBackupStorageTls(storage, true);
     const s3 = backupObjectClient(storage);
     const object = await s3.send(new GetObjectCommand({ Bucket: storage.bucket, Key: row[0].storage_key }));
     const payload = await readS3Body(object.Body);
@@ -1692,7 +1693,7 @@ router.post('/me/clients/:institutionId/backups/:snapshotId/restore', requireRol
     const decipher = crypto.createDecipheriv('aes-256-gcm', backupEncryptionKey(), iv); decipher.setAuthTag(tag);
     const snapshot = JSON.parse(Buffer.concat([decipher.update(ciphertext),decipher.final()]).toString('utf8'));
     if (snapshot.institutionId !== institutionId || !snapshot.tables || typeof snapshot.tables !== 'object') { res.status(403).json({ success: false, code: 'BACKUP_TENANT_MISMATCH' }); return; }
-    const preRestore = await createInstitutionBackup(institutionId, req.user!.id, 'PRE_CHANGE');
+    const preRestore = await createInstitutionBackup(institutionId, req.user!.id, 'PRE_CHANGE', true);
     const allowed = await db.queryWithTenantContext(institutionId,`SELECT c.table_name
       FROM information_schema.columns c
       JOIN information_schema.tables t ON t.table_schema=c.table_schema AND t.table_name=c.table_name AND t.table_type='BASE TABLE'
