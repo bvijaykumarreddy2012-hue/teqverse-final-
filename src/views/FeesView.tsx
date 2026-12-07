@@ -82,14 +82,14 @@ export interface FeeColumnConfig {
 }
 
 export const FEE_COLUMNS: FeeColumnConfig[] = [
-  { key: 'tuition', label: 'Tuition Fee', shortLabel: 'Tuition', defaultAmount: 35000, iconName: 'tuition', category: 'Tuition Fee', description: 'Academic instruction & term faculty syllabus fees', defaultVisible: true },
-  { key: 'idCard', label: 'ID Card Fee', shortLabel: 'ID Card', defaultAmount: 650, iconName: 'id', category: 'ID Card Fee', description: 'Smart RFID encoded pass, PVC holder & branded lanyard', defaultVisible: true },
-  { key: 'busFee', label: 'Bus Fee', shortLabel: 'Bus Fee', defaultAmount: 14000, iconName: 'bus', category: 'Bus Transport Fee', description: 'GPS-monitored campus bus fleet route transportation', defaultVisible: true },
-  { key: 'books', label: 'Books Fee', shortLabel: 'Books', defaultAmount: 6500, iconName: 'book', category: 'Books & Material Fee', description: 'Prescribed curriculum textbooks, notebooks & worksheets', defaultVisible: true },
-  { key: 'uniform', label: 'Uniform Fee', shortLabel: 'Uniform Fee', defaultAmount: 4800, iconName: 'uniform', category: 'Uniform & Kit Fee', description: 'Standard school uniform sets, house t-shirt & sports kit', defaultVisible: true },
-  { key: 'expenses', label: 'Expenses / Lab', shortLabel: 'Expenses', defaultAmount: 3200, iconName: 'expense', category: 'Expenses & Lab Fee', description: 'STEM science lab consumables, workshop & practical gear', defaultVisible: true },
-  { key: 'events', label: 'Events Fee', shortLabel: 'Events', defaultAmount: 2500, iconName: 'event', category: 'Events & Activities Fee', description: 'Annual day celebrations, sports gala, stage drama & awards', defaultVisible: true },
-  { key: 'tour', label: 'Tour Fee', shortLabel: 'Tour', defaultAmount: 7500, iconName: 'tour', category: 'Tour & Excursion Fee', description: 'Annual educational field trips & outstation botanical excursion', defaultVisible: true },
+  { key: 'tuition', label: 'Tuition Fee', shortLabel: 'Tuition', defaultAmount: 0, iconName: 'tuition', category: 'Tuition Fee', description: 'Academic instruction & term faculty syllabus fees', defaultVisible: true },
+  { key: 'idCard', label: 'ID Card Fee', shortLabel: 'ID Card', defaultAmount: 0, iconName: 'id', category: 'ID Card Fee', description: 'Smart RFID encoded pass, PVC holder & branded lanyard', defaultVisible: true },
+  { key: 'busFee', label: 'Bus Fee', shortLabel: 'Bus Fee', defaultAmount: 0, iconName: 'bus', category: 'Bus Transport Fee', description: 'GPS-monitored campus bus fleet route transportation', defaultVisible: true },
+  { key: 'books', label: 'Books Fee', shortLabel: 'Books', defaultAmount: 00, iconName: 'book', category: 'Books & Material Fee', description: 'Prescribed curriculum textbooks, notebooks & worksheets', defaultVisible: true },
+  { key: 'uniform', label: 'Uniform Fee', shortLabel: 'Uniform Fee', defaultAmount: 0, iconName: 'uniform', category: 'Uniform & Kit Fee', description: 'Standard school uniform sets, house t-shirt & sports kit', defaultVisible: true },
+  { key: 'expenses', label: 'Expenses / Lab', shortLabel: 'Expenses', defaultAmount: 0, iconName: 'expense', category: 'Expenses & Lab Fee', description: 'STEM science lab consumables, workshop & practical gear', defaultVisible: true },
+  { key: 'events', label: 'Events Fee', shortLabel: 'Events', defaultAmount: 0, iconName: 'event', category: 'Events & Activities Fee', description: 'Annual day celebrations, sports gala, stage drama & awards', defaultVisible: true },
+  { key: 'tour', label: 'Tour Fee', shortLabel: 'Tour', defaultAmount: 0, iconName: 'tour', category: 'Tour & Excursion Fee', description: 'Annual educational field trips & outstation botanical excursion', defaultVisible: true },
 ];
 
 export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initialTab = 'matrix' }) => {
@@ -244,7 +244,7 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
         const head = store.feeHeads.find(
           h => h.category === col.category || Boolean(h.title && col.key && h.title.toLowerCase().includes(col.key.toLowerCase()))
         );
-        totalApplicable += head ? head.amount : col.defaultAmount;
+        totalApplicable += head ? Number(head.amount || 0) : 0;
       }
     });
 
