@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   GraduationCap,
   Plus,
@@ -12,17 +12,25 @@ import {
   Check,
   ChevronRight,
   ShieldCheck,
-  UserCheck
+  UserCheck,
+  CalendarDays,
+  ClipboardList,
+  Video,
+  BookOpen,
+  FileText
 } from 'lucide-react';
 import { ClassGrade, SchoolStoreData, Student } from '../types';
 import { useTheme } from '../context/ThemeContext';
+import { normalizeSectionNames, validateClassStructure } from '../utils/classStructure';
+import { apiClient } from '../services/apiClient';
 
 interface ClassesViewProps {
   store: SchoolStoreData;
   onUpdateStore: (updater: (prev: SchoolStoreData) => SchoolStoreData) => void;
+  onNavigate?: (tab: 'attendance' | 'timetable' | 'exams' | 'meetings' | 'learning-hub' | 'document-vault') => void;
 }
 
-export const ClassesView: React.FC<ClassesViewProps> = ({ store, onUpdateStore }) => {
+export const ClassesView: React.FC<ClassesViewProps> = ({ store, onUpdateStore, onNavigate }) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
@@ -33,6 +41,75 @@ export const ClassesView: React.FC<ClassesViewProps> = ({ store, onUpdateStore }
   const [newRoomNo, setNewRoomNo] = useState('');
   const [newClassTeacher, setNewClassTeacher] = useState('');
   const [newCapacity, setNewCapacity] = useState(40);
+  const [teacherAssignments, setTeacherAssignments] = useState<any[]>([]);
+  const [teacherAccounts, setTeacherAccounts] = useState<any[]>([]);
+  const [assignmentTeacherId, setAssignmentTeacherId] = useState('');
+  const [assignmentClassId, setAssignmentClassId] = useState('');
+  const [assignmentSection, setAssignmentSection] = useState('A');
+  const [assignmentSubject, setAssignmentSubject] = useState('');
+  const [assignmentBusy, setAssignmentBusy] = useState(false);
+  const [assignmentError, setAssignmentError] = useState('');
+  const [assignmentNotice, setAssignmentNotice] = useState('');
+
+  const selectedAssignmentClass = (store.classes || []).find(item => item.id === assignmentClassId);
+
+  const loadTeacherAssignments = async () => {
+    const response = await apiClient.get('/api/v1/teacher-subject-assignments');
+    if (response.status !== 200) {
+      setAssignmentError(response.error || 'Could not load teacher assignments from the school server.');
+      return;
+    }
+    setTeacherAssignments(response.data?.assignments || []);
+    setAssignmentError('');
+  };
+
+  const loadTeacherAccounts = async () => {
+    const response = await apiClient.get('/api/v1/academics/teachers');
+    if (response.status === 200) setTeacherAccounts(response.data?.teachers || []);
+    else setAssignmentError(response.error || 'Could not load teacher accounts from the school server.');
+  };
+
+  useEffect(() => { void loadTeacherAssignments(); void loadTeacherAccounts(); }, []);
+
+  useEffect(() => {
+    if (!assignmentClassId && store.classes?.[0]?.id) {
+      setAssignmentClassId(store.classes[0].id);
+      setAssignmentSection(store.classes[0].sections?.[0] || 'A');
+    }
+  }, [store.classes, assignmentClassId]);
+
+  const saveTeacherAssignment = async () => {
+    if (!assignmentTeacherId || !assignmentClassId || !assignmentSection || !assignmentSubject.trim()) {
+      setAssignmentError('Select a teacher, class, section and subject.');
+      return;
+    }
+    setAssignmentBusy(true);
+    setAssignmentError('');
+    setAssignmentNotice('');
+    const response = await apiClient.post('/api/v1/teacher-subject-assignments', {
+      teacherUserId: assignmentTeacherId, classId: assignmentClassId,
+      section: assignmentSection, subjectName: assignmentSubject.trim()
+    });
+    setAssignmentBusy(false);
+    if (response.status < 200 || response.status >= 300) {
+      setAssignmentError(response.error || 'The server could not save this assignment.');
+      return;
+    }
+    setAssignmentNotice('Teacher and subject assignment saved to the school backend.');
+    setAssignmentSubject('');
+    await loadTeacherAssignments();
+  };
+
+  const deactivateTeacherAssignment = async (id: string) => {
+    if (!window.confirm('Deactivate this teacher-subject assignment?')) return;
+    const response = await apiClient.del('/api/v1/teacher-subject-assignments/' + encodeURIComponent(id));
+    if (response.status < 200 || response.status >= 300) {
+      setAssignmentError(response.error || 'Could not deactivate this assignment.');
+      return;
+    }
+    setAssignmentNotice('Assignment deactivated on the school backend.');
+    await loadTeacherAssignments();
+  };
 
   // Edit Class Modal state
   const [editingClass, setEditingClass] = useState<ClassGrade | null>(null);
@@ -53,31 +130,52 @@ export const ClassesView: React.FC<ClassesViewProps> = ({ store, onUpdateStore }
 
   const handleCreateClass = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newClassName.trim()) return;
+    const className = newClassName.trim();
+    if (!className) {
+      alert('Enter a class or grade name.');
+      return;
+    }
 
-    const parsedSections = newSections
-      .split(',')
-      .map(s => s.trim().toUpperCase())
-      .filter(Boolean);
+    if ((store.classes || []).some(c => (c.name || '').trim().toLowerCase() === className.toLowerCase())) {
+      alert(`Class "${className}" already exists. Choose a different name.`);
+      return;
+    }
+
+    const parsedSections = normalizeSectionNames(newSections.split(','));
+    const capacity = Number(newCapacity);
+    const validationError = validateClassStructure({
+      name: className,
+      sections: parsedSections,
+      capacity,
+      activeStudentCount: 0,
+      existingClassNames: (store.classes || []).map(c => c.name || ''),
+      assignedTeacher: newClassTeacher,
+      activeTeacherNames: availableTeachers.map(t => t.name)
+    });
+    if (validationError) {
+      alert(validationError);
+      return;
+    }
 
     const newClass: ClassGrade = {
       id: `c-${Date.now()}`,
-      name: newClassName.trim(),
-      sections: parsedSections.length > 0 ? parsedSections : ['A'],
+      name: className,
+      sections: parsedSections,
       classTeacher: newClassTeacher || undefined,
-      roomNumber: newRoomNo || undefined,
-      maxStudents: Number(newCapacity) || 40
+      roomNumber: newRoomNo.trim() || undefined,
+      maxStudents: capacity
     };
 
     onUpdateStore(prev => ({
       ...prev,
-      classes: [...prev.classes, newClass]
+      classes: [...(prev.classes || []), newClass]
     }));
 
     setNewClassName('');
     setNewSections('A, B');
     setNewRoomNo('');
     setNewClassTeacher('');
+    setNewCapacity(40);
     setIsAddOpen(false);
   };
 
@@ -85,22 +183,56 @@ export const ClassesView: React.FC<ClassesViewProps> = ({ store, onUpdateStore }
     e.preventDefault();
     if (!editingClass || !editingClass.name.trim()) return;
 
-    const oldName = store.classes.find(c => c.id === editingClass.id)?.name;
+    const currentClass = (store.classes || []).find(c => c.id === editingClass.id);
+    if (!currentClass) {
+      alert('This class no longer exists. Refresh the page and try again.');
+      setEditingClass(null);
+      return;
+    }
+
     const newName = editingClass.name.trim();
+    const normalizedSections = normalizeSectionNames(editingClass.sections || []);
+    const activeStudentCount = (store.students || []).filter(
+      s => s.classGrade === currentClass.name && s.status === 'Active' && !s.isDeleted
+    ).length;
+    const capacity = Number(editingClass.maxStudents || 40);
+    const removedSections = (currentClass.sections || []).filter((section: string) => !normalizedSections.includes(section));
+    const studentsInRemovedSections = (store.students || []).filter(
+      s => s.classGrade === currentClass.name && removedSections.includes(s.section)
+    );
+    const validationError = validateClassStructure({
+      name: newName,
+      sections: normalizedSections,
+      capacity,
+      activeStudentCount,
+      existingClassNames: (store.classes || []).filter(c => c.id !== editingClass.id).map(c => c.name || ''),
+      currentClassName: currentClass.name,
+      assignedTeacher: editingClass.classTeacher,
+      activeTeacherNames: availableTeachers.map(t => t.name),
+      removedSectionsWithStudents: studentsInRemovedSections.length > 0 ? removedSections : []
+    });
+    if (validationError) {
+      alert(validationError);
+      return;
+    }
+
+    const nextClass = {
+      ...editingClass,
+      name: newName,
+      sections: normalizedSections,
+      roomNumber: String(editingClass.roomNumber || '').trim() || undefined,
+      maxStudents: capacity,
+      classTeacher: editingClass.classTeacher || undefined
+    };
 
     onUpdateStore(prev => {
-      let updatedStudents = prev.students;
-      // Sync class name in students if renamed
-      if (oldName && oldName !== newName) {
-        updatedStudents = prev.students.map(s =>
-          s.classGrade === oldName ? { ...s, classGrade: newName } : s
-        );
-      }
-
+      const updatedStudents = prev.students.map(s =>
+        s.classGrade === currentClass.name ? { ...s, classGrade: newName } : s
+      );
       return {
         ...prev,
         students: updatedStudents,
-        classes: prev.classes.map(c => (c.id === editingClass.id ? editingClass : c))
+        classes: (prev.classes || []).map(c => (c.id === editingClass.id ? nextClass : c))
       };
     });
 
@@ -108,24 +240,17 @@ export const ClassesView: React.FC<ClassesViewProps> = ({ store, onUpdateStore }
   };
 
   const handleDeleteClass = (classId: string, className: string) => {
-    const studentsInClass = store.students.filter(s => s.classGrade === className);
+    const studentsInClass = (store.students || []).filter(s => s.classGrade === className && !s.isDeleted);
     if (studentsInClass.length > 0) {
-      if (
-        !window.confirm(
-          `Warning: ${studentsInClass.length} students are currently enrolled in "${className}". Deleting this class will keep their student records but they will lose this class assignment. Proceed?`
-        )
-      ) {
-        return;
-      }
-    } else {
-      if (!window.confirm(`Are you sure you want to delete class "${className}"?`)) {
-        return;
-      }
+      alert(`Cannot delete "${className}" because ${studentsInClass.length} student records are still assigned to it. Transfer or graduate those students first so academic history is not orphaned.`);
+      return;
     }
+
+    if (!window.confirm(`Delete empty class "${className}"? This action removes only the class structure.`)) return;
 
     onUpdateStore(prev => ({
       ...prev,
-      classes: prev.classes.filter(c => c.id !== classId)
+      classes: (prev.classes || []).filter(c => c.id !== classId)
     }));
   };
 
@@ -137,7 +262,12 @@ export const ClassesView: React.FC<ClassesViewProps> = ({ store, onUpdateStore }
     const targetClass = store.classes.find(c => c.id === classId);
     if (!targetClass) return;
 
-    if (targetClass.sections.includes(secName)) {
+    if (!secName) {
+      alert('Enter a section name.');
+      return;
+    }
+
+    if ((targetClass.sections || []).some((section: string) => section.trim().toUpperCase() === secName)) {
       alert(`Section "${secName}" already exists in ${targetClass.name}.`);
       return;
     }
@@ -211,7 +341,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({ store, onUpdateStore }
     : [];
 
   return (
-    <div className="space-y-5">
+    <div className="tv-module-page tv-module-classes space-y-5">
       {/* Top Header */}
       <div
         className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 border p-5 rounded-2xl transition-colors ${
@@ -223,10 +353,10 @@ export const ClassesView: React.FC<ClassesViewProps> = ({ store, onUpdateStore }
         <div>
           <h1 className="text-xl font-bold flex items-center gap-2">
             <GraduationCap className="w-5 h-5 text-sky-500" />
-            Classes, Sections & Academic Structure
+            Classes & Sections
           </h1>
           <p className={`text-xs mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-            Manage educational tiers, dynamically add/delete sections, and sync scholar allotments & parent details.
+            Organise grades, sections, classrooms and student capacity in one place.
           </p>
         </div>
 
@@ -256,8 +386,78 @@ export const ClassesView: React.FC<ClassesViewProps> = ({ store, onUpdateStore }
         </div>
       </div>
 
+
+      <section className="rounded-2xl border p-5 space-y-4 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><h2 className="text-sm font-bold">Subjects & Faculty</h2><p className="text-xs text-slate-500 mt-1">Assignments are saved through the authenticated, institution-scoped school backend.</p></div>
+          <button onClick={() => void loadTeacherAssignments()} className="text-xs font-semibold px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700">Refresh assignments</button>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-2">
+          <select value={assignmentTeacherId} onChange={e => setAssignmentTeacherId(e.target.value)} className="min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent p-2 text-xs">
+            <option value="">Select teacher account</option>
+            {teacherAccounts.map((teacher: any) => <option key={teacher.id} value={teacher.id}>{teacher.full_name || teacher.fullName || teacher.name || teacher.username || teacher.id}</option>)}
+          </select>
+          <select value={assignmentClassId} onChange={e => { const cls = store.classes?.find(item => item.id === e.target.value); setAssignmentClassId(e.target.value); setAssignmentSection(cls?.sections?.[0] || 'A'); }} className="min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent p-2 text-xs">
+            <option value="">Select class</option>
+            {(store.classes || []).map(cls => <option key={cls.id} value={cls.id}>{cls.name}</option>)}
+          </select>
+          <select value={assignmentSection} onChange={e => setAssignmentSection(e.target.value)} className="min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent p-2 text-xs">
+            {(selectedAssignmentClass?.sections || []).map(section => <option key={section} value={section}>{section}</option>)}
+          </select>
+          <input value={assignmentSubject} onChange={e => setAssignmentSubject(e.target.value)} placeholder="Subject name" maxLength={128} className="min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent p-2 text-xs" />
+          <button disabled={assignmentBusy || teacherAccounts.length === 0} onClick={() => void saveTeacherAssignment()} className="rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-bold px-3 py-2">{assignmentBusy ? 'Saving…' : 'Assign subject'}</button>
+        </div>
+        {teacherAccounts.length === 0 && <p className="text-xs text-amber-600">No active teacher login accounts are available in this school. Create or activate teacher accounts before assigning subjects.</p>}
+        {assignmentError && <p role="alert" className="text-xs text-rose-500">{assignmentError}</p>}
+        {assignmentNotice && <p className="text-xs text-emerald-600">{assignmentNotice}</p>}
+        <div className="overflow-x-auto"><table className="w-full text-left text-xs">
+          <thead><tr className="text-slate-500 border-b border-slate-200 dark:border-slate-800"><th className="py-2 pr-3">Teacher</th><th className="py-2 pr-3">Class / Section</th><th className="py-2 pr-3">Subject</th><th className="py-2 pr-3">Status</th><th className="py-2 text-right">Action</th></tr></thead>
+          <tbody>{teacherAssignments.map((assignment: any) => <tr key={assignment.id} className="border-b border-slate-100 dark:border-slate-800/70"><td className="py-2 pr-3">{assignment.teacher_name || assignment.teacherName || assignment.teacher_user_id || assignment.teacherUserId}</td><td className="py-2 pr-3">{assignment.class_name || assignment.className || assignment.class_id || assignment.classId} - {assignment.section}</td><td className="py-2 pr-3">{assignment.subject_name || assignment.subjectName}</td><td className="py-2 pr-3">{assignment.is_active === false ? 'Inactive' : 'Active'}</td><td className="py-2 text-right">{assignment.is_active !== false && <button onClick={() => void deactivateTeacherAssignment(assignment.id)} className="text-rose-500 hover:text-rose-400 font-semibold">Deactivate</button>}</td></tr>)}</tbody>
+        </table>{teacherAssignments.length === 0 && <p className="text-xs text-slate-500 py-4 text-center">No teacher-subject assignments found for this school.</p>}</div>
+      </section>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        {[
+          { label: 'Classes', value: (store.classes || []).length, hint: 'Academic grades' },
+          { label: 'Sections', value: (store.classes || []).reduce((total, item) => total + (item.sections || []).length, 0), hint: 'Across all classes' },
+          { label: 'Active students', value: (store.students || []).filter(student => student.status === 'Active' && !student.isDeleted).length, hint: 'Currently enrolled' },
+          { label: 'Class capacity', value: (store.classes || []).reduce((total, item) => total + Number(item.maxStudents || 0), 0), hint: 'Total available seats' }
+        ].map(metric => (
+          <div key={metric.label} className={`rounded-xl border px-4 py-3 ${isDark ? 'bg-slate-900/80 border-slate-800' : 'bg-white border-slate-200 shadow-xs'}`}>
+            <div className={`text-[11px] font-semibold ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>{metric.label}</div>
+            <div className="mt-1 text-xl font-bold tracking-tight text-slate-900 dark:text-white">{metric.value.toLocaleString()}</div>
+            <div className={`mt-0.5 text-[10px] ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>{metric.hint}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Academic tools stay available without competing with class management. */}
+      <details className={`rounded-2xl border p-3 ${isDark ? 'bg-slate-900/70 border-slate-800' : 'bg-white border-slate-200'}`}>
+        <summary className="cursor-pointer list-none flex items-center justify-between gap-3 text-xs font-bold text-slate-700 dark:text-slate-200"><span className="flex items-center gap-2"><BookOpen className="h-4 w-4 text-sky-500" /> Academic tools</span><span className="text-[11px] font-medium text-slate-500">Attendance · Timetable · Exams · Meetings · Learning · Documents</span></summary>
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2 mt-3">
+        {([
+          { label: 'Attendance', tab: 'attendance', icon: UserCheck },
+          { label: 'Timetable & Subjects', tab: 'timetable', icon: CalendarDays },
+          { label: 'Exams & Results', tab: 'exams', icon: ClipboardList },
+          { label: 'Live Classes & Meetings', tab: 'meetings', icon: Video },
+          { label: 'Learning Hub', tab: 'learning-hub', icon: BookOpen },
+          { label: 'Document Vault', tab: 'document-vault', icon: FileText }
+        ] as const).map(item => (
+          <button
+            key={item.tab}
+            type="button"
+            onClick={() => onNavigate?.(item.tab)}
+            className={`flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border px-2 py-2 text-center text-[11px] font-bold transition-colors ${isDark ? 'border-slate-800 bg-slate-950/70 text-slate-200 hover:border-sky-500 hover:text-sky-300' : 'border-slate-100 bg-slate-50 text-slate-700 hover:border-sky-300 hover:text-sky-700'}`}
+          >
+            <item.icon className="h-4 w-4 text-sky-500" />
+            <span>{item.label}</span>
+          </button>
+        ))}
+        </div>
+      </details>
+
       {/* Grid of classes */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
         {filteredClasses.map(c => {
           const studentCount = store.students.filter(
             s => s.classGrade === c.name && s.status === 'Active'
@@ -268,7 +468,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({ store, onUpdateStore }
           return (
             <div
               key={c.id}
-              className={`border rounded-2xl p-5 transition-all flex flex-col justify-between group ${
+              className={`border rounded-xl p-4 transition-all flex flex-col justify-between group ${
                 isDark
                   ? 'bg-slate-900/90 border-slate-800 hover:border-slate-700'
                   : 'bg-white border-slate-200 hover:border-slate-300 shadow-xs'

@@ -100,16 +100,42 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
   const todayStr = new Date().toISOString().split('T')[0];
   const [attendanceDate, setAttendanceDate] = useState(todayStr);
 
-  // Local Teacher Attendance state map
-  const [teacherAttendanceMap, setTeacherAttendanceMap] = useState<Record<string, 'Present' | 'Absent' | 'Half Day' | 'On Leave'>>({
-    'stf-001': 'Present',
-    'stf-002': 'Present',
-    'stf-003': 'Present',
-    'stf-004': 'Present',
-    'stf-005': 'Present',
-    'stf-006': 'Present',
-    'stf-007': 'Present'
-  });
+  // Attendance map is derived from saved records; missing entries remain unmarked.
+  const [teacherAttendanceMap, setTeacherAttendanceMap] = useState<Record<string, 'Present' | 'Absent' | 'Half Day' | 'On Leave'>>({});
+  React.useEffect(() => {
+    const records = (store.staffAttendance || []).filter(record => record.date === attendanceDate);
+    const nextMap: Record<string, 'Present' | 'Absent' | 'Half Day' | 'On Leave'> = {};
+    records.forEach(record => {
+      if (record.staffId && ['Present', 'Absent', 'Half Day', 'On Leave'].includes(record.status)) {
+        nextMap[record.staffId] = record.status;
+      }
+    });
+    setTeacherAttendanceMap(nextMap);
+  }, [attendanceDate, store.staffAttendance]);
+
+  const persistTeacherAttendance = (updates: Record<string, 'Present' | 'Absent' | 'Half Day' | 'On Leave'>) => {
+    if (!onUpdateStore) return;
+    const markedAt = new Date().toISOString();
+    onUpdateStore(prev => {
+      const records = [...(prev.staffAttendance || [])];
+      Object.entries(updates).forEach(([staffId, status]) => {
+        const staff = prev.staff.find(item => item.id === staffId);
+        if (!staff) return;
+        const id = `staff-att-${staffId}-${attendanceDate}`;
+        const record = {
+          id, staffId, staffName: staff.name, empId: staff.empId,
+          department: staff.department, date: attendanceDate, status,
+          source: 'MANUAL', markedAt, updatedAt: markedAt
+        };
+        const index = records.findIndex(item =>
+          item.id === id || (item.staffId === staffId && item.date === attendanceDate)
+        );
+        if (index >= 0) records[index] = { ...records[index], ...record };
+        else records.push(record);
+      });
+      return { ...prev, staffAttendance: records };
+    });
+  };
 
   // New Leave Request State
   const [leaveStaffId, setLeaveStaffId] = useState(store.staff[0]?.id || '');
@@ -523,17 +549,22 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
     }));
   };
 
-  // Quick Teacher Attendance Roll-Call
+  // Quick Teacher Attendance Roll-Call — save each edit to the school store.
   const handleTeacherAttendanceChange = (staffId: string, status: 'Present' | 'Absent' | 'Half Day' | 'On Leave') => {
     setTeacherAttendanceMap(prev => ({ ...prev, [staffId]: status }));
+    persistTeacherAttendance({ [staffId]: status });
+  };
+
+  const handleTeacherAttendanceMapUpdate = (nextMap: Record<string, 'Present' | 'Absent' | 'Half Day' | 'On Leave'>) => {
+    setTeacherAttendanceMap(nextMap);
+    persistTeacherAttendance(nextMap);
   };
 
   const handleMarkAllTeachers = (status: 'Present' | 'Absent' | 'Half Day' | 'On Leave') => {
     const updated: Record<string, 'Present' | 'Absent' | 'Half Day' | 'On Leave'> = {};
-    store.staff.forEach(s => {
-      updated[s.id] = status;
-    });
+    store.staff.forEach(staff => { updated[staff.id] = status; });
     setTeacherAttendanceMap(updated);
+    persistTeacherAttendance(updated);
   };
 
   // Export Staff Roster to Excel
@@ -983,7 +1014,7 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
             <div className="p-4 rounded-xl border bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
               <span className="text-[10px] uppercase font-bold text-emerald-600 block">Present On Campus</span>
               <div className="text-2xl font-black text-emerald-600 mt-1">
-                {store.staff.filter(s => (teacherAttendanceMap[s.id] || 'Present') === 'Present').length} Teachers
+                {store.staff.filter(s => teacherAttendanceMap[s.id] === 'Present').length} Teachers
               </div>
               <span className="text-xs text-emerald-500">Biometric / Roll Call logged</span>
             </div>
@@ -1020,7 +1051,7 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
                   {store.staff.map(teacher => {
-                    const status = teacherAttendanceMap[teacher.id] || 'Present';
+                    const status = teacherAttendanceMap[teacher.id] || 'Not Marked';
 
                     return (
                       <tr key={teacher.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors">
@@ -1317,6 +1348,10 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
                 e.preventDefault();
                 const target = store.staff.find(s => s.id === appraisalForm.staffId) || store.staff[0];
                 if (!target || !onUpdateStore) return;
+                if (!Number.isFinite(Number(appraisalForm.kpiScore)) || Number(appraisalForm.kpiScore) < 1 || Number(appraisalForm.kpiScore) > 100) {
+                  alert('Enter a valid reviewed KPI score between 1 and 100.');
+                  return;
+                }
                 const rec = {
                   id: `app-${Date.now()}`,
                   staffId: target.id,
@@ -1410,15 +1445,7 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                  {(((store as any).staffAppraisals as any[]) || store.staff.slice(0, 6).map((s, idx) => ({
-                    id: `app-def-${s.id}`,
-                    staffName: s.name,
-                    empId: s.empId,
-                    department: s.department,
-                    kpiScore: 94 - idx * 2,
-                    rating: idx % 2 === 0 ? 'Outstanding (Band A+)' : 'Exceeds Expectations',
-                    remarks: 'Strong student engagement, 100% syllabus completion, and punctual mentoring.'
-                  }))).map((item: any) => (
+                  {(((store as any).staffAppraisals as any[]) || []).map((item: any) => (
                     <tr key={item.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
                       <td className="px-4 py-3">
                         <div className="font-bold text-slate-900 dark:text-white">{item.staffName}</div>
@@ -1436,6 +1463,11 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
                   ))}
                 </tbody>
               </table>
+              {(!((store as any).staffAppraisals || []).length) && (
+                <p className="py-6 text-center text-xs text-slate-500">
+                  No appraisal records yet. Save a reviewed KPI appraisal to display verified employee performance here.
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -2405,7 +2437,7 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
           onUpdateStore={onUpdateStore}
           attendanceDate={attendanceDate}
           teacherAttendanceMap={teacherAttendanceMap}
-          onAttendanceMapUpdate={setTeacherAttendanceMap}
+          onAttendanceMapUpdate={handleTeacherAttendanceMapUpdate}
         />
       )}
     </div>

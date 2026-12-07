@@ -2,6 +2,8 @@ export type PlanType = 'FREE' | 'STARTER' | 'BASIC' | 'PROFESSIONAL' | 'PRO' | '
 export type CanonicalPlan = 'BASIC' | 'PRO' | 'PREMIUM' | 'ENTERPRISE';
 
 export type UserRole =
+  | 'Platform Owner'
+  | 'Developer'
   | 'Super Admin'
   | 'School Admin'
   | 'Principal'
@@ -50,6 +52,7 @@ export interface StudentDocument {
 
 export interface Student {
   id?: string;
+  publicId?: string;
   studentId?: string;
   firstName: string;
   middleName?: string;
@@ -156,7 +159,32 @@ export interface StickyNote {
   [key: string]: any;
 }
 
-export type TeacherStaff = Record<string, any>;
+/** One guardian identity per school; a guardian may be linked to multiple students. */
+export interface GuardianProfile {
+  id: string;
+  publicId: string;
+  institutionId: string;
+  fullName: string;
+  phone?: string;
+  email?: string;
+  aadhaarLast4?: string;
+  aadhaarVerificationStatus: 'NOT_VERIFIED' | 'OFFLINE_VERIFIED' | 'NOT_REQUIRED';
+  aadhaarVerifiedAt?: string;
+  createdAt?: string;
+}
+
+/** Relationship record joining one guardian to one student. */
+export interface StudentGuardian {
+  id: string;
+  institutionId: string;
+  studentId: string;
+  guardianId: string;
+  relationship: string;
+  isPrimary: boolean;
+  canReceiveNotifications: boolean;
+}
+
+export type TeacherStaff = Record<string, any> & { id?: string; publicId?: string; empId?: string };
 export type FeePayment = Record<string, any>;
 export type FeePaymentItem = Record<string, any>;
 export type FeeHead = Record<string, any>;
@@ -224,6 +252,7 @@ export interface SchoolStoreData {
   payments?: FeePayment[];
   attendanceRecords?: AttendanceRecord[];
   staffAttendance?: StaffAttendanceRecord[];
+  staffAppraisals?: Record<string, any>[];
   classes?: ClassGrade[];
   subjects?: Subject[];
   exams?: Exam[];

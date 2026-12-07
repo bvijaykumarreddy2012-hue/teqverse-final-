@@ -380,6 +380,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
   const [isAddRoleModalOpen, setIsAddRoleModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<AppUser | null>(null);
   const [selectedLinkStaffId, setSelectedLinkStaffId] = useState('');
+  const [selectedParentStudentIds, setSelectedParentStudentIds] = useState<string[]>([]);
   const [isLinkingDirectoryRecord, setIsLinkingDirectoryRecord] = useState(false);
   const [directoryLinkMessage, setDirectoryLinkMessage] = useState<string | null>(null);
   const [directoryLinkError, setDirectoryLinkError] = useState<string | null>(null);
@@ -435,6 +436,10 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
     setDirectoryLinkMessage(null);
     setDirectoryLinkError(null);
     setUserEditError(null);
+    const rawLinks = (editingUser as any)?.linkedStudentIds || (editingUser as any)?.linked_student_ids || [];
+    let parsedLinks: any[] = [];
+    try { parsedLinks = Array.isArray(rawLinks) ? rawLinks : JSON.parse(String(rawLinks || '[]')); } catch { parsedLinks = []; }
+    setSelectedParentStudentIds(parsedLinks.map((value: any) => String(value?.id || value?.studentId || value)).filter(Boolean));
   }, [editingUser?.id]);
 
   // Mobile Role Creation & Mandatory Permission Matrix State
@@ -1483,6 +1488,46 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
       setDirectoryLinkMessage(response.data.message || 'Existing login successfully linked to the staff directory record.');
     } catch (error: any) {
       setDirectoryLinkError(error?.message || 'Failed to link the existing login to the staff directory.');
+    } finally {
+      setIsLinkingDirectoryRecord(false);
+    }
+  };
+
+  const handleLinkParentToStudents = async () => {
+    if (!editingUser || String(editingUser.role || '').toLowerCase() !== 'parent') return;
+    if (selectedParentStudentIds.length === 0) {
+      setDirectoryLinkError('Select at least one student linked to this parent/guardian.');
+      return;
+    }
+    setIsLinkingDirectoryRecord(true);
+    setDirectoryLinkMessage(null);
+    setDirectoryLinkError(null);
+    try {
+      const response = await identityService.linkParentToStudents(editingUser.id, selectedParentStudentIds);
+      if (!response.data?.success) {
+        setDirectoryLinkError(response.error || 'Could not link this Parent account to the selected students.');
+        return;
+      }
+      const updatedUser = {
+        ...editingUser,
+        studentId: selectedParentStudentIds[0],
+        student_id: selectedParentStudentIds[0],
+        linkedEntityType: 'Parent',
+        linked_entity_type: 'Parent',
+        linkedEntityId: selectedParentStudentIds[0],
+        linked_entity_id: selectedParentStudentIds[0],
+        linkedStudentIds: selectedParentStudentIds,
+        linked_student_ids: selectedParentStudentIds
+      } as AppUser;
+      setEditingUser(updatedUser);
+      setServerUsers(current => current.map(user => user.id === editingUser.id ? updatedUser : user));
+      onUpdateStore(prev => ({
+        ...prev,
+        appUsers: (prev.appUsers || []).map(user => user.id === editingUser.id ? updatedUser : user)
+      }));
+      setDirectoryLinkMessage(response.data.message || 'Parent account linked successfully. Ask the parent to sign out and sign in again.');
+    } catch (error: any) {
+      setDirectoryLinkError(error?.message || 'Failed to link the Parent account to student records.');
     } finally {
       setIsLinkingDirectoryRecord(false);
     }
@@ -4443,7 +4488,40 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                     <KeyRound className="w-3.5 h-3.5" /> Reset Password
                   </button>
                 </div>
-                {['teacher', 'staff'].includes(String(editingUser.role || '').toLowerCase()) ? (
+                {String(editingUser.role || '').toLowerCase() === 'parent' ? (
+                  <div className="space-y-2">
+                    <p className="text-xs text-slate-600 dark:text-slate-400">Choose the children this parent/guardian is authorised to view. Only records from this school can be linked.</p>
+                    <select
+                      multiple
+                      value={selectedParentStudentIds}
+                      onChange={e => {
+                        setSelectedParentStudentIds(Array.from(e.target.selectedOptions).map(option => option.value));
+                        setDirectoryLinkMessage(null);
+                        setDirectoryLinkError(null);
+                      }}
+                      className="w-full min-h-36 border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none text-sm"
+                    >
+                      {(store.students || []).filter((student: any) => !student.isDeleted && !student.is_deleted).map((student: any) => {
+                        const id = String(student.id || student.admissionNo || student.admission_no || '');
+                        const name = `${student.firstName || student.first_name || ''} ${student.lastName || student.last_name || ''}`.trim();
+                        return <option key={id} value={id}>{name || 'Student'} · {student.admissionNo || student.admission_no || id} · {student.classGrade || student.class_grade || ''}-{student.section || ''}</option>;
+                      })}
+                    </select>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[10px] text-slate-500">{selectedParentStudentIds.length} child record(s) selected</span>
+                      <button
+                        type="button"
+                        disabled={!selectedParentStudentIds.length || isLinkingDirectoryRecord}
+                        onClick={() => void handleLinkParentToStudents()}
+                        className="px-3 py-2 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-500 disabled:opacity-50"
+                      >
+                        {isLinkingDirectoryRecord ? 'Linking...' : 'Link Parent to Children'}
+                      </button>
+                    </div>
+                    {directoryLinkMessage && <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">{directoryLinkMessage}</p>}
+                    {directoryLinkError && <p className="text-[10px] text-rose-600 dark:text-rose-400 font-semibold">{directoryLinkError}</p>}
+                  </div>
+                ) : ['teacher', 'staff'].includes(String(editingUser.role || '').toLowerCase()) ? (
                   <>
                     <select
                       value={selectedLinkStaffId}

@@ -3,18 +3,19 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const root = path.resolve(__dirname, '..');
-const repoOwner = 'vijjiwintechsolutions-lab';
-const repoName = 'Teqverse-School-Management-Software-';
+const repoOwner = 'earnxpro';
+const repoName = 'Teqverse-School-Management-Software';
 const token = process.env.TEQVERSE_GITHUB_TOKEN;
 
 async function request(url, accept = 'application/vnd.github+json') {
+  const headers = {
+    Accept: accept,
+    'X-GitHub-Api-Version': '2022-11-28',
+    'User-Agent': 'teqverse-release-sync'
+  };
+  if (token) headers.Authorization = `Bearer ${token}`;
   const response = await fetch(url, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: accept,
-      'X-GitHub-Api-Version': '2022-11-28',
-      'User-Agent': 'teqverse-release-sync'
-    },
+    headers,
     redirect: 'follow'
   });
   if (!response.ok) throw new Error(`GitHub release request failed (${response.status}) for ${url}`);
@@ -30,15 +31,6 @@ async function downloadAsset(asset) {
 
 async function main() {
   const isVercelBuild = process.env.VERCEL === '1';
-  if (!token) {
-    if (isVercelBuild) {
-      console.warn('[APK release sync] TEQVERSE_GITHUB_TOKEN is not configured; skipping APK refresh so the Vercel web/API deployment can continue. The bundled APK may remain stale until a valid release token is configured.');
-      return;
-    }
-    console.log('[APK release sync] TEQVERSE_GITHUB_TOKEN is not configured; leaving the local build artifact unchanged.');
-    return;
-  }
-
   let release;
   try {
     const releaseResponse = await request(`https://api.github.com/repos/${repoOwner}/${repoName}/releases/latest`);
@@ -56,11 +48,8 @@ async function main() {
   const manifestAsset = assets.find(asset => asset.name === 'release-manifest.json');
   if (!apkAsset || !manifestAsset) {
     const message = 'Latest GitHub release is missing app-release.apk or release-manifest.json. Configure stable signing and complete an Android release first.';
-    if (isVercelBuild) {
-      console.warn(`[APK release sync] ${message} Skipping APK refresh so web/API deployment can continue.`);
-      return;
-    }
-    throw new Error(message);
+    console.warn(`[APK release sync] ${message} Leaving APK unavailable.`);
+    return;
   }
 
   let apkBytes;
@@ -88,20 +77,27 @@ async function main() {
   }
 
   const distDir = path.join(root, 'dist');
-  const downloadsDir = path.join(distDir, 'downloads');
-  fs.mkdirSync(downloadsDir, { recursive: true });
+  const publicDir = path.join(root, 'public');
+  const distDownloadsDir = path.join(distDir, 'downloads');
+  const publicDownloadsDir = path.join(publicDir, 'downloads');
+  fs.mkdirSync(distDownloadsDir, { recursive: true });
+  fs.mkdirSync(publicDownloadsDir, { recursive: true });
   const safeVersion = String(manifest.versionName || 'unknown').replace(/[^A-Za-z0-9._+-]/g, '-');
   const versionedFilename = `TEQVERSE_School_ERP_v${safeVersion}.apk`;
   const latestFilename = 'teqverse-school-erp-release.apk';
   const versionedDownloadUrl = `/downloads/${versionedFilename}`;
-  fs.writeFileSync(path.join(downloadsDir, versionedFilename), apkBytes);
-  fs.writeFileSync(path.join(downloadsDir, latestFilename), apkBytes);
+  for (const targetDir of [distDownloadsDir, publicDownloadsDir]) {
+    fs.writeFileSync(path.join(targetDir, versionedFilename), apkBytes);
+    fs.writeFileSync(path.join(targetDir, latestFilename), apkBytes);
+  }
   manifest.versionedDownloadUrl = versionedDownloadUrl;
   manifest.downloadUrl = `/downloads/${latestFilename}`;
   manifest.apkFilename = versionedFilename;
-  fs.writeFileSync(path.join(distDir, 'release-manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
+  const manifestJson = JSON.stringify(manifest, null, 2) + '\n';
+  fs.writeFileSync(path.join(distDir, 'release-manifest.json'), manifestJson);
+  fs.writeFileSync(path.join(publicDir, 'release-manifest.json'), manifestJson);
 
-  const healthPath = path.join(downloadsDir, 'health.json');
+  const healthPath = path.join(publicDownloadsDir, 'health.json');
   let health = {};
   if (fs.existsSync(healthPath)) {
     try { health = JSON.parse(fs.readFileSync(healthPath, 'utf8')); } catch { health = {}; }
@@ -129,7 +125,9 @@ async function main() {
     versionedDownloadUrl,
     sha256
   };
-  fs.writeFileSync(healthPath, JSON.stringify(health, null, 2) + '\n');
+  const healthJson = JSON.stringify(health, null, 2) + '\n';
+  fs.writeFileSync(healthPath, healthJson);
+  fs.writeFileSync(path.join(distDownloadsDir, 'health.json'), healthJson);
 
   console.log(`[APK release sync] Published signed release ${manifest.versionName} (code ${manifest.versionCode}), ${(apkBytes.length / 1048576).toFixed(2)} MiB, from tag ${release.tag_name}.`);
 }

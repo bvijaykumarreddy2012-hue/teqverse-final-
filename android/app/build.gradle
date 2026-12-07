@@ -41,7 +41,7 @@ if (requestsReleaseArtifact && !hasReleaseKeystore) {
 
 android {
     namespace = "in.teqverse.erp"
-    compileSdk = rootProject.ext.has('compileSdkVersion') ? rootProject.ext.compileSdkVersion : 36
+    compileSdkVersion 36
 
     defaultConfig {
         applicationId "in.teqverse.erp"

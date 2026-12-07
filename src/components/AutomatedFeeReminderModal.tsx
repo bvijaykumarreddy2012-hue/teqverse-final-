@@ -113,12 +113,21 @@ export const AutomatedFeeReminderModal: React.FC<AutomatedFeeReminderModalProps>
           };
         });
 
-        await apiClient.post('/api/v1/notifications/bulk-send', {
+        const response = await apiClient.post<any>('/api/v1/notifications/bulk-send', {
           notifications: notificationPayload
         });
+        const result = response.data || (response as any);
+        if (response.status >= 400 || result?.success === false) {
+          throw new Error(result?.error || 'Fee reminder notification dispatch failed.');
+        }
+        setSuccessCount(Number(result?.processedStudentCount || 0));
+        setErrorCount(Number(result?.skippedCount || 0));
+      } else if (channels.whatsapp) {
+        setSuccessCount(recipients.length);
+      } else {
+        setSuccessCount(0);
       }
 
-      setSuccessCount(recipients.length);
       setStatus('completed');
     } catch (err) {
       console.error('Failed to send automated reminders:', err);

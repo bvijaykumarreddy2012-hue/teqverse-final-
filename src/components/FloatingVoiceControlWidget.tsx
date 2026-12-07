@@ -267,10 +267,10 @@ export const FloatingVoiceControlWidget: React.FC<FloatingVoiceControlWidgetProp
             type="button"
             onClick={(e) => {
               e.stopPropagation();
+              // Open the assistant first. Starting microphone capture in the same
+              // tap can race modal mounting in Android WebView and leave a blank layer.
+              // The user can explicitly start listening from inside the mounted modal.
               onOpenVoiceModal();
-              if (onToggleListening) {
-                onToggleListening();
-              }
             }}
             onDoubleClick={(e) => {
               e.preventDefault();

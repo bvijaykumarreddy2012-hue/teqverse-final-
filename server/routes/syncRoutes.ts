@@ -2,11 +2,81 @@ import { Router, Response } from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { db } from '../db/connection';
 import { authenticateToken, AuthenticatedRequest, requireRole } from '../middleware/auth';
 
 const router = Router();
+function createBackupObjectClient(): S3Client | null {
+  const { R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY } = process.env;
+  if (!R2_ACCOUNT_ID || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY) return null;
+  return new S3Client({
+    region: 'auto',
+    endpoint: `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+    credentials: { accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY }
+  });
+}
+
+async function readObjectBody(body: any): Promise<Buffer> {
+  if (!body) throw new Error('Backup object has no body');
+  if (typeof body.transformToByteArray === 'function') return Buffer.from(await body.transformToByteArray());
+  const chunks: Buffer[] = [];
+  for await (const chunk of body) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  return Buffer.concat(chunks);
+}
+
+function isServerlessRuntime(): boolean {
+  return process.env.VERCEL === '1' || process.env.AWS_LAMBDA_FUNCTION_NAME !== undefined;
+}
+
+
+/**
+ * Normalize client date values before writing to PostgreSQL DATE columns.
+ * Spreadsheet imports and older offline clients may send Excel serial dates
+ * (for example, 41673) instead of ISO date strings.
+ */
+export function normalizeSyncDate(value: unknown, fallback: string): string {
+  if (value === null || value === undefined || value === '') return fallback;
+
+  const toValidIsoDate = (year: number, month: number, day: number): string | null => {
+    if (!Number.isInteger(year) || year < 1900 || year > 2200) return null;
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (
+      date.getUTCFullYear() !== year ||
+      date.getUTCMonth() !== month - 1 ||
+      date.getUTCDate() !== day
+    ) return null;
+    return date.toISOString().slice(0, 10);
+  };
+
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return fallback;
+    return toValidIsoDate(value.getUTCFullYear(), value.getUTCMonth() + 1, value.getUTCDate()) || fallback;
+  }
+
+  const raw = String(value).trim();
+  if (!raw) return fallback;
+
+  // Excel's 1900 date system uses 1899-12-30 as its serial-day epoch.
+  // Match digits with single regex escapes; otherwise "41673" is parsed by
+  // JavaScript as year 41673 and PostgreSQL receives an invalid date fragment.
+  if (/^\d+(?:\.\d+)?$/.test(raw)) {
+    const serial = Number(raw);
+    if (!Number.isFinite(serial) || serial < 1 || serial > 100000) return fallback;
+    const date = new Date(Date.UTC(1899, 11, 30) + Math.round(serial) * 86400000);
+    return toValidIsoDate(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate()) || fallback;
+  }
+
+  // Preserve ISO calendar dates without timezone shifting.
+  const isoMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T)/);
+  if (isoMatch) {
+    return toValidIsoDate(Number(isoMatch[1]), Number(isoMatch[2]), Number(isoMatch[3])) || fallback;
+  }
+
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return fallback;
+  return toValidIsoDate(parsed.getUTCFullYear(), parsed.getUTCMonth() + 1, parsed.getUTCDate()) || fallback;
+}
 
 export interface SyncOperationPayload {
   operationId: string;
@@ -93,7 +163,7 @@ export function broadcastSyncEvent(institutionId: string, eventData: {
 // Local development may use SSE. Production Vercel uses bounded delta polling
 // because serverless functions cannot own durable in-memory subscriber sockets.
 if (process.env.NODE_ENV !== 'production') {
-  setInterval(() => {
+  const sseHeartbeat = setInterval(() => {
     const pingPayload = `: ping ${new Date().toISOString()}\n\n`;
     for (const [clientId, client] of sseClients.entries()) {
       try {
@@ -103,6 +173,10 @@ if (process.env.NODE_ENV !== 'production') {
       }
     }
   }, 25000);
+
+  // Keep the heartbeat active while the server is running, but do not let this
+  // background timer prevent one-off scripts and test processes from exiting.
+  sseHeartbeat.unref?.();
 }
 
 // =========================================================================
@@ -733,7 +807,7 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
               s.class_grade || s.classGrade || '10',
               s.section || 'A',
               s.gender || 'Other',
-              s.dob || '2012-05-15',
+              normalizeSyncDate(s.dob, '2012-05-15'),
               s.blood_group || s.bloodGroup || null,
               s.parent_name || s.parentName || s.fatherName || null,
               s.parent_phone || s.parentPhone || '+91 98765 00000',
@@ -1696,6 +1770,14 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
         return out;
       };
 
+      const timetableRows = await db.query(
+        `SELECT ct.id, ct.class_id, c.name AS class_name, ct.section, ct.schedule, ct.updated_at
+         FROM class_timetables ct
+         JOIN classes c ON c.id = ct.class_id AND c.institution_id = ct.institution_id
+         WHERE ct.institution_id = $1 AND ct.updated_at > $2`,
+        [user.institutionId, sinceTimestamp]
+      ).catch(() => [] as any[]);
+
       const deltaPayload = {
         students: students.map(mapDeltaStudent),
         staff,
@@ -1717,6 +1799,7 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
         schoolEvents,
         campusVouchers,
         inventoryAssets,
+        timetables: timetableRows,
         permissionSettings: extractLatestByType('permission_settings'),
         admissionEnquiries: admissionEnquiriesTbl.length > 0 ? admissionEnquiriesTbl : extractLatestByType('admission_enquiry'),
         homeworkAssignments: homeworkAssignmentsTbl.length > 0 ? homeworkAssignmentsTbl : extractLatestByType('homework_assignment'),
@@ -1786,6 +1869,7 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
     schoolEvents: filterSince(state.school_events || []),
     campusVouchers: filterSince(state.campus_vouchers || []),
     inventoryAssets: filterSince(state.inventory_assets || []),
+    timetables: (state.class_timetables || []).filter((item: any) => (item.institution_id || item.institutionId) === user.institutionId && (item.updated_at ? item.updated_at > sinceTimestamp : true)).map((item: any) => ({ ...item, class_name: (state.classes || []).find((cls: any) => cls.id === item.class_id)?.name || '' })),
     permissionSettings: filterSince((state as any).permission_settings || []),
     admissionEnquiries: filterSince((state as any).admission_enquiries || []),
     homeworkAssignments: filterSince((state as any).homework_assignments || []),
@@ -2150,11 +2234,27 @@ router.post('/backup/upload', authenticateToken, async (req: AuthenticatedReques
       }
     }
 
-    // Persist snapshot metadata to local disk vault directory
-    const backupDir = path.join(process.cwd(), 'data', 'backups', institutionId);
-    fs.mkdirSync(backupDir, { recursive: true });
-    const localBackupFile = path.join(backupDir, `${snapshotId}.enc`);
-    fs.writeFileSync(localBackupFile, payloadBuffer);
+    // Vercel/serverless filesystems are ephemeral and read-only outside /tmp.
+    // Never persist institutional backups under /var/task; production requires durable object storage.
+    const isServerless = process.env.VERCEL === '1' || process.env.AWS_LAMBDA_FUNCTION_NAME !== undefined;
+    if (isServerless && !r2Uploaded) {
+      res.status(503).json({
+        success: false,
+        code: 'BACKUP_OBJECT_STORAGE_UNAVAILABLE',
+        error: 'Durable backup storage is not configured or the object upload failed.',
+        requiredEnvironment: ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET_NAME'],
+        message: 'Configure Cloudflare R2 credentials for the Production environment and retry. No backup was saved to ephemeral serverless disk.'
+      });
+      return;
+    }
+
+    // Local disk is supported only for persistent non-serverless deployments.
+    if (!isServerless) {
+      const backupDir = path.join(process.cwd(), 'data', 'backups', institutionId);
+      fs.mkdirSync(backupDir, { recursive: true });
+      const localBackupFile = path.join(backupDir, `${snapshotId}.enc`);
+      fs.writeFileSync(localBackupFile, payloadBuffer);
+    }
 
     // Save audit log entry
     if (db.engine === 'PostgreSQL') {
@@ -2186,8 +2286,8 @@ router.post('/backup/upload', authenticateToken, async (req: AuthenticatedReques
       sha256Checksum: finalChecksum,
       timestamp: new Date().toISOString(),
       message: r2Uploaded
-        ? 'Encrypted database snapshot uploaded to Cloudflare R2 bucket and local vault successfully'
-        : 'Encrypted database snapshot stored in local encrypted vault (R2 bucket credentials optional)'
+        ? 'Encrypted database snapshot uploaded to Cloudflare R2 successfully'
+        : 'Encrypted database snapshot stored in local encrypted vault'
     });
   } catch (err: any) {
     console.error('[Backup Upload Error]:', err);
@@ -2197,40 +2297,34 @@ router.post('/backup/upload', authenticateToken, async (req: AuthenticatedReques
 
 router.get('/backup/status', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const user = req.user!;
-    const institutionId = user.institutionId || 'INST-001';
-    const backupDir = path.join(process.cwd(), 'data', 'backups', institutionId);
+    const institutionId = req.user!.institutionId || 'INST-001';
+    const r2Configured = Boolean(process.env.R2_BUCKET_NAME && createBackupObjectClient());
     let backups: any[] = [];
-    if (fs.existsSync(backupDir)) {
-      const files = fs.readdirSync(backupDir).filter(f => f.endsWith('.enc'));
-      backups = files
-        .map(f => {
-          const stats = fs.statSync(path.join(backupDir, f));
-          return {
-            snapshotId: f.replace('.enc', ''),
-            filename: f,
-            sizeBytes: stats.size,
-            sizeMb: `${(stats.size / (1024 * 1024)).toFixed(2)} MB`,
-            createdAt: stats.mtime.toISOString()
-          };
-        })
-        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    if (r2Configured) {
+      const client = createBackupObjectClient()!;
+      const result = await client.send(new ListObjectsV2Command({
+        Bucket: process.env.R2_BUCKET_NAME!, Prefix: `backups/${institutionId}/`, MaxKeys: 100
+      }));
+      backups = (result.Contents || []).filter((item: any) => item.Key?.endsWith('.enc')).map((item: any) => ({
+        snapshotId: path.basename(item.Key!, '.enc'), filename: path.basename(item.Key!),
+        objectKey: item.Key, sizeBytes: item.Size || 0,
+        sizeMb: `${((item.Size || 0) / (1024 * 1024)).toFixed(2)} MB`,
+        createdAt: item.LastModified?.toISOString?.() || null, storage: 'CLOUDFLARE_R2'
+      })).sort((a: any, b: any) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    } else if (!isServerlessRuntime()) {
+      const backupDir = path.join(process.cwd(), 'data', 'backups', institutionId);
+      if (fs.existsSync(backupDir)) backups = fs.readdirSync(backupDir).filter(f => f.endsWith('.enc')).map(filename => {
+        const stats = fs.statSync(path.join(backupDir, filename));
+        return { snapshotId: filename.replace(/\\.enc$/, ''), filename, sizeBytes: stats.size,
+          sizeMb: `${(stats.size / (1024 * 1024)).toFixed(2)} MB`, createdAt: stats.mtime.toISOString(), storage: 'LOCAL_DISK' };
+      }).sort((a: any, b: any) => b.createdAt.localeCompare(a.createdAt));
     }
-
-    res.json({
-      institutionId,
-      r2Configured: Boolean(
-        process.env.R2_ACCOUNT_ID &&
-          process.env.R2_ACCESS_KEY_ID &&
-          process.env.R2_SECRET_ACCESS_KEY &&
-          process.env.R2_BUCKET_NAME
-      ),
-      lastBackup: backups[0] || null,
-      totalSnapshots: backups.length,
-      snapshots: backups.slice(0, 10)
-    });
+    res.json({ success: true, institutionId, storageProvider: r2Configured ? 'CLOUDFLARE_R2' : (isServerlessRuntime() ? 'NOT_CONFIGURED' : 'LOCAL_DISK'),
+      storageAvailable: r2Configured || !isServerlessRuntime(), r2Configured, lastBackup: backups[0] || null,
+      totalSnapshots: backups.length, snapshots: backups.slice(0, 10),
+      ...(isServerlessRuntime() && !r2Configured ? { code: 'BACKUP_OBJECT_STORAGE_UNAVAILABLE', requiredEnvironment: ['R2_ACCOUNT_ID','R2_ACCESS_KEY_ID','R2_SECRET_ACCESS_KEY','R2_BUCKET_NAME'] } : {}) });
   } catch (err: any) {
-    res.status(500).json({ error: 'Failed to retrieve backup status', message: err.message });
+    res.status(503).json({ success: false, code: 'BACKUP_STORAGE_LIST_FAILED', error: 'Failed to retrieve backup status from durable storage', message: err.message });
   }
 });
 
@@ -2260,36 +2354,31 @@ function decryptOrParseSnapshotBuffer(buf: Buffer): any {
 
 router.get('/backup/verify/:snapshotId', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const user = req.user!;
-    const institutionId = user.institutionId || 'INST-001';
-    const rawSnapshotId = path.basename(String(req.params.snapshotId || '')).replace(/\.enc$/, '');
-    const backupFile = path.join(process.cwd(), 'data', 'backups', institutionId, `${rawSnapshotId}.enc`);
-
-    if (!fs.existsSync(backupFile)) {
-      res.status(404).json({ error: 'Backup snapshot not found for this institution', snapshotId: rawSnapshotId });
-      return;
+    const institutionId = req.user!.institutionId || 'INST-001';
+    const rawSnapshotId = path.basename(String(req.params.snapshotId || '')).replace(/\\.enc$/, '');
+    let buf: Buffer;
+    const client = createBackupObjectClient();
+    if (client && process.env.R2_BUCKET_NAME) {
+      const key = `backups/${institutionId}/${rawSnapshotId}.enc`;
+      const object = await client.send(new GetObjectCommand({ Bucket: process.env.R2_BUCKET_NAME, Key: key }));
+      buf = await readObjectBody(object.Body);
+    } else if (!isServerlessRuntime()) {
+      const backupFile = path.join(process.cwd(), 'data', 'backups', institutionId, `${rawSnapshotId}.enc`);
+      if (!fs.existsSync(backupFile)) { res.status(404).json({ error: 'Backup snapshot not found for this institution', snapshotId: rawSnapshotId }); return; }
+      buf = fs.readFileSync(backupFile);
+    } else {
+      res.status(503).json({ success: false, code: 'BACKUP_OBJECT_STORAGE_UNAVAILABLE', error: 'Durable backup storage is not configured.' }); return;
     }
-
-    const buf = fs.readFileSync(backupFile);
     const sha256Checksum = crypto.createHash('sha256').update(buf).digest('hex');
     const parsed = decryptOrParseSnapshotBuffer(buf);
-
-    res.json({
-      verified: true,
-      snapshotId: rawSnapshotId,
-      institutionId,
-      sizeBytes: buf.length,
-      sha256Checksum,
-      recordCounts: {
-        students: Array.isArray(parsed.students) ? parsed.students.length : 0,
-        staff: Array.isArray(parsed.staff) ? parsed.staff.length : 0,
-        attendance: Array.isArray(parsed.attendance) ? parsed.attendance.length : 0,
-        payments: Array.isArray(parsed.payments) ? parsed.payments.length : 0
-      },
-      snapshotTimestamp: parsed.snapshotTimestamp || null
-    });
+    if (parsed.institutionId && parsed.institutionId !== institutionId) { res.status(403).json({ verified: false, error: 'Cross-tenant backup access blocked' }); return; }
+    res.json({ verified: true, snapshotId: rawSnapshotId, institutionId, sizeBytes: buf.length, sha256Checksum,
+      recordCounts: { students: Array.isArray(parsed.students) ? parsed.students.length : 0, staff: Array.isArray(parsed.staff) ? parsed.staff.length : 0,
+        attendance: Array.isArray(parsed.attendance) ? parsed.attendance.length : 0, payments: Array.isArray(parsed.payments) ? parsed.payments.length : 0 },
+      snapshotTimestamp: parsed.snapshotTimestamp || null });
   } catch (err: any) {
-    res.status(400).json({ verified: false, error: 'Snapshot verification failed', message: err.message });
+    const missing = err?.name === 'NoSuchKey' || err?.$metadata?.httpStatusCode === 404;
+    res.status(missing ? 404 : 400).json({ verified: false, error: 'Snapshot verification failed', message: err.message });
   }
 });
 
@@ -2308,12 +2397,18 @@ router.post(
 
       if (snapshotId) {
         const cleanId = path.basename(String(snapshotId)).replace(/\.enc$/, '');
-        const backupFile = path.join(process.cwd(), 'data', 'backups', institutionId, `${cleanId}.enc`);
-        if (!fs.existsSync(backupFile)) {
-          res.status(404).json({ error: 'Backup snapshot file not found for institution', snapshotId: cleanId });
-          return;
+        let buf: Buffer;
+        const client = createBackupObjectClient();
+        if (client && process.env.R2_BUCKET_NAME) {
+          const object = await client.send(new GetObjectCommand({ Bucket: process.env.R2_BUCKET_NAME, Key: `backups/${institutionId}/${cleanId}.enc` }));
+          buf = await readObjectBody(object.Body);
+        } else if (!isServerlessRuntime()) {
+          const backupFile = path.join(process.cwd(), 'data', 'backups', institutionId, `${cleanId}.enc`);
+          if (!fs.existsSync(backupFile)) { res.status(404).json({ error: 'Backup snapshot file not found for institution', snapshotId: cleanId }); return; }
+          buf = fs.readFileSync(backupFile);
+        } else {
+          res.status(503).json({ success: false, code: 'BACKUP_OBJECT_STORAGE_UNAVAILABLE', error: 'Durable backup storage is not configured.' }); return;
         }
-        const buf = fs.readFileSync(backupFile);
         verifiedChecksum = crypto.createHash('sha256').update(buf).digest('hex');
         if (expectedChecksum && expectedChecksum !== verifiedChecksum) {
           res.status(400).json({

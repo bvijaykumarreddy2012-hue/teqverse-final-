@@ -153,7 +153,8 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
   // PostgreSQL is authoritative in production: database failures must fail closed.
   if (db.engine === 'PostgreSQL') {
     try {
-      const rows = await db.query(
+      const rows = await db.queryWithTenantContext(
+        payload.institutionId,
         'SELECT is_revoked FROM user_sessions WHERE token_hash = $1 AND user_id = $2 AND institution_id = $3 LIMIT 1',
         [tokenHash, payload.id, payload.institutionId]
       );
@@ -175,7 +176,8 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
   let dbUser: any = null;
   if (db.engine === 'PostgreSQL') {
     try {
-      const uRows = await db.query(
+      const uRows = await db.queryWithTenantContext(
+        payload.institutionId,
         'SELECT * FROM users WHERE id = $1 AND institution_id = $2 LIMIT 1',
         [payload.id, payload.institutionId]
       );
@@ -237,14 +239,26 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
     username: payload.username,
     email: payload.email,
     fullName: payload.fullName,
-    role: String(dbUser.role || '').trim(),
+    // A single, explicitly configured production account may hold both
+    // platform capabilities without changing its school-level users.role.
+    role: (
+      String(process.env.TEQVERSE_PLATFORM_OWNER_USER_ID || '').trim() === String(dbUser.id) &&
+      String(dbUser.institution_id || '') === String(payload.institutionId) &&
+      (String(dbUser.institution_id || '') === 'inst-teqverse-main' ||
+        String(process.env.TEQVERSE_PLATFORM_OWNER_INSTITUTION_ID || '').trim() === String(dbUser.institution_id || '')) &&
+      String(dbUser.is_active) === 'true' &&
+      String(dbUser.status || '').toLowerCase() === 'active'
+    ) ? 'Platform Owner' : String(dbUser.role || '').trim(),
     sessionId: payload.sessionId,
     linkedEntityId: dbUser.linked_entity_id || dbUser.linkedEntityId || payload.linkedEntityId,
     studentId: dbUser.student_id || dbUser.studentId || payload.studentId,
     classGrade: dbUser.class_grade || dbUser.classGrade || payload.classGrade
   } as any;
 
-  next();
+  // All downstream async route handlers inherit this tenant context. DatabaseAdapter
+  // applies it transaction-locally for each pooled query; no session-level setting
+  // is left behind when a connection returns to the pool.
+  db.runWithTenantContext(payload.institutionId, () => next());
 }
 
 // 4. Role-Based Access Control (RBAC) Guard
@@ -256,8 +270,13 @@ export function requireRole(...allowedRoles: string[]) {
     }
     const role = String(req.user.role || '').trim().toLowerCase();
     const allowed = allowedRoles.map(value => String(value || '').trim().toLowerCase());
-    // No implicit administrator bypass. A route must explicitly list every permitted role.
-    if (!role || !allowed.includes(role)) {
+    const configuredDualRoleOwnerId = String(process.env.TEQVERSE_PLATFORM_OWNER_USER_ID || '').trim();
+    const isConfiguredDualRoleOwner =
+      Boolean(configuredDualRoleOwnerId) &&
+      String(req.user.id) === configuredDualRoleOwnerId &&
+      role === 'platform owner';
+    // The configured master account retains Developer-only API access as its second capability.
+    if (!role || (!allowed.includes(role) && !(isConfiguredDualRoleOwner && allowed.includes('developer')))) {
       res.status(403).json({
         error: 'Access denied for this role',
         code: 'FORBIDDEN_ROLE'
@@ -314,22 +333,55 @@ export function requirePermission(moduleKey: string, action: 'view' | 'create' |
 
     let userPermissions: any[] = [];
     let rolePermissions: any[] = [];
+    let roleDefinitionFound = false;
 
     if (db.engine === 'PostgreSQL') {
       try {
         const users = await db.query(
-          'SELECT permissions FROM users WHERE id = $1 AND institution_id = $2 LIMIT 1',
+          `SELECT permissions, role_id
+           FROM users
+           WHERE id = $1 AND institution_id = $2
+           LIMIT 1`,
           [req.user.id, req.user.institutionId]
         );
         if (users.length === 0) {
           res.status(401).json({ error: 'Account not found in this institution', code: 'AUTH_ACCOUNT_NOT_FOUND' });
           return;
         }
+
         userPermissions = parsePermissionList(users[0].permissions);
 
-        // The production schema stores effective user grants on the users row.
-        // There is no authoritative PostgreSQL roles table in the current migrations.
-        // Empty grants intentionally fall back to the reviewed built-in role matrix.
+        // Resolve custom role permissions from the authoritative tenant-scoped
+        // PostgreSQL roles table. A direct user grant takes precedence over the
+        // role definition; an active custom role definition takes precedence
+        // over the built-in fallback matrix.
+        if (userPermissions.length === 0) {
+          let roleRows: any[] = [];
+          if (users[0].role_id) {
+            roleRows = await db.query(
+              `SELECT permissions
+               FROM roles
+               WHERE id = $1 AND institution_id = $2 AND COALESCE(is_active, TRUE) = TRUE
+               LIMIT 1`,
+              [users[0].role_id, req.user.institutionId]
+            );
+          }
+
+          if (roleRows.length === 0) {
+            roleRows = await db.query(
+              `SELECT permissions
+               FROM roles
+               WHERE institution_id = $1
+                 AND LOWER(TRIM(name)) = LOWER(TRIM($2))
+                 AND COALESCE(is_active, TRUE) = TRUE
+               ORDER BY is_system DESC, created_at ASC
+               LIMIT 1`,
+              [req.user.institutionId, role]
+            );
+          }
+          roleDefinitionFound = roleRows.length > 0;
+          rolePermissions = parsePermissionList(roleRows[0]?.permissions);
+        }
       } catch (error: any) {
         console.error('[RBAC] PostgreSQL permission lookup failed:', error?.message || error);
         res.status(503).json({ error: 'Permission service temporarily unavailable', code: 'RBAC_PERMISSION_LOOKUP_FAILED' });
@@ -351,6 +403,7 @@ export function requirePermission(moduleKey: string, action: 'view' | 'create' |
           String(r.name || '').toLowerCase() === role.toLowerCase() &&
           String(r.institution_id || r.institutionId || '') === String(req.user!.institutionId)
         );
+        roleDefinitionFound = Boolean(roleDef);
         rolePermissions = parsePermissionList(roleDef?.permissions);
       }
     }
@@ -359,10 +412,14 @@ export function requirePermission(moduleKey: string, action: 'view' | 'create' |
     // with no custom grants uses the built-in role defaults.
     const explicitPermissions = userPermissions.length > 0 ? userPermissions : rolePermissions;
     let isAllowed: boolean;
-    if (explicitPermissions.length > 0) {
-      isAllowed = permissionEntryAllows(explicitPermissions, moduleKey, action) === true;
+    if (userPermissions.length > 0 || roleDefinitionFound) {
+      // An explicitly assigned role is authoritative even when its permission
+      // list is empty. Empty or malformed custom grants must never fall through
+      // to a broader built-in role matrix.
+      isAllowed = explicitPermissions.length > 0 &&
+        permissionEntryAllows(explicitPermissions, moduleKey, action) === true;
     } else {
-      const rolePerms = DEFAULT_ROLE_PERMISSIONS[role];
+      const rolePerms = DEFAULT_ROLE_PERMISSIONS[role] || Object.entries(DEFAULT_ROLE_PERMISSIONS).find(([name]) => name.trim().toLowerCase() === role.trim().toLowerCase())?.[1];
       const actions = rolePerms?.[moduleKey];
       isAllowed = Boolean(rolePerms?.all?.includes(action) || actions?.includes(action));
     }

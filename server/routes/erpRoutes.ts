@@ -14,6 +14,7 @@ import {
   generateUniqueUsername,
   getInstitutionPolicy,
   generateSecureTempPassword,
+  sendAccountActivationEmail,
   provisionOrLinkParentAccount
 } from './identityRoutes';
 import { getClientIp } from '../utils/clientIp';
@@ -29,6 +30,7 @@ export function mapPgStudentToClient(raw: any): any {
   return {
     ...raw,
     id: raw.id,
+    publicId: raw.public_id || raw.publicId || null,
     studentId: raw.student_id || raw.studentId || raw.id,
     firstName: raw.first_name || raw.firstName || '',
     middleName: raw.middle_name || raw.middleName || '',
@@ -45,7 +47,8 @@ export function mapPgStudentToClient(raw: any): any {
     motherName: raw.mother_name || raw.motherName || '',
     motherPhone: raw.mother_phone || raw.motherPhone || '',
     emergencyContact: raw.emergency_contact || raw.emergencyContact || '',
-    aadhaarNo: raw.aadhaar_no || raw.aadhaarNo || '',
+    aadhaarLast4: raw.aadhaar_last4 || (String(raw.aadhaar_no || raw.aadhaarNo || '').replace(/\D/g, '').slice(-4) || null),
+    aadhaarVerificationStatus: raw.aadhaar_verification_status || 'NOT_VERIFIED',
     dob: raw.dob ? String(raw.dob).split('T')[0] : (raw.date_of_birth ? String(raw.date_of_birth).split('T')[0] : ''),
     city: raw.city || '',
     state: raw.state || '',
@@ -322,7 +325,8 @@ router.post('/v1/notifications/send', authenticateToken, requirePermission('auto
 
 // Helper to resolve allowed student IDs for Parent or Student role
 async function getAllowedStudentIdsForCaller(user: any): Promise<Set<string> | null> {
-  if (user.role !== 'Parent' && user.role !== 'Student') {
+  const role = String(user.role || '').trim().toLowerCase();
+  if (role !== 'parent' && role !== 'student') {
     return null; // Full institution-scoped access for authorized staff/admin roles
   }
   const state = db.getLocalState();
@@ -356,8 +360,8 @@ async function getAllowedStudentIdsForCaller(user: any): Promise<Set<string> | n
 
     // Repair legacy Parent accounts using exact guardian contact matches,
     // always scoped to the authenticated institution.
-    if (user.role === 'Parent' && allowed.size === 0 && db.engine === 'PostgreSQL') {
-      const phoneDigits = String(callerRecord.phone || '').replace(/\\D/g, '');
+    if (role === 'parent' && allowed.size === 0 && db.engine === 'PostgreSQL') {
+      const phoneDigits = String(callerRecord.phone || '').replace(/\D/g, '');
       const email = String(callerRecord.email || '').trim().toLowerCase();
       if (phoneDigits.length >= 10 || email) {
         const matches = await db.query(
@@ -459,17 +463,28 @@ router.get('/students', authenticateToken, requirePermission('students', 'view')
   res.json({ students, total: students.length, institutionId: user.institutionId });
 });
 
-router.get('/students/:id', authenticateToken, requirePermission('students', 'view'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.get('/students/:id', authenticateToken, async (req: AuthenticatedRequest, res: Response, next): Promise<void> => {
+  // Parent/Student self-service access is intentionally not granted through the
+  // broad ERP "students:view" permission. Their access is authorized below by
+  // the authenticated account's tenant-scoped linked student IDs instead.
+  const role = String(req.user?.role || '').trim().toLowerCase();
+  if (role === 'parent' || role === 'student') {
+    next();
+    return;
+  }
+  await requirePermission('students', 'view')(req, res, next);
+}, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
   const allowedStudentIds = await getAllowedStudentIdsForCaller(user);
 
   if (allowedStudentIds !== null && !allowedStudentIds.has(id)) {
+    const isParent = String(user.role || '').trim().toLowerCase() === 'parent';
     res.status(403).json({
-      error: user.role === 'Parent'
+      error: isParent
         ? 'Guardian Ownership Violation: You are not authorized to access an unrelated student profile.'
         : 'Student Ownership Violation: You may only view your own student profile.',
-      code: user.role === 'Parent' ? 'FORBIDDEN_NOT_GUARDIAN' : 'FORBIDDEN_NOT_OWNER'
+      code: isParent ? 'FORBIDDEN_NOT_GUARDIAN' : 'FORBIDDEN_NOT_OWNER'
     });
     return;
   }
@@ -626,20 +641,23 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
   // 1. Commit to PostgreSQL
   if (db.engine === 'PostgreSQL') {
     try {
-      const existingCheck = await db.query('SELECT institution_id FROM students WHERE id = $1', [id]);
+      let admissionConflict: { status: number; body: any } | null = null;
+      await db.withTransaction(async (client) => {
+        const query = async (sql: string, params: any[] = []) => (await client.query(sql, params)).rows;
+      const existingCheck = await query('SELECT institution_id FROM students WHERE id = $1', [id]);
       if (existingCheck.length > 0) {
         if (String(existingCheck[0].institution_id) !== String(user.institutionId)) {
-          res.status(403).json({ error: 'Tenant Security Violation: Cross-institution record collision', code: 'TENANT_VIOLATION' });
+          admissionConflict = { status: 403, body: { error: 'Tenant Security Violation: Cross-institution record collision', code: 'TENANT_VIOLATION' } };
           return;
         }
-        res.status(409).json({ error: 'A student record with this identifier already exists.', code: 'DUPLICATE_STUDENT_ID' });
+        admissionConflict = { status: 409, body: { error: 'A student record with this identifier already exists.', code: 'DUPLICATE_STUDENT_ID' } };
         return;
       }
 
       // Admission numbers are unique independently of the student primary key.
       // Detect an existing owner before insert/update; never overwrite another student.
       if (admissionNo) {
-        const admissionOwner = await db.query(
+        const admissionOwner = await query(
           `SELECT id, institution_id FROM students
            WHERE institution_id = $1 AND admission_no = $2
            LIMIT 1`,
@@ -647,17 +665,20 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
         );
         if (admissionOwner.length > 0 && String(admissionOwner[0].id) !== String(id)) {
           const sameInstitution = String(admissionOwner[0].institution_id) === String(user.institutionId);
-          res.status(409).json({
-            error: sameInstitution
-              ? 'This admission number is already assigned to another student.'
-              : 'This admission number is unavailable.',
-            code: sameInstitution ? 'DUPLICATE_ADMISSION_NUMBER' : 'ADMISSION_NUMBER_UNAVAILABLE'
-          });
+          admissionConflict = {
+            status: 409,
+            body: {
+              error: sameInstitution
+                ? 'This admission number is already assigned to another student.'
+                : 'This admission number is unavailable.',
+              code: sameInstitution ? 'DUPLICATE_ADMISSION_NUMBER' : 'ADMISSION_NUMBER_UNAVAILABLE'
+            }
+          };
           return;
         }
       }
 
-      await db.query(`
+      await query(`
         INSERT INTO students (
           id, institution_id, admission_no, student_id, roll_no, first_name, last_name,
           father_name, father_phone, mother_name, mother_phone, emergency_contact,
@@ -676,6 +697,52 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
         parentPhone, parentEmail, address, commuteType, status, photoUrl,
         biometricEnrolled, biometricTemplateId, feeBalance, 1
       ]);
+
+      // Create/reuse one guardian profile per school and link it to this student.
+      // Aadhaar is deliberately not accepted or stored in this workflow.
+      const guardianCandidates = [
+        { name: String(newStudent.father_name || parentName || '').trim(), phone: String(newStudent.father_phone || parentPhone || '').trim(), relationship: 'Father', primary: true },
+        { name: String(newStudent.mother_name || '').trim(), phone: String(newStudent.mother_phone || '').trim(), relationship: 'Mother', primary: false }
+      ].filter((guardian, index, all) =>
+        guardian.name && guardian.phone &&
+        all.findIndex(item => item.phone === guardian.phone && item.name.toLowerCase() === guardian.name.toLowerCase()) === index
+      );
+
+      for (const guardian of guardianCandidates) {
+        await query(
+          `INSERT INTO guardian_profiles (id, institution_id, full_name, phone)
+           SELECT $1::VARCHAR(64), $2::VARCHAR(64), $3::VARCHAR(256), $4::VARCHAR(64)
+           WHERE NOT EXISTS (
+             SELECT 1 FROM guardian_profiles
+             WHERE institution_id = $2::VARCHAR(64)
+               AND phone = $4::VARCHAR(64)
+               AND LOWER(full_name) = LOWER($3::VARCHAR(256))
+           )
+           ON CONFLICT (id) DO NOTHING`,
+          [`gdn-${crypto.randomUUID()}`, user.institutionId, guardian.name, guardian.phone]
+        );
+        const guardianRows = await query(
+          `SELECT id FROM guardian_profiles
+           WHERE institution_id = $1 AND phone = $2 AND LOWER(full_name) = LOWER($3)
+           ORDER BY created_at ASC LIMIT 1`,
+          [user.institutionId, guardian.phone, guardian.name]
+        );
+        if (guardianRows.length > 0) {
+          await query(
+            `INSERT INTO student_guardians
+             (id, institution_id, student_id, guardian_id, relationship, is_primary, can_receive_notifications)
+             VALUES ($1, $2, $3, $4, $5, $6, TRUE)
+             ON CONFLICT (institution_id, student_id, guardian_id) DO NOTHING`,
+            [`sgl-${crypto.randomUUID()}`, user.institutionId, id, guardianRows[0].id, guardian.relationship, guardian.primary]
+          );
+        }
+      }
+
+      }, user.institutionId);
+      if (admissionConflict) {
+        res.status(admissionConflict.status).json(admissionConflict.body);
+        return;
+      }
     } catch (pgErr: any) {
       // A concurrent admission can win between the preflight query and INSERT.
       // Convert PostgreSQL's unique violation into a safe conflict response.
@@ -738,6 +805,8 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
       const studentUserId = `usr-${crypto.randomUUID()}`;
       const activationToken = `act-${crypto.randomBytes(20).toString('hex')}`;
       const activationExpiresAt = new Date(Date.now() + (policy.activation_token_expiry_hours || 48) * 60 * 60 * 1000).toISOString();
+      // Auto-generated credentials are never exposed; require email activation even if the legacy policy toggle is off.
+      const activationRequired = true;
       const tempPassword = generateSecureTempPassword();
       const { salt, hash } = hashPassword(tempPassword);
 
@@ -745,7 +814,7 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
         id: studentUserId,
         institution_id: user.institutionId,
         username: studentUsername,
-        email: '',
+        email: String(studentData.student_email || studentData.studentEmail || ''),
         password_hash: hash,
         password_salt: salt,
         full_name: studentName,
@@ -753,14 +822,14 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
         permissions: [],
         designation: `Scholar (Class ${classGrade}-${section})`,
         phone: studentData.phone || parentPhone || '',
-        status: policy.require_activation ? 'Pending Activation' : 'Active',
+        status: activationRequired && String(studentData.student_email || studentData.studentEmail || '').trim() ? 'Pending Activation' : 'Provisioning Required',
         is_locked: false,
         failed_attempts: 0,
         linked_entity_type: 'Student',
         linked_entity_id: id,
         student_id: id,
-        activation_token: policy.require_activation ? activationToken : undefined,
-        activation_expires_at: policy.require_activation ? activationExpiresAt : undefined,
+        activation_token: activationRequired && String(studentData.student_email || studentData.studentEmail || '').trim() ? activationToken : undefined,
+        activation_expires_at: activationRequired && String(studentData.student_email || studentData.studentEmail || '').trim() ? activationExpiresAt : undefined,
         created_by: user.id,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString()
@@ -776,10 +845,10 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $15, $16, $17, NOW(), NOW())
             ON CONFLICT (id) DO NOTHING
           `, [
-            studentUserId, user.institutionId, studentUsername, '',
+            studentUserId, user.institutionId, studentUsername, String(studentData.student_email || studentData.studentEmail || ''),
             hash, salt, studentName, 'Student', `Scholar (Class ${classGrade}-${section})`,
-            studentData.phone || parentPhone || '', policy.require_activation ? 'Pending Activation' : 'Active',
-            false, 0, 'Student', id, activationToken, activationExpiresAt
+            studentData.phone || parentPhone || '', String(studentData.student_email || studentData.studentEmail || '').trim() ? 'Pending Activation' : 'Provisioning Required',
+            false, 0, 'Student', id, String(studentData.student_email || studentData.studentEmail || '').trim() ? activationToken : null, String(studentData.student_email || studentData.studentEmail || '').trim() ? activationExpiresAt : null
           ]);
 
           await db.query(`
@@ -798,13 +867,36 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
       }
 
       state.users.push(studentUser);
+      const studentInvitation = activationRequired && String(studentData.student_email || studentData.studentEmail || '').trim()
+        ? await sendAccountActivationEmail({
+            email: studentData.student_email || studentData.studentEmail || '',
+            fullName: studentName,
+            username: studentUsername,
+            role: 'Student',
+            institutionId: user.institutionId,
+            activationToken,
+            expiryHours: policy.activation_token_expiry_hours
+          })
+        : { sent: false, reason: 'STUDENT_EMAIL_REQUIRED' };
+      await createInAppNotification({
+        institutionId: user.institutionId,
+        recipientUserId: studentUserId,
+        recipientRole: 'Student',
+        title: 'Your student account invitation is ready',
+        body: `Your TEQVERSE student login for ${studentName} has been created. Use the activation email to verify your account and set your password.`,
+        category: 'INVITATION',
+        priority: 'NORMAL',
+        actionUrl: '/?activate-account=true',
+        sendPush: false,
+        dataPayload: { accountUserId: studentUserId, role: 'Student', username: studentUsername, invitationSent: studentInvitation.sent }
+      });
       provisionedAccount = {
         userId: studentUserId,
         username: studentUsername,
         role: 'Student',
         status: studentUser.status,
-        tempPassword,
-        activationToken: policy.require_activation ? activationToken : null
+        invitationSent: studentInvitation.sent,
+        invitationStatus: studentInvitation.sent ? 'SENT' : studentInvitation.reason
       };
 
       if (!state.user_audit_events) state.user_audit_events = [];
@@ -825,20 +917,29 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
   }
 
   if (policy.auto_provision_parents !== false && studentData.provisionParentAccount !== false) {
-    parentAccount = await provisionOrLinkParentAccount({
+    const parentProvisioning = await provisionOrLinkParentAccount({
       institutionId: user.institutionId,
       studentId: id,
       studentName: `${firstName} ${lastName}`.trim(),
       parentName,
       parentPhone,
       parentEmail,
-      requireActivation: Boolean(policy.require_activation),
+      requireActivation: true,
       expiryHours: Number(policy.activation_token_expiry_hours || 48),
       actorId: user.id,
       actorName: user.fullName,
       actorRole: user.role,
       ipAddress: getClientIp(req)
     });
+    parentAccount = parentProvisioning?.userId ? parentProvisioning : {
+      userId: '',
+      username: '',
+      linkedStudentIds: [id],
+      createdNew: false,
+      existingAccountLinked: false,
+      invitationSent: false,
+      invitationStatus: 'PARENT_EMAIL_REQUIRED'
+    };;
   }
 
   db.saveLocalState();
@@ -1235,7 +1336,7 @@ router.post('/staff', authenticateToken, requirePermission('staff', 'create'), a
   const designation = staffData.designation || role;
   const department = staffData.department || 'General';
   const phone = staffData.phone || '+91 98765 00000';
-  const email = staffData.email || 'staff@teqverse.in';
+  const email = String(staffData.email || '').trim().toLowerCase();
   const qualification = staffData.qualification || '';
   const joiningDate = staffData.joining_date || staffData.joiningDate || new Date().toISOString().split('T')[0];
   const salaryBasic = staffData.salary_basic !== undefined ? Number(staffData.salary_basic) : 35000;
@@ -1391,7 +1492,9 @@ router.post('/staff', authenticateToken, requirePermission('staff', 'create'), a
       const { salt, hash } = hashPassword(tempPassword);
       const activationToken = `act-${crypto.randomBytes(20).toString('hex')}`;
       const activationExpiresAt = new Date(Date.now() + (policy.activation_token_expiry_hours || 48) * 60 * 60 * 1000).toISOString();
-      const userStatus = policy.require_activation ? 'Pending Activation' : 'Active';
+      // Auto-generated credentials are never exposed; require email activation even if the legacy policy toggle is off.
+      const activationRequired = true;
+      const userStatus = activationRequired ? 'Pending Activation' : 'Active';
 
       const staffUser = {
         id: staffUserId,
@@ -1410,8 +1513,8 @@ router.post('/staff', authenticateToken, requirePermission('staff', 'create'), a
         failed_attempts: 0,
         linked_entity_type: prefixType,
         linked_entity_id: id,
-        activation_token: policy.require_activation ? activationToken : undefined,
-        activation_expires_at: policy.require_activation ? activationExpiresAt : undefined,
+        activation_token: activationRequired ? activationToken : undefined,
+        activation_expires_at: activationRequired ? activationExpiresAt : undefined,
         created_by: user.id,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString()
@@ -1440,8 +1543,8 @@ router.post('/staff', authenticateToken, requirePermission('staff', 'create'), a
               userStatus,
               prefixType,
               id,
-              policy.require_activation ? activationToken : null,
-              policy.require_activation ? activationExpiresAt : null,
+              activationRequired ? activationToken : null,
+              activationRequired ? activationExpiresAt : null,
               user.id
             ]
           );
@@ -1466,13 +1569,36 @@ router.post('/staff', authenticateToken, requirePermission('staff', 'create'), a
         timestamp: new Date().toISOString()
       });
 
+      const staffInvitation = activationRequired
+        ? await sendAccountActivationEmail({
+            email,
+            fullName: name,
+            username: staffUsername,
+            role,
+            institutionId: user.institutionId,
+            activationToken,
+            expiryHours: policy.activation_token_expiry_hours
+          })
+        : { sent: false, reason: 'ACTIVATION_NOT_REQUIRED' };
+      await createInAppNotification({
+        institutionId: user.institutionId,
+        recipientUserId: staffUserId,
+        recipientRole: role,
+        title: 'Your staff account invitation is ready',
+        body: `Your TEQVERSE ${role} account has been created. Use the activation email to verify your account and set your password.`,
+        category: 'INVITATION',
+        priority: 'NORMAL',
+        actionUrl: '/?activate-account=true',
+        sendPush: false,
+        dataPayload: { accountUserId: staffUserId, role, username: staffUsername, invitationSent: staffInvitation.sent }
+      });
       provisionedAccount = {
         userId: staffUserId,
         username: staffUsername,
         role,
         status: userStatus,
-        tempPassword,
-        activationToken: policy.require_activation ? activationToken : null
+        invitationSent: staffInvitation.sent,
+        invitationStatus: staffInvitation.sent ? 'SENT' : staffInvitation.reason
       };
     }
   }
@@ -1879,6 +2005,93 @@ router.post('/attendance/mark', authenticateToken, requirePermission('attendance
   }
 
   db.saveLocalState();
+
+  // Notify the linked student and guardian immediately when an absence is recorded.
+  // The notification key is school + student + attendance date, preventing duplicate
+  // alerts when the same attendance batch is retried or edited.
+  for (const rec of records) {
+    const status = String(rec.status || 'PRESENT').trim().toUpperCase();
+    if (!['ABSENT', 'A'].includes(status)) continue;
+    const studentId = String(rec.studentId || rec.student_id || '');
+    const attendanceDate = String(rec.date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    const studentName = String(rec.studentName || rec.student_name || 'Student');
+    const reminderKey = `student-absent:${studentId}:${attendanceDate}`;
+
+    try {
+      let recipients: Array<{ id: string; role: string }> = [];
+      if (db.engine === 'PostgreSQL') {
+        recipients = await db.query(
+          `SELECT id, role FROM users
+           WHERE institution_id = $1 AND is_active = TRUE
+             AND (
+               (role = 'Student' AND (student_id = $2 OR linked_entity_id = $2))
+               OR (role = 'Parent' AND (linked_entity_id = $2 OR linked_student_ids ? $2))
+             )`,
+          [user.institutionId, studentId]
+        );
+      } else {
+        const localUsers = db.getLocalState().users || [];
+        recipients = localUsers.filter((candidate: any) => {
+          const linked = String(candidate.student_id || candidate.studentId || candidate.linked_entity_id || candidate.linkedEntityId || '');
+          let linkedMany = candidate.linked_student_ids || candidate.linkedStudentIds || [];
+          if (typeof linkedMany === 'string') {
+            try { linkedMany = JSON.parse(linkedMany); } catch { linkedMany = []; }
+          }
+          return String(candidate.institution_id || candidate.institutionId) === String(user.institutionId) &&
+            candidate.is_active !== false && candidate.isActive !== false &&
+            ((candidate.role === 'Student' && linked === studentId) ||
+             (candidate.role === 'Parent' && (linked === studentId || linkedMany.includes(studentId))));
+        }).map((candidate: any) => ({ id: candidate.id, role: candidate.role }));
+      }
+
+      // Deduplicate per recipient, not per student. This ensures both the linked
+      // student and each guardian receive the same attendance event exactly once.
+      for (const recipient of recipients) {
+        let alreadySent = false;
+        if (db.engine === 'PostgreSQL') {
+          const prior = await db.query(
+            `SELECT id FROM in_app_notifications
+             WHERE institution_id = $1 AND recipient_user_id = $2
+               AND category = 'ATTENDANCE_ABSENT'
+               AND data_payload->>'reminderKey' = $3
+             LIMIT 1`,
+            [user.institutionId, recipient.id, reminderKey]
+          );
+          alreadySent = prior.length > 0;
+        } else {
+          alreadySent = (db.getLocalState().notifications || []).some((notification: any) =>
+            String(notification.institution_id || notification.institutionId) === String(user.institutionId) &&
+            String(notification.recipient_user_id || notification.recipientUserId) === String(recipient.id) &&
+            notification.category === 'ATTENDANCE_ABSENT' &&
+            (notification.data_payload || notification.dataPayload || {}).reminderKey === reminderKey
+          );
+        }
+        if (alreadySent) continue;
+
+        await createInAppNotification({
+          institutionId: user.institutionId,
+          recipientUserId: recipient.id,
+          recipientRole: recipient.role,
+          title: `Student Absent: ${studentName}`,
+          body: `${studentName} was marked absent on ${attendanceDate} in class ${rec.classGrade || rec.class_grade || ''}-${rec.section || 'A'}.`,
+          category: 'ATTENDANCE_ABSENT',
+          priority: 'HIGH',
+          actionUrl: '/attendance',
+          dataPayload: {
+            studentId,
+            studentName,
+            attendanceDate,
+            classGrade: rec.classGrade || rec.class_grade || '',
+            section: rec.section || 'A',
+            status: 'ABSENT',
+            reminderKey
+          }
+        });
+      }
+    } catch (notificationError: any) {
+      console.warn('[Attendance] Absence notification dispatch failed:', notificationError?.message || notificationError);
+    }
+  }
 
   broadcastSyncEvent(user.institutionId, {
     type: 'RECORD_COMMITTED',
@@ -2372,6 +2585,49 @@ router.post('/fees/collect', authenticateToken, requireRole('Super Admin', 'Scho
     if (student && student.fee_balance !== undefined) student.fee_balance = Math.max(0, Number(student.fee_balance) - amountPaid);
     state.audit_logs.push({ id: `audit-${crypto.randomUUID()}`, institution_id: user.institutionId, action: 'FEE_PAYMENT_COLLECTED', category: 'Finance', actor_id: user.id, actor_name: user.fullName, actor_role: user.role, details: `Collected ₹${amountPaid} from student ${studentName} (${admissionNo}). Receipt #${receiptNo}`, timestamp: new Date().toISOString() });
     db.saveLocalState();
+
+    // Offline/local mode must deliver the same fee-paid event as PostgreSQL.
+    if (studentId) {
+      const recipients = (state.users || []).filter((candidate: any) => {
+        const linked = String(candidate.student_id || candidate.studentId || candidate.linked_entity_id || candidate.linkedEntityId || '');
+        let linkedMany = candidate.linked_student_ids || candidate.linkedStudentIds || [];
+        if (typeof linkedMany === 'string') {
+          try { linkedMany = JSON.parse(linkedMany); } catch { linkedMany = []; }
+        }
+        return String(candidate.institution_id || candidate.institutionId) === String(user.institutionId) &&
+          candidate.is_active !== false && candidate.isActive !== false &&
+          ((candidate.role === 'Student' && linked === String(studentId)) ||
+           (candidate.role === 'Parent' && (linked === String(studentId) || linkedMany.includes(String(studentId)))));
+      });
+      for (const recipient of recipients) {
+        const alreadyNotified = ((state.notifications || [])).some((notification: any) =>
+          String(notification.institution_id || notification.institutionId) === String(user.institutionId) &&
+          String(notification.recipient_user_id || notification.recipientUserId) === String(recipient.id) &&
+          notification.category === 'FEES' &&
+          String((notification.data_payload || notification.dataPayload || {}).paymentId || '') === String(id)
+        );
+        if (alreadyNotified) continue;
+        await createInAppNotification({
+          institutionId: user.institutionId,
+          recipientUserId: recipient.id,
+          recipientRole: recipient.role,
+          title: `Fee Payment Confirmed — Receipt #${receiptNo}`,
+          body: `Payment of ₹${amountPaid.toLocaleString()} for ${studentName} (${classGrade}) via ${paymentMode} on ${paymentDate} is confirmed.`,
+          category: 'FEES',
+          actionUrl: `/fees/receipt/${receiptNo}`,
+          dataPayload: {
+            paymentId: id,
+            receiptNo,
+            studentId,
+            studentName,
+            amountPaid,
+            paymentMode,
+            paymentDate,
+            status: 'CONFIRMED'
+          }
+        });
+      }
+    }
   }
 
   broadcastSyncEvent(user.institutionId, {
@@ -2419,15 +2675,38 @@ router.post('/classes', authenticateToken, requirePermission('classes', 'create'
   const classData = req.body;
 
   const id = classData.id || `cls-${crypto.randomUUID()}`;
-  const name = classData.name || classData.classGrade || classData.className;
-  if (!name) {
-    res.status(400).json({ error: 'Class name is required' });
+  const name = String(classData.name || classData.classGrade || classData.className || '').trim();
+  if (!name || name.length > 128) {
+    res.status(400).json({ error: 'Class name is required and must be 128 characters or fewer.' });
     return;
   }
   const gradeLevel = classData.grade_level !== undefined ? Number(classData.grade_level) : (classData.gradeLevel !== undefined ? Number(classData.gradeLevel) : 1);
-  const roomNumber = classData.room_number || classData.roomNumber || '';
-  const sections = Array.isArray(classData.sections) ? classData.sections : (classData.section ? [classData.section] : ['A']);
+  if (!Number.isInteger(gradeLevel) || gradeLevel < 0 || gradeLevel > 20) {
+    res.status(400).json({ error: 'Grade level must be a whole number between 0 and 20.' });
+    return;
+  }
+  const roomNumber = String(classData.room_number || classData.roomNumber || '').trim();
+  const rawSections = Array.isArray(classData.sections) ? classData.sections : (classData.section ? [classData.section] : ['A']);
+  const sections = [...new Set(rawSections.map((section: unknown) => String(section).trim().toUpperCase()).filter(Boolean))];
+  if (!sections.length || sections.some((section: string) => section.length > 32)) {
+    res.status(400).json({ error: 'At least one valid section (maximum 32 characters) is required.' });
+    return;
+  }
   const classTeacherId = classData.class_teacher_id || classData.classTeacherId || null;
+  if (classTeacherId) {
+    const teacherRows = db.engine === 'PostgreSQL'
+      ? await db.query(`SELECT id FROM users WHERE id = $1 AND institution_id = $2 AND role IN ('Teacher', 'Class Teacher') AND status = 'Active' AND COALESCE(is_active, TRUE) = TRUE LIMIT 1`, [classTeacherId, user.institutionId])
+      : (db.getLocalState().users || []).filter((candidate: any) =>
+          candidate.id === classTeacherId &&
+          (candidate.institution_id || candidate.institutionId) === user.institutionId &&
+          ['Teacher', 'Class Teacher'].includes(candidate.role) &&
+          String(candidate.status || 'Active') === 'Active'
+        );
+    if (!teacherRows.length) {
+      res.status(400).json({ error: 'Class teacher must be an active teacher account in this school.' });
+      return;
+    }
+  }
 
   const newClass = {
     id,
@@ -2476,6 +2755,15 @@ router.post('/classes', authenticateToken, requirePermission('classes', 'create'
   }
 
   const state = db.getLocalState();
+  const duplicateName = state.classes.some((candidate: any) =>
+    (candidate.institution_id || candidate.institutionId) === user.institutionId &&
+    String(candidate.name || '').trim().toLowerCase() === name.toLowerCase() &&
+    candidate.id !== id
+  );
+  if (duplicateName) {
+    res.status(409).json({ error: 'A class with this name already exists in this school.', code: 'DUPLICATE_CLASS' });
+    return;
+  }
   const existingIdx = state.classes.findIndex((c: any) => c.id === id);
   if (existingIdx !== -1) {
     const existingTenant = state.classes[existingIdx].institution_id || state.classes[existingIdx].institutionId;
@@ -2515,6 +2803,42 @@ router.put('/classes/:id', authenticateToken, requirePermission('classes', 'edit
         return;
       }
 
+      const current = existing[0];
+      const nextName = updateData.name !== undefined ? String(updateData.name).trim() : String(current.name);
+      if (!nextName || nextName.length > 128) {
+        res.status(400).json({ error: 'Class name is required and must be 128 characters or fewer.' });
+        return;
+      }
+      const nextSections = updateData.sections !== undefined
+        ? [...new Set((Array.isArray(updateData.sections) ? updateData.sections : []).map((section: unknown) => String(section).trim().toUpperCase()).filter(Boolean))]
+        : (Array.isArray(current.sections) ? current.sections.map(String) : ['A']);
+      if (!nextSections.length || nextSections.some((section: string) => section.length > 32)) {
+        res.status(400).json({ error: 'A class must have at least one valid section (maximum 32 characters).' });
+        return;
+      }
+      const removedSections = (Array.isArray(current.sections) ? current.sections.map(String) : ['A']).filter((section: string) => !nextSections.includes(section));
+      if (removedSections.length) {
+        const assignedStudents = await db.query(
+          'SELECT COUNT(*)::int AS count FROM students WHERE institution_id = $1 AND class_grade = $2 AND section = ANY($3::text[]) AND COALESCE(is_deleted, FALSE) = FALSE',
+          [user.institutionId, current.name, removedSections]
+        );
+        if (Number(assignedStudents[0]?.count || 0) > 0) {
+          res.status(409).json({ error: 'Cannot remove sections while student records are assigned. Move students first.', code: 'SECTION_HAS_STUDENTS' });
+          return;
+        }
+      }
+      const nextTeacherId = updateData.classTeacherId !== undefined ? updateData.classTeacherId : (updateData.class_teacher_id !== undefined ? updateData.class_teacher_id : current.class_teacher_id);
+      if (nextTeacherId) {
+        const teacher = await db.query(
+          `SELECT id FROM users WHERE id = $1 AND institution_id = $2 AND role IN ('Teacher', 'Class Teacher') AND status = 'Active' AND COALESCE(is_active, TRUE) = TRUE LIMIT 1`,
+          [nextTeacherId, user.institutionId]
+        );
+        if (!teacher.length) {
+          res.status(400).json({ error: 'Class teacher must be an active teacher account in this school.' });
+          return;
+        }
+      }
+
       await db.query(`
         UPDATE classes SET
           name = COALESCE($1, name),
@@ -2550,9 +2874,52 @@ router.put('/classes/:id', authenticateToken, requirePermission('classes', 'edit
     res.status(404).json({ error: 'Class not found' });
     return;
   }
+  const current = state.classes[idx];
+  const nextName = updateData.name !== undefined ? String(updateData.name).trim() : String(current.name);
+  const nextSections = updateData.sections !== undefined
+    ? [...new Set((Array.isArray(updateData.sections) ? updateData.sections : []).map((section: unknown) => String(section).trim().toUpperCase()).filter(Boolean))]
+    : (Array.isArray(current.sections) ? current.sections.map(String) : ['A']);
+  if (!nextName || nextName.length > 128 || !nextSections.length || nextSections.some((section: string) => section.length > 32)) {
+    res.status(400).json({ error: 'Provide a valid class name and at least one valid section.' });
+    return;
+  }
+  if (state.classes.some((candidate: any) =>
+    candidate.id !== id &&
+    (candidate.institution_id || candidate.institutionId) === user.institutionId &&
+    String(candidate.name || '').trim().toLowerCase() === nextName.toLowerCase()
+  )) {
+    res.status(409).json({ error: 'A class with this name already exists in this school.', code: 'DUPLICATE_CLASS' });
+    return;
+  }
+  const removedSections = (Array.isArray(current.sections) ? current.sections.map(String) : ['A']).filter((section: string) => !nextSections.includes(section));
+  const assignedStudents = (state.students || []).filter((student: any) =>
+    (student.institution_id || student.institutionId) === user.institutionId &&
+    student.classGrade === current.name &&
+    removedSections.includes(String(student.section)) &&
+    !student.isDeleted
+  );
+  if (assignedStudents.length) {
+    res.status(409).json({ error: 'Cannot remove sections while student records are assigned. Move students first.', code: 'SECTION_HAS_STUDENTS' });
+    return;
+  }
+  const nextTeacherId = updateData.classTeacherId !== undefined ? updateData.classTeacherId : (updateData.class_teacher_id !== undefined ? updateData.class_teacher_id : current.class_teacher_id);
+  if (nextTeacherId) {
+    const teacher = (state.users || []).find((candidate: any) =>
+      candidate.id === nextTeacherId &&
+      (candidate.institution_id || candidate.institutionId) === user.institutionId &&
+      ['Teacher', 'Class Teacher'].includes(candidate.role) &&
+      String(candidate.status || 'Active') === 'Active'
+    );
+    if (!teacher) {
+      res.status(400).json({ error: 'Class teacher must be an active teacher account in this school.' });
+      return;
+    }
+  }
   state.classes[idx] = {
-    ...state.classes[idx],
+    ...current,
     ...updateData,
+    name: nextName,
+    sections: nextSections,
     institution_id: user.institutionId,
     updated_at: new Date().toISOString()
   };
@@ -2566,6 +2933,14 @@ router.delete('/classes/:id', authenticateToken, requireRole('Super Admin', 'Sch
 
   if (db.engine === 'PostgreSQL') {
     try {
+      const assignedStudents = await db.query(
+        'SELECT COUNT(*)::int AS count FROM students WHERE institution_id = $1 AND class_grade = (SELECT name FROM classes WHERE id = $2 AND institution_id = $1) AND COALESCE(is_deleted, FALSE) = FALSE',
+        [user.institutionId, id]
+      );
+      if (Number(assignedStudents[0]?.count || 0) > 0) {
+        res.status(409).json({ error: 'Cannot delete a class while student records are assigned. Transfer or graduate students first.', code: 'CLASS_HAS_STUDENTS' });
+        return;
+      }
       const result = await db.query('DELETE FROM classes WHERE id = $1 AND institution_id = $2 RETURNING id', [id, user.institutionId]);
       if (result.length === 0) {
         res.status(404).json({ error: 'Class not found' });
@@ -2584,6 +2959,15 @@ router.delete('/classes/:id', authenticateToken, requireRole('Super Admin', 'Sch
   const idx = state.classes.findIndex((c: any) => c.id === id && (c.institution_id || c.institutionId) === user.institutionId);
   if (idx === -1) {
     res.status(404).json({ error: 'Class not found' });
+    return;
+  }
+  const className = String(state.classes[idx].name || '');
+  const assignedStudents = (state.students || []).filter((student: any) =>
+    (student.institution_id || student.institutionId) === user.institutionId &&
+    student.classGrade === className && !student.isDeleted
+  );
+  if (assignedStudents.length) {
+    res.status(409).json({ error: 'Cannot delete a class while student records are assigned. Transfer or graduate students first.', code: 'CLASS_HAS_STUDENTS' });
     return;
   }
   state.classes.splice(idx, 1);
@@ -5063,6 +5447,121 @@ router.get('/academics/homework', authenticateToken, async (req: AuthenticatedRe
   const state = db.getLocalState();
   const homework = (state.homework_assignments || []).filter((h: any) => h.institution_id === user.institutionId);
   res.json({ homework });
+});
+
+// Class timetables are persisted centrally and scoped to the authenticated institution.
+router.get('/academics/timetables/:classId/:section', authenticateToken, requirePermission('timetable', 'view'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const classId = String(req.params.classId || '');
+  const section = String(req.params.section || '');
+  try {
+    const classes = db.engine === 'PostgreSQL'
+      ? await db.query('SELECT id, name, sections FROM classes WHERE id = $1 AND institution_id = $2 LIMIT 1', [classId, user.institutionId])
+      : (db.getLocalState().classes || []).filter((item: any) => item.id === classId && (item.institution_id || item.institutionId) === user.institutionId);
+    if (!classes.length || !(Array.isArray(classes[0].sections) ? classes[0].sections : []).map(String).includes(section)) {
+      res.status(404).json({ error: 'Class or section was not found in this school.' });
+      return;
+    }
+    if (['Teacher', 'Class Teacher'].includes(String(user.role || '')) &&
+        !(await teacherHasClassScope(user, String(classes[0].name || classes[0].grade_level || ''), section))) {
+      res.status(403).json({ error: 'This teacher is not assigned to the selected class and section.' });
+      return;
+    }
+    if (db.engine === 'PostgreSQL') {
+      const rows = await db.query('SELECT schedule, updated_at FROM class_timetables WHERE institution_id = $1 AND class_id = $2 AND section = $3 LIMIT 1', [user.institutionId, classId, section]);
+      res.json({ success: true, schedule: rows[0]?.schedule || [], updatedAt: rows[0]?.updated_at || null });
+      return;
+    }
+    const row = (db.getLocalState().class_timetables || []).find((item: any) => (item.institution_id || item.institutionId) === user.institutionId && item.class_id === classId && item.section === section);
+    res.json({ success: true, schedule: row?.schedule || [], updatedAt: row?.updated_at || null });
+  } catch (error: any) {
+    res.status(503).json({ error: 'Timetable could not be loaded from the school backend.' });
+  }
+});
+
+router.put('/academics/timetables/:classId/:section', authenticateToken, requirePermission('timetable', 'edit'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const classId = String(req.params.classId || '');
+  const section = String(req.params.section || '');
+  const schedule = req.body?.schedule;
+  if (!Array.isArray(schedule) || schedule.length > 20) {
+    res.status(400).json({ error: 'A timetable with up to 20 periods is required.' });
+    return;
+  }
+  if (schedule.some((period: any) => !period || !period.id || typeof period.time !== 'string' || !period.days || typeof period.days !== 'object')) {
+    res.status(400).json({ error: 'Each timetable period must include an id, time and day schedule.' });
+    return;
+  }
+  try {
+    const classes = db.engine === 'PostgreSQL'
+      ? await db.query('SELECT id, name, sections FROM classes WHERE id = $1 AND institution_id = $2 LIMIT 1', [classId, user.institutionId])
+      : (db.getLocalState().classes || []).filter((item: any) => item.id === classId && (item.institution_id || item.institutionId) === user.institutionId);
+    if (!classes.length || !(Array.isArray(classes[0].sections) ? classes[0].sections : []).map(String).includes(section)) {
+      res.status(404).json({ error: 'Class or section was not found in this school.' });
+      return;
+    }
+    if (['Teacher', 'Class Teacher'].includes(String(user.role || '')) &&
+        !(await teacherHasClassScope(user, String(classes[0].name || classes[0].grade_level || ''), section))) {
+      res.status(403).json({ error: 'This teacher is not assigned to the selected class and section.' });
+      return;
+    }
+    const id = 'tt-' + classId + '-' + section;
+    if (db.engine === 'PostgreSQL') {
+      const rows = await db.query(
+        `INSERT INTO class_timetables (id, institution_id, class_id, section, schedule, updated_by_user_id)
+         VALUES ($1, $2, $3, $4, $5::jsonb, $6)
+         ON CONFLICT (institution_id, class_id, section)
+         DO UPDATE SET schedule = EXCLUDED.schedule, updated_by_user_id = EXCLUDED.updated_by_user_id, updated_at = NOW()
+         RETURNING schedule, updated_at`,
+        [id, user.institutionId, classId, section, JSON.stringify(schedule), user.id]
+      );
+      broadcastSyncEvent(user.institutionId, { type: 'RECORD_COMMITTED', entityType: 'timetable', recordId: id, action: 'UPDATE', version: 1, actorId: user.id, actorName: user.fullName });
+      res.json({ success: true, schedule: rows[0].schedule, updatedAt: rows[0].updated_at });
+      return;
+    }
+    const state = db.getLocalState();
+    state.class_timetables ||= [];
+    let row = state.class_timetables.find((item: any) => (item.institution_id || item.institutionId) === user.institutionId && item.class_id === classId && item.section === section);
+    if (!row) {
+      row = { id, institution_id: user.institutionId, class_id: classId, section };
+      state.class_timetables.push(row);
+    }
+    row.schedule = schedule;
+    row.updated_by_user_id = user.id;
+    row.updated_at = new Date().toISOString();
+    db.saveLocalState();
+    broadcastSyncEvent(user.institutionId, { type: 'RECORD_COMMITTED', entityType: 'timetable', recordId: id, action: 'UPDATE', version: 1, actorId: user.id, actorName: user.fullName });
+    res.json({ success: true, schedule: row.schedule, updatedAt: row.updated_at });
+  } catch (error: any) {
+    res.status(503).json({ error: 'Timetable could not be saved to the school backend.' });
+  }
+});
+
+router.get('/academics/teachers', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Vice Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  try {
+    if (db.engine === 'PostgreSQL') {
+      const teachers = await db.query(
+        `SELECT id, full_name, username, role
+         FROM users
+         WHERE institution_id = $1 AND status = 'Active'
+           AND COALESCE(is_active, TRUE) = TRUE
+           AND role IN ('Teacher', 'Class Teacher')
+         ORDER BY full_name ASC`,
+        [user.institutionId]
+      );
+      res.json({ success: true, teachers });
+      return;
+    }
+    const teachers = (db.getLocalState().users || [])
+      .filter((item: any) => (item.institution_id || item.institutionId) === user.institutionId &&
+        ['Teacher', 'Class Teacher'].includes(String(item.role || '')) &&
+        String(item.status || 'Active') === 'Active')
+      .map((item: any) => ({ id: item.id, full_name: item.full_name || item.fullName, username: item.username, role: item.role }));
+    res.json({ success: true, teachers });
+  } catch {
+    res.status(503).json({ error: 'Teacher accounts could not be loaded for this school.' });
+  }
 });
 
 // Teacher-subject assignments are managed by school leadership and enforced by teaching APIs.

@@ -6,6 +6,7 @@ import fs from 'fs';
 import dotenv from 'dotenv';
 import { db } from './db/connection';
 import authRoutes from './routes/authRoutes';
+import publicRegistrationRoutes from './routes/publicRegistrationRoutes';
 import licenseRoutes from './routes/licenseRoutes';
 import syncRoutes from './routes/syncRoutes';
 import erpRoutes from './routes/erpRoutes';
@@ -15,19 +16,32 @@ import vpnRoutes from './routes/vpnRoutes';
 import whatsappRoutes from './routes/whatsappRoutes';
 import documentRoutes from './routes/documentRoutes';
 import meetingRoutes from './routes/meetingRoutes';
+import learningRoutes from './routes/learningRoutes';
 import ocrRoutes from './routes/ocrRoutes';
 import aiSearchAgentRoutes from './routes/aiSearchAgentRoutes';
 import { runMigrations } from './db/migrate';
 import { APP_VERSION } from '../src/version';
 import { evaluateAttendanceAlerts } from './services/attendanceAlertService';
+import { evaluatePendingFeeReminders } from './services/pendingFeeReminderService';
 import { authenticateToken } from './middleware/auth';
 import licenseVerifier from './middleware/licenseVerifier';
+import developerCrmRoutes, { runDueDeveloperBackups } from './routes/developerCrmRoutes';
 import { ensureLicenseSchema } from './services/licenseAuthority';
+import { ensureInstitutionRoles } from './services/institutionRoleBootstrap';
 
 dotenv.config();
 
 const app = express();
 const httpServer = http.createServer(app);
+
+let developerBackupCyclePromise: Promise<void> | null = null;
+let developerBackupSchedulerStopping = false;
+let developerBackupInterval: NodeJS.Timeout | null = null;
+
+// Bind the HTTP listener immediately for Hostinger's startup probe. API traffic
+// remains gated until PostgreSQL schema and licensing initialization are ready.
+let startupStatus: 'starting' | 'ready' | 'failed' =
+  db.engine === 'PostgreSQL' && process.env.IS_TEST !== 'true' ? 'starting' : 'ready';
 
 const getPort = (): number => {
   const portArgIdx = process.argv.indexOf('--port');
@@ -166,7 +180,8 @@ app.get('/api/health', async (req: Request, res: Response) => {
   const uptimeSeconds = Math.floor(process.uptime());
 
   res.json({
-    status: dbHealth.status === 'healthy' ? 'healthy' : 'degraded',
+    status: startupStatus === 'ready' && dbHealth.status === 'healthy' ? 'healthy' : 'degraded',
+    startup: { status: startupStatus },
     product: 'TEQVERSE School Management ERP — Authoritative Cloud API',
     version: APP_VERSION.versionName,
     versionCode: APP_VERSION.versionCode,
@@ -193,10 +208,26 @@ app.get('/api/health', async (req: Request, res: Response) => {
   });
 });
 
+// Keep the process live while migrations run, but do not allow application API
+// requests to use a partially initialized database. Health and public MCP routes
+// above remain available so hosting probes can observe startup state.
+app.use('/api', (req: Request, res: Response, next: express.NextFunction) => {
+  if (startupStatus !== 'ready') {
+    res.status(503).json({
+      error: startupStatus === 'starting' ? 'Service is starting' : 'Service initialization failed',
+      code: startupStatus === 'starting' ? 'SERVICE_STARTING' : 'SERVICE_INITIALIZATION_FAILED'
+    });
+    return;
+  }
+  next();
+});
+
 // ==========================================
 // 2. MOUNT API ROUTERS
 // ==========================================
 app.use('/api/license', licenseRoutes);
+app.use('/api/developer-crm', developerCrmRoutes);
+app.use('/api/auth', publicRegistrationRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/v1/auth', authRoutes);
 // Every authenticated API namespace is centrally license-gated after the public auth routes.
@@ -226,6 +257,7 @@ app.use('/api/v1/whatsapp', whatsappRoutes);
 app.use('/api/whatsapp', authenticateToken, licenseVerifier, whatsappRoutes);
 app.use('/api/v1/documents', documentRoutes);
 app.use('/api/v1/meetings', meetingRoutes);
+app.use('/api/v1/learning', learningRoutes);
 app.use('/api/v1/ocr', ocrRoutes);
 app.use('/api/v1/ai/search-agent', aiSearchAgentRoutes);
 app.use('/api/ai/search-agent', authenticateToken, licenseVerifier, aiSearchAgentRoutes);
@@ -236,6 +268,38 @@ app.use('/downloads', downloadRoutes);
 // ==========================================
 // 3. FULL-STACK FRONTEND MOUNTING
 // ==========================================
+let notificationSchedulersStarted = false;
+
+function startNotificationSchedulers(): void {
+  if (notificationSchedulersStarted) return;
+  notificationSchedulersStarted = true;
+
+  const runAttendanceCycle = () => evaluateAttendanceAlerts().then(result => {
+    if (result.defaulters.length > 0) {
+      console.log(`[Attendance Monitor] Evaluated ${result.defaulters.length} low-attendance scholars; issued ${result.newAlertsIssued} notifications.`);
+    }
+  }).catch(error => {
+    console.warn('[Attendance Monitor] Evaluation failed:', error?.message || error);
+  });
+
+  const runFeeReminderCycle = () => evaluatePendingFeeReminders().then(result => {
+    if (result.recipientsNotified > 0 || result.duplicatesSkipped > 0) {
+      console.log(`[Fee Reminder Monitor] Cycle: ${JSON.stringify(result)}`);
+    }
+  }).catch(error => {
+    console.warn('[Fee Reminder Monitor] Evaluation failed:', error?.message || error);
+  });
+
+  // Start only after database migrations and tenant-role initialization are ready.
+  void runAttendanceCycle();
+  void runFeeReminderCycle();
+
+  const attendanceInterval = setInterval(() => { void runAttendanceCycle(); }, 30 * 60 * 1000);
+  attendanceInterval.unref();
+  const feeReminderInterval = setInterval(() => { void runFeeReminderCycle(); }, 24 * 60 * 60 * 1000);
+  feeReminderInterval.unref();
+}
+
 async function startServer() {
   if (!isProduction) {
     // Development mode: Initialize Vite middleware asynchronously so port 3000 binds immediately
@@ -324,7 +388,8 @@ async function startServer() {
         '- Phone: +91 9676142165',
         '- Phone: +91 7702461336',
         ''
-      ].join('\\n');
+      ].join('\
+');
 
       app.use((req: Request, res: Response, next: express.NextFunction) => {
         if (req.path === '/' ) {
@@ -375,7 +440,7 @@ async function startServer() {
     }
   }
 
-  httpServer.listen(PORT, '0.0.0.0', () => {
+  const listen = () => httpServer.listen(PORT, '0.0.0.0', () => {
     console.log('================================================================');
     console.log('  TEQVERSE School Management ERP — Authoritative Backend Service');
     console.log(`  Access URL:  http://localhost:${PORT}`);
@@ -384,52 +449,118 @@ async function startServer() {
     console.log(`  Environment: ${process.env.NODE_ENV || 'development'}`);
     console.log('================================================================');
 
-    if (db.engine === 'PostgreSQL') {
-      runMigrations(true).then(async () => {
-        await ensureLicenseSchema();
-      }).catch((err: any) => {
-        console.warn('[Startup Migration / License Schema Warning]:', err.message);
-      });
-    }
 
-    // Start background attendance deficit check (alerts admin for scholars under 75% threshold)
-    setTimeout(() => {
-      evaluateAttendanceAlerts().then(res => {
-        if (res.defaulters.length > 0) {
-          console.log(`[Attendance Monitor] Alert: ${res.defaulters.length} scholars found with <75% attendance. Issued ${res.newAlertsIssued} notifications.`);
-        }
-      }).catch(err => {
-        console.warn('[Attendance Monitor] Initial check error:', err.message);
-      });
-    }, 10000).unref();
-
-    // Recurring background evaluation every 30 minutes
-    const monitorInterval = setInterval(() => {
-      evaluateAttendanceAlerts().catch(err => {
-        console.warn('[Attendance Monitor] Periodic check error:', err.message);
-      });
-    }, 30 * 60 * 1000);
-    monitorInterval.unref();
   });
+
+  // Hostinger requires the HTTP listener to bind during its startup window.
+  // Start listening first; the /api readiness gate above returns 503 until the
+  // database schema and license authority have completed initialization.
+  listen();
+
+  if (db.engine === 'PostgreSQL') {
+    runMigrations(true)
+      .then(async () => {
+        const roleBootstrap = await ensureInstitutionRoles();
+        console.log(`[Role Bootstrap] Ensured tenant roles for ${roleBootstrap.institutions} institution(s); created ${roleBootstrap.rolesCreated} role(s).`);
+        await ensureLicenseSchema();
+      })
+      .then(() => {
+        startupStatus = 'ready';
+        console.log('[Startup] Database schema and license authority are ready.');
+        startNotificationSchedulers();
+        // Run one cycle immediately after PostgreSQL and all migrations are ready,
+        // then poll every five minutes. The scheduler checks each tenant's own
+        // enabled schedule and performs full/incremental snapshots as they become due.
+        // A single-flight guard prevents overlapping uploads in this Node process.
+        developerBackupSchedulerStopping = false;
+        const runDeveloperBackupCycle = async () => {
+          if (developerBackupSchedulerStopping) return;
+          if (developerBackupCyclePromise) {
+            console.log('[Developer Backup Scheduler] Previous cycle is still running; this tick was skipped.');
+            return;
+          }
+          const cycle = (async () => {
+            try {
+              const result = await runDueDeveloperBackups(() => !developerBackupSchedulerStopping);
+              console.log(`[Developer Backup Scheduler] Cycle: ${JSON.stringify(result)}`);
+              if (result.failed > 0) {
+                console.error(`[Developer Backup Scheduler] ${result.failed} tenant backup(s) failed. Review R2 connectivity and tenant backup logs.`);
+              }
+            } catch (backupError: any) {
+              console.error('[Developer Backup Scheduler] Cycle failed:', backupError?.message || backupError);
+            }
+          })();
+          developerBackupCyclePromise = cycle;
+          try {
+            await cycle;
+          } finally {
+            if (developerBackupCyclePromise === cycle) developerBackupCyclePromise = null;
+          }
+        };
+        void runDeveloperBackupCycle();
+        developerBackupInterval = setInterval(() => {
+          void runDeveloperBackupCycle();
+        }, 5 * 60 * 1000);
+        developerBackupInterval.unref();
+        console.log('[Developer Backup Scheduler] Enabled: startup run plus five-minute schedule checks.');
+      })
+      .catch((err: any) => {
+        startupStatus = 'failed';
+        console.error('[Startup Migration / License Schema Failure]:', err);
+        console.error('[Startup] HTTP listener remains available; application APIs stay gated until a successful restart.');
+      });
+  } else {
+    ensureInstitutionRoles()
+      .then(result => {
+        console.log(`[Role Bootstrap] Ensured tenant roles for ${result.institutions} institution(s); created ${result.rolesCreated} role(s).`);
+        startNotificationSchedulers();
+      })
+      .catch(err => console.error('[Role Bootstrap] Local role initialization failed:', err?.message || err));
+  }
 
   const gracefulShutdown = async (signal: string) => {
     console.log(`[Server] Received ${signal}. Starting graceful shutdown...`);
+    developerBackupSchedulerStopping = true;
+    if (developerBackupInterval) {
+      clearInterval(developerBackupInterval);
+      developerBackupInterval = null;
+    }
+
+    const forcedShutdown = setTimeout(() => {
+      console.error('[Server] Forced shutdown timeout reached. Terminating process.');
+      process.exit(1);
+    }, 65000);
+    forcedShutdown.unref();
+
     httpServer.close(async () => {
       console.log('[Server] HTTP server stopped accepting new connections.');
       try {
+        const activeBackupCycle = developerBackupCyclePromise;
+        if (activeBackupCycle) {
+          console.log('[Developer Backup Scheduler] Waiting for the active tenant backup to finish before closing PostgreSQL.');
+          let waitTimer: NodeJS.Timeout | undefined;
+          const backupSettled = await Promise.race([
+            activeBackupCycle.then(() => true),
+            new Promise<boolean>(resolve => { waitTimer = setTimeout(() => resolve(false), 60000); })
+          ]);
+          if (waitTimer) clearTimeout(waitTimer);
+          if (!backupSettled) {
+            // Do not close the pool underneath an active backup. The hard
+            // shutdown deadline will terminate this process after the grace period.
+            console.error('[Developer Backup Scheduler] Active backup exceeded the shutdown grace period; leaving PostgreSQL pool open for process termination.');
+            return;
+          }
+        }
         if (db && typeof db.close === 'function') {
           await db.close();
         }
       } catch (err: any) {
         console.error('[Server] Error while closing database pool:', err.message);
+      } finally {
+        clearTimeout(forcedShutdown);
       }
       process.exit(0);
     });
-
-    setTimeout(() => {
-      console.error('[Server] Forced shutdown timeout reached. Terminating process.');
-      process.exit(1);
-    }, 8000).unref();
   };
 
   process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));

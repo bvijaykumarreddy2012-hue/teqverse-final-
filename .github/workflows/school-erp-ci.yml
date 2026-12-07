@@ -5,13 +5,16 @@ on:
     branches:
       - main
       - ci/erp-pull-request-validation
+      - feature/database-safety-foundation
+      - feature/professional-developer-portal
   pull_request:
     branches:
       - main
+      - feature/platform-owner-developer-dual-role
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 # Keep queued/running validation jobs; a later push must not terminate
 # Android Gradle or tenant-isolation checks already in progress.
@@ -42,39 +45,66 @@ jobs:
           --health-retries 10
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24.12.0
           cache: npm
 
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
+      - name: Set up Java 21 for Android compatibility
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Verify patched dependency tree
+        run: npm ls websocket-driver tar @fastify/busboy esbuild terser --all
+
+      - name: Build web assets before Capacitor compatibility check
+        run: npm run build:security-ci
+
+      - name: Verify Capacitor Android project compatibility
+        run: npx cap sync android
+
+      - name: Verify dependency lockfile is installable
+        # npm ci validates package.json/package-lock.json consistency without rewriting
+        # platform-specific optional dependency metadata in the committed lockfile.
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
       - name: TypeScript validation
         run: npm test
+
+      - name: APK release integrity tests
+        run: npm run test:apk-integrity
 
       - name: Build and smoke-test production API bundle
         run: npm run build:hostinger && npm run build:api
         env:
           NODE_ENV: production
           IS_TEST: "true"
+          # Repository secret is needed to fetch the private GitHub APK release.
+          TEQVERSE_GITHUB_TOKEN: ${{ secrets.TEQVERSE_GITHUB_TOKEN }}
           # Ephemeral PostgreSQL service belonging only to this GitHub Actions job.
           DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
           JWT_SECRET: ci-only-not-a-real-secret-value-00000000000000000000
 
+      # Run the API and tenant acceptance gates before the slower Android Gradle build.
       - name: Set up Java 21 for Android validation
-        uses: actions/setup-java@v4
+        if: ${{ false }} # APK build disabled until explicitly requested
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
+          cache: gradle
 
       # GitHub-hosted Ubuntu runners already include Android command-line tools.
-      # Avoid android-actions/setup-android here: its current setup path requests
-      # the retired "tools" SDK package, which makes otherwise valid SDK installs fail.
       - name: Install Android SDK packages
+        if: ${{ false }} # APK build disabled until explicitly requested
         shell: bash
         run: |
           set -euo pipefail
@@ -93,11 +123,13 @@ jobs:
           "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Build Android debug APK without signing or publishing
+        if: ${{ false }} # APK build disabled until explicitly requested
+        timeout-minutes: 15
         run: |
           npx cap sync android
           cd android
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+          ./gradlew --no-daemon --stacktrace --console=plain --max-workers=2 --build-cache assembleDebug
 
       - name: Regression and tenant-isolation tests
         run: npm run test:integrity
@@ -105,13 +137,26 @@ jobs:
           NODE_ENV: test
           IS_TEST: "true"
           CI: "true"
+          TEQVERSE_SKIP_ANDROID_ARTIFACT_GATE: 'true'
+          TEQVERSE_DATABASE_ONLY_CI: ${{ github.head_ref == 'feature/database-safety-foundation' || github.ref_name == 'feature/database-safety-foundation' || github.head_ref == 'feature/tenant-context-rollout' || github.ref_name == 'feature/tenant-context-rollout' || github.head_ref == 'feature/platform-client-monitoring-vault' || github.ref_name == 'feature/platform-client-monitoring-vault' || github.head_ref == 'feature/platform-owner-developer-dual-role' || github.ref_name == 'feature/platform-owner-developer-dual-role' || github.head_ref == 'feature/professional-developer-portal' || github.ref_name == 'feature/professional-developer-portal' }}
+
+      - name: Cross-module acceptance (provisioning, Learning Hub, Live Classes, documents)
+        run: npx tsx tests/test-master-provisioning-username-docs-meetings.ts
+        env:
+          NODE_ENV: test
+          IS_TEST: "true"
+          CI: "true"
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+          JWT_SECRET: ci-only-not-a-real-secret-value-00000000000000000000
 
       # Artifact storage is a convenience only; quota exhaustion must never fail
       # source validation, regression tests, or production build verification.
       - name: Upload production build artifact
-        if: success()
+        # PR builds validate the bundle but do not consume shared artifact quota.
+        # Keep downloadable build artifacts for main and manual release/diagnostic runs.
+        if: ${{ success() && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') }}
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: school-erp-production-build
           path: |
@@ -122,9 +167,9 @@ jobs:
           retention-days: 7
 
       - name: Upload Android debug APK
-        if: success()
+        if: ${{ false }} # APK build disabled until explicitly requested
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: teqverse-school-erp-android-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk

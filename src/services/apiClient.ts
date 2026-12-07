@@ -214,8 +214,8 @@ class ApiClient {
     }
   }
 
-  public async get<T = any>(endpoint: string): Promise<ApiResponse<T>> {
-    return this.request<T>(endpoint, { method: 'GET' });
+  public async get<T = any>(endpoint: string, timeoutMs = 20000): Promise<ApiResponse<T>> {
+    return this.request<T>(endpoint, { method: 'GET', timeoutMs } as RequestInit);
   }
 
   public async post<T = any>(endpoint: string, body?: any): Promise<ApiResponse<T>> {
@@ -228,6 +228,13 @@ class ApiClient {
   public async put<T = any>(endpoint: string, body?: any): Promise<ApiResponse<T>> {
     return this.request<T>(endpoint, {
       method: 'PUT',
+      body: body ? JSON.stringify(body) : undefined
+    });
+  }
+
+  public async patch<T = any>(endpoint: string, body?: any): Promise<ApiResponse<T>> {
+    return this.request<T>(endpoint, {
+      method: 'PATCH',
       body: body ? JSON.stringify(body) : undefined
     });
   }

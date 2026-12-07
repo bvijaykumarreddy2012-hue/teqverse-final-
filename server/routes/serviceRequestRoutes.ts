@@ -58,6 +58,7 @@ export async function createInAppNotification(params: {
   priority?: string;
   dataPayload?: any;
   actionUrl?: string;
+  sendPush?: boolean;
 }): Promise<string> {
   const id = `notif-${crypto.randomUUID()}`;
   const now = new Date();
@@ -81,33 +82,39 @@ export async function createInAppNotification(params: {
       ]
     );
 
-    // Persist in-app first. Native push is a secondary delivery channel and
-    // must never prevent the recipient's notification bell from updating.
-    try {
-      const pushResult = await sendPushNotificationToUser({
-        institutionId: params.institutionId,
-        recipientUserId: params.recipientUserId,
-        notificationId: id,
-        title: params.title,
-        body: params.body,
-        category: params.category,
-        priority: params.priority,
-        dataPayload: params.dataPayload || {},
-        actionUrl: params.actionUrl || ''
-      });
-      const deliveryChannel = pushResult.sentCount > 0 ? 'IN_APP,PUSH' : 'IN_APP';
-      await db.query(
-        'UPDATE in_app_notifications SET push_status = $1, delivery_channel = $2 WHERE id = $3 AND institution_id = $4',
-        [pushResult.status, deliveryChannel, id, params.institutionId]
-      );
-    } catch (pushError: any) {
-      console.warn('[Notifications] In-app notification saved; push delivery unavailable:', pushError.message);
+    // Persist in-app first; push delivery is optional and cannot block the inbox.
+    if (params.sendPush !== false) {
       try {
+        const pushResult = await sendPushNotificationToUser({
+          institutionId: params.institutionId,
+          recipientUserId: params.recipientUserId,
+          notificationId: id,
+          title: params.title,
+          body: params.body,
+          category: params.category,
+          priority: params.priority,
+          dataPayload: params.dataPayload || {},
+          actionUrl: params.actionUrl || ''
+        });
+        const deliveryChannel = pushResult.sentCount > 0 ? 'IN_APP,PUSH' : 'IN_APP';
         await db.query(
-          "UPDATE in_app_notifications SET push_status = 'FAILED', delivery_channel = 'IN_APP' WHERE id = $1 AND institution_id = $2",
-          [id, params.institutionId]
+          'UPDATE in_app_notifications SET push_status = $1, delivery_channel = $2 WHERE id = $3 AND institution_id = $4',
+          [pushResult.status, deliveryChannel, id, params.institutionId]
         );
-      } catch {}
+      } catch (pushError: any) {
+        console.warn('[Notifications] In-app notification saved; push delivery unavailable:', pushError?.message || pushError);
+        try {
+          await db.query(
+            "UPDATE in_app_notifications SET push_status = 'FAILED', delivery_channel = 'IN_APP' WHERE id = $1 AND institution_id = $2",
+            [id, params.institutionId]
+          );
+        } catch {}
+      }
+    } else {
+      await db.query(
+        "UPDATE in_app_notifications SET push_status = 'SKIPPED', delivery_channel = 'IN_APP' WHERE id = $1 AND institution_id = $2",
+        [id, params.institutionId]
+      );
     }
   } else {
     const state = db.getLocalState();
@@ -124,7 +131,7 @@ export async function createInAppNotification(params: {
       data_payload: params.dataPayload || {},
       action_url: params.actionUrl || '',
       is_read: false,
-      push_status: 'SKIPPED',
+      push_status: params.sendPush === false ? 'SKIPPED' : 'PENDING',
       created_at: now.toISOString()
     });
     db.saveLocalState();
@@ -1238,6 +1245,138 @@ router.post('/notifications/send-targeted', authenticateToken, async (req: Authe
   }
 });
 
+// Bulk fee reminders: resolve recipients from the authenticated school's student links.
+router.post('/notifications/bulk-send', authenticateToken,
+  requireRole('Super Admin', 'School Admin', 'Principal', 'Vice Principal', 'Accountant', 'Cashier'),
+  requirePermission('fees', 'create'),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const user = req.user!;
+    const notifications = Array.isArray(req.body?.notifications) ? req.body.notifications : [];
+    if (notifications.length === 0 || notifications.length > 500) {
+      res.status(400).json({ error: 'Provide between 1 and 500 fee reminders.', code: 'INVALID_BULK_REMINDERS' });
+      return;
+    }
+
+    let dispatchedCount = 0;
+    let skippedCount = 0;
+    let processedStudentCount = 0;
+    try {
+      for (const item of notifications) {
+        const studentId = String(item?.studentId || '').trim();
+        const title = String(item?.title || 'Fee Payment Reminder').trim();
+        const body = String(item?.message || '').trim();
+        if (!studentId || !body) {
+          skippedCount += 1;
+          continue;
+        }
+
+        let student: any = null;
+        let recipients: Array<{ id: string; role: string }> = [];
+        if (db.engine === 'PostgreSQL') {
+          const rows = await db.query(
+            'SELECT id, first_name, last_name, class_grade, section, fee_balance FROM students WHERE id = $1 AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE LIMIT 1',
+            [studentId, user.institutionId]
+          );
+          student = rows[0];
+          if (!student) {
+            skippedCount += 1;
+            continue;
+          }
+          recipients = await db.query(
+            `SELECT id, role FROM users
+             WHERE institution_id = $1 AND is_active = TRUE
+               AND (
+                 (role = 'Student' AND (student_id = $2 OR linked_entity_id = $2))
+                 OR (role = 'Parent' AND (linked_entity_id = $2 OR linked_student_ids ? $2))
+               )`,
+            [user.institutionId, studentId]
+          );
+        } else {
+          const state = db.getLocalState();
+          student = (state.students || []).find((row: any) =>
+            String(row.id) === studentId &&
+            String(row.institution_id || row.institutionId) === String(user.institutionId) &&
+            row.is_deleted !== true && row.isDeleted !== true
+          );
+          if (!student) {
+            skippedCount += 1;
+            continue;
+          }
+          recipients = (state.users || []).filter((row: any) => {
+            const linked = String(row.student_id || row.studentId || row.linked_entity_id || row.linkedEntityId || '');
+            const linkedMany = row.linked_student_ids || row.linkedStudentIds || [];
+            return String(row.institution_id || row.institutionId) === String(user.institutionId) &&
+              row.is_active !== false && row.isActive !== false &&
+              ((row.role === 'Student' && linked === studentId) ||
+               (row.role === 'Parent' && (linked === studentId || linkedMany.includes(studentId))));
+          }).map((row: any) => ({ id: row.id, role: row.role }));
+        }
+
+        if (recipients.length === 0) {
+          skippedCount += 1;
+          continue;
+        }
+        processedStudentCount += 1;
+
+        const reminderDate = new Date().toISOString().slice(0, 10);
+        const reminderKey = `fee-reminder:${studentId}:${reminderDate}`;
+        for (const recipient of recipients) {
+          let alreadySent = false;
+          if (db.engine === 'PostgreSQL') {
+            const prior = await db.query(
+              `SELECT id FROM in_app_notifications
+               WHERE institution_id = $1 AND recipient_user_id = $2
+                 AND category = 'FEES'
+                 AND data_payload->>'reminderKey' = $3
+               LIMIT 1`,
+              [user.institutionId, recipient.id, reminderKey]
+            );
+            alreadySent = prior.length > 0;
+          } else {
+            const state = db.getLocalState();
+            alreadySent = (state.notifications || []).some((row: any) =>
+              String(row.institution_id || row.institutionId) === String(user.institutionId) &&
+              String(row.recipient_user_id || row.recipientUserId) === String(recipient.id) &&
+              row.category === 'FEES' &&
+              (row.data_payload || row.dataPayload || {}).reminderKey === reminderKey
+            );
+          }
+          if (alreadySent) {
+            skippedCount += 1;
+            continue;
+          }
+
+          await createInAppNotification({
+            institutionId: user.institutionId,
+            recipientUserId: recipient.id,
+            recipientRole: recipient.role,
+            title,
+            body,
+            category: 'FEES',
+            priority: 'HIGH',
+            actionUrl: '/fees',
+            sendPush: item.channels?.push !== false,
+            dataPayload: {
+              ...(item.data || {}),
+              studentId,
+              studentName: [student.first_name || student.firstName, student.last_name || student.lastName].filter(Boolean).join(' '),
+              reminderKey,
+              reminderDate,
+              feeBalance: Number(student.fee_balance ?? student.feeBalance ?? 0)
+            }
+          });
+          dispatchedCount += 1;
+        }
+      }
+
+      res.json({ success: true, dispatchedCount, skippedCount, processedStudentCount, message: 'Fee reminder notifications processed.' });
+    } catch (error: any) {
+      console.error('[Notifications] Fee reminder dispatch failed:', error?.message || error);
+      res.status(503).json({ error: 'Fee reminder notifications could not be completed.', code: 'FEE_REMINDER_DISPATCH_FAILED' });
+    }
+  }
+);
+
 // List in-app notifications for authenticated user
 router.get('/notifications', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
@@ -1859,6 +1998,32 @@ router.post('/staff-leaves', authenticateToken, async (req: AuthenticatedRequest
           now
         ]
       );
+
+      const managementUsers = await db.query(
+        `SELECT id, role FROM users
+         WHERE institution_id=$1
+           AND LOWER(role) IN ('super admin','school admin','admin','principal','vice principal')
+           AND COALESCE(is_active,TRUE)=TRUE AND COALESCE(is_locked,FALSE)=FALSE
+           AND LOWER(COALESCE(status,'active')) NOT IN ('inactive','suspended','deactivated','locked')
+           AND id <> $2`,
+        [user.institutionId, user.id]
+      );
+      for (const recipient of managementUsers) {
+        try {
+          await createInAppNotification({
+            institutionId: user.institutionId,
+            recipientUserId: String(recipient.id),
+            recipientRole: String(recipient.role),
+            title: 'New staff leave request',
+            body: `${staffName} submitted a ${leaveType} request from ${startDate} to ${endDate}.`,
+            category: 'STAFF_LEAVE',
+            actionUrl: '/staff-attendance?tab=leaves',
+            dataPayload: { leaveId: id, staffId, startDate, endDate, status: 'Pending' }
+          });
+        } catch (notificationError: any) {
+          console.warn('[StaffLeaves] Management notification failed:', notificationError?.message || notificationError);
+        }
+      }
 
       res.status(201).json({
         success: true,

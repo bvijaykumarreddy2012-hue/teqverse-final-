@@ -5,8 +5,10 @@
  */
 
 import { hasPermission, DEFAULT_ROLE_PERMISSIONS } from '../src/services/permissionService';
+import fs from 'node:fs';
+import path from 'node:path';
 import { UserRole, SchoolStoreData } from '../src/types';
-import { NavItemKey } from '../src/components/Sidebar';
+import { NavItemKey, hasSidebarItemPermission } from '../src/components/Sidebar';
 import { INITIAL_CUSTOM_ROLES } from '../src/services/schoolStore';
 
 interface TestResult {
@@ -75,6 +77,69 @@ async function runTests() {
   console.log('========================================================================\n');
 
   const store = { roles: INITIAL_CUSTOM_ROLES } as any;
+
+  // -------------------------------------------------------------------------
+  // TEST 0: Consolidated fee workspace navigation (one entry, distinct tabs retained)
+  // -------------------------------------------------------------------------
+  {
+    const sidebar = fs.readFileSync(path.join(process.cwd(), 'src', 'components', 'Sidebar.tsx'), 'utf8');
+    const app = fs.readFileSync(path.join(process.cwd(), 'src', 'App.tsx'), 'utf8');
+    const feeWorkspaceCount = (sidebar.match(/key: 'fees'/g) || []).length;
+    const duplicateSidebarEntries = [
+      "key: 'fee-statement'", "key: 'fee-history'", "key: 'fee-reports'",
+      "key: 'invitations'", "key: 'sms'", "key: 'whatsapp'",
+      "key: 'ai-intelligence'", "key: 'ai-reports'",
+      "key: 'advanced-backup'", "key: 'multi-campus'"
+    ].filter(entry => sidebar.includes(entry));
+    const routesPreserved = [
+      "case 'fee-statement'", "case 'fee-history'", "case 'fee-reports'",
+      "case 'invitations'", "case 'sms'", "case 'whatsapp'",
+      "case 'ai-intelligence'", "case 'ai-reports'",
+      "case 'advanced-backup'", "case 'multi-campus'"
+    ].every(route => app.includes(route));
+    const pass = feeWorkspaceCount === 1 && duplicateSidebarEntries.length === 0 && routesPreserved;
+    results.push({
+      id: results.length + 1,
+      testCase: 'One Fees & Payments sidebar entry while retaining fee statement, history and reports routes',
+      expected: '1 fee workspace entry; no duplicate fee sidebar links; all deep routes preserved',
+      actual: `${feeWorkspaceCount} fee entry; ${duplicateSidebarEntries.length} duplicate links; routes preserved: ${routesPreserved}`,
+      status: pass ? 'PASS' : 'FAIL',
+      durationMs: 0
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // TEST 0B: Consolidated workspaces preserve legacy alias-only role permissions
+  // -------------------------------------------------------------------------
+  {
+    const aliasCases = [
+      { item: 'fees', alias: 'fee-history' },
+      { item: 'events', alias: 'invitations' },
+      { item: 'meetings', alias: 'sms' },
+      { item: 'teqverse-ai', alias: 'ai-reports' },
+      { item: 'backup-data', alias: 'advanced-backup' },
+      { item: 'school-branding', alias: 'multi-campus' }
+    ] as const;
+    const outcomes = aliasCases.map(({ item, alias }) => {
+      const aliasOnlyStore = {
+        roles: [{ name: 'Alias Only', permissions: [{ module: alias, view: true }] }]
+      } as any;
+      return hasSidebarItemPermission(aliasOnlyStore, 'Alias Only' as UserRole, item as NavItemKey);
+    });
+    const negativeStore = {
+      roles: [{ name: 'Alias Only', permissions: [{ module: 'fee-history', view: true }] }]
+    } as any;
+    const unrelatedDenied = !hasSidebarItemPermission(negativeStore, 'Alias Only' as UserRole, 'events');
+    const pass = outcomes.every(Boolean) && unrelatedDenied;
+    results.push({
+      id: results.length + 1,
+      testCase: 'Consolidated sidebar entries retain legacy alias-only role access without cross-module leakage',
+      expected: 'All six legacy aliases keep their consolidated workspace visible; unrelated workspaces remain hidden',
+      actual: `${outcomes.filter(Boolean).length}/${aliasCases.length} aliases visible; unrelated workspace denied: ${unrelatedDenied}`,
+      status: pass ? 'PASS' : 'FAIL',
+      durationMs: 0
+    });
+  }
 
   // -------------------------------------------------------------------------
   // TEST 1: Default Login Landing for Administrative & Leadership Roles

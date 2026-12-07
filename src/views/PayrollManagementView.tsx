@@ -136,6 +136,14 @@ export const PayrollManagementView: React.FC<PayrollManagementViewProps> = ({
     setTimeout(() => setToastMessage(null), 3500);
   };
 
+  // Ignore empty/corrupt staff entries before payroll calculations.
+  const staffMembers = useMemo(
+    () => (Array.isArray(store.staff) ? store.staff : []).filter(
+      (member): member is TeacherStaff => Boolean(member && member.id)
+    ),
+    [store.staff]
+  );
+
   // Local editable policy state
   const currentPolicy = store.payrollPolicy || DEFAULT_PAYROLL_POLICY;
   const [editablePolicy, setEditablePolicy] = useState<PayrollPunctualityPolicy>(currentPolicy);
@@ -143,17 +151,17 @@ export const PayrollManagementView: React.FC<PayrollManagementViewProps> = ({
   // Ensure all staff have salary structures initialized
   const allStructures = useMemo(() => {
     const existing = store.salaryStructures || [];
-    return store.staff.map(member => {
+    return staffMembers.map(member => {
       const found = existing.find(s => s.staffId === member.id);
       return found || createDefaultSalaryStructure(member);
     });
-  }, [store.staff, store.salaryStructures]);
+  }, [staffMembers, store.salaryStructures]);
 
   // Processed biometric attendance for the selected date
   const processedDailyList = useMemo(() => {
     const punches = store.rawBiometricPunches || [];
     const halfDays = store.halfDayApprovals || [];
-    return store.staff.map(member => {
+    return staffMembers.map(member => {
       return processDailyBiometricAttendance(
         member,
         punctualityDate,
@@ -162,7 +170,7 @@ export const PayrollManagementView: React.FC<PayrollManagementViewProps> = ({
         currentPolicy
       );
     });
-  }, [store.staff, store.rawBiometricPunches, store.halfDayApprovals, punctualityDate, currentPolicy]);
+  }, [staffMembers, store.rawBiometricPunches, store.halfDayApprovals, punctualityDate, currentPolicy]);
 
   // Compute or retrieve monthly payroll records for all staff in selected month
   const monthlyPayrolls = useMemo(() => {
@@ -181,7 +189,7 @@ export const PayrollManagementView: React.FC<PayrollManagementViewProps> = ({
     }
 
     // Otherwise generate dynamically using engine
-    return store.staff.map(member => {
+    return staffMembers.map(member => {
       const struct = allStructures.find(s => s.staffId === member.id) || createDefaultSalaryStructure(member);
 
       // Generate processed daily attendance for all calendar days in this month
@@ -208,7 +216,7 @@ export const PayrollManagementView: React.FC<PayrollManagementViewProps> = ({
       );
     });
   }, [
-    store.staff,
+    staffMembers,
     store.rawBiometricPunches,
     store.halfDayApprovals,
     store.staffLeaveRequests,
@@ -284,11 +292,11 @@ export const PayrollManagementView: React.FC<PayrollManagementViewProps> = ({
   // Departments List
   const departments = useMemo(() => {
     const set = new Set<string>();
-    store.staff.forEach(s => {
+    staffMembers.forEach(s => {
       if (s.department) set.add(s.department);
     });
     return ['All', ...Array.from(set).sort()];
-  }, [store.staff]);
+  }, [staffMembers]);
 
   // 1-Click Disburse Single Faculty Salary
   const handleDisburseSingleSalary = (payrollId: string) => {
@@ -633,9 +641,9 @@ export const PayrollManagementView: React.FC<PayrollManagementViewProps> = ({
     return (
       allStructures.find(s => s.staffId === selectedStructureStaffId) ||
       allStructures[0] ||
-      createDefaultSalaryStructure(store.staff[0])
+      createDefaultSalaryStructure(staffMembers[0])
     );
-  }, [allStructures, selectedStructureStaffId, store.staff]);
+  }, [allStructures, selectedStructureStaffId, staffMembers]);
 
   const [tempStructure, setTempStructure] = useState<StaffSalaryStructure>(activeEditingStructure);
   useEffect(() => {
@@ -1284,7 +1292,7 @@ export const PayrollManagementView: React.FC<PayrollManagementViewProps> = ({
                 </div>
               ) : (
                 (store.halfDayApprovals || []).map(req => {
-                  const staffObj = store.staff.find(s => s.id === req.staffId);
+                  const staffObj = staffMembers.find(s => s.id === req.staffId);
                   const dailyRate = staffObj ? Math.round((staffObj.salaryBasic * 1.37) / 31) : 500;
                   const deductionAmt = Math.round(dailyRate * (req.potentialDeductionPercentage / 100));
 
@@ -1617,7 +1625,7 @@ export const PayrollManagementView: React.FC<PayrollManagementViewProps> = ({
                 onChange={e => setSelectedStructureStaffId(e.target.value)}
                 className="bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 font-bold outline-none cursor-pointer flex-1 max-w-md"
               >
-                {store.staff.map(s => (
+                {staffMembers.map(s => (
                   <option key={s.id} value={s.id}>
                     {s.name} ({s.empId}) — {s.designation}
                   </option>

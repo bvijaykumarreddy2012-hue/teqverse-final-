@@ -73,8 +73,18 @@ async function runTests() {
   // 1. Health Probe
   const healthRes = await dispatch({ url: '/api/health' });
   assert.equal(healthRes.status, 200, 'Health endpoint should return 200');
-  assert.equal(healthRes.body.status, 'healthy');
-  console.log(`  ✓ [PASS] Test 1: GET /api/health returned HTTP 200 (Engine: ${healthRes.body.database?.engine})`);
+  // This suite runs with isolated LocalPersistence in CI, not a production PostgreSQL
+  // connection. The expected status is therefore degraded until cloud DB is configured.
+  assert.ok(
+    ['healthy', 'degraded'].includes(healthRes.body.status),
+    `Health endpoint should report healthy or degraded, received: ${healthRes.body.status}`
+  );
+  assert.equal(
+    healthRes.body.database?.engine,
+    'LocalPersistence',
+    'This isolated E2E suite must use LocalPersistence and must not connect to production data'
+  );
+  console.log(`  ✓ [PASS] Test 1: GET /api/health returned HTTP 200 (Status: ${healthRes.body.status}; Engine: ${healthRes.body.database?.engine})`);
 
   // 2. Unauthorized Sync Pull -> Expect 401
   const unauthPull = await dispatch({ url: '/api/v1/sync/pull?since=1970-01-01T00:00:00.000Z' });
@@ -195,7 +205,15 @@ async function runTests() {
     }
   });
   assert.equal(rewrittenReq.status, 200, 'Rewritten request with x-matched-path must route to /api/health');
-  assert.equal(rewrittenReq.body.status, 'healthy');
+  assert.ok(
+    ['healthy', 'degraded'].includes(rewrittenReq.body.status),
+    `Rewritten health endpoint should report healthy or degraded, received: ${rewrittenReq.body.status}`
+  );
+  assert.equal(
+    rewrittenReq.body.database?.engine,
+    'LocalPersistence',
+    'Rewritten health probe must remain isolated from production data'
+  );
   console.log('  ✓ [PASS] Test 10: Vercel rewrite URL normalization verified with x-matched-path');
 
   console.log('\n========================================================================');

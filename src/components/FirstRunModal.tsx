@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   X,
   School,
@@ -33,6 +33,14 @@ export const FirstRunModal: React.FC<FirstRunModalProps> = ({
   const [profile, setProfile] = useState<SchoolProfile>({ ...currentProfile });
   const [cleanSchoolName, setCleanSchoolName] = useState('Bright Future Public School');
   const [activeTab, setActiveTab] = useState<'profile' | 'clean' | 'sample'>('profile');
+
+  // Refresh the form when the authenticated institution profile arrives after login.
+  useEffect(() => {
+    if (isOpen) {
+      setProfile({ ...currentProfile });
+      setActiveTab('profile');
+    }
+  }, [isOpen, currentProfile]);
 
   if (!isOpen) return null;
 

@@ -9,7 +9,10 @@ export async function ensureLicenseSchema(): Promise<void> {
   if (db.engine !== 'PostgreSQL') throw new Error('Central licensing requires the authoritative PostgreSQL database.');
   if (!schemaPromise) {
     schemaPromise = (async () => {
-      await db.query(`
+      await db.withTransaction(async (client) => {
+        // Serialize license DDL across concurrently starting app instances.
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['teqverse_license_schema']);
+      await client.query(`
         CREATE TABLE IF NOT EXISTS teqverse_global_license_keys (
           id VARCHAR(64) PRIMARY KEY,
           plan VARCHAR(24) NOT NULL CHECK (plan IN ('BASIC','PRO','PREMIUM','ENTERPRISE')),
@@ -22,7 +25,7 @@ export async function ensureLicenseSchema(): Promise<void> {
           revoked_at TIMESTAMPTZ
         )
       `);
-      await db.query(`
+      await client.query(`
         CREATE TABLE IF NOT EXISTS teqverse_institution_licenses (
           institution_id VARCHAR(64) PRIMARY KEY REFERENCES institutions(id) ON DELETE CASCADE,
           license_id VARCHAR(64) NOT NULL UNIQUE,
@@ -35,10 +38,10 @@ export async function ensureLicenseSchema(): Promise<void> {
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `);
-      await db.query('CREATE INDEX IF NOT EXISTS idx_teqverse_licenses_status_expiry ON teqverse_institution_licenses(status, expires_at)');
+      await client.query('CREATE INDEX IF NOT EXISTS idx_teqverse_licenses_status_expiry ON teqverse_institution_licenses(status, expires_at)');
       // Automatically create the 7-day trial in the same transaction boundary as a new institution insert.
-      await db.query(`
-        CREATE OR REPLACE FUNCTION teqverse_start_institution_trial() RETURNS trigger AS $
+      await client.query(`
+        CREATE OR REPLACE FUNCTION teqverse_start_institution_trial() RETURNS trigger AS $$
         BEGIN
           INSERT INTO teqverse_institution_licenses
             (institution_id, license_id, plan, status, issued_at, expires_at, is_evaluation)
@@ -54,10 +57,10 @@ export async function ensureLicenseSchema(): Promise<void> {
           ON CONFLICT (institution_id) DO NOTHING;
           RETURN NEW;
         END;
-        $ LANGUAGE plpgsql
+        $$ LANGUAGE plpgsql
       `);
-      await db.query(`
-        DO $
+      await client.query(`
+        DO $$
         BEGIN
           IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_teqverse_institution_trial') THEN
             CREATE TRIGGER trg_teqverse_institution_trial
@@ -65,9 +68,10 @@ export async function ensureLicenseSchema(): Promise<void> {
             FOR EACH ROW EXECUTE FUNCTION teqverse_start_institution_trial();
           END IF;
         END;
-        $
+        $$
       `);
       console.log('[Licensing] Central PostgreSQL license schema ready');
+      });
     })().catch(err => {
       schemaPromise = null;
       throw err;

@@ -65,7 +65,13 @@ export default defineConfig(({ command }) => {
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff2}']
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff2}'],
+          // API and download URLs must never be answered with the SPA's cached index.html.
+          // This is especially important when a user opens /api/health directly in a browser.
+          navigateFallbackDenylist: [
+            /^\/api(?:\/|$)/,
+            /^\/downloads(?:\/|$)/
+          ]
         }
       }),
       // Guard HMR WebSocket client so Capacitor WebViews and mobile devices ignore WS connection failures

@@ -1177,22 +1177,22 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
     showDuesOnly;
 
   return (
-    <div className="space-y-5">
+    <div className="tv-module-page tv-module-fees space-y-5">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 rounded-2xl shadow-xs">
         <div>
           <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2.5 font-['Outfit']">
             <ModuleIcon name="fees" size="sm" />
-            <span>Treasury & Grade-Wise Fee Management</span>
+            <span>Fee Management</span>
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Grade & section ledgers with per-category toggles for ID Card, Bus Fee, Books, Uniform Fee, Expenses, Events, Tour, and Tuition.
+            Track collections, pending dues, receipts and student fee balances.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col items-start gap-2 w-full">
           {/* Main Navigation Tabs */}
-          <div className="flex p-1 bg-slate-100 dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 flex-wrap gap-1">
+          <div className="flex p-1 bg-slate-100 dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 flex-nowrap gap-1 overflow-x-auto max-w-full">
             {/* 1. Collect Fee */}
             <button
               onClick={() => setActiveTab('matrix')}
@@ -1582,7 +1582,12 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
       </div>
 
       {/* FILTER CONTROLS (Grade, Section, Residency, Status, Search) */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 rounded-2xl shadow-xs space-y-3">
+      <details className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs overflow-hidden">
+        <summary className="cursor-pointer list-none flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+          <span className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white"><Filter className="w-4 h-4 text-sky-500" /> Filters & fee categories <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300">{filteredStudents.length} matching students</span></span>
+          <span className="text-xs text-slate-500">Search, filter, reminders and category visibility</span>
+        </summary>
+        <div className="px-4 pb-4 pt-1 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
           <div className="flex items-center gap-2 flex-wrap">
             <Filter className="w-4 h-4 text-sky-600 dark:text-sky-400" />
@@ -1921,7 +1926,8 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
             </div>
           </div>
         )}
-      </div>
+        </div>
+      </details>
 
       {/* TAB 1: GRADE & SECTION FEE MATRIX TABLE */}
       {activeTab === 'matrix' && (

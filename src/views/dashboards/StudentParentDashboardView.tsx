@@ -33,13 +33,24 @@ const linkedIdsFromAccount = (account: any, role: UserRole): string[] => {
         account.studentId, account.student_id,
         account.linkedEntityId, account.linked_entity_id
       ];
-  return values.flatMap(value => Array.isArray(value) ? value : value ? [value] : [])
-    .map(value => {
-      if (value && typeof value === 'object') {
-        return String(value.studentId || value.student_id || value.id || value.admissionNo || value.admission_no || '').trim();
+  const normalizedValues = values.flatMap(value => {
+    if (Array.isArray(value)) return value;
+    if (typeof value === 'string' && value.trim().startsWith('[')) {
+      try {
+        const parsed = JSON.parse(value);
+        return Array.isArray(parsed) ? parsed : [value];
+      } catch {
+        return [value];
       }
-      return String(value).trim();
-    }).filter(Boolean);
+    }
+    return value ? [value] : [];
+  });
+  return normalizedValues.map(value => {
+    if (value && typeof value === 'object') {
+      return String(value.studentId || value.student_id || value.id || value.admissionNo || value.admission_no || '').trim();
+    }
+    return String(value).trim();
+  }).filter(Boolean);
 };
 
 const belongsToStudent = (row: any, student: Student): boolean => {
@@ -196,11 +207,11 @@ export const StudentParentDashboardView: React.FC<Props> = ({
     return (
       <div className="max-w-3xl mx-auto mt-8 rounded-2xl border border-amber-300/60 dark:border-amber-700/50 bg-white dark:bg-slate-900 p-6 space-y-3">
         <div className="w-11 h-11 rounded-xl bg-amber-500/10 text-amber-600 flex items-center justify-center"><AlertCircle className="w-6 h-6" /></div>
-        <h1 className="text-lg font-black text-slate-900 dark:text-white">Student account linking required</h1>
+        <h1 className="text-lg font-black text-slate-900 dark:text-white">{currentRole === 'Parent' ? 'Parent account needs child linking' : 'Student account linking required'}</h1>
         <p className="text-sm text-slate-600 dark:text-slate-300">
-          This {currentRole.toLowerCase()} account is not linked to a student record yet. For privacy, TEQVERSE will not display the school-wide student list or another student's information.
+          {currentRole === 'Parent' ? 'This parent/guardian login is not linked to a child yet. For privacy, TEQVERSE will not display the school-wide student list or another family\'s information.' : 'This student login is not linked to its own student record yet. For privacy, TEQVERSE will not display another student\'s information.'}
         </p>
-        <p className="text-xs text-slate-500">Please ask the school administrator to link this login account to the correct student record. After linking, sign out and sign in again.</p>
+        <p className="text-xs text-slate-500">Please ask the school administrator to open User Roles & Permissions, edit this account, and link the correct student record(s). Then sign out and sign in again.</p>
       </div>
     );
   }

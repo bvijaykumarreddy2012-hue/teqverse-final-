@@ -4,11 +4,64 @@ import { db } from '../db/connection';
 import { authenticateToken, AuthenticatedRequest, hashPassword, requireRole } from '../middleware/auth';
 import { getClientIp } from '../utils/clientIp';
 import { validateUsername, normalizeMobileNumber } from '../../src/utils/usernameValidation';
+import { createInAppNotification } from './serviceRequestRoutes';
 
 const router = Router();
 
 export function generateSecureTempPassword(): string {
   return `Teq@${crypto.randomInt(100000, 999999)}!`;
+}
+
+export async function sendAccountActivationEmail(params: {
+  email?: string;
+  fullName: string;
+  username: string;
+  role: string;
+  institutionId: string;
+  activationToken: string;
+  expiryHours?: number;
+}): Promise<{ sent: boolean; reason?: string }> {
+  const email = String(params.email || '').trim().toLowerCase();
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { sent: false, reason: 'MISSING_OR_INVALID_EMAIL' };
+  }
+  const resendKey = process.env.RESEND_API_KEY;
+  const fromEmail = process.env.RESEND_FROM_EMAIL;
+  if (!resendKey || !fromEmail) {
+    console.error('[Account Invitation] RESEND_API_KEY or RESEND_FROM_EMAIL is not configured.');
+    return { sent: false, reason: 'EMAIL_PROVIDER_NOT_CONFIGURED' };
+  }
+  const baseUrl = (process.env.PUBLIC_APP_URL || 'https://teqverse.in').replace(/\/$/, '');
+  const activationUrl = `${baseUrl}/?activate=${encodeURIComponent(params.activationToken)}`;
+  const safe = (value: string) => value.replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[char] || ''));
+  const schoolRows = db.engine === 'PostgreSQL'
+    ? await db.query('SELECT name FROM institutions WHERE id = $1 LIMIT 1', [params.institutionId]).catch(() => [])
+    : [];
+  const school = String(schoolRows[0]?.name ||
+    (db.getLocalState().institutions || []).find((item: any) => String(item.id) === String(params.institutionId))?.name ||
+    'Your TEQVERSE School').trim();
+  const expiryHours = Math.max(1, Number(params.expiryHours || 48));
+  try {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        from: fromEmail,
+        to: [email],
+        subject: `Set up your ${params.role} account — ${school}`,
+        html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#172033"><h2>Welcome to ${safe(school)}</h2><p>Hello ${safe(params.fullName)},</p><p>Your ${safe(params.role)} account has been created.</p><p><b>Username:</b> ${safe(params.username)}</p><p>Verify this email and set your password using the secure one-time link below.</p><p><a href="${activationUrl}" style="display:inline-block;padding:12px 20px;background:#2563eb;color:#fff;text-decoration:none;border-radius:8px">Verify email &amp; set password</a></p><p>This link expires in ${expiryHours} hours and can be used only once. If you were not expecting this account, contact your school administrator.</p></div>`
+      })
+    });
+    if (!response.ok) {
+      const detail = await response.text().catch(() => '');
+      console.error('[Account Invitation] Resend failed:', response.status, detail.slice(0, 300));
+      return { sent: false, reason: 'EMAIL_DELIVERY_FAILED' };
+    }
+    return { sent: true };
+  } catch (error: any) {
+    console.error('[Account Invitation] Resend request failed:', error?.message || 'Network error');
+    return { sent: false, reason: 'EMAIL_DELIVERY_FAILED' };
+  }
 }
 
 export function generateUniqueUsername(institutionId: string, role: string, baseName?: string): string {
@@ -38,9 +91,9 @@ export async function provisionOrLinkParentAccount(params: {
 }): Promise<{
   userId: string;
   username: string;
-  tempPassword?: string;
-  activationToken?: string;
   linkedStudentIds: string[];
+  invitationSent?: boolean;
+  invitationStatus?: string;
   createdNew: boolean;
   existingAccountLinked?: boolean;
 } | null> {
@@ -64,7 +117,9 @@ export async function provisionOrLinkParentAccount(params: {
       existingParent = pRows.find((u: any) => {
         const uPhone = normalizeMobileNumber(u.phone || '');
         const uEmail = (u.email || '').trim().toLowerCase();
-        return (cleanPhone && uPhone === cleanPhone) || (cleanEmail && uEmail === cleanEmail);
+        const matchesPhone = Boolean(cleanPhone && uPhone === cleanPhone);
+        const matchesEmail = Boolean(cleanEmail && uEmail === cleanEmail);
+        return matchesPhone || matchesEmail;
       });
     } catch {
       // Fallback to local state
@@ -77,7 +132,9 @@ export async function provisionOrLinkParentAccount(params: {
       if ((u.role || '').toLowerCase() !== 'parent') return false;
       const uPhone = normalizeMobileNumber(u.phone || '');
       const uEmail = (u.email || '').trim().toLowerCase();
-      return (cleanPhone && uPhone === cleanPhone) || (cleanEmail && uEmail === cleanEmail);
+      const matchesPhone = Boolean(cleanPhone && uPhone === cleanPhone);
+      const matchesEmail = Boolean(cleanEmail && uEmail === cleanEmail);
+      return matchesPhone || matchesEmail;
     });
   }
 
@@ -124,6 +181,12 @@ export async function provisionOrLinkParentAccount(params: {
     };
   }
 
+  // A newly created Parent login must have a deliverable activation route.
+  // Do not create an orphan Pending Activation account with no registered email.
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return null;
+  }
+
   // Create new Parent account
   const fullName = (parentName || 'Parent Guardian').trim();
   const username = generateUniqueUsername(institutionId, 'Parent', fullName);
@@ -140,14 +203,14 @@ export async function provisionOrLinkParentAccount(params: {
         `INSERT INTO users (
           id, institution_id, username, email, phone, password_hash, password_salt,
           full_name, role, designation, status, is_active, student_id, linked_student_ids,
-          linked_entity_type, linked_entity_id, activation_token, created_by
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'Parent', 'Parent / Guardian', 'Pending Activation', TRUE, $9, $10::jsonb, 'Parent', $9, $11, $12)
+          linked_entity_type, linked_entity_id, activation_token, activation_expires_at, created_by
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'Parent', 'Parent / Guardian', 'Pending Activation', TRUE, $9, $10::jsonb, 'Parent', $9, $11, $12, $13)
         ON CONFLICT (institution_id, username) DO NOTHING`,
         [
           newUserId,
           institutionId,
           username,
-          parentEmail || `${username}@teqverse.edu`,
+          cleanEmail,
           parentPhone || '',
           hash,
           salt,
@@ -155,17 +218,30 @@ export async function provisionOrLinkParentAccount(params: {
           studentId,
           JSON.stringify(linkedStudentIds),
           activationToken,
+          new Date(Date.now() + (Number(params.expiryHours || 48) * 60 * 60 * 1000)).toISOString(),
           actorId || 'system'
         ]
       );
     } catch {}
   }
 
+  const invitation = cleanEmail
+    ? await sendAccountActivationEmail({
+        email: cleanEmail,
+        fullName,
+        username,
+        role: 'Parent',
+        institutionId,
+        activationToken,
+        expiryHours: params.expiryHours
+      })
+    : { sent: false, reason: 'MISSING_OR_INVALID_EMAIL' };
+
   state.users.push({
     id: newUserId,
     institution_id: institutionId,
     username,
-    email: parentEmail || `${username}@teqverse.edu`,
+    email: cleanEmail,
     phone: parentPhone || '',
     password_hash: hash,
     password_salt: salt,
@@ -179,17 +255,30 @@ export async function provisionOrLinkParentAccount(params: {
     linked_entity_type: 'Parent',
     linked_entity_id: studentId,
     activation_token: activationToken,
+    activation_expires_at: new Date(Date.now() + (Number(params.expiryHours || 48) * 60 * 60 * 1000)).toISOString(),
     created_at: nowIso,
     updated_at: nowIso
   });
   db.saveLocalState();
+  await createInAppNotification({
+    institutionId,
+    recipientUserId: newUserId,
+    recipientRole: 'Parent',
+    title: 'Your parent account invitation is ready',
+    body: 'Your parent portal account has been created. Use the activation email to verify your account and set your password.',
+    category: 'INVITATION',
+    priority: 'NORMAL',
+    actionUrl: '/?activate-account=true',
+    sendPush: false,
+    dataPayload: { accountUserId: newUserId, role: 'Parent', username, studentId, invitationSent: invitation.sent }
+  });
 
   return {
     userId: newUserId,
     username,
-    tempPassword,
-    activationToken,
     linkedStudentIds,
+    invitationSent: invitation.sent,
+    invitationStatus: invitation.sent ? 'SENT' : invitation.reason,
     createdNew: true,
     existingAccountLinked: false
   };
@@ -245,6 +334,7 @@ export function getInstitutionPolicy(institutionId: string) {
 function mapUserRow(u: any) {
   return {
     id: u.id,
+    publicId: u.public_id || u.publicId || null,
     institutionId: u.institution_id || u.institutionId,
     username: u.username,
     fullName: u.full_name || u.fullName || u.name || u.username,
@@ -588,12 +678,15 @@ router.post(
       }
     }
 
-    const initialPassword = (password && typeof password === 'string' && password.trim().length >= 6)
-      ? password.trim()
-      : generateSecureTempPassword();
+    const hasUsableSuppliedPassword = typeof password === 'string' && password.trim().length >= 6;
+    const initialPassword = hasUsableSuppliedPassword ? password.trim() : generateSecureTempPassword();
     const { salt, hash } = hashPassword(initialPassword);
     const activationToken = `act-${crypto.randomBytes(16).toString('hex')}`;
-    const userStatus = (requireActivation && !password) ? 'Pending Activation' : 'Active';
+    // If a usable password was not explicitly supplied, the generated fallback
+    // must never leave the account Active without a credential delivery path.
+    const activationRequired = !hasUsableSuppliedPassword || requireActivation === true;
+    const userStatus = activationRequired ? 'Pending Activation' : 'Active';
+    const activationExpiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
     const newUserId = `usr-${crypto.randomUUID()}`;
     const nowIso = new Date().toISOString();
 
@@ -603,8 +696,8 @@ router.post(
           `INSERT INTO users (
             id, institution_id, username, email, password_hash, password_salt,
             full_name, role, permissions, phone, designation, status,
-            linked_entity_type, linked_entity_id, activation_token, is_locked, failed_attempts, created_by
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13, $14, $15, FALSE, 0, $16)`,
+            linked_entity_type, linked_entity_id, activation_token, activation_expires_at, is_locked, failed_attempts, created_by
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13, $14, $15, $16, FALSE, 0, $17)`,
           [
             newUserId,
             actor.institutionId,
@@ -620,7 +713,8 @@ router.post(
             userStatus,
             linkedEntityType || 'None',
             linkedEntityId || null,
-            (requireActivation && !password) ? activationToken : null,
+            activationRequired ? activationToken : null,
+            activationRequired ? activationExpiresAt : null,
             actor.id
           ]
         );
@@ -660,7 +754,8 @@ router.post(
       linked_entity_type: linkedEntityType || 'None',
       linked_entity_id: linkedEntityId,
       status: userStatus,
-      activation_token: requireActivation ? activationToken : undefined,
+      activation_token: activationRequired ? activationToken : undefined,
+      activation_expires_at: activationRequired ? activationExpiresAt : undefined,
       is_locked: false,
       failed_attempts: 0,
       created_by: actor.id,
@@ -685,9 +780,22 @@ router.post(
     });
     db.saveLocalState();
 
+    const invitation = activationRequired
+      ? await sendAccountActivationEmail({
+          email: newUser.email,
+          fullName,
+          username,
+          role,
+          institutionId: actor.institutionId,
+          activationToken,
+          expiryHours: 48
+        })
+      : { sent: false, reason: 'ACTIVATION_NOT_REQUIRED' };
+
     res.status(201).json({
       success: true,
       message: `User account '${username}' created successfully`,
+      invitation: { sent: invitation.sent, status: invitation.sent ? 'SENT' : invitation.reason },
       user: {
         id: newUser.id,
         institutionId: actor.institutionId,
@@ -698,8 +806,6 @@ router.post(
         role: newUser.role,
         designation: newUser.designation,
         status: newUser.status,
-        activationToken: newUser.activation_token,
-        tempPassword: initialPassword,
         linkedEntityType: newUser.linked_entity_type,
         linkedEntityId: newUser.linked_entity_id
       }
@@ -823,8 +929,10 @@ router.post(
         continue;
       }
 
-      const tempPassword = generateSecureTempPassword();
-      const { salt, hash } = hashPassword(tempPassword);
+      const generatedPassword = generateSecureTempPassword();
+      const { salt, hash } = hashPassword(generatedPassword);
+      const activationToken = `act-${crypto.randomBytes(20).toString('hex')}`;
+      const activationExpiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
       const userId = `usr-${crypto.randomUUID()}`;
 
       if (db.engine === 'PostgreSQL') {
@@ -832,10 +940,11 @@ router.post(
           await db.query(
             `INSERT INTO users (
               id, institution_id, username, email, password_hash, password_salt,
-              full_name, role, phone, designation, status, is_locked, failed_attempts, created_by
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'Active', FALSE, 0, $11)
+              full_name, role, phone, designation, status, activation_token,
+              activation_expires_at, is_locked, failed_attempts, created_by
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'Pending Activation', $11, $12, FALSE, 0, $13)
             ON CONFLICT (institution_id, username) DO NOTHING`,
-            [userId, actor.institutionId, username, row.email || '', hash, salt, fullName, role, row.phone || '', row.designation || role, actor.id]
+            [userId, actor.institutionId, username, row.email || '', hash, salt, fullName, role, row.phone || '', row.designation || role, activationToken, activationExpiresAt, actor.id]
           );
         } catch {
           skippedRows.push({ row, username, reason: 'Database conflict' });
@@ -854,13 +963,54 @@ router.post(
         designation: row.designation || role,
         password_hash: hash,
         password_salt: salt,
-        status: 'Active',
+        status: 'Pending Activation',
+        activation_token: activationToken,
+        activation_expires_at: activationExpiresAt,
         created_by: actor.id,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString()
       };
       state.users.push(newUser);
-      createdUsers.push({ id: newUser.id, username, fullName, role, tempPassword });
+      if (db.engine === 'PostgreSQL') {
+        const storedUser = await db.query(
+          'SELECT id FROM users WHERE id = $1 AND institution_id = $2 LIMIT 1',
+          [userId, actor.institutionId]
+        );
+        if (storedUser.length === 0) {
+          skippedRows.push({ row, username, reason: 'Account was not persisted in this school database' });
+          continue;
+        }
+      }
+      const invitation = await sendAccountActivationEmail({
+        email: newUser.email,
+        fullName,
+        username,
+        role,
+        institutionId: actor.institutionId,
+        activationToken,
+        expiryHours: 48
+      });
+      await createInAppNotification({
+        institutionId: actor.institutionId,
+        recipientUserId: newUser.id,
+        recipientRole: role,
+        title: 'Your account invitation is ready',
+        body: `Your TEQVERSE ${role} account has been created. Use the activation email to verify your account and set your password.`,
+        category: 'INVITATION',
+        priority: 'NORMAL',
+        actionUrl: '/?activate-account=true',
+        sendPush: false,
+        dataPayload: { accountUserId: newUser.id, role, username, invitationSent: invitation.sent }
+      });
+      createdUsers.push({
+        id: newUser.id,
+        username,
+        fullName,
+        role,
+        status: newUser.status,
+        invitationSent: invitation.sent,
+        invitationStatus: invitation.sent ? 'SENT' : invitation.reason
+      });
 
       if (createParentAccounts && role === 'Student' && (row.parentPhone || row.phone || row.parentEmail)) {
         const parentProvisioned = await provisionOrLinkParentAccount({
@@ -870,7 +1020,7 @@ router.post(
           parentName: row.parentName || `Parent of ${fullName}`,
           parentPhone: row.parentPhone || row.phone,
           parentEmail: row.parentEmail,
-          requireActivation: false,
+          requireActivation: true,
           actorId: actor.id,
           actorName: actor.fullName,
           actorRole: actor.role,
@@ -882,7 +1032,9 @@ router.post(
             username: parentProvisioned.username,
             fullName: row.parentName || `Parent of ${fullName}`,
             role: 'Parent',
-            tempPassword: parentProvisioned.tempPassword
+            status: 'Pending Activation',
+            invitationSent: parentProvisioned.invitationSent === true,
+            invitationStatus: parentProvisioned.invitationStatus || 'INVITATION_NOT_SENT'
           });
         }
       }
@@ -1139,6 +1291,131 @@ router.put(
     db.saveLocalState();
 
     res.json({ success: true, message: `User status updated to ${status}`, sessionsRevoked: status !== 'Active' });
+  }
+);
+
+// 6. PUT /api/v1/identity/users/:userId/link-students
+// Link a Parent login to one or more student records in the same institution.
+router.put(
+  '/users/:userId/link-students',
+  authenticateToken,
+  requireRole('Super Admin', 'School Admin', 'Principal'),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const actor = req.user!;
+    const userId = String(req.params.userId || '').trim();
+    const requestedIds = Array.isArray(req.body?.studentIds)
+      ? [...new Set(req.body.studentIds.map((value: unknown) => String(value || '').trim()).filter(Boolean))]
+      : [];
+
+    if (!userId || requestedIds.length === 0 || requestedIds.length > 20) {
+      res.status(400).json({ error: 'Select between 1 and 20 student records to link.', code: 'PARENT_LINK_INPUT_INVALID' });
+      return;
+    }
+    if (userId === actor.id) {
+      res.status(403).json({ error: 'You cannot change the student links on your own account.', code: 'FORBIDDEN_SELF_LINK' });
+      return;
+    }
+
+    try {
+      if (db.engine === 'PostgreSQL') {
+        const accounts = await db.query(
+          `SELECT id, role, linked_student_ids, student_id
+             FROM users WHERE id = $1 AND institution_id = $2 LIMIT 1`,
+          [userId, actor.institutionId]
+        );
+        const account = accounts[0];
+        if (!account) {
+          res.status(404).json({ error: 'Parent login account was not found in this school.', code: 'USER_NOT_FOUND' });
+          return;
+        }
+        if (String(account.role || '').toLowerCase() !== 'parent') {
+          res.status(400).json({ error: 'Student links can only be assigned to a Parent login.', code: 'PARENT_ROLE_REQUIRED' });
+          return;
+        }
+
+        const students = await db.query(
+          `SELECT id, admission_no FROM students
+            WHERE institution_id = $1 AND COALESCE(is_deleted, FALSE) = FALSE
+              AND (id = ANY($2::varchar[]) OR admission_no = ANY($2::varchar[]))`,
+          [actor.institutionId, requestedIds]
+        );
+        const resolvedIds = [...new Set(students.map((student: any) => String(student.id)))];
+        if (resolvedIds.length !== requestedIds.length) {
+          res.status(400).json({ error: 'One or more selected students do not exist in this school or are inactive.', code: 'STUDENT_LINK_SCOPE_INVALID' });
+          return;
+        }
+
+        const updated = await db.query(
+          `UPDATE users
+              SET linked_student_ids = $1::jsonb,
+                  student_id = $2,
+                  linked_entity_type = 'Parent',
+                  linked_entity_id = $2,
+                  updated_at = CURRENT_TIMESTAMP
+            WHERE id = $3 AND institution_id = $4 AND LOWER(role) = 'parent'
+            RETURNING id, username, full_name, role, linked_student_ids, student_id, linked_entity_type, linked_entity_id`,
+          [JSON.stringify(resolvedIds), resolvedIds[0], userId, actor.institutionId]
+        );
+        if (!updated.length) {
+          res.status(409).json({ error: 'Parent account changed while linking. Refresh and try again.', code: 'PARENT_LINK_CONFLICT' });
+          return;
+        }
+
+        await db.query(
+          `INSERT INTO user_audit_events
+             (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
+           VALUES ($1, $2, $3, 'PARENT_STUDENTS_LINKED', $4, $5, $6, $7::jsonb, $8)`,
+          [
+            `uae-${crypto.randomUUID()}`, actor.institutionId, userId, actor.id,
+            actor.fullName, actor.role,
+            JSON.stringify({ linkedStudentIds: resolvedIds, linkedCount: resolvedIds.length }),
+            getClientIp(req)
+          ]
+        );
+
+        res.json({
+          success: true,
+          message: `Parent account linked to ${resolvedIds.length} student record(s). Ask the parent to sign out and sign in again.`,
+          user: updated[0]
+        });
+        return;
+      }
+
+      const state = db.getLocalState();
+      const account = (state.users || []).find((user: any) =>
+        String(user.id) === userId &&
+        String(user.institution_id || user.institutionId) === actor.institutionId
+      );
+      if (!account) {
+        res.status(404).json({ error: 'Parent login account was not found in this school.', code: 'USER_NOT_FOUND' });
+        return;
+      }
+      if (String(account.role || '').toLowerCase() !== 'parent') {
+        res.status(400).json({ error: 'Student links can only be assigned to a Parent login.', code: 'PARENT_ROLE_REQUIRED' });
+        return;
+      }
+      const students = (state.students || []).filter((student: any) =>
+        String(student.institution_id || student.institutionId) === actor.institutionId &&
+        !student.isDeleted && !student.is_deleted &&
+        (requestedIds.includes(String(student.id || '')) ||
+          requestedIds.includes(String(student.admissionNo || student.admission_no || '')))
+      );
+      const resolvedIds = [...new Set(students.map((student: any) => String(student.id)))];
+      if (resolvedIds.length !== requestedIds.length) {
+        res.status(400).json({ error: 'One or more selected students do not exist in this school or are inactive.', code: 'STUDENT_LINK_SCOPE_INVALID' });
+        return;
+      }
+      account.linked_student_ids = resolvedIds;
+      account.student_id = resolvedIds[0];
+      account.linked_entity_type = 'Parent';
+      account.linked_entity_id = resolvedIds[0];
+      account.updated_at = new Date().toISOString();
+      db.saveLocalState();
+      res.json({ success: true, message: `Parent account linked to ${resolvedIds.length} student record(s).`, user: account });
+    } catch (error: any) {
+      console.error('[Identity] Parent-to-student linking failed:', error);
+      res.status(500).json({ error: 'Could not link the Parent account to student records.', code: 'PARENT_LINK_FAILED' });
+    }
   }
 );
 

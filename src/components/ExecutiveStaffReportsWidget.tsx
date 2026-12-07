@@ -91,10 +91,12 @@ export const ExecutiveStaffReportsWidget: React.FC<ExecutiveStaffReportsWidgetPr
     let absent = 0;
     let onLeave = 0;
     let late = 0;
+    let unmarked = 0;
 
     const matchedRecords = filteredStaffForAttendance.map(st => {
       const rec = staffAttendanceList.find(a => a.staffId === st.id && a.date === attendanceDate);
-      const status = rec ? rec.status : 'Present'; // Default present for demo
+      const status = rec ? rec.status : 'Not Marked';
+      if (!rec) unmarked++;
       if (status === 'Present') present++;
       else if (status === 'Absent') absent++;
       else if (status === 'On Leave' || status === 'Half Day') onLeave++;
@@ -103,9 +105,10 @@ export const ExecutiveStaffReportsWidget: React.FC<ExecutiveStaffReportsWidgetPr
     });
 
     const total = filteredStaffForAttendance.length;
-    const rate = total > 0 ? Math.round((present / total) * 100) : 100;
+    const marked = total - unmarked;
+    const rate = marked > 0 ? Math.round((present / marked) * 100) : 0;
 
-    return { total, present, absent, onLeave, late, rate, matchedRecords };
+    return { total, present, absent, onLeave, late, unmarked, rate, matchedRecords };
   }, [filteredStaffForAttendance, store.staffAttendance, attendanceDate]);
 
   // Salary & Payroll Metrics (Strictly authorized)
@@ -134,10 +137,8 @@ export const ExecutiveStaffReportsWidget: React.FC<ExecutiveStaffReportsWidgetPr
       totalBasic += basic;
       totalNet += net;
 
-      // Simulated disbursement state
-      const isPaid = st.empId === 'EMP-001' || st.empId === 'EMP-002';
-      if (isPaid) totalPaid += net;
-      else totalPending += net;
+      // Payment state is not inferred from an employee ID. A payroll transaction must confirm disbursement.
+      totalPending += net;
 
       return {
         staff: st,
@@ -146,7 +147,7 @@ export const ExecutiveStaffReportsWidget: React.FC<ExecutiveStaffReportsWidgetPr
         allowances,
         deductions,
         net,
-        status: isPaid ? 'Paid' : 'Pending'
+        status: 'Not Run'
       };
     });
 
@@ -440,7 +441,7 @@ export const ExecutiveStaffReportsWidget: React.FC<ExecutiveStaffReportsWidgetPr
 
                 <div className="p-4 rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/40 dark:bg-emerald-950/20">
                   <div className="text-[11px] font-bold uppercase text-emerald-700 dark:text-emerald-400">
-                    Disbursed / Paid
+                    Confirmed Disbursed
                   </div>
                   <div className="text-xl font-black text-emerald-600 dark:text-emerald-400 font-['Outfit'] mt-1">
                     ₹{salaryMetrics.totalPaid.toLocaleString()}
@@ -496,7 +497,7 @@ export const ExecutiveStaffReportsWidget: React.FC<ExecutiveStaffReportsWidgetPr
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-600 dark:text-amber-400">
-                              <Clock className="w-3.5 h-3.5" /> Processing
+                              <Clock className="w-3.5 h-3.5" /> Not Run
                             </span>
                           )}
                         </td>

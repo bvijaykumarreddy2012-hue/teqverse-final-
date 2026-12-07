@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const routePath = path.join(process.cwd(), 'server', 'routes', 'developerCrmRoutes.ts');
+const source = fs.readFileSync(routePath, 'utf8');
+
+assert.ok(source.includes("'/owner/clients/:institutionId/monitoring'"), 'Owner client monitoring endpoint must exist');
+assert.ok(source.includes("'/owner/clients/:institutionId/export/:dataset'"), 'Owner client export endpoint must exist');
+assert.ok(source.includes('requirePlatformOwner'), 'Client monitoring and export must remain owner-only');
+assert.ok(source.includes('const CLIENT_EXPORTS'), 'Exports must use a fixed dataset allowlist');
+assert.ok(source.includes('FROM users WHERE institution_id = $1'), 'Account export must be institution-scoped');
+assert.ok(source.includes('FROM students WHERE institution_id = $1'), 'Student export must be institution-scoped');
+assert.ok(source.includes('FROM staff WHERE institution_id = $1'), 'Staff export must be institution-scoped');
+assert.ok(source.includes('FROM student_attendance WHERE institution_id = $1'), 'Attendance export must be institution-scoped');
+assert.ok(source.includes('FROM fee_payments WHERE institution_id = $1'), 'Fee export must be institution-scoped');
+
+const exportBlock = source.slice(source.indexOf('const CLIENT_EXPORTS'), source.indexOf('// Owner-only: export one client dataset'));
+for (const forbidden of ['password_hash', 'password_salt', 'token_hash', 'activation_token', 'reset_token', 'biometric_template_id', 'aadhaar_no', 'aadhaar_number']) {
+  assert.equal(exportBlock.includes(forbidden), false, `Export allowlist must not include ${forbidden}`);
+}
+assert.ok(source.includes('CLIENT_DATA_EXPORTED'), 'Every data export must be audit logged');
+assert.ok(source.includes('last_sync_at'), 'Client monitoring must expose last successful sync');
+assert.ok(source.includes('connectivity_status'), 'Client monitoring must calculate connectivity state');
+assert.ok(source.includes('presence_status'), 'Client monitoring must expose per-staff activity state');
+assert.ok(source.includes('      accounts,'), 'Client monitoring must return the client account directory');
+
+console.log('Client monitoring and export contract tests: 22 passed, 0 failed');

@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { LoginPage } from './components/LoginPage';
+import { DeveloperDashboardView } from './views/dashboards/DeveloperDashboardView';
+import { PlatformOwnerDashboardView } from './views/dashboards/PlatformOwnerDashboardView';
 import { Header } from './components/Header';
-import { Sidebar, NavItemKey } from './components/Sidebar';
+import { Sidebar, NavItemKey, hasSidebarItemPermission } from './components/Sidebar';
 import { PlanGate } from './components/PlanGate';
 import { FirstRunModal } from './components/FirstRunModal';
 import { IdleTimeoutWarningModal } from './components/IdleTimeoutWarningModal';
@@ -23,6 +25,7 @@ import { HallTicketView } from './views/HallTicketView';
 import { IdCardGeneratorView } from './views/IdCardGeneratorView';
 import { CertificatesView } from './views/CertificatesView';
 import { MeetingsView } from './views/MeetingsView';
+import { LearningHubView } from './views/LearningHubView';
 import { EventsInvitationsView } from './views/EventsInvitationsView';
 import { TimetableView } from './views/TimetableView';
 import { LibraryView } from './views/LibraryView';
@@ -218,22 +221,39 @@ function AppContent() {
             }
           }
 
-          // Detect Student Attendance mutations
-          if (next.attendanceRecords !== prev.attendanceRecords && next.attendanceRecords) {
-            const prevAtt = prev.attendanceRecords || [];
-            if (next.attendanceRecords.length > prevAtt.length) {
-              const newAtt = next.attendanceRecords.filter(a => !prevAtt.some(pa => pa.id === a.id));
-              newAtt.forEach(a => syncEngine.enqueueOperation('attendance', 'CREATE', a.id, {
-                studentId: a.studentId,
-                studentName: a.studentName,
-                classGrade: a.classGrade,
-                section: a.section,
-                date: a.date,
-                status: a.status,
-                punchTime: a.punchTime,
-                verificationMode: a.verificationMode
-              }, 1));
-            }
+          // Detect Student Attendance CREATE / UPDATE / DELETE mutations.
+          // Stable record IDs make daily attendance idempotent across offline retries.
+          if (next.attendanceRecords !== prev.attendanceRecords) {
+            const oldRecords = prev.attendanceRecords || [];
+            const newRecords = next.attendanceRecords || [];
+            newRecords.forEach(record => {
+              if (!record?.id) return;
+              const old = oldRecords.find(item => item.id === record.id);
+              if (!old) {
+                syncEngine.enqueueOperation('attendance', 'CREATE', record.id, record, 1);
+              } else if (JSON.stringify(old) !== JSON.stringify(record)) {
+                syncEngine.enqueueOperation('attendance', 'UPDATE', record.id, record, Number(record.version || 1));
+              }
+            });
+            oldRecords.filter(record => record?.id && !newRecords.some(item => item.id === record.id))
+              .forEach(record => syncEngine.enqueueOperation('attendance', 'DELETE', record.id, { id: record.id }, Number(record.version || 1)));
+          }
+
+          // Exam marks are a first-class cloud sync entity. Push changed rows, not just local storage.
+          if (next.marks !== prev.marks) {
+            const oldMarks = prev.marks || [];
+            const newMarks = next.marks || [];
+            newMarks.forEach(mark => {
+              if (!mark?.id) return;
+              const old = oldMarks.find(item => item.id === mark.id);
+              if (!old) {
+                syncEngine.enqueueOperation('exam_mark', 'CREATE', mark.id, mark, 1);
+              } else if (JSON.stringify(old) !== JSON.stringify(mark)) {
+                syncEngine.enqueueOperation('exam_mark', 'UPDATE', mark.id, mark, Number(mark.version || 1));
+              }
+            });
+            oldMarks.filter(mark => mark?.id && !newMarks.some(item => item.id === mark.id))
+              .forEach(mark => syncEngine.enqueueOperation('exam_mark', 'DELETE', mark.id, { id: mark.id }, Number(mark.version || 1)));
           }
 
           // Detect Catalogue Module Mutations (Admissions Enquiries, Homework Assignments, Support Tickets)
@@ -281,6 +301,7 @@ function AppContent() {
             nextArr: any[] | undefined,
             prevArr: any[] | undefined,
             entityType:
+              | 'class'
               | 'library_book'
               | 'transport_vehicle'
               | 'hostel_allocation'
@@ -305,6 +326,11 @@ function AppContent() {
               modified.slice(0, 10).forEach(item => syncEngine.enqueueOperation(entityType, 'UPDATE', item.id, item, 1));
             }
           };
+
+          // Class / Section structure is authoritative academic configuration.
+          // Keep CREATE, UPDATE and DELETE operations in the same tenant-scoped
+          // outbox as the other modules so changes survive device switches/offline use.
+          syncArrayMutations(next.classes, prev.classes, 'class');
 
           syncArrayMutations(next.books, prev.books, 'library_book');
           syncArrayMutations(next.vehicles, prev.vehicles, 'transport_vehicle');
@@ -824,7 +850,7 @@ function AppContent() {
   // The cloud license authority is the source of truth.
   // Verify at login and every five minutes; loss of authority fails closed.
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || currentRole === 'Developer') return;
     let cancelled = false;
     const verifyLicense = () => {
       apiClient.get('/api/license/status').then(result => {
@@ -1299,9 +1325,77 @@ function AppContent() {
           }
         }
 
+        // 7. Reconcile the remaining backend-backed modules into the shared school store.
+        // Every role dashboard reads this same store, so one authoritative merge refreshes
+        // executive, teacher, accountant, staff, student and parent views consistently.
+        const mergeById = (current: any[], incoming: any[]) => {
+          const rows = [...(current || [])];
+          for (const raw of incoming || []) {
+            if (!raw || !raw.id) continue;
+            const idx = rows.findIndex((item: any) => item?.id === raw.id);
+            if (idx >= 0) rows[idx] = { ...rows[idx], ...raw };
+            else rows.unshift(raw);
+          }
+          return rows;
+        };
+        const mergeModule = (storeKey: string, deltaKey: string) => {
+          if (Array.isArray(delta[deltaKey]) && delta[deltaKey].length > 0) {
+            const before = (prev as any)[storeKey] || [];
+            const after = mergeById((nextModules[storeKey] || before), delta[deltaKey]);
+            nextModules[storeKey] = after;
+            changed = true;
+          }
+        };
+        let nextTimetables = { ...((prev as any).timetables || {}) };
+        if (Array.isArray(delta.timetables)) {
+          for (const row of delta.timetables) {
+            const className = row.class_name || row.className;
+            const section = row.section;
+            if (!className || !section || !Array.isArray(row.schedule)) continue;
+            nextTimetables[className + '-' + section] = row.schedule;
+            changed = true;
+          }
+        }
+        const nextModules: Record<string, any[]> = {};
+        mergeModule('classes', 'classes');
+        mergeModule('exams', 'exams');
+        mergeModule('marks', 'examMarks');
+        mergeModule('documents', 'documents');
+        mergeModule('meetings', 'virtualMeetings');
+        mergeModule('serviceRequests', 'serviceRequests');
+        mergeModule('documentRequests', 'documentRequests');
+        mergeModule('payrollRecords', 'payrollRecords');
+        mergeModule('bookIssues', 'libraryCirculations');
+
+        // Apply authoritative delete tombstones for every entity the pull API reports.
+        const deletedKeyMap: Record<string, string> = {
+          classes: 'classes',
+          exams: 'exams',
+          students: 'students',
+          staff: 'staff'
+        };
+        for (const [entity, storeKey] of Object.entries(deletedKeyMap)) {
+          const ids = delta.deletedIds?.[entity];
+          if (!Array.isArray(ids) || ids.length === 0) continue;
+          const idSet = new Set(ids.map(String));
+          if (entity === 'students') {
+            const filtered = nextStudents.filter((item: any) => !idSet.has(String(item.id)));
+            if (filtered.length !== nextStudents.length) { nextStudents = filtered; changed = true; }
+          } else if (entity === 'staff') {
+            const filtered = nextStaff.filter((item: any) => !idSet.has(String(item.id)));
+            if (filtered.length !== nextStaff.length) { nextStaff = filtered; changed = true; }
+          } else {
+            const current = nextModules[storeKey] || (prev as any)[storeKey] || [];
+            const filtered = current.filter((item: any) => !idSet.has(String(item.id)));
+            if (filtered.length !== current.length) { nextModules[storeKey] = filtered; changed = true; }
+          }
+        }
+
         if (!changed) return prev;
         const updatedStore = {
           ...prev,
+          ...nextModules,
+          timetables: nextTimetables,
           students: nextStudents,
           staff: nextStaff,
           attendanceRecords: nextAttendance,
@@ -1361,12 +1455,13 @@ function AppContent() {
   };
 
   const handleSaveProfile = (profile: SchoolProfile) => {
-    localStorage.setItem('teqverse_school_setup_done', 'true');
+    const setupTenantKey = String(profile.schoolId || profile.code || store.profile.schoolId || store.profile.code || 'default').trim().toLowerCase();
+    localStorage.setItem(`teqverse_school_setup_done:${setupTenantKey}`, 'true');
     handleUpdateStore(prev => ({ ...prev, profile }));
   };
 
   const handleResetToClean = (schoolName: string) => {
-    localStorage.removeItem('teqverse_school_setup_done');
+    Object.keys(localStorage).filter(key => key.startsWith('teqverse_school_setup_done:')).forEach(key => localStorage.removeItem(key));
     const clean = resetToCleanSchool(schoolName);
     setStore(clean);
     setIsAuthenticated(false);
@@ -1431,18 +1526,30 @@ function AppContent() {
       if (isMeetingInvite) {
         // The backend validates the one-time invitation token and tenant before joining.
         targetTab = 'meetings';
-      } else if (deepLink && hasPermission(store, role, deepLink, 'view')) {
+      } else if (deepLink && hasSidebarItemPermission(store, role, deepLink)) {
         targetTab = deepLink;
       } else if (hasPermission(store, role, 'dashboard', 'view')) {
         targetTab = 'dashboard';
       } else {
         const candidateTabs: NavItemKey[] = ['dashboard', 'students', 'fees', 'attendance', 'accounts', 'classes', 'library', 'transport'];
-        targetTab = candidateTabs.find(tab => hasPermission(store, role, tab, 'view')) || 'dashboard';
+        targetTab = candidateTabs.find(tab => hasSidebarItemPermission(store, role, tab)) || 'dashboard';
       }
     } catch {
       targetTab = hasPermission(store, role, 'dashboard', 'view') ? 'dashboard' : 'students';
     }
     setCurrentTab(targetTab);
+
+    // New school administrators must complete their school profile before
+    // continuing with daily ERP operations. Keep this flag device-local so
+    // existing staff/parent logins are not interrupted.
+    try {
+      const tenantSetupKey = String(institutionId || institutionData?.code || institutionData?.name || 'default').trim().toLowerCase();
+      if (role === 'School Admin' && localStorage.getItem(`teqverse_school_setup_done:${tenantSetupKey}`) !== 'true') {
+        setIsFirstRunOpen(true);
+      }
+    } catch (setupStorageError) {
+      console.warn('[School Setup] Unable to read first-run state:', setupStorageError);
+    }
   };
 
   const handleLogout = async () => {
@@ -1479,10 +1586,10 @@ function AppContent() {
 
   // Automatically enforce view permissions if active role or tab changes, except a tokenized meeting invite.
   useEffect(() => {
-    if (isAuthenticated && !hasPermission(store, currentRole, currentTab, 'view') &&
+    if (isAuthenticated && !hasSidebarItemPermission(store, currentRole, currentTab) &&
         !(currentTab === 'meetings' && hasMeetingInviteDeepLink)) {
       const candidateTabs: NavItemKey[] = ['dashboard', 'students', 'fees', 'attendance', 'accounts', 'classes', 'library', 'transport'];
-      const firstPermitted = candidateTabs.find(tab => hasPermission(store, currentRole, tab, 'view')) || 'dashboard';
+      const firstPermitted = candidateTabs.find(tab => hasSidebarItemPermission(store, currentRole, tab)) || 'dashboard';
       setCurrentTab(firstPermitted);
     }
   }, [currentRole, currentTab, isAuthenticated, store, hasMeetingInviteDeepLink]);
@@ -1511,6 +1618,28 @@ function AppContent() {
         onLogin={handleLogin}
         sessionExpiredMessage={sessionExpiredMessage}
         onClearExpiredMessage={() => setSessionExpiredMessage(null)}
+      />
+    );
+  }
+
+  // The configured master account receives the combined Platform Owner + Developer console.
+  if (currentRole === 'Platform Owner') {
+    return (
+      <PlatformOwnerDashboardView
+        fullName={currentUserIdentity?.fullName || currentUserIdentity?.full_name || currentUserHandle}
+        email={currentUserIdentity?.email}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
+  // Platform Developers use a separate workspace and are not gated by school-institution licenses.
+  if (currentRole === 'Developer') {
+    return (
+      <DeveloperDashboardView
+        fullName={currentUserIdentity?.fullName || currentUserIdentity?.full_name || currentUserHandle}
+        email={currentUserIdentity?.email}
+        onLogout={handleLogout}
       />
     );
   }
@@ -1555,7 +1684,7 @@ function AppContent() {
 
   // Render view router when logged in
   const renderActiveView = () => {
-    if (!hasPermission(store, currentRole, currentTab, 'view')) {
+    if (!hasSidebarItemPermission(store, currentRole, currentTab)) {
       return (
         <div className="p-8 text-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xl max-w-2xl mx-auto my-12 space-y-4">
           <div className="w-16 h-16 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-500 flex items-center justify-center mx-auto">
@@ -1570,7 +1699,7 @@ function AppContent() {
           <button
             onClick={() => {
               const candidateTabs: NavItemKey[] = ['fees', 'accounts', 'students', 'attendance', 'dashboard'];
-              const firstPermitted = candidateTabs.find(tab => hasPermission(store, currentRole, tab, 'view')) || 'dashboard';
+              const firstPermitted = candidateTabs.find(tab => hasSidebarItemPermission(store, currentRole, tab)) || 'dashboard';
               setCurrentTab(firstPermitted);
             }}
             className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow-md transition-all cursor-pointer"
@@ -1682,7 +1811,7 @@ function AppContent() {
         );
 
       case 'classes':
-        return <ClassesView store={store} onUpdateStore={handleUpdateStore} />;
+        return <ClassesView store={store} onUpdateStore={handleUpdateStore} onNavigate={tab => setCurrentTab(tab)} />;
 
       case 'attendance':
         return <AttendanceView store={store} onUpdateStore={handleUpdateStore} />;
@@ -1896,6 +2025,9 @@ function AppContent() {
       case 'requests':
         return <FeedbackRequestsView store={store} currentRole={currentRole} />;
 
+      case 'learning-hub':
+        return <LearningHubView />;
+
       case 'meetings':
         return <MeetingsView store={store} onUpdateStore={handleUpdateStore} initialTab="live-classroom" />;
 
@@ -1919,7 +2051,7 @@ function AppContent() {
         return <EventsInvitationsView store={store} />;
 
       case 'timetable':
-        return <TimetableView store={store} />;
+        return <TimetableView store={store} onUpdateStore={handleUpdateStore} />;
 
       case 'library':
         if (!canAccess('PROFESSIONAL')) {

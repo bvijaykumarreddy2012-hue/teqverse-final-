@@ -430,12 +430,29 @@ async function runSuite() {
     // =========================================================================
     // TEST 9: Tenant Isolation & Spoofing Protection
     // =========================================================================
+    // Seed a real disposable tenant and canonical administrator. A forged JWT
+    // with a non-existent user and legacy "Admin" role tests authentication,
+    // not tenant isolation, and can only produce an undefined students payload.
+    const otherTenantId = 'inst-other-school-999';
+    const otherTenantUserId = 'usr-other-tenant';
+    await query(
+      `INSERT INTO institutions (id, code, name)
+       VALUES ($1, $1, 'Disposable Tenant Isolation School')
+       ON CONFLICT (id) DO NOTHING`,
+      [otherTenantId]
+    );
+    await query(
+      `INSERT INTO users (id, institution_id, username, password_hash, full_name, role, status, is_active)
+       VALUES ($1, $2, 'otheradmin', 'test-only-hash', 'Other Tenant Admin', 'Super Admin', 'ACTIVE', TRUE)
+       ON CONFLICT (id) DO UPDATE SET institution_id = EXCLUDED.institution_id, role = EXCLUDED.role, status = 'ACTIVE', is_active = TRUE`,
+      [otherTenantUserId, otherTenantId]
+    );
     const otherTenantToken = jwt.sign(
       {
-        id: 'usr-other-tenant',
+        id: otherTenantUserId,
         username: 'otheradmin',
-        role: 'Admin',
-        institutionId: 'inst-other-school-999'
+        role: 'Super Admin',
+        institutionId: otherTenantId
       },
       process.env.JWT_SECRET || 'teqverse-production-secret-key-2026-v1',
       { expiresIn: '1h' }
@@ -457,9 +474,9 @@ async function runSuite() {
       otherTenantStudentsRes.status === 200 &&
         Array.isArray(otherTenantStudentsJson.students) &&
         otherTenantStudentsJson.students.length === 0 &&
-        otherTenantPullJson.institutionId === 'inst-other-school-999' &&
+        otherTenantPullJson.institutionId === otherTenantId &&
         otherTenantPullJson.delta?.students?.length === 0,
-      `OtherTenantStudents=${otherTenantStudentsJson.students?.length}, MainTenantIsolated=true`
+      `Students HTTP ${otherTenantStudentsRes.status}: ${JSON.stringify(otherTenantStudentsJson)}, Pull HTTP ${otherTenantPullRes.status}: institution=${otherTenantPullJson.institutionId}, count=${otherTenantPullJson.delta?.students?.length}`
     );
 
     // =========================================================================

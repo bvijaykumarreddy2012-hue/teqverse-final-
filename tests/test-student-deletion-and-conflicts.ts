@@ -5,6 +5,7 @@
  */
 
 import express from 'express';
+import crypto from 'crypto';
 import { db } from '../server/db/connection';
 import { generateToken } from '../server/middleware/auth';
 import erpRoutes from '../server/routes/erpRoutes';
@@ -143,6 +144,51 @@ async function runTests() {
     role: 'School Admin',
     institutionId: 'inst-999-isolated'
   }).token;
+
+  // PostgreSQL is the authoritative identity store in CI. Seed the same
+  // disposable test accounts and active sessions there instead of relying
+  // only on LocalPersistence fixtures; never bypass auth middleware.
+  if (db.engine === 'PostgreSQL') {
+    await db.query(
+      `INSERT INTO institutions (id, code, name, academic_year)
+       VALUES ('inst-999-isolated', 'TV-TEST-999', 'TEQVERSE Isolated Test Tenant', '2026-2027')
+       ON CONFLICT (id) DO NOTHING`
+    );
+    const pgFixtures = [
+      { id: 'usr-superadmin-test', institutionId: targetInstitutionId, username: 'superadmin', email: 'admin@teqverse.edu', fullName: 'Master Super Admin', role: 'Super Admin' },
+      { id: 'usr-parent-test', institutionId: targetInstitutionId, username: 'parentuser', email: 'parent@teqverse.edu', fullName: 'Test Parent', role: 'Parent' },
+      { id: 'usr-other-school-admin', institutionId: 'inst-999-isolated', username: 'otherschool', email: 'admin@otherschool.edu', fullName: 'Other School Admin', role: 'School Admin' }
+    ];
+    const tokenFixtures = [
+      { token: superAdminToken, userId: 'usr-superadmin-test', institutionId: targetInstitutionId },
+      { token: parentToken, userId: 'usr-parent-test', institutionId: targetInstitutionId },
+      { token: crossTenantAdminToken, userId: 'usr-other-school-admin', institutionId: 'inst-999-isolated' }
+    ];
+    for (const user of pgFixtures) {
+      await db.query(
+        `INSERT INTO users
+          (id, institution_id, username, email, full_name, role, status, is_active, is_locked, permissions)
+         VALUES ($1,$2,$3,$4,$5,$6,'Active',TRUE,FALSE,'[]'::jsonb)
+         ON CONFLICT (id) DO UPDATE SET
+           institution_id=EXCLUDED.institution_id, username=EXCLUDED.username,
+           email=EXCLUDED.email, full_name=EXCLUDED.full_name, role=EXCLUDED.role,
+           status='Active', is_active=TRUE, is_locked=FALSE, permissions='[]'::jsonb`,
+        [user.id, user.institutionId, user.username, user.email, user.fullName, user.role]
+      );
+    }
+    for (const session of tokenFixtures) {
+      const tokenHash = crypto.createHash('sha256').update(session.token).digest('hex');
+      await db.query(
+        `INSERT INTO user_sessions
+          (id, user_id, institution_id, token_hash, is_revoked, expires_at)
+         VALUES ($1,$2,$3,$4,FALSE,NOW() + INTERVAL '24 hours')
+         ON CONFLICT (token_hash) DO UPDATE SET
+           user_id=EXCLUDED.user_id, institution_id=EXCLUDED.institution_id,
+           is_revoked=FALSE, expires_at=EXCLUDED.expires_at`,
+        [crypto.randomUUID(), session.userId, session.institutionId, tokenHash]
+      );
+    }
+  }
 
   // Seed a designated test student
   const testStudentId = `std-test-del-${Date.now()}`;

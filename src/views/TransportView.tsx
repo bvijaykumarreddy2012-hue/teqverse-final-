@@ -485,7 +485,7 @@ export const TransportView: React.FC<TransportViewProps> = ({ store, onUpdateSto
   };
 
   return (
-    <div className="space-y-5">
+    <div className="tv-module-page tv-module-transport space-y-5">
       {/* Top Header */}
       <div
         className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 border p-5 rounded-2xl shadow-xs transition-colors ${

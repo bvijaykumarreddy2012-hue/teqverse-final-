@@ -206,35 +206,58 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ store, onUpdateS
     return matchesClass && matchesSection && matchesSearch;
   });
 
-  // Local attendance state (no 'Late' option)
-  const [attendanceMap, setAttendanceMap] = useState<Record<string, 'Present' | 'Absent' | 'Half Day'>>({
-    'std-001': 'Present',
-    'std-002': 'Present',
-    'std-003': 'Present',
-    'std-004': 'Present',
-    'std-005': 'Absent',
-    'std-006': 'Present',
-    'std-007': 'Present'
-  });
+  // Attendance is unmarked until a teacher records it; never assume Present.
+  const [attendanceMap, setAttendanceMap] = useState<Record<string, 'Present' | 'Absent' | 'Half Day'>>({});
 
-  // Automatically sync attendanceMap whenever fromDate or store.attendanceRecords changes
+  // Rebuild the selected-day map from the authoritative store when date/data changes.
   React.useEffect(() => {
-    if (store.attendanceRecords && store.attendanceRecords.length > 0) {
-      const recordsForDate = store.attendanceRecords.filter(r => r.date === fromDate);
-      if (recordsForDate.length > 0) {
-        const newMap: Record<string, 'Present' | 'Absent' | 'Half Day'> = {};
-        recordsForDate.forEach(r => {
-          if (r.status === 'Present' || r.status === 'Absent' || r.status === 'Half Day') {
-            newMap[r.studentId] = r.status;
-          }
-        });
-        setAttendanceMap(prev => ({
-          ...prev,
-          ...newMap
-        }));
+    const recordsForDate = (store.attendanceRecords || []).filter(r => r.date === fromDate);
+    const nextMap: Record<string, 'Present' | 'Absent' | 'Half Day'> = {};
+    recordsForDate.forEach(record => {
+      if (record.studentId && ['Present', 'Absent', 'Half Day'].includes(record.status)) {
+        nextMap[record.studentId] = record.status;
       }
-    }
+    });
+    setAttendanceMap(nextMap);
   }, [fromDate, store.attendanceRecords]);
+
+  const handleSaveAttendance = () => {
+    if (!onUpdateStore) {
+      setToastMessage('Attendance cannot be saved because store updates are unavailable.');
+      return;
+    }
+    const markedStudents = classStudents.filter(student => Boolean(attendanceMap[student.id]));
+    if (markedStudents.length === 0) {
+      setToastMessage('No attendance marked. Select Present, Half Day, or Absent first.');
+      return;
+    }
+    const savedAt = new Date().toISOString();
+    onUpdateStore(prev => {
+      const records = [...(prev.attendanceRecords || [])];
+      markedStudents.forEach(student => {
+        const id = `att-${student.id}-${fromDate}`;
+        const record = {
+          id,
+          studentId: student.id,
+          studentName: `${student.firstName || ''} ${student.lastName || ''}`.trim(),
+          classGrade: student.classGrade,
+          section: student.section,
+          date: fromDate,
+          status: attendanceMap[student.id],
+          verificationMode: 'MANUAL',
+          updatedAt: savedAt
+        };
+        const index = records.findIndex(item =>
+          item.id === id || (item.studentId === student.id && item.date === fromDate)
+        );
+        if (index >= 0) records[index] = { ...records[index], ...record };
+        else records.push(record);
+      });
+      return { ...prev, attendanceRecords: records };
+    });
+    setToastMessage(`Saved attendance for ${markedStudents.length} student(s) on ${fromDate}. Cloud sync is queued when connected.`);
+    window.setTimeout(() => setToastMessage(null), 5000);
+  };
 
   const handleStatusChange = (studentId: string, status: 'Present' | 'Absent' | 'Half Day') => {
     setAttendanceMap(prev => ({
@@ -293,7 +316,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ store, onUpdateS
       'Class & Grade': s.classGrade,
       'Section': s.section,
       'Parent Phone': s.parentPhone,
-      'Status': attendanceMap[s.id] || 'Present',
+      'Status': attendanceMap[s.id] || 'Not Marked',
       'From Date': fromDate,
       'To Date': toDate,
       'School': store.profile.name
@@ -329,7 +352,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ store, onUpdateS
   };
 
   const presentCount = classStudents.filter(
-    s => (attendanceMap[s.id] || 'Present') === 'Present'
+    s => attendanceMap[s.id] === 'Present'
   ).length;
   const absentCount = classStudents.filter(
     s => attendanceMap[s.id] === 'Absent'
@@ -348,7 +371,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ store, onUpdateS
   );
 
   return (
-    <div className="space-y-5">
+    <div className="tv-module-page tv-module-attendance space-y-5">
       {/* Top Header */}
       <div
         className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 border p-5 rounded-2xl transition-colors ${
@@ -704,6 +727,13 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ store, onUpdateS
             Mark All Half Day
           </button>
           <button
+            onClick={handleSaveAttendance}
+            disabled={!onUpdateStore || classStudents.length === 0}
+            className="px-4 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-bold cursor-pointer transition-colors"
+          >
+            Save Attendance
+          </button>
+          <button
             onClick={() => markAll('Absent')}
             className="px-3 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/30 text-xs font-bold cursor-pointer transition-colors"
           >
@@ -835,7 +865,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ store, onUpdateS
                 </tr>
               ) : (
                 classStudents.map(student => {
-                  const currentStatus = attendanceMap[student.id] || 'Present';
+                  const currentStatus = attendanceMap[student.id] || 'Not Marked';
                   const isSelected = selectedStudentIds.includes(student.id);
 
                   return (
@@ -991,7 +1021,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ store, onUpdateS
                   </thead>
                   <tbody className="divide-y divide-slate-200">
                     {classStudents.map(student => {
-                      const stat = attendanceMap[student.id] || 'Present';
+                      const stat = attendanceMap[student.id] || 'Not Marked';
                       return (
                         <tr key={student.id}>
                           <td className="px-3 py-1.5 font-mono font-bold">{student.rollNo}</td>

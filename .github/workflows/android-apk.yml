@@ -1,27 +1,29 @@
 name: Android APK Build
 
+# Publish a signed APK automatically only after the main-branch validation
+# workflow completes successfully. Manual dispatch remains available.
 on:
-  workflow_dispatch:
-  push:
+  workflow_run:
+    workflows:
+      - School ERP Validation (Hostinger Production Build)
+    types:
+      - completed
     branches:
       - main
-    paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
+  workflow_dispatch:
 
 permissions:
   contents: write
+  actions: write
 
-# Give every APK request its own concurrency group so a newer push
-# cannot cancel a build that is already queued or running.
 concurrency:
-  group: android-apk-${{ github.run_id }}
+  group: android-apk-main
   cancel-in-progress: false
 
 jobs:
   build-apk:
+    if: vars.TEQVERSE_ENABLE_APK_BUILDS == 'true' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
     name: Build TEQVERSE School ERP APK
-    # These signing secrets are stored in this GitHub Environment.
     environment: ANDROID_KEYSTORE_BASE64
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -29,17 +31,19 @@ jobs:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
+      - name: Checkout validated source
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
 
       - name: Set up Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
@@ -70,22 +74,37 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [[ -n "$ANDROID_KEYSTORE_BASE64" && -n "$ANDROID_KEYSTORE_PASSWORD" && -n "$ANDROID_KEY_ALIAS" && -n "$ANDROID_KEY_PASSWORD" ]]; then
-            KEYSTORE_PATH="$RUNNER_TEMP/teqverse-release.jks"
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
-            test -s "$KEYSTORE_PATH"
-            {
-              echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH"
-              echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD"
-              echo "ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS"
-              echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD"
-              echo "ANDROID_SIGNING_CONFIGURED=true"
-            } >> "$GITHUB_ENV"
-            echo "Stable Android signing key configured."
-          else
-            echo "ANDROID_SIGNING_CONFIGURED=false" >> "$GITHUB_ENV"
-            echo "::warning::Stable signing secrets are not configured. An APK artifact can be generated, but it will not be published as an update release because it may not update existing installations."
+          set -euo pipefail
+          if [[ -z "$ANDROID_KEYSTORE_BASE64" || -z "$ANDROID_KEYSTORE_PASSWORD" || -z "$ANDROID_KEY_ALIAS" || -z "$ANDROID_KEY_PASSWORD" ]]; then
+            echo "::error::One or more Android signing secrets are missing from the ANDROID_KEYSTORE_BASE64 environment."
+            exit 1
           fi
+
+          CLEAN_BASE64="$(printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]')"
+          if [[ -z "$CLEAN_BASE64" || ! "$CLEAN_BASE64" =~ ^[A-Za-z0-9+/]+={0,2}$ || $(( ${#CLEAN_BASE64} % 4 )) -ne 0 ]]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 is not valid Base64. Check the GitHub Environment secret."
+            exit 1
+          fi
+
+          KEYSTORE_PATH="$RUNNER_TEMP/teqverse-release.jks"
+          if ! printf '%s' "$CLEAN_BASE64" | base64 --decode > "$KEYSTORE_PATH" || [[ ! -s "$KEYSTORE_PATH" ]]; then
+            rm -f "$KEYSTORE_PATH"
+            echo "::error::Android keystore could not be decoded."
+            exit 1
+          fi
+          if ! keytool -list -keystore "$KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null 2>&1; then
+            echo "::error::Android keystore credentials or alias validation failed."
+            exit 1
+          fi
+
+          {
+            echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH"
+            echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD"
+            echo "ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS"
+            echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD"
+            echo "ANDROID_SIGNING_CONFIGURED=true"
+          } >> "$GITHUB_ENV"
+          echo "Stable Android signing configuration validated."
 
       - name: Generate unique Android version code for this build
         run: node scripts/set-ci-build-version.cjs
@@ -99,16 +118,23 @@ jobs:
       - name: Sync Capacitor Android project
         run: npx cap sync android
 
-      - name: Build debug and release APKs with Gradle
+      - name: Build Android debug APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug assembleRelease
+          ./gradlew --no-daemon assembleDebug
 
-      - name: Finalize APK checksum and release metadata
+      - name: Build signed Android release APK
+        if: env.ANDROID_SIGNING_CONFIGURED == 'true'
+        working-directory: android
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Finalize signed release APK checksum and metadata
+        if: env.ANDROID_SIGNING_CONFIGURED == 'true'
         run: node scripts/finalize-android-release.cjs
 
       - name: Enforce 50 MiB release APK size budget
+        if: env.ANDROID_SIGNING_CONFIGURED == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -129,16 +155,46 @@ jobs:
             fi
           done
 
-      - name: Upload APK files (optional diagnostic artifact)
+      - name: Upload current APK diagnostic artifact
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: teqverse-school-erp-apks
           path: |
             android/app/build/outputs/apk/debug/*.apk
             android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 14
+
+      - name: Remove older APK workflow artifacts
+        if: success()
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const artifacts = await github.paginate(
+              github.rest.actions.listArtifactsForRepo,
+              { owner, repo, per_page: 100 }
+            );
+            const matching = artifacts.filter(a =>
+              a.name === 'teqverse-school-erp-apks' && !a.expired
+            );
+            const current = matching.find(a => a.workflow_run?.id === context.runId);
+            if (!current) {
+              core.warning('Current APK artifact was not found; leaving existing artifacts untouched.');
+              return;
+            }
+            const oldArtifacts = matching.filter(a => a.id !== current.id);
+            for (const artifact of oldArtifacts) {
+              await github.rest.actions.deleteArtifact({
+                owner,
+                repo,
+                artifact_id: artifact.id
+              });
+              core.info(`Deleted old APK artifact ${artifact.name} (${artifact.id}).`);
+            }
+            core.info(`Kept current APK artifact ${current.id}; removed ${oldArtifacts.length} older APK artifact(s).`);
 
       - name: Publish signed APK as the latest GitHub release
         if: env.ANDROID_SIGNING_CONFIGURED == 'true'
@@ -146,11 +202,11 @@ jobs:
         with:
           tag_name: auto-build-${{ github.run_number }}
           name: TEQVERSE School ERP automatic build ${{ github.run_number }}
-          target_commitish: ${{ github.sha }}
+          target_commitish: ${{ github.event.workflow_run.head_sha || github.sha }}
           body: |
-            Automatically built from the `main` branch.
-            Source commit: ${{ github.sha }}
-            This release is published only when the stable Android signing key is configured.
+            Automatically built after successful main-branch validation.
+            Source commit: ${{ github.event.workflow_run.head_sha || github.sha }}
+            Published only after stable Android signing validation.
           files: |
             android/app/build/outputs/apk/release/*.apk
             public/release-manifest.json

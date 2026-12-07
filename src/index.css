@@ -448,3 +448,561 @@ body.light {
 .id-card-theme-gradient { filter: hue-rotate(22deg) saturate(1.24) contrast(1.02); }
 .id-card-theme-eco { filter: hue-rotate(72deg) saturate(.92); }
 .id-card-theme-monochrome { filter: grayscale(1) contrast(1.08); }
+
+
+/* ========================================================
+   TEQVERSE PROFESSIONAL WORKSPACE DESIGN SYSTEM
+   Shared visual standards for every authenticated role/module.
+   Scoped to application workspaces; print layouts remain untouched.
+   ======================================================== */
+.tv-workspace {
+  --tv-space: 1rem;
+  --tv-radius: 0.875rem;
+  --tv-control-height: 2.375rem;
+  --tv-border-light: #dbe3ee;
+  --tv-border-dark: #243247;
+  font-size: 13px;
+  line-height: 1.5;
+  min-width: 0;
+  color: inherit;
+}
+
+.tv-workspace h1,
+.tv-workspace h2,
+.tv-workspace h3 {
+  line-height: 1.25;
+  letter-spacing: -0.018em;
+  text-wrap: balance;
+}
+
+.tv-workspace h1 { font-weight: 750; }
+.tv-workspace h2 { font-weight: 700; }
+.tv-workspace h3 { font-weight: 650; }
+
+.tv-workspace p {
+  line-height: 1.5;
+}
+
+.tv-workspace :where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) {
+  min-height: var(--tv-control-height);
+  border-radius: 0.625rem;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.tv-workspace :where(input, select, textarea, button, a[href], [role="button"]):focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+.tv-workspace :where(table) {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.tv-workspace :where(thead th) {
+  font-size: 10px;
+  line-height: 1.35;
+  font-weight: 700;
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.tv-workspace :where(tbody td) {
+  font-size: 12px;
+  line-height: 1.45;
+  vertical-align: middle;
+}
+
+.tv-workspace :where(tbody tr) {
+  transition: background-color 120ms ease;
+}
+
+.tv-workspace :where(button) {
+  line-height: 1.35;
+}
+
+.tv-workspace :where([class*="rounded-3xl"]) {
+  border-radius: 1rem;
+}
+
+.tv-workspace :where([class*="shadow-2xl"], [class*="shadow-xl"]) {
+  box-shadow: 0 12px 28px -22px rgba(2, 8, 23, 0.5);
+}
+
+.tv-workspace :where(.overflow-x-auto) {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
+}
+
+@media (max-width: 767px) {
+  .tv-workspace {
+    font-size: 12.5px;
+  }
+  .tv-workspace :where(tbody td) {
+    font-size: 11.5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tv-workspace *,
+  .tv-workspace *::before,
+  .tv-workspace *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+
+/* ========================================================
+   TEQVERSE WHOLE-SITE VISUAL REFINEMENT
+   A calmer, clearer SaaS workspace across every role/module.
+   No changes to navigation rules, data, forms or permissions.
+   ======================================================== */
+
+.tv-app-shell {
+  --tv-brand: #1677d2;
+  --tv-brand-strong: #1263b2;
+  --tv-radius: 12px;
+  --tv-border-light: #dfe6ef;
+  --tv-border-dark: #26364b;
+  --tv-surface-light: #ffffff;
+  --tv-surface-dark: #0e1a2b;
+  background: #f4f7fb;
+}
+
+.dark .tv-app-shell {
+  background: #081321;
+}
+
+.tv-app-shell #teqverse-app-header {
+  box-shadow: 0 1px 0 rgba(15, 23, 42, 0.06);
+}
+
+.dark .tv-app-shell #teqverse-app-header {
+  box-shadow: 0 1px 0 rgba(148, 163, 184, 0.08);
+}
+
+.tv-app-shell #teqverse-app-header > div:first-child {
+  min-height: 27px;
+}
+
+.tv-app-shell #teqverse-app-header > div:nth-child(2) {
+  min-height: 56px;
+}
+
+.tv-app-shell main {
+  background-color: #f4f7fb;
+  background-image: none;
+}
+
+.dark .tv-app-shell main {
+  background-color: #081321;
+  background-image: none;
+}
+
+.tv-app-shell aside {
+  scrollbar-gutter: stable;
+}
+
+.tv-app-shell aside > div {
+  scrollbar-width: thin;
+}
+
+.tv-app-shell aside button {
+  min-height: 36px;
+  border-radius: 9px;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.tv-app-shell aside button:focus-visible,
+.tv-app-shell #teqverse-app-header button:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+.tv-workspace {
+  --tv-space: 1rem;
+  --tv-radius: 0.875rem;
+  --tv-control-height: 2.5rem;
+  --tv-border-light: #dfe6ef;
+  --tv-border-dark: #29384c;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: inherit;
+  text-rendering: optimizeLegibility;
+}
+
+.tv-workspace h1,
+.tv-workspace h2,
+.tv-workspace h3,
+.tv-workspace h4 {
+  line-height: 1.28;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.tv-workspace h1 { font-size: clamp(1.25rem, 1.6vw, 1.65rem); font-weight: 750; }
+.tv-workspace h2 { font-weight: 700; }
+.tv-workspace h3 { font-weight: 650; }
+
+.tv-workspace p {
+  line-height: 1.55;
+}
+
+.tv-workspace :where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) {
+  min-height: var(--tv-control-height);
+  border-radius: 9px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.tv-workspace :where(input, select, textarea, button, a[href], [role="button"]):focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+.tv-workspace :where(button) {
+  line-height: 1.4;
+}
+
+.tv-workspace :where(table) {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.tv-workspace :where(thead th) {
+  padding-top: 11px;
+  padding-bottom: 11px;
+  font-size: 11px;
+  line-height: 1.4;
+  font-weight: 700;
+  letter-spacing: 0.035em;
+  white-space: nowrap;
+}
+
+.tv-workspace :where(tbody td) {
+  padding-top: 10px;
+  padding-bottom: 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  vertical-align: middle;
+}
+
+.tv-workspace :where(tbody tr) {
+  transition: background-color 120ms ease;
+}
+
+.tv-workspace :where(tbody tr:hover) {
+  background-color: rgba(100, 116, 139, 0.055);
+}
+
+.dark .tv-workspace :where(tbody tr:hover) {
+  background-color: rgba(148, 163, 184, 0.055);
+}
+
+/* Make microcopy and labels readable without inflating every badge. */
+.tv-workspace :where([class~="text-[9px]"], [class~="text-[10px]"]) {
+  font-size: 11px !important;
+  line-height: 1.45 !important;
+}
+
+.tv-workspace :where([class~="text-[11px]"]) {
+  font-size: 12px !important;
+  line-height: 1.5 !important;
+}
+
+/* Cards: subtle borders and restrained elevation instead of heavy visual noise. */
+.tv-workspace :where([class*="rounded-3xl"]) {
+  border-radius: 16px;
+}
+
+.tv-workspace :where([class*="shadow-2xl"], [class*="shadow-xl"]) {
+  box-shadow: 0 10px 28px -22px rgba(2, 8, 23, 0.5);
+}
+
+.tv-workspace :where(.overflow-x-auto) {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
+}
+
+.tv-workspace :where(details > summary) {
+  cursor: pointer;
+  user-select: none;
+}
+
+.tv-workspace :where(details > summary:focus-visible) {
+  outline: 2px solid #38bdf8;
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+
+@media (max-width: 767px) {
+  .tv-app-shell main {
+    padding: 12px !important;
+  }
+  .tv-workspace {
+    font-size: 12.5px;
+  }
+  .tv-workspace :where(tbody td) {
+    font-size: 12px;
+  }
+  .tv-workspace :where(.overflow-x-auto) {
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1100px) {
+  .tv-app-shell main {
+    padding: 16px !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tv-app-shell *,
+  .tv-app-shell *::before,
+  .tv-app-shell *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+
+/* Consistent module-page rhythm: title, primary actions, metrics, filters, records. */
+.tv-module-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1.125rem;
+  min-width: 0;
+}
+
+.tv-module-page > :first-child {
+  min-width: 0;
+}
+
+.tv-module-page > :first-child h1 {
+  font-size: clamp(1.25rem, 1.55vw, 1.55rem);
+  line-height: 1.3;
+  letter-spacing: -0.025em;
+}
+
+.tv-module-page > :first-child p {
+  max-width: 66ch;
+}
+
+.tv-module-page :where(.grid) {
+  min-width: 0;
+}
+
+.tv-module-page :where([class*="rounded-xl"], [class*="rounded-2xl"], [class*="rounded-3xl"]) {
+  scroll-margin-top: 1rem;
+}
+
+.tv-module-page :where(button) {
+  white-space: normal;
+}
+
+.tv-module-page :where(input, select, textarea) {
+  max-width: 100%;
+}
+
+@media (max-width: 640px) {
+  .tv-module-page {
+    gap: 0.875rem;
+  }
+  .tv-module-page > :first-child {
+    padding: 1rem !important;
+  }
+}
+
+
+/* ========================================================
+   TEQVERSE SIGNAL ATLAS — ORIGINAL PRODUCT VISUAL LANGUAGE
+   Not a generic admin template: campus signal lines, orbit
+   markers, tactile module accents and a recognizable teal/
+   electric-blue/solar-amber brand signature.
+   ======================================================== */
+.tv-app-shell {
+  --tv-ink: #102238;
+  --tv-deep: #071a2c;
+  --tv-teal: #18b7a0;
+  --tv-electric: #38a5ff;
+  --tv-solar: #f2b84b;
+  --tv-paper: #f3f7f8;
+  background:
+    radial-gradient(ellipse at 82% 0%, rgba(24, 183, 160, 0.075), transparent 31rem),
+    radial-gradient(ellipse at 5% 22%, rgba(56, 165, 255, 0.055), transparent 27rem),
+    var(--tv-paper);
+}
+
+.dark .tv-app-shell {
+  background:
+    radial-gradient(ellipse at 88% -5%, rgba(24, 183, 160, 0.11), transparent 34rem),
+    radial-gradient(ellipse at 2% 26%, rgba(56, 165, 255, 0.075), transparent 30rem),
+    #071321;
+}
+
+.tv-app-shell #teqverse-app-header {
+  position: relative;
+  border-bottom-color: rgba(24, 183, 160, 0.24);
+}
+
+.tv-app-shell #teqverse-app-header::after {
+  content: "";
+  display: block;
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  width: min(34vw, 420px);
+  height: 2px;
+  background: linear-gradient(90deg, #18b7a0, #38a5ff 62%, transparent);
+  pointer-events: none;
+}
+
+.tv-app-shell aside {
+  position: relative;
+  background-image:
+    linear-gradient(180deg, rgba(24, 183, 160, 0.035), transparent 210px);
+}
+
+.dark .tv-app-shell aside {
+  background-image:
+    linear-gradient(180deg, rgba(24, 183, 160, 0.075), transparent 240px);
+}
+
+.tv-app-shell .tv-nav-item {
+  min-height: 43px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  isolation: isolate;
+}
+
+.tv-app-shell .tv-nav-item > div:first-child {
+  gap: 11px;
+}
+
+.tv-app-shell .tv-nav-item svg {
+  filter: drop-shadow(0 2px 2px rgba(8, 25, 43, 0.12));
+}
+
+.tv-app-shell .tv-nav-item:hover {
+  transform: translateX(2px);
+  border-color: rgba(24, 183, 160, 0.18);
+  background: linear-gradient(100deg, rgba(24, 183, 160, 0.09), rgba(56, 165, 255, 0.035));
+}
+
+.tv-app-shell .tv-nav-item-active {
+  position: relative;
+  overflow: hidden;
+  border-color: rgba(24, 183, 160, 0.28);
+  background: linear-gradient(105deg, rgba(24, 183, 160, 0.17), rgba(56, 165, 255, 0.075) 75%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.05), 0 5px 14px -12px rgba(24, 183, 160, 0.8);
+}
+
+.tv-app-shell .tv-nav-item-active::before {
+  content: "";
+  position: absolute;
+  inset: 8px auto 8px 0;
+  width: 3px;
+  border-radius: 0 4px 4px 0;
+  background: linear-gradient(180deg, #18b7a0, #38a5ff);
+  box-shadow: 0 0 12px rgba(24, 183, 160, 0.45);
+}
+
+.tv-app-shell .tv-nav-item-active > div:first-child {
+  padding-left: 3px;
+}
+
+.tv-workspace {
+  --tv-brand: #138e85;
+  --tv-brand-strong: #08756e;
+  position: relative;
+}
+
+.tv-workspace > .tv-module-page,
+.tv-workspace .tv-module-page {
+  position: relative;
+}
+
+.tv-module-page {
+  --tv-module-accent: #18b7a0;
+  --tv-module-accent-soft: rgba(24, 183, 160, 0.10);
+}
+
+.tv-module-page::before {
+  content: "";
+  display: block;
+  width: 74px;
+  height: 4px;
+  border-radius: 999px;
+  margin: 0 0 -2px 2px;
+  background: linear-gradient(90deg, var(--tv-module-accent), transparent);
+  opacity: 0.95;
+}
+
+.tv-module-fees { --tv-module-accent: #e4a83d; --tv-module-accent-soft: rgba(228,168,61,.11); }
+.tv-module-students { --tv-module-accent: #3997e8; --tv-module-accent-soft: rgba(57,151,232,.11); }
+.tv-module-attendance { --tv-module-accent: #1bb69a; --tv-module-accent-soft: rgba(27,182,154,.11); }
+.tv-module-classes { --tv-module-accent: #8b7be8; --tv-module-accent-soft: rgba(139,123,232,.11); }
+.tv-module-accounts { --tv-module-accent: #df8b55; --tv-module-accent-soft: rgba(223,139,85,.11); }
+.tv-module-transport { --tv-module-accent: #2eacd0; --tv-module-accent-soft: rgba(46,172,208,.11); }
+.tv-module-hostel { --tv-module-accent: #49a878; --tv-module-accent-soft: rgba(73,168,120,.11); }
+.tv-module-admissions { --tv-module-accent: #d77ba9; --tv-module-accent-soft: rgba(215,123,169,.11); }
+.tv-module-exams { --tv-module-accent: #6d91e8; --tv-module-accent-soft: rgba(109,145,232,.11); }
+
+.tv-module-page > :first-child {
+  border-top: 2px solid color-mix(in srgb, var(--tv-module-accent) 60%, transparent);
+}
+
+.tv-module-page > :first-child h1 svg,
+.tv-module-page > :first-child h1 > span:first-child svg {
+  color: var(--tv-module-accent);
+}
+
+.tv-module-page :where([class*="rounded-xl"], [class*="rounded-2xl"]) {
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.tv-module-page :where(button:not(:disabled)):active {
+  transform: translateY(1px);
+}
+
+.tv-app-shell main {
+  background-image:
+    linear-gradient(rgba(19, 142, 133, 0.018) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(19, 142, 133, 0.018) 1px, transparent 1px);
+  background-size: 32px 32px;
+  background-position: -1px -1px;
+}
+
+.dark .tv-app-shell main {
+  background-image:
+    linear-gradient(rgba(56, 165, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 165, 255, 0.025) 1px, transparent 1px);
+}
+
+@media (max-width: 767px) {
+  .tv-app-shell .tv-nav-item {
+    min-height: 46px;
+  }
+  .tv-module-page::before {
+    width: 54px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tv-app-shell .tv-nav-item:hover,
+  .tv-module-page :where(button:not(:disabled)):active {
+    transform: none;
+  }
+}

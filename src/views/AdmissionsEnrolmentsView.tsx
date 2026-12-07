@@ -397,7 +397,7 @@ export const AdmissionsEnrolmentsView: React.FC<AdmissionsEnrolmentsViewProps> =
   const waitingCount = enquiries.filter(e => e.status === 'Waiting List').length;
 
   return (
-    <div className="space-y-5">
+    <div className="tv-module-page tv-module-admissions space-y-5">
       {/* Top Module Header */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
