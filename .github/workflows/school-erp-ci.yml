@@ -16,11 +16,11 @@ on:
 permissions:
   contents: write
 
-# Keep queued/running validation jobs; a later push must not terminate
-# Android Gradle or tenant-isolation checks already in progress.
+# Superseded PR runs are cancelled to avoid spending Actions minutes
+# validating commits that are no longer the PR head. Main/manual runs are preserved.
 concurrency:
-  group: school-erp-ci-${{ github.run_id }}
-  cancel-in-progress: false
+  group: school-erp-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   validate:
@@ -54,7 +54,7 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Set up Java 21 for Android compatibility
         uses: actions/setup-java@v6
@@ -70,11 +70,6 @@ jobs:
 
       - name: Verify Capacitor Android project compatibility
         run: npx cap sync android
-
-      - name: Verify dependency lockfile is installable
-        # npm ci validates package.json/package-lock.json consistency without rewriting
-        # platform-specific optional dependency metadata in the committed lockfile.
-        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: TypeScript validation
         run: npm test
