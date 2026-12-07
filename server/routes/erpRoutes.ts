@@ -1136,7 +1136,7 @@ router.put('/students/:id', authenticateToken, requirePermission('students', 'ed
   res.json({ success: true, student: mapPgStudentToClient(state.students[idx]) });
 });
 
-router.delete('/students/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.delete('/students/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), requirePermission('students', 'delete'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
   const isPermanent = req.query.permanent === 'true';
@@ -1240,7 +1240,7 @@ router.delete('/students/:id', authenticateToken, requireRole('Super Admin', 'Sc
   res.json({ success: true, deletedId: id, isDeleted: !isPermanent, permanent: isPermanent });
 });
 
-router.post('/students/:id/restore', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/students/:id/restore', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), requirePermission('students', 'edit'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
 
@@ -1679,7 +1679,7 @@ router.put('/staff/:id', authenticateToken, requirePermission('staff', 'edit'), 
   res.json({ success: true, staff: state.staff[idx] });
 });
 
-router.delete('/staff/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.delete('/staff/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), requirePermission('staff', 'delete'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
 
@@ -2931,7 +2931,7 @@ router.put('/classes/:id', authenticateToken, requirePermission('classes', 'edit
   res.json({ success: true, class: state.classes[idx] });
 });
 
-router.delete('/classes/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.delete('/classes/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), requirePermission('classes', 'delete'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
 
@@ -3144,7 +3144,7 @@ router.put('/exams/:id', authenticateToken, requirePermission('exams', 'edit'), 
   res.json({ success: true, exam: state.exams[idx] });
 });
 
-router.delete('/exams/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.delete('/exams/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), requirePermission('exams', 'delete'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
 
@@ -3508,7 +3508,7 @@ router.post('/exam-marks/bulk', authenticateToken, requirePermission('exams', 'c
   res.json({ success: true, count: records.length });
 });
 
-router.delete('/exam-marks/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.delete('/exam-marks/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), requirePermission('exams', 'delete'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
 
@@ -3639,7 +3639,7 @@ router.get('/institution', authenticateToken, async (req: AuthenticatedRequest, 
   res.json({ institution: inst });
 });
 
-router.put('/institution', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.put('/institution', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), requirePermission('school-branding', 'edit'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const update = req.body;
 
