@@ -117,18 +117,10 @@ export const ReferenceDashboardOverview: React.FC<ReferenceDashboardOverviewProp
   }, [safeStudents]);
 
   // 3. Fee Collection Donut Data
-  const feeDonutData = useMemo(() => {
-    if (totalFeesCollected === 0 && totalFeesPending === 0) {
-      return [
-        { name: 'Collected', value: 0, color: '#10b981' },
-        { name: 'Pending', value: 1, color: '#334155' }
-      ];
-    }
-    return [
-      { name: 'Collected', value: totalFeesCollected, color: '#10b981' },
-      { name: 'Pending', value: totalFeesPending, color: '#f59e0b' }
-    ];
-  }, [totalFeesCollected, totalFeesPending]);
+  const feeDonutData = useMemo(() => ([
+    { name: 'Collected', value: totalFeesCollected, color: '#10b981' },
+    { name: 'Pending', value: totalFeesPending, color: '#f59e0b' }
+  ]), [totalFeesCollected, totalFeesPending]);
 
   // 4. Real Recent Activities Feed derived from live store records
   const recentActivities = useMemo(() => {
@@ -276,8 +268,8 @@ export const ReferenceDashboardOverview: React.FC<ReferenceDashboardOverviewProp
             {totalClasses}
           </div>
           <div className="flex items-center justify-between text-xs text-purple-100 pt-2 border-t border-white/15">
-            <span>Grade 1 to 10 • Sections A-C</span>
-            <span className="text-[11px] bg-white/20 px-2 py-0.5 rounded-full font-bold">Term 1</span>
+            <span>{new Set(safeClasses.flatMap((item: any) => Array.isArray(item.sections) ? item.sections : [])).size} Sections</span>
+            <span className="text-[11px] bg-white/20 px-2 py-0.5 rounded-full font-bold">{store.profile?.academicYear || 'Academic year not set'}</span>
           </div>
         </div>
 
