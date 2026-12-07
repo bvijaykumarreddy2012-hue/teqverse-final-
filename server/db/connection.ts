@@ -100,8 +100,12 @@ class DatabaseAdapter {
           dbUrl.includes('sslmode=require') ||
           dbUrl.includes('neon.tech');
 
+        // pg-connection-string currently aliases `require` to `verify-full`, but warns
+        // that future major versions will use weaker libpq-compatible semantics.
+        // Normalize legacy URLs explicitly so TLS verification remains strict and quiet.
+        const secureDbUrl = dbUrl.replace(/([?&]sslmode=)(prefer|require|verify-ca)(?=&|$)/i, '$1verify-full');
         this.pgPool = new Pool({
-          connectionString: dbUrl,
+          connectionString: secureDbUrl,
           max: process.env.VERCEL ? 5 : 20,
           idleTimeoutMillis: 30000,
           connectionTimeoutMillis: 8000,
