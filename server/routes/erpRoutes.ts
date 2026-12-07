@@ -1339,7 +1339,7 @@ router.post('/staff', authenticateToken, requirePermission('staff', 'create'), a
   const email = String(staffData.email || '').trim().toLowerCase();
   const qualification = staffData.qualification || '';
   const joiningDate = staffData.joining_date || staffData.joiningDate || new Date().toISOString().split('T')[0];
-  const salaryBasic = staffData.salary_basic !== undefined ? Number(staffData.salary_basic) : 35000;
+  const salaryBasic = staffData.salary_basic !== undefined ? Number(staffData.salary_basic) : 0;
   const status = staffData.status || 'Active';
   const photoUrl = staffData.photo_url || '';
   const biometricEnrolled = Boolean(staffData.biometric_enrolled);
@@ -2512,6 +2512,43 @@ router.post('/fees/collect', authenticateToken, requireRole('Super Admin', 'Scho
         ]);
 
         if (studentId) {
+          // Allocate this newly persisted receipt against the student's oldest open invoices.
+          // Any excess remains explicitly unallocated; it is never applied to another student.
+          let remainingAmount = amountPaid;
+          const openInvoices = await client.query(`
+            SELECT i.id, i.invoice_number, i.total_amount,
+              GREATEST(i.total_amount - COALESCE((
+                SELECT SUM(pa.allocated_amount) FROM payment_allocations pa
+                WHERE pa.institution_id = i.institution_id AND pa.invoice_id = i.id
+              ), 0), 0)::numeric(14,2) AS balance_due
+            FROM fee_invoices i
+            WHERE i.institution_id = $1 AND i.student_id = $2
+              AND i.status NOT IN ('CANCELLED', 'VOID')
+              AND GREATEST(i.total_amount - COALESCE((
+                SELECT SUM(pa.allocated_amount) FROM payment_allocations pa
+                WHERE pa.institution_id = i.institution_id AND pa.invoice_id = i.id
+              ), 0), 0) > 0
+            ORDER BY i.issue_date ASC, i.created_at ASC
+            FOR UPDATE OF i
+          `, [user.institutionId, studentId]);
+          for (const invoice of openInvoices.rows) {
+            if (remainingAmount <= 0) break;
+            const allocationAmount = Math.min(remainingAmount, Number(invoice.balance_due || 0));
+            if (allocationAmount <= 0) continue;
+            const allocationId = `alloc-${crypto.randomUUID()}`;
+            await client.query(
+              'INSERT INTO payment_allocations (id, institution_id, payment_id, invoice_id, allocated_amount) VALUES ($1,$2,$3,$4,$5)',
+              [allocationId, user.institutionId, id, invoice.id, allocationAmount]
+            );
+            await client.query(`
+              INSERT INTO financial_ledger (id,institution_id,entry_type,source_type,source_id,debit_amount,credit_amount,entry_date,reference_number,description,created_by)
+              VALUES ($1,$2,'FEE_PAYMENT_ALLOCATED','PAYMENT_ALLOCATION',$3,0,$4,$5,$6,$7,$8)
+            `, [
+              `ledger-${crypto.randomUUID()}`, user.institutionId, allocationId, allocationAmount,
+              paymentDate, receiptNo, `Receipt ${receiptNo} allocated to invoice ${invoice.invoice_number}`, user.id
+            ]);
+            remainingAmount = Math.round((remainingAmount - allocationAmount) * 100) / 100;
+          }
           await client.query(`
             UPDATE students
             SET fee_balance = GREATEST(0, COALESCE(fee_balance, 0) - $1), updated_at = NOW()

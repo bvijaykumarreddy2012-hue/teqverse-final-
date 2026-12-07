@@ -1415,6 +1415,24 @@ const NEW_TABLE_DDLS = [
 ];
 
 const FINANCIAL_HISTORY_DDL = `
+CREATE TABLE IF NOT EXISTS fee_heads (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE RESTRICT,
+  code VARCHAR(64) NOT NULL,
+  name VARCHAR(128) NOT NULL,
+  category VARCHAR(64) NOT NULL DEFAULT 'GENERAL',
+  description TEXT,
+  default_amount NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (default_amount >= 0),
+  frequency VARCHAR(32) NOT NULL DEFAULT 'ANNUAL',
+  is_optional BOOLEAN NOT NULL DEFAULT FALSE,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_by VARCHAR(64),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT uq_fee_heads_tenant_code UNIQUE (institution_id, code),
+  CONSTRAINT uq_fee_heads_tenant_id UNIQUE (institution_id, id)
+);
+CREATE INDEX IF NOT EXISTS idx_fee_heads_tenant_active ON fee_heads (institution_id, is_active, name);
 DO $constraint_migration$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'uq_students_institution_id') THEN
@@ -1669,6 +1687,7 @@ export const REQUIRED_ERP_TABLES = [
   'class_timetables',
   'school_events',
   'schema_migrations',
+  'fee_heads',
   'fee_invoices',
   'fee_invoice_items',
   'payment_allocations',
