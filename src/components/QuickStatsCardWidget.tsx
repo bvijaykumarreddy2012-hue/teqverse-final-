@@ -124,7 +124,17 @@ export const QuickStatsCardWidget: React.FC<QuickStatsCardWidgetProps> = ({
       type: 'Meeting'
     }));
 
-    return [...events, ...exams, ...meetings].sort((a, b) => a.date.localeCompare(b.date));
+    // API/imported records can omit dates. Normalize before comparing so one
+    // incomplete event, exam, or meeting cannot crash the entire dashboard.
+    return [...events, ...exams, ...meetings].sort((a, b) => {
+      const dateA = typeof a.date === 'string' ? a.date : '';
+      const dateB = typeof b.date === 'string' ? b.date : '';
+
+      // Keep records without a usable date after dated records.
+      if (!dateA && dateB) return 1;
+      if (dateA && !dateB) return -1;
+      return dateA.localeCompare(dateB);
+    });
   }, [store.events, store.exams, store.meetings]);
 
   const totalUpcomingCount = upcomingEventsList.length;
