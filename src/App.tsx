@@ -9,7 +9,7 @@ const FirstRunModal = React.lazy(() => import('./components/FirstRunModal').then
 const IdleTimeoutWarningModal = React.lazy(() => import('./components/IdleTimeoutWarningModal').then(module => ({ default: module.IdleTimeoutWarningModal })));
 import { useIdleTimeout } from './hooks/useIdleTimeout';
 import { ErrorBoundary } from './components/ErrorBoundary';
-const InAppUpdateChecker = React.lazy(() => import('./components/InAppUpdateChecker').then(module => ({ default: module.InAppUpdateChecker })));
+import { InAppUpdateChecker } from './components/InAppUpdateChecker';
 import { APP_VERSION } from './version';
 
 const DashboardView = React.lazy(() => import('./views/DashboardView').then(module => ({ default: module.DashboardView })));
@@ -78,7 +78,7 @@ import { vpnService } from './services/vpnService';
 import { fcmService } from './services/fcmService';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 const UniversalSearchModal = React.lazy(() => import('./components/UniversalSearchModal').then(module => ({ default: module.UniversalSearchModal })));
-const FloatingVoiceControlWidget = React.lazy(() => import('./components/FloatingVoiceControlWidget').then(module => ({ default: module.FloatingVoiceControlWidget })));
+import { FloatingVoiceControlWidget } from './components/FloatingVoiceControlWidget';
 const VoiceAssistantModal = React.lazy(() => import('./components/VoiceAssistantModal').then(module => ({ default: module.VoiceAssistantModal })));
 const TeqverseAiAssistantModal = React.lazy(() => import('./components/TeqverseAiAssistantModal').then(module => ({ default: module.TeqverseAiAssistantModal })));
 const LiveWebSearchAgentModal = React.lazy(() => import('./components/LiveWebSearchAgentModal').then(module => ({ default: module.LiveWebSearchAgentModal })));
@@ -2351,6 +2351,7 @@ function AppContent() {
       </div>
 
       {/* Universal Search Modal (Command Palette / Spotlight) */}
+      {isSearchOpen && (
       <UniversalSearchModal
         isOpen={isSearchOpen}
         onClose={() => {
@@ -2367,8 +2368,10 @@ function AppContent() {
           setTimeout(() => window.dispatchEvent(new CustomEvent('open-add-student')), 60);
         }}
       />
+      )}
 
       {/* First Run & Setup Wizard Modal */}
+      {isFirstRunOpen && (
       <FirstRunModal
         isOpen={isFirstRunOpen}
         onClose={() => setIsFirstRunOpen(false)}
@@ -2377,14 +2380,17 @@ function AppContent() {
         onResetToClean={handleResetToClean}
         onLoadSampleData={handleLoadSampleData}
       />
+      )}
 
       {/* 15-Minute Inactivity Warning & Session Lock Modal */}
+      {isWarningVisible && (
       <IdleTimeoutWarningModal
         isOpen={isWarningVisible}
         secondsRemaining={secondsRemaining}
         onStaySignedIn={resetTimer}
         onLogoutNow={handleAutoLogout}
       />
+      )}
 
       {/* Floating Voice Navigation & Dictation Widget */}
       <FloatingVoiceControlWidget
@@ -2409,6 +2415,7 @@ function AppContent() {
       />
 
       {/* Full Voice Assistant & Natural Speech Reference Modal */}
+      {isVoiceModalOpen && (
       <VoiceAssistantModal
         isOpen={isVoiceModalOpen}
         onClose={() => setIsVoiceModalOpen(false)}
@@ -2431,8 +2438,10 @@ function AppContent() {
         }}
         onNavigate={(tab) => setCurrentTab(tab)}
       />
+      )}
 
       {/* Permanent TEQVERSE AI Personal Assistant Modal */}
+      {isAiAssistantOpen && (
       <TeqverseAiAssistantModal
         isOpen={isAiAssistantOpen}
         onClose={() => setIsAiAssistantOpen(false)}
@@ -2440,31 +2449,39 @@ function AppContent() {
         currentRole={currentRole}
         onNavigate={(tab) => setCurrentTab(tab)}
       />
+      )}
 
       {/* Live Google Search Grounded AI Agent & Fact-Checker Modal */}
+      {isSearchAgentOpen && (
       <LiveWebSearchAgentModal
         isOpen={isSearchAgentOpen}
         onClose={() => setIsSearchAgentOpen(false)}
         isDark={theme === 'dark'}
       />
+      )}
 
       {/* Universal Document OCR & Document Intelligence Modal */}
+      {isOcrModalOpen && (
       <UniversalOcrIntelligenceModal
         isOpen={isOcrModalOpen}
         onClose={() => setIsOcrModalOpen(false)}
         store={store}
         onUpdateStore={handleUpdateStore}
       />
+      )}
 
       {/* Administrator AI & Document Governance Control Modal */}
+      {isAiControlOpen && (
       <AdminAiControlModal
         isOpen={isAiControlOpen}
         onClose={() => setIsAiControlOpen(false)}
         store={store}
         onUpdateStore={handleUpdateStore}
       />
+      )}
 
       {/* Global External USB Biometric Attendance Modal */}
+      {isBiometricModalOpen && (
       <BiometricAttendanceModal
         isOpen={isBiometricModalOpen}
         onClose={() => setIsBiometricModalOpen(false)}
@@ -2472,8 +2489,10 @@ function AppContent() {
         onUpdateStore={handleUpdateStore}
         initialMode={biometricInitialMode}
       />
+      )}
 
       {/* Global Guided CSV/Excel Bulk Import & Export Wizard */}
+      {isBulkWizardOpen && (
       <BulkDataImportExportWizard
         isOpen={isBulkWizardOpen}
         onClose={() => setIsBulkWizardOpen(false)}
@@ -2482,8 +2501,10 @@ function AppContent() {
         initialEntity={bulkWizardEntity}
         initialFlow={bulkWizardFlow}
       />
+      )}
 
       {/* Central Feature Locked Upgrade Dialog Modal */}
+      {lockedModalData.isOpen && (
       <FeatureLockedUpgradeModal
         isOpen={lockedModalData.isOpen}
         onClose={() => setLockedModalData({ isOpen: false })}
@@ -2497,6 +2518,7 @@ function AppContent() {
           setCurrentTab('subscription-license');
         }}
       />
+      )}
 
       {/* About TEQVERSE Modal */}
       {isAboutModalOpen && (
@@ -2547,6 +2569,7 @@ function AppContent() {
       )}
 
       {/* Global Alt Key Interactive Keyboard Shortcuts HUD Overlay */}
+      {isAltShortcutsOpen && (
       <AltShortcutsOverlayModal
         isOpen={isAltShortcutsOpen}
         onClose={() => setIsAltShortcutsOpen(false)}
@@ -2574,6 +2597,7 @@ function AppContent() {
         onToggleTheme={toggleTheme}
         isDark={theme === 'dark'}
       />
+      )}
 
       {/* MS Excel-Style KeyTips Active Floating Status Banner */}
       {isAltShortcutsOpen && (
