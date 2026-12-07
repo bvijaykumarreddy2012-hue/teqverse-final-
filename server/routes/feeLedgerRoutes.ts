@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { Router, Response } from 'express';
 import { db } from '../db/connection';
 import { AuthenticatedRequest, authenticateToken, requirePermission } from '../middleware/auth';
