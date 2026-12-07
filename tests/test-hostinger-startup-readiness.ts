@@ -85,4 +85,16 @@ assert(
   'a cold-start readiness response must not be presented as invalid credentials'
 );
 
+assert(
+  migrationSource.includes('COLUMN_PATCH_STATEMENTS.join') &&
+    migrationSource.includes('multi-statement simple query'),
+  'idempotent schema patches must be sent as one intact PostgreSQL batch to reduce startup round trips'
+);
+const roleBootstrapSource = fs.readFileSync(path.join(root, 'server/services/institutionRoleBootstrap.ts'), 'utf8');
+assert(
+  roleBootstrapSource.includes('tuples.join') &&
+    roleBootstrapSource.includes('rolesCreated = inserted.length'),
+  'PostgreSQL tenant role defaults must be inserted in bulk rather than one request per role'
+);
+
 console.log('PASS: Hostinger listener binds immediately, APIs remain readiness-gated, and legacy bootstrap checksum drift is reconciled safely.');
