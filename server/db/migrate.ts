@@ -1610,7 +1610,7 @@ async function applyColumnPatches(query: MigrationQuery): Promise<void> {
   // PostgreSQL accepts a multi-statement simple query. Keep every declared SQL
   // unit intact (including DO/function bodies) while avoiding one network
   // round-trip per ALTER/CREATE statement during application cold starts.
-  await query(`${COLUMN_PATCH_STATEMENTS.join(';\\n')}\\n`);
+  await query(`${COLUMN_PATCH_STATEMENTS.join(';\n')}\n`);
 }
 
 export const REQUIRED_ERP_TABLES = [
