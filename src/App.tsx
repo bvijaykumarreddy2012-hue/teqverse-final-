@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { LoginPage } from './components/LoginPage';
-import { DeveloperDashboardView } from './views/dashboards/DeveloperDashboardView';
-import { PlatformOwnerDashboardView } from './views/dashboards/PlatformOwnerDashboardView';
+const DeveloperDashboardView = React.lazy(() => import('./views/dashboards/DeveloperDashboardView').then(module => ({ default: module.DeveloperDashboardView })));
+const PlatformOwnerDashboardView = React.lazy(() => import('./views/dashboards/PlatformOwnerDashboardView').then(module => ({ default: module.PlatformOwnerDashboardView })));
 import { Header } from './components/Header';
 import { Sidebar, NavItemKey, hasSidebarItemPermission } from './components/Sidebar';
 import { PlanGate } from './components/PlanGate';
@@ -36,7 +36,7 @@ const PayrollManagementView = React.lazy(() => import('./views/PayrollManagement
 import { AdmissionApplicationForm } from './components/AdmissionApplicationForm';
 const LanOfflineView = React.lazy(() => import('./views/LanOfflineView').then(module => ({ default: module.LanOfflineView })));
 const BackupDataView = React.lazy(() => import('./views/BackupDataView').then(module => ({ default: module.BackupDataView })));
-import { SubscriptionLicenseView } from './views/SubscriptionLicenseView';
+const SubscriptionLicenseView = React.lazy(() => import('./views/SubscriptionLicenseView').then(module => ({ default: module.SubscriptionLicenseView })));
 const HostelView = React.lazy(() => import('./views/HostelView').then(module => ({ default: module.HostelView })));
 const AccountsView = React.lazy(() => import('./views/AccountsView').then(module => ({ default: module.AccountsView })));
 const UserRolesView = React.lazy(() => import('./views/UserRolesView').then(module => ({ default: module.UserRolesView })));
@@ -1625,22 +1625,26 @@ function AppContent() {
   // The configured master account receives the combined Platform Owner + Developer console.
   if (currentRole === 'Platform Owner') {
     return (
-      <PlatformOwnerDashboardView
-        fullName={currentUserIdentity?.fullName || currentUserIdentity?.full_name || currentUserHandle}
-        email={currentUserIdentity?.email}
-        onLogout={handleLogout}
-      />
+      <React.Suspense fallback={<div className="flex min-h-screen items-center justify-center text-sm text-slate-500">Loading platform workspace…</div>}>
+        <PlatformOwnerDashboardView
+          fullName={currentUserIdentity?.fullName || currentUserIdentity?.full_name || currentUserHandle}
+          email={currentUserIdentity?.email}
+          onLogout={handleLogout}
+        />
+      </React.Suspense>
     );
   }
 
   // Platform Developers use a separate workspace and are not gated by school-institution licenses.
   if (currentRole === 'Developer') {
     return (
-      <DeveloperDashboardView
-        fullName={currentUserIdentity?.fullName || currentUserIdentity?.full_name || currentUserHandle}
-        email={currentUserIdentity?.email}
-        onLogout={handleLogout}
-      />
+      <React.Suspense fallback={<div className="flex min-h-screen items-center justify-center text-sm text-slate-500">Loading developer workspace…</div>}>
+        <DeveloperDashboardView
+          fullName={currentUserIdentity?.fullName || currentUserIdentity?.full_name || currentUserHandle}
+          email={currentUserIdentity?.email}
+          onLogout={handleLogout}
+        />
+      </React.Suspense>
     );
   }
 
@@ -1657,15 +1661,17 @@ function AppContent() {
               ERP access is paused until the TEQVERSE cloud authority verifies this institution and its license. Connect to the internet and retry; your school records and database are preserved and will not be deleted.
             </p>
           </div>
-          <SubscriptionLicenseView
-            license={license}
-            students={store.students || []}
-            onUpdateLicense={updated => {
-              setLicense(updated);
-              saveLicense(updated);
-            }}
-            currentRole={currentRole}
-          />
+          <React.Suspense fallback={<div className="rounded-xl border border-slate-800 bg-slate-900 p-5 text-sm text-slate-300">Loading license details…</div>}>
+            <SubscriptionLicenseView
+              license={license}
+              students={store.students || []}
+              onUpdateLicense={updated => {
+                setLicense(updated);
+                saveLicense(updated);
+              }}
+              currentRole={currentRole}
+            />
+          </React.Suspense>
           <button
             onClick={() => {
               apiClient.post('/api/auth/logout', {}).finally(() => {
