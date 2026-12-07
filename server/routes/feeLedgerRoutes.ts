@@ -32,7 +32,7 @@ router.post('/invoices', authenticateToken, requirePermission('fees', 'create'),
   const studentId=String(b.studentId||''); const year=String(b.academicYear||'');
   const items=Array.isArray(b.items)?b.items:[];
   const discount=Number(b.discountAmount||0); const tax=Number(b.taxAmount||0);
-  if(!studentId||!/^\\d{4}-\\d{4}$/.test(year)||!items.length||items.length>100||!Number.isFinite(discount)||discount<0||!Number.isFinite(tax)||tax<0){res.status(400).json({error:'Student, academic year, valid discount/tax and invoice items are required.',code:'INVALID_INVOICE'});return;}
+  if(!studentId||!/^\d{4}-\d{4}$/.test(year)||!items.length||items.length>100||!Number.isFinite(discount)||discount<0||!Number.isFinite(tax)||tax<0){res.status(400).json({error:'Student, academic year, valid discount/tax and invoice items are required.',code:'INVALID_INVOICE'});return;}
   try {
     const result=await db.withTransaction(async(client:any)=>{
       const student=await client.query('SELECT id,first_name,last_name FROM students WHERE id=$1 AND institution_id=$2 AND COALESCE(is_deleted,FALSE)=FALSE FOR UPDATE',[studentId,user.institutionId]);
