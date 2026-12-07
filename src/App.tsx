@@ -1,15 +1,16 @@
 import React, { useState, useEffect } from 'react';
+import { FloatingVoiceControlWidget } from './components/FloatingVoiceControlWidget';
+import { InAppUpdateChecker } from './components/InAppUpdateChecker';
 import { LoginPage } from './components/LoginPage';
 const DeveloperDashboardView = React.lazy(() => import('./views/dashboards/DeveloperDashboardView').then(module => ({ default: module.DeveloperDashboardView })));
 const PlatformOwnerDashboardView = React.lazy(() => import('./views/dashboards/PlatformOwnerDashboardView').then(module => ({ default: module.PlatformOwnerDashboardView })));
 import { Header } from './components/Header';
 import { Sidebar, NavItemKey, hasSidebarItemPermission } from './components/Sidebar';
 import { PlanGate } from './components/PlanGate';
-import { FirstRunModal } from './components/FirstRunModal';
-import { IdleTimeoutWarningModal } from './components/IdleTimeoutWarningModal';
+const FirstRunModal = React.lazy(() => import('./components/FirstRunModal').then(module => ({ default: module.FirstRunModal })));
+const IdleTimeoutWarningModal = React.lazy(() => import('./components/IdleTimeoutWarningModal').then(module => ({ default: module.IdleTimeoutWarningModal })));
 import { useIdleTimeout } from './hooks/useIdleTimeout';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { InAppUpdateChecker } from './components/InAppUpdateChecker';
 import { APP_VERSION } from './version';
 
 const DashboardView = React.lazy(() => import('./views/DashboardView').then(module => ({ default: module.DashboardView })));
@@ -66,7 +67,7 @@ import {
   CanonicalPlan,
   FeatureKey
 } from './services/licenseService';
-import { FeatureLockedUpgradeModal } from './components/FeatureLockedUpgradeModal';
+const FeatureLockedUpgradeModal = React.lazy(() => import('./components/FeatureLockedUpgradeModal').then(module => ({ default: module.FeatureLockedUpgradeModal })));
 import {
   loadSchoolStore,
   saveSchoolStore,
@@ -77,22 +78,21 @@ import { apiClient } from './services/apiClient';
 import { vpnService } from './services/vpnService';
 import { fcmService } from './services/fcmService';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
-import { UniversalSearchModal } from './components/UniversalSearchModal';
-import { FloatingVoiceControlWidget } from './components/FloatingVoiceControlWidget';
-import { VoiceAssistantModal } from './components/VoiceAssistantModal';
-import { TeqverseAiAssistantModal } from './components/TeqverseAiAssistantModal';
-import { LiveWebSearchAgentModal } from './components/LiveWebSearchAgentModal';
-import { UniversalOcrIntelligenceModal } from './components/UniversalOcrIntelligenceModal';
-import { AdminAiControlModal } from './components/AdminAiControlModal';
-import { BiometricAttendanceModal } from './components/BiometricAttendanceModal';
-import { BulkDataImportExportWizard } from './components/BulkDataImportExportWizard';
-import { AboutModal } from './components/AboutModal';
-import { SyncConflictModal } from './components/SyncConflictModal';
-import { DataConsistencyDiagnosticsModal } from './components/DataConsistencyDiagnosticsModal';
-import { DisclaimerModal } from './components/DisclaimerModal';
-import { ApkDownloadModal } from './components/ApkDownloadModal';
-import { DevicePermissionsSettingsModal } from './components/common/DevicePermissionsSettingsModal';
-import { AltShortcutsOverlayModal } from './components/AltShortcutsOverlayModal';
+const UniversalSearchModal = React.lazy(() => import('./components/UniversalSearchModal').then(module => ({ default: module.UniversalSearchModal })));
+const VoiceAssistantModal = React.lazy(() => import('./components/VoiceAssistantModal').then(module => ({ default: module.VoiceAssistantModal })));
+const TeqverseAiAssistantModal = React.lazy(() => import('./components/TeqverseAiAssistantModal').then(module => ({ default: module.TeqverseAiAssistantModal })));
+const LiveWebSearchAgentModal = React.lazy(() => import('./components/LiveWebSearchAgentModal').then(module => ({ default: module.LiveWebSearchAgentModal })));
+const UniversalOcrIntelligenceModal = React.lazy(() => import('./components/UniversalOcrIntelligenceModal').then(module => ({ default: module.UniversalOcrIntelligenceModal })));
+const AdminAiControlModal = React.lazy(() => import('./components/AdminAiControlModal').then(module => ({ default: module.AdminAiControlModal })));
+const BiometricAttendanceModal = React.lazy(() => import('./components/BiometricAttendanceModal').then(module => ({ default: module.BiometricAttendanceModal })));
+const BulkDataImportExportWizard = React.lazy(() => import('./components/BulkDataImportExportWizard').then(module => ({ default: module.BulkDataImportExportWizard })));
+const AboutModal = React.lazy(() => import('./components/AboutModal').then(module => ({ default: module.AboutModal })));
+const SyncConflictModal = React.lazy(() => import('./components/SyncConflictModal').then(module => ({ default: module.SyncConflictModal })));
+const DataConsistencyDiagnosticsModal = React.lazy(() => import('./components/DataConsistencyDiagnosticsModal').then(module => ({ default: module.DataConsistencyDiagnosticsModal })));
+const DisclaimerModal = React.lazy(() => import('./components/DisclaimerModal').then(module => ({ default: module.DisclaimerModal })));
+const ApkDownloadModal = React.lazy(() => import('./components/ApkDownloadModal').then(module => ({ default: module.ApkDownloadModal })));
+const DevicePermissionsSettingsModal = React.lazy(() => import('./components/common/DevicePermissionsSettingsModal').then(module => ({ default: module.DevicePermissionsSettingsModal })));
+const AltShortcutsOverlayModal = React.lazy(() => import('./components/AltShortcutsOverlayModal').then(module => ({ default: module.AltShortcutsOverlayModal })));
 import { TamperLockScreen } from './components/TamperLockScreen';
 import { performStartupIntegrityCheck } from './services/cryptoLicenseEngine';
 import { useVoiceControl } from './hooks/useVoiceControl';
@@ -2351,6 +2351,7 @@ function AppContent() {
       </div>
 
       {/* Universal Search Modal (Command Palette / Spotlight) */}
+      {isSearchOpen && (
       <UniversalSearchModal
         isOpen={isSearchOpen}
         onClose={() => {
@@ -2367,8 +2368,10 @@ function AppContent() {
           setTimeout(() => window.dispatchEvent(new CustomEvent('open-add-student')), 60);
         }}
       />
+      )}
 
       {/* First Run & Setup Wizard Modal */}
+      {isFirstRunOpen && (
       <FirstRunModal
         isOpen={isFirstRunOpen}
         onClose={() => setIsFirstRunOpen(false)}
@@ -2377,14 +2380,17 @@ function AppContent() {
         onResetToClean={handleResetToClean}
         onLoadSampleData={handleLoadSampleData}
       />
+      )}
 
       {/* 15-Minute Inactivity Warning & Session Lock Modal */}
+      {isWarningVisible && (
       <IdleTimeoutWarningModal
         isOpen={isWarningVisible}
         secondsRemaining={secondsRemaining}
         onStaySignedIn={resetTimer}
         onLogoutNow={handleAutoLogout}
       />
+      )}
 
       {/* Floating Voice Navigation & Dictation Widget */}
       <FloatingVoiceControlWidget
@@ -2409,6 +2415,7 @@ function AppContent() {
       />
 
       {/* Full Voice Assistant & Natural Speech Reference Modal */}
+      {isVoiceModalOpen && (
       <VoiceAssistantModal
         isOpen={isVoiceModalOpen}
         onClose={() => setIsVoiceModalOpen(false)}
@@ -2431,8 +2438,10 @@ function AppContent() {
         }}
         onNavigate={(tab) => setCurrentTab(tab)}
       />
+      )}
 
       {/* Permanent TEQVERSE AI Personal Assistant Modal */}
+      {isAiAssistantOpen && (
       <TeqverseAiAssistantModal
         isOpen={isAiAssistantOpen}
         onClose={() => setIsAiAssistantOpen(false)}
@@ -2440,31 +2449,39 @@ function AppContent() {
         currentRole={currentRole}
         onNavigate={(tab) => setCurrentTab(tab)}
       />
+      )}
 
       {/* Live Google Search Grounded AI Agent & Fact-Checker Modal */}
+      {isSearchAgentOpen && (
       <LiveWebSearchAgentModal
         isOpen={isSearchAgentOpen}
         onClose={() => setIsSearchAgentOpen(false)}
         isDark={theme === 'dark'}
       />
+      )}
 
       {/* Universal Document OCR & Document Intelligence Modal */}
+      {isOcrModalOpen && (
       <UniversalOcrIntelligenceModal
         isOpen={isOcrModalOpen}
         onClose={() => setIsOcrModalOpen(false)}
         store={store}
         onUpdateStore={handleUpdateStore}
       />
+      )}
 
       {/* Administrator AI & Document Governance Control Modal */}
+      {isAiControlOpen && (
       <AdminAiControlModal
         isOpen={isAiControlOpen}
         onClose={() => setIsAiControlOpen(false)}
         store={store}
         onUpdateStore={handleUpdateStore}
       />
+      )}
 
       {/* Global External USB Biometric Attendance Modal */}
+      {isBiometricModalOpen && (
       <BiometricAttendanceModal
         isOpen={isBiometricModalOpen}
         onClose={() => setIsBiometricModalOpen(false)}
@@ -2472,8 +2489,10 @@ function AppContent() {
         onUpdateStore={handleUpdateStore}
         initialMode={biometricInitialMode}
       />
+      )}
 
       {/* Global Guided CSV/Excel Bulk Import & Export Wizard */}
+      {isBulkWizardOpen && (
       <BulkDataImportExportWizard
         isOpen={isBulkWizardOpen}
         onClose={() => setIsBulkWizardOpen(false)}
@@ -2482,8 +2501,10 @@ function AppContent() {
         initialEntity={bulkWizardEntity}
         initialFlow={bulkWizardFlow}
       />
+      )}
 
       {/* Central Feature Locked Upgrade Dialog Modal */}
+      {lockedModalData.isOpen && (
       <FeatureLockedUpgradeModal
         isOpen={lockedModalData.isOpen}
         onClose={() => setLockedModalData({ isOpen: false })}
@@ -2497,6 +2518,7 @@ function AppContent() {
           setCurrentTab('subscription-license');
         }}
       />
+      )}
 
       {/* About TEQVERSE Modal */}
       {isAboutModalOpen && (
@@ -2547,6 +2569,7 @@ function AppContent() {
       )}
 
       {/* Global Alt Key Interactive Keyboard Shortcuts HUD Overlay */}
+      {isAltShortcutsOpen && (
       <AltShortcutsOverlayModal
         isOpen={isAltShortcutsOpen}
         onClose={() => setIsAltShortcutsOpen(false)}
@@ -2574,6 +2597,7 @@ function AppContent() {
         onToggleTheme={toggleTheme}
         isDark={theme === 'dark'}
       />
+      )}
 
       {/* MS Excel-Style KeyTips Active Floating Status Banner */}
       {isAltShortcutsOpen && (
@@ -2604,7 +2628,9 @@ function AppContent() {
 export default function App() {
   return (
     <ThemeProvider>
-      <AppContent />
+      <React.Suspense fallback={<div className="flex min-h-screen items-center justify-center text-sm text-slate-500">Loading TEQVERSE…</div>}>
+        <AppContent />
+      </React.Suspense>
     </ThemeProvider>
   );
 }
