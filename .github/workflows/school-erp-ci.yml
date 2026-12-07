@@ -19,7 +19,7 @@ permissions:
 # Superseded PR runs are cancelled to avoid spending Actions minutes
 # validating commits that are no longer the PR head. Main/manual runs are preserved.
 concurrency:
-  group: school-erp-ci-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.event_name == 'pull_request' && format('school-erp-ci-pr-{0}', github.event.pull_request.number) || format('school-erp-ci-run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
