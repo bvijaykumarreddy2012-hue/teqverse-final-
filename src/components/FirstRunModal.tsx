@@ -42,12 +42,20 @@ export const FirstRunModal: React.FC<FirstRunModalProps> = ({
     }
   }, [isOpen, currentProfile]);
 
+  const [saveError, setSaveError] = useState<string | null>(null);
+
   if (!isOpen) return null;
 
   const handleSubmitProfile = (e: React.FormEvent) => {
     e.preventDefault();
-    onSaveProfile(profile);
-    onClose();
+    setSaveError(null);
+    try {
+      onSaveProfile(profile);
+      onClose();
+    } catch (error: any) {
+      console.error('[School Setup] Profile save failed:', error);
+      setSaveError(error?.message || 'Unable to save school profile. Please check the form and try again.');
+    }
   };
 
   const handleCleanStart = () => {
@@ -137,6 +145,11 @@ export const FirstRunModal: React.FC<FirstRunModalProps> = ({
         <div className="p-5 text-xs text-slate-700 dark:text-slate-300">
           {activeTab === 'profile' && (
             <form onSubmit={handleSubmitProfile} className="space-y-4">
+              {saveError && (
+                <div role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
+                  {saveError}
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="sm:col-span-2">
                   <label className="block text-slate-700 dark:text-slate-400 font-medium mb-1">

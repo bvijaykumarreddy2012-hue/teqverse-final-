@@ -2285,7 +2285,11 @@ router.get('/fees/reports/reconciliation', authenticateToken, requireRole('Super
         item.amount = Math.round((item.amount + amountOf(p)) * 100) / 100;
         groups.set(key, item);
       }
-      return Array.from(groups.values()).sort((a, b) => a.key.localeCompare(b.key));
+      // Legacy/offline rows may contain non-string grouping values despite the
+      // route's normalized type. Coerce both sides to prevent localeCompare crashes.
+      return Array.from(groups.values()).sort((a, b) =>
+        String(a?.key ?? '').localeCompare(String(b?.key ?? ''), undefined, { numeric: true, sensitivity: 'base' })
+      );
     };
 
     const electronicModes = new Set(['UPI', 'CARD', 'ONLINE', 'NET BANKING', 'NETBANKING', 'BANK TRANSFER']);
