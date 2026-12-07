@@ -42,9 +42,9 @@ export const FirstRunModal: React.FC<FirstRunModalProps> = ({
     }
   }, [isOpen, currentProfile]);
 
-  if (!isOpen) return null;
-
   const [saveError, setSaveError] = useState<string | null>(null);
+
+  if (!isOpen) return null;
 
   const handleSubmitProfile = (e: React.FormEvent) => {
     e.preventDefault();
