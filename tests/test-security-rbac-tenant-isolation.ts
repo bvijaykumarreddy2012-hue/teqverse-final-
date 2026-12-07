@@ -329,7 +329,24 @@ async function main() {
       }
     });
 
-    await runTest('2.5 Unauthorized roles are blocked server-side across protected ERP endpoints (HTTP 403)', async () => {
+    await runTest('2.5 Principal cannot bypass granular delete or school-branding edit permissions', async () => {
+      const principalToken = makeToken('Principal', 'INST-ALPHA', 'disp-principal-alpha', 'disp_principal_alpha');
+      const deniedRequests = [
+        ['DELETE', '/api/v1/students/disp-student-delete'],
+        ['POST', '/api/v1/students/disp-student-restore/restore'],
+        ['DELETE', '/api/v1/staff/disp-staff-delete'],
+        ['DELETE', '/api/v1/classes/disp-class-delete'],
+        ['DELETE', '/api/v1/exams/disp-exam-delete'],
+        ['DELETE', '/api/v1/exam-marks/disp-exam-mark-delete'],
+        ['PUT', '/api/v1/institution']
+      ] as const;
+      for (const [method, endpoint] of deniedRequests) {
+        const response = await apiReq(method, endpoint, principalToken, method === 'PUT' ? { name: 'Must Not Update' } : undefined);
+        assert.strictEqual(response.status, 403, `Principal must be denied ${method} ${endpoint} without the matching granular permission`);
+      }
+    });
+
+    await runTest('2.6 Unauthorized roles are blocked server-side across protected ERP endpoints (HTTP 403)', async () => {
       // Teacher cannot collect fees
       const teacherToken = makeToken('Teacher', 'INST-ALPHA');
       const feeRes = await apiReq('POST', '/api/v1/fees/collect', teacherToken, {
