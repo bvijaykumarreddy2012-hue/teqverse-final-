@@ -4,7 +4,12 @@ const crypto = require('node:crypto');
 
 const root = path.resolve(__dirname, '..');
 const releaseDir = path.join(root, 'android', 'app', 'build', 'outputs', 'apk', 'release');
-if (!fs.existsSync(releaseDir)) throw new Error('Release APK output directory does not exist.');
+const signingConfigured = String(process.env.ANDROID_SIGNING_CONFIGURED || '').toLowerCase() === 'true';
+if (!signingConfigured) {
+  console.log('[APK release metadata] Stable signing is not configured; keeping production release metadata unchanged. Debug APK remains a CI artifact only.');
+  process.exit(0);
+}
+if (!fs.existsSync(releaseDir)) throw new Error('Signed release APK output directory does not exist despite signing being configured.');
 
 const candidates = fs.readdirSync(releaseDir)
   .filter(name => name.toLowerCase().endsWith('.apk'))

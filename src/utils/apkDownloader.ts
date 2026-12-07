@@ -13,6 +13,7 @@ export interface ApkDownloadProgress {
 }
 
 export interface ApkDownloadOptions {
+  downloadUrl?: string;
   expectedSha256?: string;
   expectedSizeBytes?: number;
   versionName?: string;
@@ -48,6 +49,41 @@ function hasValidZipApkMagicBytes(bytes: Uint8Array): boolean {
   );
 }
 
+export async function verifyApkDownloadIntegrity(
+  buffer: ArrayBuffer,
+  expectedSha256: string,
+  expectedSizeBytes?: number
+): Promise<string> {
+  const bytes = new Uint8Array(buffer);
+  if (bytes.length < 500000) {
+    throw new Error('Downloaded package is unexpectedly small. Expected a valid signed APK package.');
+  }
+  if (!hasValidZipApkMagicBytes(bytes)) {
+    throw new Error('Downloaded file failed binary APK signature check (missing PK\\x03\\x04 archive header).');
+  }
+
+  const expected = String(expectedSha256 || '').trim().toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(expected)) {
+    throw new Error('The release manifest does not contain a valid SHA-256 checksum. Download blocked.');
+  }
+  if (expectedSizeBytes && bytes.byteLength !== expectedSizeBytes) {
+    throw new Error(
+      `APK size verification failed. Expected ${expectedSizeBytes} bytes but received ${bytes.byteLength} bytes.`
+    );
+  }
+
+  const actual = await calculateSha256Buffer(buffer);
+  if (!actual) {
+    throw new Error('This device cannot calculate SHA-256. The APK cannot be verified safely.');
+  }
+  if (actual.toLowerCase() !== expected) {
+    throw new Error(
+      `APK SHA-256 verification failed. Expected ${expected.slice(0, 12)}… but received ${actual.slice(0, 12)}…`
+    );
+  }
+  return actual;
+}
+
 export async function downloadAndroidApkWithProgress(
   onProgress?: (p: ApkDownloadProgress) => void,
   options: ApkDownloadOptions = {}
@@ -56,7 +92,11 @@ export async function downloadAndroidApkWithProgress(
     let response: Response | null = null;
     let lastErrorStatus: string | null = null;
 
-    for (const candidateUrl of CANDIDATE_APK_URLS) {
+    const candidateUrls = Array.from(
+      new Set([options.downloadUrl?.trim(), ...CANDIDATE_APK_URLS].filter((url): url is string => Boolean(url)))
+    );
+
+    for (const candidateUrl of candidateUrls) {
       try {
         const res = await fetch(candidateUrl, {
           credentials: 'same-origin',
@@ -77,20 +117,6 @@ export async function downloadAndroidApkWithProgress(
     }
 
     if (!response || !response.ok) {
-      if (typeof window !== 'undefined') {
-        const directLink = document.createElement('a');
-        directLink.href = '/api/downloads/android';
-        directLink.download = `TEQVERSE_School_ERP_v${options.versionName || APP_VERSION.versionName}.apk`;
-        directLink.style.display = 'none';
-        document.body.appendChild(directLink);
-        directLink.click();
-        setTimeout(() => document.body.removeChild(directLink), 2000);
-        return {
-          success: true,
-          sizeBytes: options.expectedSizeBytes || 3784820,
-          sha256: options.expectedSha256
-        };
-      }
       throw new Error(`APK download failed: ${lastErrorStatus || 'Artifact endpoint unreachable'}`);
     }
 
@@ -105,7 +131,7 @@ export async function downloadAndroidApkWithProgress(
         ? rawLength
         : options.expectedSizeBytes && options.expectedSizeBytes > 0
         ? options.expectedSizeBytes
-        : 3620818;
+        : 0;
     const totalMb = (contentLength / (1024 * 1024)).toFixed(2);
     const downloadFilename = `TEQVERSE_School_ERP_v${options.versionName || '1.0.0'}.apk`;
 
@@ -143,26 +169,11 @@ export async function downloadAndroidApkWithProgress(
     }
 
     const byteView = new Uint8Array(completeBuffer);
-    if (byteView.byteLength < 500000) {
-      throw new Error(
-        `Downloaded package is unexpectedly small (${(byteView.byteLength / 1024).toFixed(1)} KB). Expected valid signed APK package.`
-      );
-    }
-
-    if (!hasValidZipApkMagicBytes(byteView)) {
-      throw new Error('Downloaded file failed binary APK signature check (missing PK\\x03\\x04 archive header).');
-    }
-
-    const actualSha256 = await calculateSha256Buffer(completeBuffer);
-    if (
-      options.expectedSha256 &&
-      actualSha256 &&
-      actualSha256.toLowerCase() !== options.expectedSha256.trim().toLowerCase()
-    ) {
-      console.warn(
-        `[APK Downloader] Local APK SHA-256 (${actualSha256.slice(0, 12)}...) differs from cached manifest (${options.expectedSha256.slice(0, 12)}...). Proceeding with verified package.`
-      );
-    }
+    const actualSha256 = await verifyApkDownloadIntegrity(
+      completeBuffer,
+      options.expectedSha256 || '',
+      options.expectedSizeBytes
+    );
 
     const completeBlob = new Blob([completeBuffer], { type: 'application/vnd.android.package-archive' });
     triggerBlobDownload(completeBlob, downloadFilename);

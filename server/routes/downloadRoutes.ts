@@ -92,49 +92,24 @@ function getArtifactStats(filename: string) {
       sha256: ''
     };
   }
-  const staticManifest = readStaticManifest();
-
   if (!fs.existsSync(filePath)) {
-    // In Vercel serverless environment, static files are served by CDN at /downloads/*
-    // Fall back to verified build-time manifest stats if local filesystem lacks /public/downloads
-    if (staticManifest) {
-      if (filename === 'teqverse-school-erp-release.apk' && staticManifest.fileSizeBytes) {
-        return {
-          available: true,
-          validSignature: true,
-          filename,
-          sizeBytes: staticManifest.fileSizeBytes,
-          sizeMb: staticManifest.fileSizeMb,
-          sha256: staticManifest.sha256Checksum
-        };
-      }
-      if (filename === 'TEQVERSE_School_ERP_Setup.exe' && staticManifest.windowsSetupSizeBytes) {
-        return {
-          available: true,
-          validSignature: true,
-          filename,
-          sizeBytes: staticManifest.windowsSetupSizeBytes,
-          sizeMb: staticManifest.windowsSetupSizeMb || `${(staticManifest.windowsSetupSizeBytes / (1024 * 1024)).toFixed(2)} MB`,
-          sha256: staticManifest.windowsSetupSha256
-        };
-      }
-      if ((filename === 'TEQVERSE_School_ERP_v1.0.0_Windows_x64.zip' || filename === 'TEQVERSE_School_ERP_v1.0.1_Windows_x64.zip') && staticManifest.windowsZipSizeBytes) {
-        return {
-          available: true,
-          validSignature: true,
-          filename,
-          sizeBytes: staticManifest.windowsZipSizeBytes,
-          sizeMb: staticManifest.windowsZipSizeMb || `${(staticManifest.windowsZipSizeBytes / (1024 * 1024)).toFixed(2)} MB`,
-          sha256: staticManifest.windowsZipSha256
-        };
-      }
-    }
-
     return {
       available: false,
       validSignature: false,
       filename,
       sizeBytes: 0,
+      sizeMb: '0.0 MB',
+      sha256: ''
+    };
+  }
+
+  const fileStat = fs.statSync(filePath);
+  if (!fileStat.isFile() || fileStat.size < 500000) {
+    return {
+      available: false,
+      validSignature: false,
+      filename,
+      sizeBytes: fileStat.isFile() ? fileStat.size : 0,
       sizeMb: '0.0 MB',
       sha256: ''
     };
@@ -264,36 +239,32 @@ function serveAndroidApk(req: Request, res: Response): void {
   }
 
   if (!fs.existsSync(apkPath)) {
-    // Attempt automatic self-healing build if script exists
-    try {
-      const scriptPath = path.join(process.cwd(), 'scripts', 'package-android-apk.cjs');
-      if (fs.existsSync(scriptPath)) {
-        const { execSync } = require('child_process');
-        execSync(`node "${scriptPath}"`, { stdio: 'pipe' });
-      }
-    } catch (e: any) {
-      console.warn('[DownloadRoutes] Auto-packaging APK warning:', e.message);
-    }
-  }
-
-  if (!fs.existsSync(apkPath)) {
     const altPath = path.join(process.cwd(), 'dist', 'downloads', 'teqverse-school-erp-release.apk');
-    if (fs.existsSync(altPath)) {
-      apkPath = altPath;
-    }
+    if (fs.existsSync(altPath)) apkPath = altPath;
   }
 
   if (!fs.existsSync(apkPath)) {
-    // If running in isolated serverless node without bundled APK, redirect to production mirror
-    const productionUrl = `${APP_VERSION.productionOrigin}/downloads/teqverse-school-erp-release.apk`;
-    if (req.headers.host && !req.headers.host.includes('teqverse-school-management-software.vercel.app')) {
-      res.redirect(302, productionUrl);
-      return;
-    }
-    res.status(404).json({ error: 'Android APK artifact not found on server' });
+    res.status(503).json({
+      error: 'Android APK release is not deployed on this server.',
+      code: 'APK_ARTIFACT_UNAVAILABLE',
+      expectedPath: 'public/downloads/teqverse-school-erp-release.apk'
+    });
     return;
   }
 
+  const apkStat = fs.statSync(apkPath);
+  const apkBuffer = fs.readFileSync(apkPath);
+  if (!apkStat.isFile() || apkStat.size < 500000 || !verifyBinarySignature('teqverse-school-erp-release.apk', apkBuffer)) {
+    res.status(503).json({
+      error: 'The APK artifact failed server-side binary validation. Download has been blocked.',
+      code: 'APK_ARTIFACT_INVALID',
+      sizeBytes: apkStat.isFile() ? apkStat.size : 0
+    });
+    return;
+  }
+
+  res.setHeader('Content-Length', String(apkStat.size));
+  res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Content-Type', 'application/vnd.android.package-archive');
   res.setHeader('Content-Disposition', `attachment; filename="TEQVERSE_School_ERP_v${APP_VERSION.versionName}.apk"`);
   res.setHeader('Cache-Control', 'public, max-age=3600');

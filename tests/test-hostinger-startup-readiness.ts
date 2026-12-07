@@ -1,0 +1,88 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+function assert(condition: boolean, message: string): void {
+  if (!condition) throw new Error(`Hostinger startup readiness contract failed: ${message}`);
+}
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const migrationSource = fs.readFileSync(path.join(root, 'server/db/migrate.ts'), 'utf8');
+const serverSource = fs.readFileSync(path.join(root, 'server/serverApp.ts'), 'utf8');
+const loginSource = fs.readFileSync(path.join(root, 'src/components/LoginPage.tsx'), 'utf8');
+
+assert(
+  migrationSource.includes('Legacy bootstrap checksum differs') &&
+    !migrationSource.includes('throw new Error(`Migration checksum mismatch'),
+  'an evolved legacy bootstrap checksum must warn instead of terminating startup'
+);
+assert(
+  migrationSource.includes('await verifyRequiredSchema(query)'),
+  'schema verification must remain mandatory after idempotent reconciliation'
+);
+assert(
+  serverSource.indexOf('listen();\n\n  if (db.engine') > 0 &&
+    serverSource.indexOf('listen();\n\n  if (db.engine') < serverSource.indexOf('runMigrations(true)'),
+  'the HTTP listener must bind before PostgreSQL migrations begin'
+);
+assert(
+  serverSource.includes("app.use('/api',") &&
+    serverSource.includes('SERVICE_STARTING') &&
+    serverSource.includes('SERVICE_INITIALIZATION_FAILED'),
+  'API traffic must remain gated until startup initialization succeeds'
+);
+assert(
+  serverSource.includes("startup: { status: startupStatus }"),
+  'the public health endpoint must report startup readiness'
+);
+
+assert(
+  migrationSource.indexOf("pg_advisory_xact_lock(hashtext($1))") <
+    migrationSource.indexOf("CREATE TABLE IF NOT EXISTS schema_migrations"),
+  'the migration advisory lock must be acquired before any schema DDL to avoid cross-instance lock-order deadlocks'
+);
+const licenseSource = fs.readFileSync(path.join(root, 'server/services/licenseAuthority.ts'), 'utf8');
+assert(
+  licenseSource.includes("db.withTransaction(async (client)") &&
+    licenseSource.indexOf("pg_advisory_xact_lock(hashtext($1))") <
+      licenseSource.indexOf("CREATE TABLE IF NOT EXISTS teqverse_global_license_keys"),
+  'license schema DDL must be serialized in a transaction before creating licensing objects'
+);
+
+assert(
+  migrationSource.includes("if (schemaBootstrapPromise) return schemaBootstrapPromise") &&
+    migrationSource.includes("err?.code !== '40P01'") &&
+    migrationSource.includes("attempt <= 3"),
+  'concurrent migration callers must share one promise and PostgreSQL deadlocks must receive bounded whole-transaction retries'
+);
+assert(
+  !migrationSource.includes("if (force || !existing[0]?.institutions_tbl") &&
+    !migrationSource.includes("DROP POLICY IF EXISTS teqverse_tenant_isolation"),
+  'existing production schemas and tenant policies must not be fully dropped/recreated on every startup'
+);
+
+assert(
+  serverSource.includes("import developerCrmRoutes, { runDueDeveloperBackups }") &&
+    serverSource.includes('void runDeveloperBackupCycle()') &&
+    serverSource.includes('5 * 60 * 1000') &&
+    serverSource.includes('developerBackupCyclePromise') &&
+    serverSource.includes('Previous cycle is still running') &&
+    serverSource.includes('developerBackupSchedulerStopping') &&
+    serverSource.includes('Waiting for the active tenant backup') &&
+    !serverSource.includes('automatic backups are disabled'),
+  'automatic tenant backups must run after database readiness, prevent overlapping cycles, and stop safely before database shutdown'
+);
+
+assert(
+  loginSource.includes("apiRes?.code === 'SERVICE_STARTING'") &&
+    loginSource.includes("health.data?.startup?.status === 'ready'") &&
+    loginSource.includes("health.data?.database?.status === 'healthy'") &&
+    loginSource.includes('maxReadinessChecks = 10'),
+  'login must wait briefly for Hostinger cold-start readiness and retry only after PostgreSQL and startup are healthy'
+);
+assert(
+  loginSource.includes('Your credentials have not been rejected.'),
+  'a cold-start readiness response must not be presented as invalid credentials'
+);
+
+console.log('PASS: Hostinger listener binds immediately, APIs remain readiness-gated, and legacy bootstrap checksum drift is reconciled safely.');

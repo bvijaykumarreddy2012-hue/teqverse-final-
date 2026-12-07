@@ -6,7 +6,6 @@ import {
   FileSpreadsheet,
   LogOut,
   Calendar,
-  Building,
   Building2,
   GraduationCap,
   X,
@@ -30,17 +29,13 @@ import {
   Award,
   IdCard,
   FileBadge,
-  Sparkles,
   Library,
   Package,
   BarChart3,
   PieChart,
   Video,
-  MessageSquare,
-  Send,
   BellRing,
   Cpu,
-  ScanLine,
   Network,
   Database,
   Cloud,
@@ -59,6 +54,7 @@ import { syncEngine, SyncEngineStatus } from '../services/syncEngine';
 import { LockBadge } from './common/LockBadge';
 import { ModuleIcon, ModuleIconColor } from './common/ModuleIcon';
 import { TeqverseLogo } from './TeqverseLogo';
+import { CartoonModuleIcon } from './common/CartoonModuleIcon';
 
 export type NavItemKey =
   | 'today'
@@ -90,6 +86,7 @@ export type NavItemKey =
   | 'id-cards'
   | 'certificates'
   | 'meetings'
+  | 'learning-hub'
   | 'document-vault'
   | 'events'
   | 'invitations'
@@ -181,6 +178,31 @@ interface NavSectionDef {
   items: NavItemDef[];
 }
 
+const NAV_PERMISSION_ALIASES: Partial<Record<NavItemKey, readonly string[]>> = {
+  fees: ['fee-history', 'fee-statement', 'fee-reports'],
+  events: ['invitations'],
+  meetings: ['sms', 'whatsapp'],
+  'teqverse-ai': ['ai-intelligence', 'ai-document-intelligence', 'ai-reports'],
+  'backup-data': ['advanced-backup'],
+  'school-branding': ['multi-campus']
+};
+
+/**
+ * A consolidated sidebar workspace remains visible when a custom/built-in role
+ * still has view access through one of the legacy module keys it replaced.
+ * This affects navigation visibility only; route/API authorization stays intact.
+ */
+export function hasSidebarItemPermission(
+  store: SchoolStoreData,
+  role: UserRole,
+  itemKey: NavItemKey
+): boolean {
+  if (hasPermission(store, role, itemKey, 'view')) return true;
+  return (NAV_PERMISSION_ALIASES[itemKey] || []).some(alias =>
+    hasPermission(store, role, alias, 'view')
+  );
+}
+
 export const Sidebar: React.FC<SidebarProps> = ({
   currentTab,
   onTabChange,
@@ -227,10 +249,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
         { key: 'hostel', label: 'Hostel', icon: Building2, iconName: 'hostel', color: 'green', requiredPlan: 'PRO', featureKey: 'hostel' },
         { key: 'document-vault', label: 'Documents', icon: FileText, iconName: 'document-vault', color: 'indigo' },
         { key: 'utilities', label: 'Maintenance', icon: Wrench, iconName: 'utilities', color: 'teal' },
-        { key: 'fees', label: 'Fee Structures', icon: Wallet, iconName: 'fees', color: 'purple' },
-        { key: 'fee-statement', label: 'Student Fees', icon: GraduationCap, iconName: 'fee-statement', color: 'teal', requiredPlan: 'PRO', featureKey: 'feeStatement' },
-        { key: 'fee-history', label: 'Fee Payments', icon: Wallet, iconName: 'fee-history', color: 'indigo', requiredPlan: 'PRO', featureKey: 'feePaymentHistory' },
-        { key: 'fee-reports', label: 'Fee Reports', icon: FileText, iconName: 'fee-reports', color: 'blue', requiredPlan: 'PRO', featureKey: 'feeAdvancedReports' }
+        { key: 'fees', label: 'Fees & Payments', icon: Wallet, iconName: 'fees', color: 'purple' },
+
+
+
       ]
     },
     {
@@ -242,10 +264,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
         { key: 'attendance', label: 'Attendance', icon: ClipboardCheck, iconName: 'attendance', color: 'orange' },
         { key: 'timetable', label: 'Timetable', icon: Clock, iconName: 'timetable', color: 'blue' },
         { key: 'exams', label: 'Exams & Marks', icon: Award, iconName: 'exams', color: 'red' },
+        { key: 'learning-hub', label: 'Learning Hub (LMS)', icon: Video, iconName: 'learning-hub', color: 'purple' },
         { key: 'hall-tickets', label: 'Hall Tickets', icon: FileBadge, iconName: 'hall-tickets', color: 'red', requiredPlan: 'PRO', featureKey: 'hallTickets' },
         { key: 'id-cards', label: 'ID Cards', icon: IdCard, iconName: 'id-cards', color: 'blue', requiredPlan: 'PRO', featureKey: 'advancedIdCards' },
         { key: 'certificates', label: 'Certificates (TC/Bona)', icon: FileText, iconName: 'certificates', color: 'indigo', requiredPlan: 'PRO', featureKey: 'advancedCertificates' },
-        { key: 'invitations', label: 'Event Invitations', icon: Sparkles, iconName: 'invitations', color: 'purple', requiredPlan: 'PRO', featureKey: 'eventsInvitations' }
       ]
     },
     {
@@ -263,20 +285,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
         { key: 'basic-reports', label: 'Basic Reports', icon: FileText, iconName: 'basic-reports', color: 'green', featureKey: 'basicReports' },
         { key: 'advanced-reports', label: 'Advanced 100+ Reports', icon: BarChart3, iconName: 'advanced-reports', color: 'green', requiredPlan: 'PRO', featureKey: 'advancedReports' },
         { key: 'analytics', label: 'Visual Analytics', icon: PieChart, iconName: 'analytics', color: 'teal' },
-        { key: 'ai-reports', label: 'AI Forecasting Reports', icon: Sparkles, iconName: 'ai-reports', color: 'purple', requiredPlan: 'PREMIUM', featureKey: 'aiReports' }
       ]
     },
     {
       title: 'COMMUNICATION & AI',
       items: [
-        { key: 'meetings', label: 'Live Meetings & PTM', icon: Video, iconName: 'meetings', color: 'pink' },
+        { key: 'meetings', label: 'Meetings & Live Classes', icon: Video, iconName: 'meetings', color: 'pink' },
         { key: 'requests', label: 'Service Requests', icon: HelpCircle, iconName: 'requests', color: 'cyan' },
-        { key: 'events', label: 'Events & Calendar', icon: Calendar, iconName: 'events', color: 'blue' },
-        { key: 'sms', label: 'SMS Gateway', icon: MessageSquare, iconName: 'sms', color: 'blue', requiredPlan: 'PRO', featureKey: 'sms' },
-        { key: 'whatsapp', label: 'WhatsApp Dispatcher', icon: Send, iconName: 'whatsapp', color: 'green', requiredPlan: 'PRO', featureKey: 'whatsapp' },
+        { key: 'events', label: 'Events & Invitations', icon: Calendar, iconName: 'events', color: 'blue' },
         { key: 'automation', label: 'Automated Alerts', icon: BellRing, iconName: 'automation', color: 'pink', requiredPlan: 'PREMIUM', featureKey: 'automation' },
         { key: 'teqverse-ai', label: 'TEQVERSE AI Copilot', icon: Cpu, iconName: 'teqverse-ai', color: 'purple', requiredPlan: 'PREMIUM', featureKey: 'teqverseAI' },
-        { key: 'ai-intelligence', label: 'Document OCR Engine', icon: ScanLine, iconName: 'ai-intelligence', color: 'cyan', requiredPlan: 'PREMIUM', featureKey: 'advancedDocumentProcessing' }
       ]
     },
     {
@@ -284,9 +302,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       items: [
         { key: 'integrations-support', label: 'Integrations & Support', icon: Network, iconName: 'integrations-support', color: 'indigo' },
         { key: 'audit-history', label: 'Audit History', icon: ClipboardList, iconName: 'audit-history', color: 'cyan' },
-        { key: 'backup-data', label: 'Database Backup & Sync', icon: Database, iconName: 'backup-data', color: 'red' },
-        { key: 'advanced-backup', label: 'Advanced Cloud Vault', icon: Cloud, iconName: 'advanced-backup', color: 'red', requiredPlan: 'PREMIUM', featureKey: 'advancedBackup' },
-        { key: 'multi-campus', label: 'Multi-Campus', icon: Building, iconName: 'multi-campus', color: 'purple', requiredPlan: 'ENTERPRISE', featureKey: 'multiCampus' },
+        { key: 'backup-data', label: 'Backup & Data Recovery', icon: Database, iconName: 'backup-data', color: 'red' },
         { key: 'api-access', label: 'Developer API Access', icon: KeyRound, iconName: 'api-access', color: 'indigo', requiredPlan: 'ENTERPRISE', featureKey: 'apiAccess' },
         { key: 'school-branding', label: 'School Branding', icon: Palette, iconName: 'school-branding', color: 'purple', requiredPlan: 'ENTERPRISE', featureKey: 'customBranding' },
         { key: 'user-roles', label: 'Roles & Security RBAC', icon: ShieldCheck, iconName: 'user-roles', color: 'cyan', requiredPlan: 'ENTERPRISE', featureKey: 'enterpriseRbac' },
@@ -453,7 +469,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className={`px-3 py-3 space-y-5 flex-1 ${isCollapsed ? 'px-1.5' : ''}`}>
           {sections.map(section => {
             const visibleItems = section.items.filter(item =>
-              hasPermission(store, currentRole, item.key, 'view')
+              hasSidebarItemPermission(store, currentRole, item.key)
             );
 
             if (visibleItems.length === 0) return null;
@@ -508,7 +524,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       const reqRank = reqPlan ? (PLAN_RANKS[reqPlan] || 1) : 1;
                       const currRank = PLAN_RANKS[evaluatedPlan] || 4;
                       const isLocked = reqRank > currRank;
-                      const IconComponent = item.icon;
 
                       if (isCollapsed) {
                         return (
@@ -526,7 +541,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 : 'hover:bg-slate-100 text-[#64748b] hover:text-slate-900'
                             }`}
                           >
-                            <IconComponent className="w-5 h-5" strokeWidth={1.8} />
+                            <CartoonModuleIcon name={item.iconName} size={27} />
                             {isAltShortcutsOpen && KEYTIP_MAP[item.key] && (
                               <span className="absolute -top-1 -right-1 px-1 py-0.2 rounded bg-amber-400 text-slate-950 font-mono font-black text-[9px] shadow-sm tracking-wider border border-amber-500 animate-in zoom-in-75 duration-100 z-10">
                                 {KEYTIP_MAP[item.key]}
@@ -543,7 +558,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         <button
                           key={`${section.title}-${item.key}-${item.label}`}
                           onClick={() => handleItemClick(item, isLocked, section.title)}
-                          className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-[13.5px] transition-all cursor-pointer group relative ${
+                          className={`tv-nav-item ${isActive ? 'tv-nav-item-active' : ''} w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-[13.5px] transition-all cursor-pointer group relative ${
                             isActive
                               ? isDark
                                 ? 'bg-emerald-500/15 text-emerald-400 font-semibold'
@@ -554,17 +569,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           }`}
                         >
                           <div className="flex items-center gap-3.5 truncate">
-                            <IconComponent
-                              className={`w-[19px] h-[19px] shrink-0 transition-colors ${
-                                isActive
-                                  ? isDark
-                                    ? 'text-emerald-400'
-                                    : 'text-[#0d826b]'
-                                  : isDark
-                                  ? 'text-slate-400 group-hover:text-slate-200'
-                                  : 'text-[#64748b] group-hover:text-slate-800'
-                              }`}
-                              strokeWidth={1.8}
+                            <CartoonModuleIcon
+                              name={item.iconName}
+                              size={29}
+                              className={`transition-transform duration-200 group-hover:scale-110 ${isActive ? 'drop-shadow-md' : ''}`}
                             />
                             <span className="truncate">{item.label}</span>
                           </div>

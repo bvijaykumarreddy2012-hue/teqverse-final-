@@ -125,7 +125,8 @@ async function getCallerStudents(user: {
 
 async function checkJoinEligibility(
   meeting: any,
-  user: { id: string; role: string; institutionId: string }
+  user: { id: string; role: string; institutionId: string },
+  hasValidInvite = false
 ): Promise<{ allowed: boolean; status: number; code: string; error: string }> {
   if (!meeting) {
     return { allowed: false, status: 404, code: 'MEETING_NOT_FOUND', error: 'Meeting not found.' };
@@ -150,66 +151,83 @@ async function checkJoinEligibility(
     };
   }
 
-  // Staff / Teachers / Admins in the same institution can join
-  if (user.role !== 'Student' && user.role !== 'Parent') {
+  // A valid, participant-specific invitation grants access to restricted meetings.
+  if (hasValidInvite) {
     return { allowed: true, status: 200, code: 'OK', error: '' };
   }
 
-  // General meetings are open to all students/parents of the institution
-  const scope = String(meeting.meeting_scope || 'Class');
-  if (scope === 'General') {
+  const scope = String(meeting.meeting_scope || 'Class').trim().toLowerCase();
+  const role = String(user.role || '').trim().toLowerCase();
+
+  // Institution-wide meetings remain available to authenticated tenant members.
+  if (scope === 'general') {
     return { allowed: true, status: 200, code: 'OK', error: '' };
   }
 
-  const callerStudents = await getCallerStudents(user);
-  if (callerStudents.length === 0) {
-    return {
-      allowed: false,
-      status: 403,
-      code: 'FORBIDDEN_CLASS_MISMATCH',
-      error: 'No linked student profile found to authorize entry into this class session.'
-    };
-  }
-
-  if (scope === 'Individual' && meeting.student_id) {
-    const matchesStudent = callerStudents.some(s => String(s.id) === String(meeting.student_id));
-    if (!matchesStudent) {
-      return {
-        allowed: false,
-        status: 403,
-        code: 'FORBIDDEN_NOT_INVITED',
-        error: 'This individual consultation session is restricted to the designated student/guardian.'
-      };
-    }
-    return { allowed: true, status: 200, code: 'OK', error: '' };
-  }
-
-  // Class-scoped meeting: check class_grade & optional section
-  if (meeting.class_grade) {
-    const targetClass = String(meeting.class_grade).trim().toLowerCase();
-    const targetSection = meeting.section ? String(meeting.section).trim().toLowerCase() : 'all';
-
-    const matchesClass = callerStudents.some(s => {
-      const sClass = String(s.class_grade || s.classGrade || '').trim().toLowerCase();
-      const sSection = String(s.section || 'A').trim().toLowerCase();
-      const classOk = sClass === targetClass;
-      const sectionOk = !targetSection || targetSection === 'all' || sSection === targetSection;
-      return classOk && sectionOk;
-    });
-
-    if (!matchesClass) {
+  // Students and parents must match the target student, class and section.
+  if (role === 'student' || role === 'parent') {
+    const callerStudents = await getCallerStudents(user);
+    if (callerStudents.length === 0) {
       return {
         allowed: false,
         status: 403,
         code: 'FORBIDDEN_CLASS_MISMATCH',
-        error: `Access denied: This live class is restricted to ${meeting.class_grade}${meeting.section ? ` (${meeting.section})` : ''}.`
+        error: 'No linked student profile found to authorize entry into this class session.'
       };
     }
+
+    if (scope === 'individual' && meeting.student_id) {
+      const matchesStudent = callerStudents.some(s =>
+        [s.id, s.student_id, s.studentId].filter(Boolean).map(String).includes(String(meeting.student_id))
+      );
+      if (!matchesStudent) {
+        return {
+          allowed: false,
+          status: 403,
+          code: 'FORBIDDEN_NOT_INVITED',
+          error: 'This individual consultation session is restricted to the designated student/guardian.'
+        };
+      }
+      return { allowed: true, status: 200, code: 'OK', error: '' };
+    }
+
+    if (meeting.class_grade) {
+      const targetClass = String(meeting.class_grade).trim().toLowerCase();
+      const targetSection = meeting.section ? String(meeting.section).trim().toLowerCase() : 'all';
+      const matchesClass = callerStudents.some(s => {
+        const sClass = String(s.class_grade || s.classGrade || '').trim().toLowerCase();
+        const sSection = String(s.section || 'A').trim().toLowerCase();
+        return sClass === targetClass &&
+          (!targetSection || targetSection === 'all' || sSection === targetSection);
+      });
+
+      if (!matchesClass) {
+        return {
+          allowed: false,
+          status: 403,
+          code: 'FORBIDDEN_CLASS_MISMATCH',
+          error: `Access denied: This live class is restricted to ${meeting.class_grade}${meeting.section ? ` (${meeting.section})` : ''}.`
+        };
+      }
+    }
+
+    return { allowed: true, status: 200, code: 'OK', error: '' };
   }
 
-  return { allowed: true, status: 200, code: 'OK', error: '' };
-}
+  // Staff and administrators are not admitted merely by sharing the institution.
+  // The creator is recognized as host; other employees need a participant invitation.
+  const hostUserId = String(meeting.host_user_id || meeting.hostUserId || '');
+  if (hostUserId && hostUserId === String(user.id)) {
+    return { allowed: true, status: 200, code: 'OK', error: '' };
+  }
 
+  return {
+    allowed: false,
+    status: 403,
+    code: 'FORBIDDEN_NOT_INVITED',
+    error: 'This meeting is restricted. Ask the host to invite your account.'
+  };
+}
 // ============================================================================
 // 1. LIST VIRTUAL MEETINGS / LIVE CLASSES
 // ============================================================================
@@ -1011,7 +1029,7 @@ router.post('/:id/join', authenticateToken, async (req: AuthenticatedRequest, re
     }
   }
 
-  const eligibility = await checkJoinEligibility(meeting, user);
+  const eligibility = await checkJoinEligibility(meeting, user, Boolean(validatedInvite));
   if (!eligibility.allowed) {
     res.status(eligibility.status).json({ error: eligibility.error, code: eligibility.code });
     return;

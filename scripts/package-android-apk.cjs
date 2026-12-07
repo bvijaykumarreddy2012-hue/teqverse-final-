@@ -11,7 +11,7 @@ const JSZip = require('jszip');
  * Build Modes:
  *   Mode A (Full Gradle / Android Studio SDK Host):
  *     When ANDROID_HOME / ANDROID_SDK_ROOT with platforms/android-36 is present,
- *     executes `npx cap sync android` followed by `gradlew(.bat) assembleRelease`.
+ *     executes `npx cap sync android` followed by a Java 21 Gradle release build when a release keystore is configured.
  *
  *   Mode B (Linux Host with Android SDK Platform Tools):
  *     When aapt + javac + dx + zipalign + apksigner are installed, compiles resources
@@ -691,14 +691,27 @@ async function buildGenuineAndroidApk() {
   if (detectedSdkDir) {
     ensureLocalProperties(rootDir, detectedSdkDir);
   }
+  let runningJavaMajor = 0;
+  try {
+    runningJavaMajor = Number(execSync('java -version 2>&1', { encoding: 'utf8' }).match(/version "?(\d+)/)?.[1] || 0);
+  } catch {
+    runningJavaMajor = 0;
+  }
+  const releaseSigningAvailable = Boolean(
+    process.env.ANDROID_KEYSTORE_PATH && process.env.ANDROID_KEYSTORE_PASSWORD &&
+    process.env.ANDROID_KEY_ALIAS && process.env.ANDROID_KEY_PASSWORD
+  );
 
   if (apkAssetsUpToDate) {
     console.log('[2/7] Preserving existing signed Android APK artifact (all native + web build inputs match fingerprint) at', finalApkPath);
-  } else if (detectedSdkDir) {
-    console.log(`[2/7] Android SDK detected at ${detectedSdkDir}. Running Gradle assembleRelease...`);
+  } else if (detectedSdkDir && runningJavaMajor === 21 && releaseSigningAvailable) {
+    console.log(`[2/7] Android SDK detected at ${detectedSdkDir} with Java 21 and release signing configured. Running Gradle assembleRelease...`);
     execSync('node scripts/generate-android-branding.cjs', { stdio: 'inherit', cwd: rootDir });
     const androidDir = path.join(rootDir, 'android');
     const gradlewCmd = process.platform === 'win32' ? 'gradlew.bat' : './gradlew';
+    if (process.platform !== 'win32') {
+      execSync('chmod +x ./gradlew', { stdio: 'inherit', cwd: androidDir });
+    }
     execSync(`${gradlewCmd} assembleRelease`, {
       stdio: 'inherit',
       cwd: androidDir,
@@ -716,9 +729,12 @@ async function buildGenuineAndroidApk() {
     }
     fs.copyFileSync(builtGradleApk, finalApkPath);
   } else {
-    console.log('[2/7] Note: Android SDK (ANDROID_HOME / local.properties) is not installed on this container host.');
-    console.log('      Using Mode C container packager to update assets and sign preview artifact.');
-    console.log('      For full native Java compilation & AAPT2 manifest merging, run `gradlew.bat assembleRelease` on a machine with Android SDK installed.');
+    const reasons = [];
+    if (!detectedSdkDir) reasons.push('Android SDK is unavailable');
+    if (runningJavaMajor !== 21) reasons.push(`Java 21 is required (detected Java ${runningJavaMajor || 'unknown'})`);
+    if (!releaseSigningAvailable) reasons.push('private release keystore credentials are not configured');
+    console.log(`[2/7] Native release build not available in this environment: ${reasons.join('; ')}.`);
+    console.log("      Preserving the validated existing release artifact when available; otherwise creating the project's non-distributable preview artifact.");
     await assembleAndSignContainerApk(rootDir, finalApkPath, versionConfig);
   }
 

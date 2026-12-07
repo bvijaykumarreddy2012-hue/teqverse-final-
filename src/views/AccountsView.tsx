@@ -38,14 +38,25 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ store, onUpdateStore
   const [selectedVoucher, setSelectedVoucher] = useState<AccountVoucher | null>(null);
 
   // New Voucher Form
-  const [vchType, setVchType] = useState<AccountVoucher['type']>('Expense / Payment');
-  const [vchCategory, setVchCategory] = useState('Campus Utilities & Maintenance');
-  const [vchAmount, setVchAmount] = useState<number>(5000);
-  const [vchPaymentMode, setVchPaymentMode] = useState<AccountVoucher['paymentMode']>('Bank Transfer / NEFT');
-  const [vchAccountHead, setVchAccountHead] = useState('Operations & Campus Maintenance');
+  const [vchType, setVchType] = useState<AccountVoucher['type'] | ''>('');
+  const [vchCategory, setVchCategory] = useState('');
+  const [vchAmount, setVchAmount] = useState<number | ''>('');
+  const [vchPaymentMode, setVchPaymentMode] = useState<AccountVoucher['paymentMode'] | ''>('');
+  const [vchAccountHead, setVchAccountHead] = useState('');
   const [vchPartyName, setVchPartyName] = useState('');
   const [vchDescription, setVchDescription] = useState('');
   const [vchReferenceNo, setVchReferenceNo] = useState('');
+
+  const resetVoucherForm = () => {
+    setVchType('');
+    setVchCategory('');
+    setVchAmount('');
+    setVchPaymentMode('');
+    setVchAccountHead('');
+    setVchPartyName('');
+    setVchDescription('');
+    setVchReferenceNo('');
+  };
 
   const vouchers = store.vouchers || [];
   const payments = store.payments || [];
@@ -83,8 +94,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ store, onUpdateStore
 
   const handleCreateVoucher = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!vchPartyName.trim()) {
-      alert('Please specify the recipient or payer name.');
+    if (!vchType || !vchCategory.trim() || !vchAmount || Number(vchAmount) <= 0 || !vchPaymentMode || !vchAccountHead.trim() || !vchPartyName.trim()) {
+      alert('Please complete voucher type, category, amount, payment mode, account head and recipient/payer details.');
       return;
     }
 
@@ -92,10 +103,10 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ store, onUpdateStore
       id: `vch-${Date.now()}`,
       voucherNo: `VCH-2026-${String(vouchers.length + 101).padStart(4, '0')}`,
       date: new Date().toISOString().split('T')[0],
-      type: vchType,
+      type: vchType as AccountVoucher['type'],
       category: vchCategory,
       amount: Number(vchAmount),
-      paymentMode: vchPaymentMode,
+      paymentMode: vchPaymentMode as AccountVoucher['paymentMode'],
       accountHead: vchAccountHead,
       partyName: vchPartyName,
       description: vchDescription || `${vchCategory} transaction recorded`,
@@ -117,7 +128,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ store, onUpdateStore
   };
 
   return (
-    <div className="space-y-6">
+    <div className="tv-module-page tv-module-accounts space-y-6">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 rounded-2xl shadow-xs">
         <div>
@@ -132,7 +143,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ store, onUpdateStore
 
         <div className="flex items-center gap-2">
           <button
-            onClick={() => setIsAddVoucherModalOpen(true)}
+            onClick={() => { resetVoucherForm(); setIsAddVoucherModalOpen(true); }}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md shadow-emerald-600/20 cursor-pointer"
           >
             <Plus className="w-4 h-4" />

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 
 async function main(): Promise<void> {
+  const connectionSource = fs.readFileSync(path.join(process.cwd(), 'server', 'db', 'connection.ts'), 'utf8');
+  assert.match(connectionSource, /ssl:\s*useSsl\s*\?\s*\{\s*rejectUnauthorized:\s*true\s*\}/, 'Cloud PostgreSQL connections must verify TLS certificates instead of accepting untrusted certificates');
+
   const previousNodeEnv = process.env.NODE_ENV;
   const previousVercel = process.env.VERCEL;
   const previousDatabaseUrl = process.env.DATABASE_URL;

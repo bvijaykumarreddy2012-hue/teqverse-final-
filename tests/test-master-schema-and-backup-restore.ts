@@ -7,6 +7,8 @@
  */
 
 import http from 'http';
+import fs from 'node:fs';
+import path from 'node:path';
 import crypto from 'crypto';
 import express from 'express';
 import { db } from '../server/db/connection';
@@ -48,6 +50,24 @@ async function runTests() {
   console.log('==================================================================');
   console.log('🛡️  TEQVERSE ERP: MASTER SCHEMA, MODULE SYNC & BACKUP/RESTORE GATE');
   console.log('==================================================================\n');
+
+  const serverSource = fs.readFileSync(path.join(process.cwd(), 'server', 'serverApp.ts'), 'utf8');
+  const developerSource = fs.readFileSync(path.join(process.cwd(), 'server', 'routes', 'developerCrmRoutes.ts'), 'utf8');
+  assert(serverSource.includes("import developerCrmRoutes, { runDueDeveloperBackups }"), 'Production server must import the tenant backup scheduler');
+  assert(serverSource.includes('void runDeveloperBackupCycle()'), 'Production server must run an initial backup cycle after database readiness');
+  assert(serverSource.includes('5 * 60 * 1000'), 'Production server must periodically check due backup schedules');
+  assert(!serverSource.includes('automatic backups are disabled'), 'Production server must not hard-disable automatic backups');
+  assert(developerSource.includes("router.post('/me/clients/:institutionId/backups/run'"), 'Developer must have a manual tenant backup endpoint');
+  assert(developerSource.includes("router.post('/me/clients/:institutionId/backups/:snapshotId/restore'"), 'Developer must have a tenant restore endpoint');
+  assert(developerSource.includes("'PRE_CHANGE'"), 'Developer client mutations must take pre-change snapshots');
+  assert(developerSource.includes('BACKUP_READBACK_CHECKSUM_MISMATCH'), 'Backup upload must verify stored objects by reading them back');
+  assert(developerSource.includes('R2_ENDPOINT'), 'Backup storage must support a verified custom Cloudflare R2 endpoint override');
+  assert(developerSource.includes('verifyBackupStorageTls'), 'Backup storage must diagnose the configured R2 TLS endpoint before uploads');
+  assert(developerSource.includes('BACKUP_R2_TLS_HANDSHAKE_FAILED'), 'R2 TLS failures must return a distinct actionable error code');
+  assert(developerSource.includes('shouldContinue: () => boolean'), 'Scheduled backups must stop starting new tenant work during shutdown');
+  assert(serverSource.includes('developerBackupSchedulerStopping = true'), 'Server shutdown must stop the backup scheduler before database closure');
+  assert(serverSource.includes('Waiting for the active tenant backup'), 'Server shutdown must wait for the active backup cycle before closing PostgreSQL');
+  assert(developerSource.includes("t.table_type = 'BASE TABLE'"), 'Tenant backup inventory must exclude views so restore never attempts INSERT into a view');
 
   const initialStateSnapshot = JSON.stringify(db.getLocalState());
 
@@ -357,6 +377,29 @@ async function runTests() {
     });
     assert(crossTenantRestore.status === 403, `Expected 403 on cross-tenant restore, got ${crossTenantRestore.status}`);
     console.log('   ✅ Encrypted Snapshot Restore & Cross-Tenant Restore Protection (403) verified');
+
+    // Simulate Vercel's read-only deployment filesystem without contacting external storage.
+    const previousServerless = process.env.VERCEL;
+    const previousR2 = { account: process.env.R2_ACCOUNT_ID, access: process.env.R2_ACCESS_KEY_ID, secret: process.env.R2_SECRET_ACCESS_KEY, bucket: process.env.R2_BUCKET_NAME };
+    process.env.VERCEL = '1';
+    delete process.env.R2_ACCOUNT_ID; delete process.env.R2_ACCESS_KEY_ID; delete process.env.R2_SECRET_ACCESS_KEY; delete process.env.R2_BUCKET_NAME;
+    try {
+      const unavailableUpload = await request(baseUrl, 'POST', '/api/v1/sync/backup/upload', token, {});
+      assert(unavailableUpload.status === 503 && unavailableUpload.data.code === 'BACKUP_OBJECT_STORAGE_UNAVAILABLE', `Serverless upload must fail closed: ${JSON.stringify(unavailableUpload.data)}`);
+      const unavailableStatus = await request(baseUrl, 'GET', '/api/v1/sync/backup/status', token);
+      assert(unavailableStatus.status === 200 && unavailableStatus.data.storageAvailable === false, `Serverless status must report unavailable storage: ${JSON.stringify(unavailableStatus.data)}`);
+      const unavailableVerify = await request(baseUrl, 'GET', '/api/v1/sync/backup/verify/backup-missing', token);
+      assert(unavailableVerify.status === 503 && unavailableVerify.data.code === 'BACKUP_OBJECT_STORAGE_UNAVAILABLE', `Serverless verify must not read local disk: ${JSON.stringify(unavailableVerify.data)}`);
+      const unavailableRestore = await request(baseUrl, 'POST', '/api/v1/sync/backup/restore', token, { snapshotId: 'backup-missing' });
+      assert(unavailableRestore.status === 503 && unavailableRestore.data.code === 'BACKUP_OBJECT_STORAGE_UNAVAILABLE', `Serverless restore must not read local disk: ${JSON.stringify(unavailableRestore.data)}`);
+      console.log('   ✅ Serverless backup upload/status/verify/restore fail safely without ephemeral filesystem writes');
+    } finally {
+      if (previousServerless === undefined) delete process.env.VERCEL; else process.env.VERCEL = previousServerless;
+      if (previousR2.account !== undefined) process.env.R2_ACCOUNT_ID = previousR2.account;
+      if (previousR2.access !== undefined) process.env.R2_ACCESS_KEY_ID = previousR2.access;
+      if (previousR2.secret !== undefined) process.env.R2_SECRET_ACCESS_KEY = previousR2.secret;
+      if (previousR2.bucket !== undefined) process.env.R2_BUCKET_NAME = previousR2.bucket;
+    }
 
     console.log('\n==================================================================');
     console.log('✅ ALL MASTER SCHEMA, MODULE SYNC & BACKUP/RESTORE TESTS PASSED');

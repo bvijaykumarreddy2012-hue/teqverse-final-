@@ -242,7 +242,7 @@ class SyncEngine {
     if (typeof window === 'undefined') return;
     if (this.syncTimer) clearInterval(this.syncTimer);
 
-    // Guaranteed fallback sync every 20 seconds (also probes health if previously marked offline)
+    // Check the durable outbox every second. A network request is made only when queued changes exist or the realtime stream is unavailable.
     this.syncTimer = setInterval(() => {
       if (!this.isSyncing) {
         const navOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
@@ -252,7 +252,7 @@ class SyncEngine {
           this.checkAndRunDailyR2Backup().catch(() => {});
         }
       }
-    }, 20000);
+    }, 1000);
   }
 
   /**

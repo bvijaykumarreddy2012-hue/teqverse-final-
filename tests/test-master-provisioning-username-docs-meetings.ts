@@ -10,6 +10,7 @@ import erpRoutes from '../server/routes/erpRoutes';
 import syncRoutes from '../server/routes/syncRoutes';
 import documentRoutes from '../server/routes/documentRoutes';
 import meetingRoutes from '../server/routes/meetingRoutes';
+import learningRoutes from '../server/routes/learningRoutes';
 import { validateUsername } from '../src/utils/usernameValidation';
 
 interface TestResult {
@@ -98,6 +99,7 @@ async function runSuite() {
   app.use('/api/v1/sync', syncRoutes);
   app.use('/api/v1/documents', documentRoutes);
   app.use('/api/v1/meetings', meetingRoutes);
+  app.use('/api/v1/learning', learningRoutes);
   app.use('/api/v1', erpRoutes);
 
   const server = http.createServer(app);
@@ -126,12 +128,28 @@ async function runSuite() {
     fullName: 'Institution B Super Admin'
   };
 
-  const tokenAdminA = generateToken(adminAUser).token;
-  const tokenAdminB = generateToken(adminBUser).token;
+  const adminASession = generateToken(adminAUser);
+  const adminBSession = generateToken(adminBUser);
+  const tokenAdminA = adminASession.token;
+  const tokenAdminB = adminBSession.token;
 
   try {
     // Seed disposable institutions & root admins
     const state = db.getLocalState();
+    state.user_sessions = state.user_sessions || [];
+    for (const session of [
+      { user: adminAUser, issued: adminASession },
+      { user: adminBUser, issued: adminBSession }
+    ]) {
+      state.user_sessions.push({
+        id: session.issued.sessionId,
+        user_id: session.user.id,
+        institution_id: session.user.institutionId,
+        token_hash: crypto.createHash('sha256').update(session.issued.token).digest('hex'),
+        is_revoked: false,
+        expires_at: session.issued.expiresAt.toISOString()
+      });
+    }
     state.users.push(
       {
         id: adminAUser.id,
@@ -176,6 +194,23 @@ async function runSuite() {
           adminBUser.fullName
         ]
       );
+      for (const session of [
+        { user: adminAUser, issued: adminASession },
+        { user: adminBUser, issued: adminBSession }
+      ]) {
+        await db.query(
+          `INSERT INTO user_sessions (id, user_id, institution_id, token_hash, device_info, ip_address, is_revoked, expires_at)
+           VALUES ($1, $2, $3, $4, 'CI acceptance test', '127.0.0.1', FALSE, $5)
+           ON CONFLICT (id) DO UPDATE SET is_revoked = FALSE, expires_at = EXCLUDED.expires_at`,
+          [
+            session.issued.sessionId,
+            session.user.id,
+            session.user.institutionId,
+            crypto.createHash('sha256').update(session.issued.token).digest('hex'),
+            session.issued.expiresAt.toISOString()
+          ]
+        );
+      }
     }
 
     // =========================================================================
@@ -231,15 +266,15 @@ async function runSuite() {
 
     // Server-side rejection check for invalid usernames
     let serverRejectedAllInvalid = true;
+    const invalidUsernameResponses: any[] = [];
     for (const bad of ['student_01', 'teacher-01', 'user name', 'name#123', 'user!', 'user/123', 'user:123', 'double..dot']) {
       const res = await apiReq(baseUrl, 'POST', '/api/v1/identity/users', tokenAdminA, {
         fullName: 'Invalid Username Test',
         role: 'Teacher',
         customUsername: bad
       });
-      if (res.status !== 400 || res.data?.code !== 'INVALID_USERNAME') {
-        serverRejectedAllInvalid = false;
-      }
+      invalidUsernameResponses.push({ username: bad, status: res.status, data: res.data });
+      if (res.status !== 400 || res.data?.code !== 'INVALID_USERNAME') serverRejectedAllInvalid = false;
     }
     record(
       'P4-03',
@@ -263,7 +298,8 @@ async function runSuite() {
       section: 'A',
       fatherName: 'Rajesh Sharma',
       parentPhone: parentSharedPhone,
-      parentEmail: parentSharedEmail
+      parentEmail: parentSharedEmail,
+      studentEmail: `aarav.student.${runId}@campus.in`
     });
 
     const stu1Provisioned = stu1Res.data?.provisionedAccount;
@@ -275,8 +311,9 @@ async function runSuite() {
       'P3-01',
       'Account Provisioning',
       'Creating Student 1 auto-provisions both Student account and Parent/Guardian account with valid usernames',
-      stu1Res.status === 201 && Boolean(stu1ValidUsername) && Boolean(par1ValidUsername),
-      `Student username: ${stu1Provisioned?.username}, Parent username: ${parent1Provisioned?.username}`
+      stu1Res.status === 201 && Boolean(stu1ValidUsername) && Boolean(par1ValidUsername) &&
+        parent1Provisioned?.createdNew === true && parent1Provisioned?.invitationStatus === 'EMAIL_PROVIDER_NOT_CONFIGURED',
+      `HTTP ${stu1Res.status}: ${JSON.stringify(stu1Res.data)}`
     );
 
     // Create Sibling (Student 2) with the SAME parent mobile & email -> must link to existing parent without duplicating
@@ -288,7 +325,8 @@ async function runSuite() {
       section: 'B',
       fatherName: 'Rajesh Sharma',
       parentPhone: parentSharedPhone,
-      parentEmail: parentSharedEmail
+      parentEmail: parentSharedEmail,
+      studentEmail: `ananya.student.${runId}@campus.in`
     });
 
     const parent2Provisioned = stu2Res.data?.parentAccount;
@@ -298,6 +336,7 @@ async function runSuite() {
       parent2Provisioned &&
       parent2Provisioned.userId === parent1Provisioned?.userId &&
       parent2Provisioned.createdNew === false &&
+      parent2Provisioned.existingAccountLinked === true &&
       Array.isArray(parent2Provisioned.linkedStudentIds) &&
       parent2Provisioned.linkedStudentIds.includes(stu1Id) &&
       parent2Provisioned.linkedStudentIds.includes(stu2Id);
@@ -307,9 +346,7 @@ async function runSuite() {
       'Account Provisioning',
       'Creating Sibling Student 2 deduplicates Parent account by mobile/email and links both children',
       stu2Res.status === 201 && Boolean(linkedBothChildren),
-      `Parent ID: ${parent2Provisioned?.userId}, createdNew: ${parent2Provisioned?.createdNew}, linkedStudentIds: ${JSON.stringify(
-        parent2Provisioned?.linkedStudentIds
-      )}`
+      `HTTP ${stu2Res.status}: ${JSON.stringify(stu2Res.data)}`
     );
 
     // Create Unrelated Student 3 with a DIFFERENT parent
@@ -321,22 +358,14 @@ async function runSuite() {
       section: 'B',
       fatherName: 'Suresh Verma',
       parentPhone: `+91 98222${runId}`,
-      parentEmail: `suresh.verma.${runId}@campus.in`
+      parentEmail: `suresh.verma.${runId}@campus.in`,
+      studentEmail: `vikram.student.${runId}@campus.in`
     });
 
-    // Activate Parent 1 and Student 1 so we can log in with their credentials
+    // Provisioning without a registered email must not create an activatable login.
+    // This test fixture exercises directory linkage only; authenticated LMS flows below
+    // use explicitly seeded, already-active accounts with test-only credentials.
     const stateNow = db.getLocalState();
-    const par1Local = stateNow.users.find((u: any) => u.id === parent1Provisioned.userId);
-    const stu1Local = stateNow.users.find((u: any) => u.id === stu1Provisioned.userId);
-    const stu3Local = stateNow.users.find((u: any) => u.id === stu3Res.data?.provisionedAccount?.userId);
-    if (par1Local) par1Local.status = 'ACTIVE';
-    if (stu1Local) stu1Local.status = 'ACTIVE';
-    if (stu3Local) stu3Local.status = 'ACTIVE';
-    if (db.engine === 'PostgreSQL') {
-      await db.query("UPDATE users SET status = 'ACTIVE', is_active = TRUE WHERE id = ANY($1::text[])", [
-        [parent1Provisioned.userId, stu1Provisioned.userId, stu3Res.data?.provisionedAccount?.userId].filter(Boolean)
-      ]);
-    }
 
     // Teacher & Staff Auto-Provisioning + Privilege Escalation Block
     const staffRes = await apiReq(baseUrl, 'POST', '/api/v1/staff', tokenAdminA, {
@@ -349,12 +378,17 @@ async function runSuite() {
       email: `meera.nair.${runId}@campus.in`
     });
     const teacherAccount = staffRes.data?.provisionedAccount;
-    if (teacherAccount) {
-      const tLocal = stateNow.users.find((u: any) => u.id === teacherAccount.userId);
-      if (tLocal) tLocal.status = 'ACTIVE';
-      if (db.engine === 'PostgreSQL') {
-        await db.query("UPDATE users SET status = 'ACTIVE', is_active = TRUE WHERE id = $1", [teacherAccount.userId]);
-      }
+    if (teacherAccount?.userId) {
+      const teacherActivationToken = (db.getLocalState().users || []).find((u: any) => u.id === teacherAccount.userId)?.activation_token;
+      if (!teacherActivationToken) throw new Error('Teacher activation token was not persisted by provisioning.');
+      const activation = await apiReq(baseUrl, 'POST', '/api/auth/activate', null, {
+        token: teacherActivationToken,
+        newPassword: `TeacherTest@${runId}!`
+      });
+      record('P3-03A', 'Account Provisioning', 'Teacher invitation token activates account once and establishes authenticated session',
+        activation.status === 200 && Boolean(activation.data?.token),
+        `Activation status: ${activation.status}`);
+      teacherAccount.testPassword = `TeacherTest@${runId}!`;
     }
 
     record(
@@ -372,7 +406,7 @@ async function runSuite() {
     // =========================================================================
     const loginByUsernameRes = await apiReq(baseUrl, 'POST', '/api/auth/login', null, {
       identifier: teacherAccount.username,
-      password: teacherAccount.tempPassword,
+      password: teacherAccount.testPassword,
       institutionCode: instA
     });
     record(
@@ -383,9 +417,68 @@ async function runSuite() {
       `Logged in as ${loginByUsernameRes.data?.user?.username} (${loginByUsernameRes.data?.user?.role})`
     );
 
+    // =========================================================================
+    // LMS: COURSE -> BATCH -> ENROLLMENT -> STUDENT SUBMISSION -> TEACHER GRADING
+    // =========================================================================
+    const studentActivationToken = stateNow.users.find((u: any) => u.id === stu1Provisioned.userId)?.activation_token;
+    if (!studentActivationToken) throw new Error('Student activation token was not persisted by provisioning.');
+    const studentTestPassword = `StudentTest@${runId}!`;
+    const studentActivation = await apiReq(baseUrl, 'POST', '/api/auth/activate', null, {
+      token: studentActivationToken,
+      newPassword: studentTestPassword
+    });
+    record('P3-01A', 'Account Provisioning', 'Student invitation token activates account once and establishes authenticated session',
+      studentActivation.status === 200 && Boolean(studentActivation.data?.token),
+      `Activation status: ${studentActivation.status}`);
+    const studentLogin = await apiReq(baseUrl, 'POST', '/api/auth/login', null, {
+      identifier: stu1Provisioned.username,
+      password: studentTestPassword,
+      institutionCode: instA
+    });
+    const studentLearningToken = studentLogin.data?.token;
+    const teacherLearningToken = loginByUsernameRes.data?.token;
+    const lmsCourse = await apiReq(baseUrl, 'POST', '/api/v1/learning/courses', tokenAdminA, {
+      title: 'Acceptance Mathematics Course', subject: 'Mathematics', classGrade: 'Grade 10'
+    });
+    const lmsBatch = await apiReq(baseUrl, 'POST', '/api/v1/learning/batches', tokenAdminA, {
+      name: 'Grade 10-A Acceptance Batch', courseId: lmsCourse.data?.course?.id, classGrade: 'Grade 10', section: 'A'
+    });
+    const lmsEnrollment = await apiReq(baseUrl, 'POST', `/api/v1/learning/batches/${lmsBatch.data?.batch?.id}/enrollments`, tokenAdminA, {
+      studentId: stu1Id
+    });
+    const lmsAssignment = await apiReq(baseUrl, 'POST', '/api/v1/learning/assignments', tokenAdminA, {
+      title: 'Quadratic Equations Written Assignment', courseId: lmsCourse.data?.course?.id,
+      batchId: lmsBatch.data?.batch?.id, maxMarks: 20, instructions: 'Solve all questions.'
+    });
+    const lmsSubmission = await apiReq(baseUrl, 'POST', `/api/v1/learning/assignments/${lmsAssignment.data?.assignment?.id}/submissions`, studentLearningToken, {
+      answerText: 'My worked solution is attached in this written response.'
+    });
+    record(
+      'LMS-01',
+      'Learning Hub',
+      'Student submits assignment using authenticated student identity without sending a studentId',
+      studentLogin.status === 200 && lmsCourse.status === 201 && lmsBatch.status === 201 &&
+        lmsEnrollment.status === 201 && lmsAssignment.status === 201 && lmsSubmission.status === 201 &&
+        lmsSubmission.data?.submission?.student_id === stu1Id,
+      `Login: ${studentLogin.status}, course: ${lmsCourse.status}, batch: ${lmsBatch.status}, enrollment: ${lmsEnrollment.status}, assignment: ${lmsAssignment.status}, submission: ${lmsSubmission.status} ${JSON.stringify(lmsSubmission.data)}`
+    );
+    const lmsReview = await apiReq(baseUrl, 'GET', `/api/v1/learning/assignments/${lmsAssignment.data?.assignment?.id}/submissions`, teacherLearningToken);
+    const lmsSubmissionId = lmsReview.data?.submissions?.[0]?.id;
+    const lmsGrade = await apiReq(baseUrl, 'PATCH', `/api/v1/learning/assignments/${lmsAssignment.data?.assignment?.id}/submissions/${lmsSubmissionId}/grade`, teacherLearningToken, {
+      marksAwarded: 18, teacherFeedback: 'Good work.'
+    });
+    record(
+      'LMS-02',
+      'Learning Hub',
+      'Teacher reviews and grades student assignment within the same institution',
+      lmsReview.status === 200 && lmsSubmissionId && lmsGrade.status === 200 &&
+        Number(lmsGrade.data?.submission?.marks_awarded) === 18,
+      `Review: ${lmsReview.status}, grade: ${lmsGrade.status}, payload: ${JSON.stringify(lmsGrade.data)}`
+    );
+
     const loginByMobileRes = await apiReq(baseUrl, 'POST', '/api/auth/login', null, {
       identifier: `+91 98333${runId}`,
-      password: teacherAccount.tempPassword,
+      password: teacherAccount.testPassword,
       institutionCode: instA
     });
     record(
@@ -398,7 +491,7 @@ async function runSuite() {
 
     const loginByEmailRes = await apiReq(baseUrl, 'POST', '/api/auth/login', null, {
       identifier: `meera.nair.${runId}@campus.in`,
-      password: teacherAccount.tempPassword,
+      password: teacherAccount.testPassword,
       institutionCode: instA
     });
     record(
@@ -411,9 +504,19 @@ async function runSuite() {
 
     // Note: Student 1, Student 2, and Parent 1 all share parentSharedPhone in instA!
     // Therefore, logging in by `parentSharedPhone` must detect multiple matching accounts and return 409 AMBIGUOUS_IDENTITY!
+    const parentActivationToken = stateNow.users.find((u: any) => u.id === parent1Provisioned.userId)?.activation_token;
+    if (!parentActivationToken) throw new Error('Parent activation token was not persisted by provisioning.');
+    const parentTestPassword = `ParentTest@${runId}!`;
+    const parentActivation = await apiReq(baseUrl, 'POST', '/api/auth/activate', null, {
+      token: parentActivationToken,
+      newPassword: parentTestPassword
+    });
+    record('P3-01B', 'Account Provisioning', 'Parent invitation token activates account once and establishes authenticated session',
+      parentActivation.status === 200 && Boolean(parentActivation.data?.token),
+      `Activation status: ${parentActivation.status}`);
     const ambiguousMobileRes = await apiReq(baseUrl, 'POST', '/api/auth/login', null, {
       identifier: parentSharedPhone,
-      password: parent1Provisioned.tempPassword,
+      password: parentTestPassword,
       institutionCode: instA
     });
     record(
@@ -427,7 +530,7 @@ async function runSuite() {
     // Meanwhile, Parent 1 logging in with their unique username succeeds
     const parentLoginRes = await apiReq(baseUrl, 'POST', '/api/auth/login', null, {
       identifier: parent1Provisioned.username,
-      password: parent1Provisioned.tempPassword,
+      password: parentTestPassword,
       institutionCode: instA
     });
     const parentToken = parentLoginRes.data?.token;
@@ -454,6 +557,32 @@ async function runSuite() {
         parGetUnrelated.status === 403 &&
         parGetUnrelated.data?.code === 'FORBIDDEN_NOT_GUARDIAN',
       `Child1: ${parGetChild1.status}, Child2: ${parGetChild2.status}, Unrelated: ${parGetUnrelated.status} (${parGetUnrelated.data?.code})`
+    );
+
+    // Role names are normalized from the authoritative user record.
+    // Verify lowercase legacy role values still receive exact guardian ownership checks.
+    const parentRoleRecord = (db.getLocalState().users || []).find((u: any) => u.id === parent1Provisioned.userId);
+    const originalParentRole = parentRoleRecord?.role || 'Parent';
+    if (db.engine === 'PostgreSQL') {
+      await db.query('UPDATE users SET role = $1 WHERE id = $2 AND institution_id = $3', ['parent', parent1Provisioned.userId, instA]);
+    } else if (parentRoleRecord) {
+      parentRoleRecord.role = 'parent';
+    }
+    const lowerCaseParentOwnChild = await apiReq(baseUrl, 'GET', `/api/v1/students/${stu1Id}`, parentToken);
+    const lowerCaseParentUnrelated = await apiReq(baseUrl, 'GET', `/api/v1/students/${stu3Id}`, parentToken);
+    if (db.engine === 'PostgreSQL') {
+      await db.query('UPDATE users SET role = $1 WHERE id = $2 AND institution_id = $3', [originalParentRole, parent1Provisioned.userId, instA]);
+    } else if (parentRoleRecord) {
+      parentRoleRecord.role = originalParentRole;
+    }
+    record(
+      'P3-05',
+      'Guardian Ownership RBAC',
+      'Lowercase parent role retains linked-child access and is denied access to unrelated students',
+      lowerCaseParentOwnChild.status === 200 &&
+        lowerCaseParentUnrelated.status === 403 &&
+        lowerCaseParentUnrelated.data?.code === 'FORBIDDEN_NOT_GUARDIAN',
+      `Own child: ${lowerCaseParentOwnChild.status}, unrelated student: ${lowerCaseParentUnrelated.status} (${lowerCaseParentUnrelated.data?.code})`
     );
 
     // Session Revocation on Account Suspension
@@ -483,7 +612,7 @@ async function runSuite() {
     );
     const parentRelogin = await apiReq(baseUrl, 'POST', '/api/auth/login', null, {
       identifier: parent1Provisioned.username,
-      password: parent1Provisioned.tempPassword,
+      password: parentTestPassword,
       institutionCode: instA
     });
     const activeParentToken = parentRelogin.data?.token;
@@ -608,15 +737,24 @@ async function runSuite() {
     const teacherToken = loginByUsernameRes.data.token;
     const stu1LoginRes = await apiReq(baseUrl, 'POST', '/api/auth/login', null, {
       identifier: stu1Provisioned.username,
-      password: stu1Provisioned.tempPassword,
+      password: studentTestPassword,
       institutionCode: instA
     });
     const stu1Token = stu1LoginRes.data?.token;
 
     const stu3Account = stu3Res.data?.provisionedAccount;
+    const stu3ActivationToken = (db.getLocalState().users || []).find((u: any) => u.id === stu3Account?.userId)?.activation_token;
+    if (!stu3ActivationToken) throw new Error('Student 3 activation token was not persisted by provisioning.');
+    const stu3Activation = await apiReq(baseUrl, 'POST', '/api/auth/activate', null, {
+      token: stu3ActivationToken,
+      newPassword: `Student3Test@${runId}!`
+    });
+    record('P3-01C', 'Account Provisioning', 'Unrelated student activation token establishes its own account',
+      stu3Activation.status === 200 && Boolean(stu3Activation.data?.token),
+      `Activation status: ${stu3Activation.status}`);
     const stu3LoginRes = await apiReq(baseUrl, 'POST', '/api/auth/login', null, {
       identifier: stu3Account?.username,
-      password: stu3Account?.tempPassword,
+      password: `Student3Test@${runId}!`,
       institutionCode: instA
     });
     const stu3Token = stu3LoginRes.data?.token;
@@ -683,6 +821,55 @@ async function runSuite() {
         stu3JoinRes.data?.code === 'FORBIDDEN_CLASS_MISMATCH' &&
         crossTenantJoinRes.status === 403,
       `Teacher: ${teacherJoinRes.data?.participantRole}, Stu1: ${stu1JoinRes.data?.participantRole}, Stu3(WrongClass): ${stu3JoinRes.status}, CrossTenant: ${crossTenantJoinRes.status}`
+    );
+
+    // A different staff account in the same institution must not bypass
+    // participant-specific invitations for a restricted class meeting.
+    const uninvitedStaffCreate = await apiReq(baseUrl, 'POST', '/api/v1/staff', tokenAdminA, {
+      empId: `UNINVITED-${runId}`,
+      name: 'Uninvited Staff Member',
+      role: 'Staff',
+      designation: 'Office Staff',
+      department: 'Administration',
+      phone: `+91 98444${runId}`,
+      email: `uninvited.staff.${runId}@campus.in`
+    });
+    const uninvitedStaffAccount = uninvitedStaffCreate.data?.provisionedAccount;
+    if (uninvitedStaffAccount?.userId) {
+      const localUser = (db.getLocalState().users || []).find((entry: any) => entry.id === uninvitedStaffAccount.userId);
+      const staffActivationToken = localUser?.activation_token;
+      if (!staffActivationToken) throw new Error('Staff activation token was not persisted by provisioning.');
+      uninvitedStaffAccount.testPassword = `StaffTest@${runId}!`;
+      const staffActivation = await apiReq(baseUrl, 'POST', '/api/auth/activate', null, {
+        token: staffActivationToken,
+        newPassword: uninvitedStaffAccount.testPassword
+      });
+      record('P3-03B', 'Account Provisioning', 'Staff activation token establishes the account before meeting access checks',
+        staffActivation.status === 200 && Boolean(staffActivation.data?.token),
+        `Activation status: ${staffActivation.status}`);
+    }
+    const uninvitedStaffLogin = uninvitedStaffAccount
+      ? await apiReq(baseUrl, 'POST', '/api/auth/login', null, {
+          identifier: uninvitedStaffAccount.username,
+          password: uninvitedStaffAccount.testPassword,
+          institutionCode: instA
+        })
+      : { status: 0, data: {} as any };
+    const uninvitedStaffToken = uninvitedStaffLogin.data?.token;
+    const uninvitedStaffJoinRes = await apiReq(
+      baseUrl,
+      'POST',
+      `/api/v1/meetings/${liveMeeting.id}/join`,
+      uninvitedStaffToken,
+      {}
+    );
+    record(
+      'P6-03A',
+      'Live Classes Participant Authorization',
+      'Uninvited staff account in the same institution is rejected from a restricted class meeting (403 FORBIDDEN_NOT_INVITED)',
+      uninvitedStaffJoinRes.status === 403 &&
+        uninvitedStaffJoinRes.data?.code === 'FORBIDDEN_NOT_INVITED',
+      `Status: ${uninvitedStaffJoinRes.status}, Code: ${uninvitedStaffJoinRes.data?.code}`
     );
 
     // Student 1 attempts to end the meeting -> blocked (403 FORBIDDEN_HOST_ONLY)

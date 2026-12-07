@@ -1249,7 +1249,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   }
 
   return (
-    <div className="space-y-5">
+    <div className="tv-module-page tv-module-students space-y-5">
       {/* Header & Plan Meter */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 rounded-2xl shadow-xs">
         <div>
@@ -1263,7 +1263,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         </div>
 
         {/* Active Student Quota Box & Export Action Bar */}
-        <div className="flex items-center gap-3 bg-slate-50 dark:bg-slate-950 p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex-wrap">
+        <div className="flex flex-col items-start gap-3">
           <div>
             <div className="text-xs font-bold text-slate-800 dark:text-slate-200">
               Active Scholars:{' '}
@@ -1281,7 +1281,22 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               )}
             </div>
           </div>
-          <div className="flex items-center gap-2 relative flex-wrap">
+          <button
+            type="button"
+            onClick={() => setIsFullScreenApplicationOpen(true)}
+            disabled={isLimitReached}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-bold text-xs shadow-md shadow-sky-500/20 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Add Student
+          </button>
+          <details className="w-full">
+            <summary className="list-none cursor-pointer inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-sky-500">
+              <ChevronDown className="w-4 h-4" />
+              More tools
+              <span className="text-[10px] text-slate-400">Import, export, notify, promotion, scanning and reports</span>
+            </summary>
+            <div className="mt-2 flex items-center gap-2 relative flex-wrap">
             {/* Standardized Print Report Button */}
             <PrintReportButton
               onClick={() => window.print()}
@@ -1514,15 +1529,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               )}
             </button>
 
-            <button
-              onClick={() => setIsFullScreenApplicationOpen(true)}
-              disabled={isLimitReached}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-bold text-xs shadow-md shadow-sky-500/20 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              New Application
-            </button>
-          </div>
+            </div>
+          </details>
         </div>
       </div>
 
@@ -2105,43 +2113,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       <DataTableView<Student>
         data={filteredStudents}
         columns={studentColumns}
-        searchPlaceholder="Search scholars by name, adm no, roll no, parent..."
-        searchableFields={[
-          s => `${s.firstName || ''} ${s.lastName || ''}`.trim(),
-          s => s.admissionNo || '',
-          s => s.studentId || '',
-          s => (s.rollNo !== undefined && s.rollNo !== null ? String(s.rollNo) : ''),
-          s => s.fatherName || '',
-          s => s.parentPhone || '',
-          s => s.classGrade || ''
-        ]}
-        filters={[
-          {
-            id: 'classGrade',
-            label: 'Class',
-            options: store.classes.map(c => ({ label: c.name, value: c.name })),
-            filterFn: (s, val) => s.classGrade === val
-          },
-          {
-            id: 'status',
-            label: 'Status',
-            options: [
-              { label: 'Active', value: 'Active' },
-              { label: 'TC Issued', value: 'TC Issued' },
-              { label: 'Inactive', value: 'Inactive' }
-            ],
-            filterFn: (s, val) => s.status === val
-          },
-          {
-            id: 'commuteType',
-            label: 'Residency',
-            options: [
-              { label: 'Day Scholar', value: 'Day Scholar' },
-              { label: 'Hosteler', value: 'Hosteler' }
-            ],
-            filterFn: (s, val) => s.commuteType === val
-          }
-        ]}
+        searchPlaceholder="Search student records..."
         enableDragAndDrop={true}
         onReorder={reorderedStudents => {
           if (onUpdateStore) {
@@ -2155,8 +2127,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         selectedIds={selectedStudentIds}
         onSelectionChange={setSelectedStudentIds}
         onRowClick={student => setSelectedStudent(student)}
-        title="Scholar Roster Directory"
-        subtitle="Use the search bar, category filters, and drag handle to reorder student priority lists."
+        title="Student list"
+        subtitle="Select a student to view their profile. Use the filters above to narrow the list."
       />
       </>
       )}

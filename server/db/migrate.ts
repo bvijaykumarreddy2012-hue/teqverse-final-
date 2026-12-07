@@ -1,3 +1,5 @@
+import { createHash } from 'crypto';
+import type { PoolClient } from 'pg';
 import { db } from './connection';
 
 const COMPLETE_SCHEMA_DDL = `
@@ -747,6 +749,56 @@ CREATE INDEX IF NOT EXISTS idx_staff_leaves_date ON staff_leaves(institution_id,
 `;
 
 const NEW_TABLE_DDLS = [
+  `CREATE TABLE IF NOT EXISTS platform_developers (
+    id VARCHAR(64) PRIMARY KEY,
+    user_id VARCHAR(64) NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    status VARCHAR(24) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'SUSPENDED', 'REVOKED')),
+    expires_at TIMESTAMP WITH TIME ZONE,
+    created_by_user_id VARCHAR(64) NOT NULL REFERENCES users(id),
+    revoked_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS developer_client_grants (
+    id VARCHAR(64) PRIMARY KEY,
+    developer_id VARCHAR(64) NOT NULL REFERENCES platform_developers(id) ON DELETE CASCADE,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    permissions JSONB NOT NULL DEFAULT '[]'::jsonb,
+    expires_at TIMESTAMP WITH TIME ZONE,
+    granted_by_user_id VARCHAR(64) NOT NULL REFERENCES users(id),
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_developer_client_grant UNIQUE (developer_id, institution_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS developer_audit_events (
+    id VARCHAR(64) PRIMARY KEY,
+    actor_user_id VARCHAR(64) NOT NULL REFERENCES users(id),
+    action VARCHAR(96) NOT NULL,
+    target_type VARCHAR(64) NOT NULL,
+    target_id VARCHAR(128) NOT NULL,
+    details JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+  )`,
+  "CREATE INDEX IF NOT EXISTS idx_platform_developers_user_status ON platform_developers(user_id, status)",
+  "CREATE INDEX IF NOT EXISTS idx_developer_client_grants_lookup ON developer_client_grants(developer_id, institution_id, is_active)",
+  "CREATE INDEX IF NOT EXISTS idx_developer_audit_events_actor_time ON developer_audit_events(actor_user_id, created_at DESC)",
+
+  `CREATE TABLE IF NOT EXISTS developer_client_tasks (
+    id VARCHAR(64) PRIMARY KEY,
+    developer_id VARCHAR(64) NOT NULL REFERENCES platform_developers(id) ON DELETE CASCADE,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    title VARCHAR(200) NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    priority VARCHAR(16) NOT NULL DEFAULT 'MEDIUM' CHECK (priority IN ('LOW','MEDIUM','HIGH','URGENT')),
+    status VARCHAR(16) NOT NULL DEFAULT 'TODO' CHECK (status IN ('TODO','IN_PROGRESS','BLOCKED','DONE')),
+    due_at TIMESTAMP WITH TIME ZONE,
+    created_by_user_id VARCHAR(64) NOT NULL REFERENCES users(id),
+    completed_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+  )`,
+  "CREATE INDEX IF NOT EXISTS idx_developer_client_tasks_scope ON developer_client_tasks(developer_id, institution_id, status, due_at)",
   `CREATE TABLE IF NOT EXISTS teacher_subject_assignments (
     id VARCHAR(64) PRIMARY KEY,
     institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
@@ -762,6 +814,18 @@ const NEW_TABLE_DDLS = [
       (institution_id, teacher_user_id, class_id, section, subject_name)
   )`,
   "CREATE INDEX IF NOT EXISTS idx_teacher_subject_assignments_lookup ON teacher_subject_assignments(institution_id, teacher_user_id, class_id, section, is_active)",
+  `CREATE TABLE IF NOT EXISTS class_timetables (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    class_id VARCHAR(64) NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+    section VARCHAR(32) NOT NULL,
+    schedule JSONB NOT NULL DEFAULT '[]'::jsonb,
+    updated_by_user_id VARCHAR(64) REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_class_timetable UNIQUE (institution_id, class_id, section)
+  )`,
+  "CREATE INDEX IF NOT EXISTS idx_class_timetables_scope ON class_timetables(institution_id, class_id, section)",
   `CREATE TABLE IF NOT EXISTS student_certificates (
     id VARCHAR(64) PRIMARY KEY,
     institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
@@ -1264,8 +1328,241 @@ const NEW_TABLE_DDLS = [
   "CREATE INDEX IF NOT EXISTS idx_hostel_leaves_inst ON hostel_leaves(institution_id, status)",
   "CREATE INDEX IF NOT EXISTS idx_admission_enq_inst ON admission_enquiries(institution_id, status)",
   "CREATE INDEX IF NOT EXISTS idx_homework_inst ON homework_assignments(institution_id, class_grade, section)",
-  "CREATE INDEX IF NOT EXISTS idx_school_events_inst ON school_events(institution_id, start_date DESC)"
+  "CREATE INDEX IF NOT EXISTS idx_school_events_inst ON school_events(institution_id, start_date DESC)",
+  "ALTER TABLE users ADD COLUMN IF NOT EXISTS public_id VARCHAR(96)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS public_id VARCHAR(96)",
+  "ALTER TABLE staff ADD COLUMN IF NOT EXISTS public_id VARCHAR(96)",
+  `CREATE TABLE IF NOT EXISTS identity_counters (
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    entity_type VARCHAR(24) NOT NULL,
+    last_value BIGINT NOT NULL DEFAULT 0 CHECK (last_value >= 0),
+    PRIMARY KEY (institution_id, entity_type)
+  )`,
+  `CREATE TABLE IF NOT EXISTS guardian_profiles (
+    id VARCHAR(64) PRIMARY KEY,
+    public_id VARCHAR(96) NOT NULL,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    full_name VARCHAR(256) NOT NULL,
+    phone VARCHAR(64),
+    email VARCHAR(256),
+    aadhaar_last4 CHAR(4),
+    aadhaar_verification_status VARCHAR(24) NOT NULL DEFAULT 'NOT_VERIFIED'
+      CHECK (aadhaar_verification_status IN ('NOT_VERIFIED','OFFLINE_VERIFIED','NOT_REQUIRED')),
+    aadhaar_verified_at TIMESTAMP WITH TIME ZONE,
+    aadhaar_verified_by VARCHAR(64) REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_guardian_public_id UNIQUE (institution_id, public_id),
+    CONSTRAINT ck_guardian_aadhaar_last4 CHECK (aadhaar_last4 IS NULL OR aadhaar_last4 ~ '^[0-9]{4}$')
+  )`,
+  `CREATE TABLE IF NOT EXISTS student_guardians (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    student_id VARCHAR(64) NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    guardian_id VARCHAR(64) NOT NULL REFERENCES guardian_profiles(id) ON DELETE CASCADE,
+    relationship VARCHAR(32) NOT NULL DEFAULT 'Parent',
+    is_primary BOOLEAN NOT NULL DEFAULT FALSE,
+    can_receive_notifications BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_student_guardian UNIQUE (institution_id, student_id, guardian_id)
+  )`,
+  `CREATE OR REPLACE FUNCTION teqverse_next_public_id(p_institution_id VARCHAR, p_entity_type VARCHAR)
+    RETURNS VARCHAR LANGUAGE plpgsql AS $teqverse$
+    DECLARE v_code VARCHAR(64); v_prefix VARCHAR(16); v_next BIGINT;
+    BEGIN
+      SELECT regexp_replace(upper(code), '[^A-Z0-9]+', '', 'g') INTO v_code
+      FROM institutions WHERE id = p_institution_id;
+      IF v_code IS NULL OR v_code = '' THEN RAISE EXCEPTION 'Institution code missing for %', p_institution_id; END IF;
+      v_prefix := CASE p_entity_type WHEN 'STUDENT' THEN 'STU' WHEN 'STAFF' THEN 'STF'
+        WHEN 'GUARDIAN' THEN 'PAR' WHEN 'DEVELOPER' THEN 'DEV' ELSE 'USR' END;
+      INSERT INTO identity_counters(institution_id, entity_type, last_value) VALUES (p_institution_id, p_entity_type, 1)
+      ON CONFLICT (institution_id, entity_type) DO UPDATE SET last_value = identity_counters.last_value + 1
+      RETURNING last_value INTO v_next;
+      IF p_entity_type = 'DEVELOPER' THEN RETURN 'TVS-DEV-' || lpad(v_next::text, 6, '0'); END IF;
+      RETURN v_code || '-' || v_prefix || '-' || lpad(v_next::text, 6, '0');
+    END;
+  $teqverse$`,
+  `CREATE OR REPLACE FUNCTION teqverse_assign_public_id()
+    RETURNS TRIGGER LANGUAGE plpgsql AS $teqverse$
+    BEGIN
+      IF NEW.public_id IS NOT NULL AND NEW.public_id <> '' THEN RETURN NEW; END IF;
+      IF TG_TABLE_NAME = 'students' THEN NEW.public_id := teqverse_next_public_id(NEW.institution_id, 'STUDENT');
+      ELSIF TG_TABLE_NAME = 'staff' THEN NEW.public_id := teqverse_next_public_id(NEW.institution_id, 'STAFF');
+      ELSIF TG_TABLE_NAME = 'guardian_profiles' THEN NEW.public_id := teqverse_next_public_id(NEW.institution_id, 'GUARDIAN');
+      ELSIF TG_TABLE_NAME = 'users' AND upper(coalesce(NEW.role, '')) IN ('DEVELOPER', 'PLATFORM DEVELOPER')
+        THEN NEW.public_id := teqverse_next_public_id(NEW.institution_id, 'DEVELOPER');
+      END IF;
+      RETURN NEW;
+    END;
+  $teqverse$`,
+  "CREATE UNIQUE INDEX IF NOT EXISTS uk_users_public_id ON users(public_id) WHERE public_id IS NOT NULL",
+  "CREATE UNIQUE INDEX IF NOT EXISTS uk_students_public_id ON students(institution_id, public_id) WHERE public_id IS NOT NULL",
+  "CREATE UNIQUE INDEX IF NOT EXISTS uk_staff_public_id ON staff(institution_id, public_id) WHERE public_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_guardian_profiles_phone ON guardian_profiles(institution_id, phone)",
+  "CREATE INDEX IF NOT EXISTS idx_student_guardians_guardian ON student_guardians(institution_id, guardian_id)",
+  "DROP TRIGGER IF EXISTS trg_users_public_id ON users",
+  "CREATE TRIGGER trg_users_public_id BEFORE INSERT OR UPDATE ON users FOR EACH ROW EXECUTE FUNCTION teqverse_assign_public_id()",
+  "DROP TRIGGER IF EXISTS trg_students_public_id ON students",
+  "CREATE TRIGGER trg_students_public_id BEFORE INSERT OR UPDATE ON students FOR EACH ROW EXECUTE FUNCTION teqverse_assign_public_id()",
+  "DROP TRIGGER IF EXISTS trg_staff_public_id ON staff",
+  "CREATE TRIGGER trg_staff_public_id BEFORE INSERT OR UPDATE ON staff FOR EACH ROW EXECUTE FUNCTION teqverse_assign_public_id()",
+  "DROP TRIGGER IF EXISTS trg_guardian_public_id ON guardian_profiles",
+  "CREATE TRIGGER trg_guardian_public_id BEFORE INSERT OR UPDATE ON guardian_profiles FOR EACH ROW EXECUTE FUNCTION teqverse_assign_public_id()",
+  "UPDATE students SET public_id = teqverse_next_public_id(institution_id, 'STUDENT') WHERE public_id IS NULL",
+  "UPDATE staff SET public_id = teqverse_next_public_id(institution_id, 'STAFF') WHERE public_id IS NULL",
+  "UPDATE users SET public_id = teqverse_next_public_id(institution_id, 'DEVELOPER') WHERE public_id IS NULL AND upper(coalesce(role, '')) IN ('DEVELOPER', 'PLATFORM DEVELOPER')"
+
 ];
+
+const FINANCIAL_HISTORY_DDL = `
+DO $constraint_migration$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'uq_students_institution_id') THEN
+    ALTER TABLE students ADD CONSTRAINT uq_students_institution_id UNIQUE (institution_id, id);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'uq_fee_payments_institution_id') THEN
+    ALTER TABLE fee_payments ADD CONSTRAINT uq_fee_payments_institution_id UNIQUE (institution_id, id);
+  END IF;
+END $constraint_migration$;
+CREATE TABLE IF NOT EXISTS fee_invoices (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE RESTRICT,
+  student_id VARCHAR(64) NOT NULL,
+  invoice_number VARCHAR(128) NOT NULL,
+  academic_year VARCHAR(32) NOT NULL,
+  issue_date DATE NOT NULL,
+  due_date DATE,
+  subtotal NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (subtotal >= 0),
+  discount_amount NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (discount_amount >= 0),
+  tax_amount NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (tax_amount >= 0),
+  total_amount NUMERIC(14,2) NOT NULL CHECK (total_amount >= 0),
+  status VARCHAR(32) NOT NULL DEFAULT 'ISSUED',
+  notes TEXT,
+  metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+  version INTEGER NOT NULL DEFAULT 1,
+  created_by VARCHAR(64),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT uq_fee_invoices_tenant_number UNIQUE (institution_id, invoice_number),
+  CONSTRAINT uq_fee_invoices_tenant_id UNIQUE (institution_id, id),
+  CONSTRAINT fk_fee_invoices_student_tenant FOREIGN KEY (institution_id, student_id)
+    REFERENCES students(institution_id, id) ON DELETE RESTRICT
+);
+CREATE TABLE IF NOT EXISTS fee_invoice_items (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE RESTRICT,
+  invoice_id VARCHAR(64) NOT NULL,
+  fee_head_id VARCHAR(64),
+  fee_head_name VARCHAR(128) NOT NULL,
+  description TEXT,
+  quantity NUMERIC(12,3) NOT NULL DEFAULT 1 CHECK (quantity > 0),
+  unit_amount NUMERIC(14,2) NOT NULL CHECK (unit_amount >= 0),
+  line_amount NUMERIC(14,2) NOT NULL CHECK (line_amount >= 0),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_fee_invoice_items_invoice_tenant FOREIGN KEY (institution_id, invoice_id)
+    REFERENCES fee_invoices(institution_id, id) ON DELETE RESTRICT
+);
+CREATE TABLE IF NOT EXISTS payment_allocations (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE RESTRICT,
+  payment_id VARCHAR(64) NOT NULL,
+  invoice_id VARCHAR(64) NOT NULL,
+  allocated_amount NUMERIC(14,2) NOT NULL CHECK (allocated_amount > 0),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_payment_allocations_payment_tenant FOREIGN KEY (institution_id, payment_id)
+    REFERENCES fee_payments(institution_id, id) ON DELETE RESTRICT,
+  CONSTRAINT fk_payment_allocations_invoice_tenant FOREIGN KEY (institution_id, invoice_id)
+    REFERENCES fee_invoices(institution_id, id) ON DELETE RESTRICT,
+  CONSTRAINT uq_payment_allocations_payment_invoice UNIQUE (institution_id, payment_id, invoice_id)
+);
+CREATE TABLE IF NOT EXISTS fee_adjustments (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE RESTRICT,
+  invoice_id VARCHAR(64) NOT NULL,
+  adjustment_type VARCHAR(32) NOT NULL,
+  amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+  reason TEXT NOT NULL,
+  approved_by VARCHAR(64),
+  created_by VARCHAR(64),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_fee_adjustments_invoice_tenant FOREIGN KEY (institution_id, invoice_id)
+    REFERENCES fee_invoices(institution_id, id) ON DELETE RESTRICT
+);
+CREATE TABLE IF NOT EXISTS fee_refunds (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE RESTRICT,
+  payment_id VARCHAR(64) NOT NULL,
+  refund_number VARCHAR(128) NOT NULL,
+  amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+  refund_date DATE NOT NULL,
+  reason TEXT NOT NULL,
+  status VARCHAR(32) NOT NULL DEFAULT 'PENDING',
+  transaction_ref VARCHAR(256),
+  created_by VARCHAR(64),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT uq_fee_refunds_number UNIQUE (institution_id, refund_number),
+  CONSTRAINT fk_fee_refunds_payment_tenant FOREIGN KEY (institution_id, payment_id)
+    REFERENCES fee_payments(institution_id, id) ON DELETE RESTRICT
+);
+CREATE TABLE IF NOT EXISTS financial_ledger (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE RESTRICT,
+  entry_type VARCHAR(32) NOT NULL,
+  source_type VARCHAR(64) NOT NULL,
+  source_id VARCHAR(64) NOT NULL,
+  debit_amount NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (debit_amount >= 0),
+  credit_amount NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (credit_amount >= 0),
+  entry_date DATE NOT NULL,
+  reference_number VARCHAR(128),
+  description TEXT,
+  created_by VARCHAR(64),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT ck_financial_ledger_one_sided CHECK (
+    (debit_amount > 0 AND credit_amount = 0) OR (credit_amount > 0 AND debit_amount = 0)
+  )
+);
+CREATE INDEX IF NOT EXISTS idx_fee_invoices_student_year ON fee_invoices (institution_id, student_id, academic_year);
+CREATE INDEX IF NOT EXISTS idx_fee_invoice_items_invoice ON fee_invoice_items (institution_id, invoice_id);
+CREATE INDEX IF NOT EXISTS idx_payment_allocations_invoice ON payment_allocations (institution_id, invoice_id);
+CREATE INDEX IF NOT EXISTS idx_fee_refunds_payment ON fee_refunds (institution_id, payment_id);
+CREATE INDEX IF NOT EXISTS idx_financial_ledger_source ON financial_ledger (institution_id, source_type, source_id);
+CREATE INDEX IF NOT EXISTS idx_financial_ledger_date ON financial_ledger (institution_id, entry_date);
+`;
+
+const TENANT_RLS_POLICY_DDL = `
+CREATE OR REPLACE FUNCTION public.teqverse_current_institution_id()
+RETURNS TEXT LANGUAGE SQL STABLE AS $function$
+  SELECT NULLIF(current_setting('app.institution_id', true), '')
+$function$;
+DO $policies$
+DECLARE tenant_table RECORD;
+BEGIN
+  FOR tenant_table IN
+    SELECT c.table_name
+    FROM information_schema.columns c
+    JOIN information_schema.tables t
+      ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+    WHERE c.table_schema = 'public' AND c.column_name = 'institution_id'
+      AND t.table_type = 'BASE TABLE'
+  LOOP
+    IF NOT EXISTS (
+      SELECT 1
+      FROM pg_policies
+      WHERE schemaname = 'public'
+        AND tablename = tenant_table.table_name
+        AND policyname = 'teqverse_tenant_isolation'
+    ) THEN
+      EXECUTE format(
+        'CREATE POLICY teqverse_tenant_isolation ON public.%I USING (institution_id::text = public.teqverse_current_institution_id()) WITH CHECK (institution_id::text = public.teqverse_current_institution_id())',
+        tenant_table.table_name
+      );
+    END IF;
+  END LOOP;
+END
+$policies$;
+`;
+
+// Policies are prepared but RLS is not enabled until every route is tenant-context aware.
 
 const COLUMN_PATCH_STATEMENTS = [
   "ALTER TABLE users ADD COLUMN IF NOT EXISTS student_id VARCHAR(64)",
@@ -1305,15 +1602,13 @@ const COLUMN_PATCH_STATEMENTS = [
   "ALTER TABLE meeting_invites ADD COLUMN IF NOT EXISTS source_entity_id VARCHAR(64)"
 ];
 
-async function applyColumnPatches(): Promise<void> {
-  try {
-    await db.query(COLUMN_PATCH_STATEMENTS.join(';\n'));
-  } catch {
-    for (const stmt of COLUMN_PATCH_STATEMENTS) {
-      try {
-        await db.query(stmt);
-      } catch {}
-    }
+type MigrationQuery = (sql: string, params?: any[]) => Promise<any[]>;
+
+async function applyColumnPatches(query: MigrationQuery): Promise<void> {
+  // Keep each declared SQL unit intact. Splitting SQL by semicolons corrupts
+  // procedural function bodies and DO blocks; all failures must abort startup.
+  for (const statement of COLUMN_PATCH_STATEMENTS) {
+    await query(statement);
   }
 }
 
@@ -1321,6 +1616,9 @@ export const REQUIRED_ERP_TABLES = [
   'institutions',
   'users',
   'identity_policies',
+  'identity_counters',
+  'guardian_profiles',
+  'student_guardians',
   'user_audit_events',
   'user_sessions',
   'roles',
@@ -1367,7 +1665,15 @@ export const REQUIRED_ERP_TABLES = [
   'admission_enquiries',
   'homework_assignments',
   'teacher_subject_assignments',
-  'school_events'
+  'class_timetables',
+  'school_events',
+  'schema_migrations',
+  'fee_invoices',
+  'fee_invoice_items',
+  'payment_allocations',
+  'fee_adjustments',
+  'fee_refunds',
+  'financial_ledger'
 ] as const;
 
 export async function verifySchemaCompleteness(): Promise<{
@@ -1397,8 +1703,8 @@ export async function verifySchemaCompleteness(): Promise<{
   };
 }
 
-async function verifyRequiredSchema(): Promise<void> {
-  const rows = await db.query(`
+async function verifyRequiredSchema(query: MigrationQuery): Promise<void> {
+  const rows = await query(`
     SELECT
       to_regclass('public.institutions') AS institutions_tbl,
       to_regclass('public.users') AS users_tbl,
@@ -1406,7 +1712,17 @@ async function verifyRequiredSchema(): Promise<void> {
       to_regclass('public.library_books') AS library_books_tbl,
       to_regclass('public.transport_vehicles') AS transport_vehicles_tbl,
       to_regclass('public.hostel_allocations') AS hostel_allocations_tbl,
-      to_regclass('public.admission_enquiries') AS admission_enquiries_tbl
+      to_regclass('public.admission_enquiries') AS admission_enquiries_tbl,
+      to_regclass('public.identity_counters') AS identity_counters_tbl,
+      to_regclass('public.guardian_profiles') AS guardian_profiles_tbl,
+      to_regclass('public.student_guardians') AS student_guardians_tbl,
+      to_regclass('public.schema_migrations') AS schema_migrations_tbl,
+      to_regclass('public.fee_invoices') AS fee_invoices_tbl,
+      to_regclass('public.fee_invoice_items') AS fee_invoice_items_tbl,
+      to_regclass('public.payment_allocations') AS payment_allocations_tbl,
+      to_regclass('public.fee_adjustments') AS fee_adjustments_tbl,
+      to_regclass('public.fee_refunds') AS fee_refunds_tbl,
+      to_regclass('public.financial_ledger') AS financial_ledger_tbl
   `);
   const missingTables: string[] = [];
   if (!rows[0]?.institutions_tbl) missingTables.push('institutions');
@@ -1416,6 +1732,16 @@ async function verifyRequiredSchema(): Promise<void> {
   if (!rows[0]?.transport_vehicles_tbl) missingTables.push('transport_vehicles');
   if (!rows[0]?.hostel_allocations_tbl) missingTables.push('hostel_allocations');
   if (!rows[0]?.admission_enquiries_tbl) missingTables.push('admission_enquiries');
+  if (!rows[0]?.identity_counters_tbl) missingTables.push('identity_counters');
+  if (!rows[0]?.guardian_profiles_tbl) missingTables.push('guardian_profiles');
+  if (!rows[0]?.student_guardians_tbl) missingTables.push('student_guardians');
+  if (!rows[0]?.schema_migrations_tbl) missingTables.push('schema_migrations');
+  if (!rows[0]?.fee_invoices_tbl) missingTables.push('fee_invoices');
+  if (!rows[0]?.fee_invoice_items_tbl) missingTables.push('fee_invoice_items');
+  if (!rows[0]?.payment_allocations_tbl) missingTables.push('payment_allocations');
+  if (!rows[0]?.fee_adjustments_tbl) missingTables.push('fee_adjustments');
+  if (!rows[0]?.fee_refunds_tbl) missingTables.push('fee_refunds');
+  if (!rows[0]?.financial_ledger_tbl) missingTables.push('financial_ledger');
 
   if (missingTables.length > 0) {
     throw new Error(`PostgreSQL schema bootstrap incomplete; missing public tables: ${missingTables.join(', ')}`);
@@ -1425,73 +1751,93 @@ async function verifyRequiredSchema(): Promise<void> {
 let schemaBootstrapPromise: Promise<void> | null = null;
 
 export async function runMigrations(force = false): Promise<void> {
-  if (db.engine !== 'PostgreSQL') {
-    return;
-  }
-
-  if (schemaBootstrapPromise && !force) {
-    return schemaBootstrapPromise;
-  }
+  if (db.engine !== 'PostgreSQL') return;
+  // Coalesce concurrent callers even when one requests a forced reconciliation.
+  // The transaction below always verifies/reconciles the current schema; it must
+  // never launch a second overlapping DDL transaction in the same process.
+  if (schemaBootstrapPromise) return schemaBootstrapPromise;
+  void force;
 
   schemaBootstrapPromise = (async () => {
-    try {
-      if (!force) {
-        const existing = await db.query(
-          `SELECT
-             to_regclass('public.institutions') AS institutions_tbl,
-             to_regclass('public.users') AS users_tbl,
-             to_regclass('public.service_requests') AS reqs_tbl,
-             to_regclass('public.staff_employment_history') AS emp_hist_tbl,
-             EXISTS (
-               SELECT 1 FROM information_schema.columns
-               WHERE table_schema = 'public' AND table_name = 'documents' AND column_name = 'file_data_base64'
-             ) AS has_doc_base64`
+    let migrationError: any = null;
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      try {
+        await db.withTransaction(async (client: PoolClient) => {
+      const query: MigrationQuery = async (sql, params = []) => {
+        const result = await client.query(sql, params);
+        return result.rows as any[];
+      };
+
+      // Acquire the transaction-scoped migration lock before touching any schema
+      // objects. Taking DDL locks first and the advisory lock second can deadlock
+      // when multiple Hostinger instances start against the same PostgreSQL DB.
+      await query('SELECT pg_advisory_xact_lock(hashtext($1))', ['teqverse_schema_migrations']);
+      await query(`
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+          version VARCHAR(128) PRIMARY KEY,
+          checksum VARCHAR(64) NOT NULL,
+          description TEXT NOT NULL,
+          applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+
+      const version = '001_database_safety_financial_foundation';
+      const checksum = createHash('sha256')
+        .update(COMPLETE_SCHEMA_DDL)
+        .update(COLUMN_PATCH_STATEMENTS.join('\n-- patch boundary --\n'))
+        .update(FINANCIAL_HISTORY_DDL)
+        .update(TENANT_RLS_POLICY_DDL)
+        .digest('hex');
+      const applied = await query('SELECT checksum FROM schema_migrations WHERE version = $1', [version]);
+      if (applied.length && String(applied[0].checksum) !== checksum) {
+        // This version is the historical, idempotent schema bootstrap, not an immutable
+        // one-shot migration. Its DDL has evolved across releases, so comparing its
+        // generated checksum to the first deployed snapshot incorrectly blocks startup.
+        // Keep the original ledger value for auditability; reconcile the current schema
+        // below and fail only if required schema verification actually detects a gap.
+        console.warn(
+          `[Migrations] Legacy bootstrap checksum differs for ${version}; retaining the recorded checksum and reconciling the current schema.`
         );
-        if (
-          existing[0]?.institutions_tbl &&
-          existing[0]?.users_tbl &&
-          existing[0]?.reqs_tbl &&
-          existing[0]?.emp_hist_tbl &&
-          existing[0]?.has_doc_base64
-        ) {
-          // A complete core schema may still lack newer optional feature tables.
-          // Run idempotent patches so meeting_invites and similar additions are ensured.
-          await applyColumnPatches();
-          return;
-        }
-        if (existing[0]?.institutions_tbl && existing[0]?.users_tbl && existing[0]?.reqs_tbl) {
-          await applyColumnPatches();
-          return;
-        }
       }
-      await db.query(COMPLETE_SCHEMA_DDL);
-      await applyColumnPatches();
-      if (force) {
-        console.log('[Migrations] Verified all 33 PostgreSQL tables and constraints');
-      }
-    } catch (batchErr: any) {
-      console.warn('[Migrations] Batch DDL warning, applying statements individually:', batchErr.message);
-      const statements = COMPLETE_SCHEMA_DDL
-        .split('\n')
-        .filter(line => !line.trim().startsWith('--'))
-        .join('\n')
-        .split(';')
-        .map(s => s.trim())
-        .filter(Boolean);
 
-      for (const stmt of statements) {
-        try {
-          await db.query(stmt);
-        } catch (stmtErr: any) {
-          console.warn('[Migrations] Statement warning:', stmtErr.message);
-        }
+      const existing = await query(`
+        SELECT
+          to_regclass('public.institutions') AS institutions_tbl,
+          to_regclass('public.users') AS users_tbl,
+          to_regclass('public.service_requests') AS reqs_tbl
+      `);
+      if (!existing[0]?.institutions_tbl || !existing[0]?.users_tbl || !existing[0]?.reqs_tbl) {
+        // Execute the full DDL as a single SQL unit inside the transaction.
+        // Any failure rolls back the complete bootstrap; there is no unsafe
+        // semicolon-splitting fallback and no ignored statement error.
+        await query(COMPLETE_SCHEMA_DDL);
       }
-      await applyColumnPatches();
+
+      await applyColumnPatches(query);
+      await query(FINANCIAL_HISTORY_DDL);
+      await query(TENANT_RLS_POLICY_DDL);
+      await verifyRequiredSchema(query);
+
+      if (!applied.length) {
+        await query(
+          `INSERT INTO schema_migrations (version, checksum, description)
+           VALUES ($1, $2, $3)`,
+          [version, checksum, 'Transactional schema bootstrap, strict column patches, tenant policy preparation and additive financial history']
+        );
+      }
+        });
+        migrationError = null;
+        break;
+      } catch (err: any) {
+        migrationError = err;
+        if (err?.code !== '40P01' || attempt === 3) throw err;
+        console.warn(`[Migrations] PostgreSQL deadlock detected; retrying schema reconciliation (attempt ${attempt + 1}/3).`);
+        await new Promise(resolve => setTimeout(resolve, attempt * 500));
+      }
     }
+    if (migrationError) throw migrationError;
 
-    // Do not report a successful migration when a partially initialized database
-    // is still missing tables required by authentication and identity routes.
-    await verifyRequiredSchema();
+    console.log('[Migrations] Transactional database foundation verified.');
   })().catch((err: any) => {
     schemaBootstrapPromise = null;
     throw err;

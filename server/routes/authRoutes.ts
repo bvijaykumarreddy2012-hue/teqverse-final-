@@ -24,18 +24,88 @@ const loginLimiter = rateLimiter({
 
 let defaultSeedPromise: Promise<void> | null = null;
 
+/**
+ * Provision the explicitly configured TEQVERSE platform owner on first matching login.
+ * This is intentionally opt-in, production-only, and insert-only: it never elevates or
+ * overwrites an existing school user and never resets an existing password.
+ */
+async function ensureConfiguredPlatformOwner(identifier: string): Promise<void> {
+  if (process.env.NODE_ENV !== 'production' ||
+      process.env.ENABLE_PRODUCTION_ADMIN_BOOTSTRAP !== 'true' ||
+      db.engine !== 'PostgreSQL') return;
+
+  const ownerEmail = String(process.env.TEQVERSE_OWNER_EMAIL || '').trim().toLowerCase();
+  const ownerUsername = String(process.env.TEQVERSE_OWNER_USERNAME || '').trim().toLowerCase();
+  const ownerPassword = String(process.env.TEQVERSE_OWNER_PASSWORD || '');
+  const ownerName = String(process.env.TEQVERSE_OWNER_NAME || 'TEQVERSE Platform Owner').trim();
+  const supplied = String(identifier || '').trim().toLowerCase();
+
+  if (!ownerEmail || !ownerUsername || !ownerPassword || ownerPassword.length < 16) return;
+  if (supplied !== ownerEmail && supplied !== ownerUsername) return;
+
+  // Do not silently claim an existing school account or change its role.
+  const existing = await db.query(
+    `SELECT u.id, u.institution_id, u.email, u.username, u.role, u.designation,
+            (i.id = 'inst-teqverse-main' OR LOWER(COALESCE(i.code,'')) = 'teqverse-01') AS is_platform_root
+       FROM users u
+       JOIN institutions i ON i.id = u.institution_id
+      WHERE LOWER(COALESCE(u.email, '')) = $1 OR LOWER(COALESCE(u.username, '')) = $2
+      LIMIT 2`,
+    [ownerEmail, ownerUsername]
+  );
+  if (existing.length) {
+    // Migrate only the exact previously bootstrapped platform identity. Never
+    // elevate a school account that merely shares one identifier.
+    const priorOwner = existing.length === 1 &&
+      String(existing[0].email || '').toLowerCase() === ownerEmail &&
+      String(existing[0].username || '').toLowerCase() === ownerUsername &&
+      String(existing[0].designation || '').toLowerCase() === 'teqverse platform owner' &&
+      existing[0].is_platform_root === true;
+    if (priorOwner) {
+      await db.query(
+        `UPDATE users SET role='Platform Owner', status='Active', is_active=TRUE, updated_at=CURRENT_TIMESTAMP
+          WHERE id=$1 AND institution_id=$2 AND LOWER(COALESCE(role,''))='super admin'`,
+        [existing[0].id, existing[0].institution_id]
+      );
+    }
+    return;
+  }
+
+  const institutions = await db.query(
+    `SELECT id FROM institutions
+      WHERE id = 'inst-teqverse-main' OR LOWER(code) = 'teqverse-01'
+      ORDER BY CASE WHEN id = 'inst-teqverse-main' THEN 0 ELSE 1 END
+      LIMIT 1`,
+    []
+  );
+  if (!institutions.length) {
+    throw new Error('TEQVERSE root institution is missing; owner bootstrap was not performed.');
+  }
+
+  const { salt, hash } = hashPassword(ownerPassword);
+  const ownerId = `usr-platform-owner-${crypto.randomUUID()}`;
+  await db.query(
+    `INSERT INTO users
+       (id, institution_id, username, email, password_hash, password_salt,
+        full_name, role, status, is_active, is_locked, failed_attempts, designation)
+     SELECT $1, $2, $3, $4, $5, $6, $7, 'Platform Owner', 'Active', TRUE, FALSE, 0,
+            'TEQVERSE Platform Owner'
+      WHERE NOT EXISTS (
+        SELECT 1 FROM users
+         WHERE LOWER(COALESCE(email, '')) = $4 OR LOWER(COALESCE(username, '')) = $3
+      )
+     ON CONFLICT DO NOTHING`,
+    [ownerId, institutions[0].id, ownerUsername, ownerEmail, hash, salt, ownerName]
+  );
+}
+
 // Seed default institution & admin if database is blank
 export async function ensureDefaultInstitutionAndAdmin(force = false): Promise<void> {
-  // Production must never silently create/reset demo credentials during serverless cold starts.
-  // A one-time root-admin bootstrap requires an explicit flag and a strong supplied password.
-  if (process.env.NODE_ENV === 'production') {
-    const bootstrapEnabled = process.env.ENABLE_PRODUCTION_ADMIN_BOOTSTRAP === 'true';
-    const bootstrapPassword = String(process.env.INITIAL_ADMIN_PASSWORD || '');
-    if (!bootstrapEnabled) return;
-    if (bootstrapPassword.length < 16) {
-      throw new Error('Production admin bootstrap requires INITIAL_ADMIN_PASSWORD with at least 16 characters.');
-    }
-  }
+  // Production owner provisioning is handled separately by the explicit,
+  // identifier-scoped ensureConfiguredPlatformOwner() flow in the login handler.
+  // Never run demo/default seeding during serverless API startup: it can block
+  // every API route when an unrelated legacy seed secret is absent.
+  if (process.env.NODE_ENV === 'production') return;
 
   if (defaultSeedPromise && !force) {
     return defaultSeedPromise;
@@ -274,6 +344,8 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
   const parsed = parseLoginIdentifier(rawIdentifier);
 
   try {
+    // Only the configured owner identifier can trigger the opt-in, insert-only bootstrap.
+    await ensureConfiguredPlatformOwner(rawIdentifier);
     const state = db.getLocalState();
     let targetUser: any = null;
     let targetInstitution: any = null;
@@ -451,25 +523,27 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
       return;
     }
 
+    // School registration credentials are not usable until the mailbox owner follows
+    // the single-use verification link. Keep this check before any legacy activation path.
+    if (String(targetUser.status || '').toLowerCase() === 'pending email verification' ||
+        (targetUser.is_active === false && String(targetUser.role || '').toLowerCase() === 'school admin')) {
+      res.status(403).json({
+        error: 'Verify your registered email address using the link sent by TEQVERSE before signing in.',
+        code: 'EMAIL_VERIFICATION_REQUIRED'
+      });
+      return;
+    }
+
     // Check account status
     if (targetUser.status === 'Pending Activation') {
-      const isValid = verifyPassword(password, targetUser.password_salt, targetUser.password_hash);
-      if (isValid) {
-        targetUser.status = 'Active';
-        if (db.engine === 'PostgreSQL') {
-          try {
-            await db.query(`UPDATE users SET status = 'Active', is_locked = FALSE, failed_attempts = 0 WHERE id = $1`, [targetUser.id]);
-          } catch {}
-        }
-      } else {
-        res.status(403).json({
-          error: 'Your account is pending initial activation. Please complete account activation using your one-time activation token or set your password.',
-          code: 'ACCOUNT_PENDING_ACTIVATION',
-          userId: targetUser.id,
-          username: targetUser.username
-        });
-        return;
-      }
+      // Pending accounts may only become usable through the emailed, single-use
+      // activation link and explicit password setup. A temporary password must
+      // never activate an account at login.
+      res.status(403).json({
+        error: 'Your account is not activated yet. Open the verification and password-setup link sent to your registered email, or ask your school administrator to resend it.',
+        code: 'ACCOUNT_PENDING_ACTIVATION'
+      });
+      return;
     }
 
     if (targetUser.status === 'Suspended') {
@@ -731,6 +805,7 @@ router.post('/activate', async (req: Request, res: Response): Promise<void> => {
     user.password_salt = salt;
     user.password_hash = hash;
     user.status = 'Active';
+    user.is_active = true;
     user.is_locked = false;
     user.failed_attempts = 0;
     user.activation_token = null; // Single-use guarantee
@@ -745,7 +820,7 @@ router.post('/activate', async (req: Request, res: Response): Promise<void> => {
     if (db.engine === 'PostgreSQL') {
       await db.query(
         `UPDATE users
-         SET password_salt = $1, password_hash = $2, status = 'Active', activation_token = NULL, activation_expires_at = NULL, last_password_reset = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+         SET password_salt = $1, password_hash = $2, status = 'Active', is_active = TRUE, activation_token = NULL, activation_expires_at = NULL, last_password_reset = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
          WHERE id = $3`,
         [salt, hash, user.id]
       );
@@ -790,6 +865,33 @@ router.post('/activate', async (req: Request, res: Response): Promise<void> => {
       created_at: new Date().toISOString()
     });
 
+    if (db.engine === 'PostgreSQL') {
+      try {
+        await db.query(
+          `INSERT INTO user_sessions (id, user_id, institution_id, token_hash, device_info, ip_address, is_revoked, expires_at)
+           VALUES ($1, $2, $3, $4, $5, $6, FALSE, $7)
+           ON CONFLICT (id) DO NOTHING`,
+          [
+            sessionId,
+            user.id,
+            user.institution_id,
+            crypto.createHash('sha256').update(sessionToken).digest('hex'),
+            req.headers['user-agent'] || 'Client Workstation',
+            getClientIp(req),
+            expiresAt.toISOString()
+          ]
+        );
+      } catch (sessionError: any) {
+        console.error('[Activation Session Persistence Failure]:', sessionError?.message || sessionError);
+        res.status(503).json({
+          error: 'Account activated, but secure sign-in could not be established. Please sign in with your new password.',
+          code: 'AUTH_SESSION_PERSIST_FAILED'
+        });
+        return;
+      }
+    }
+
+    res.setHeader('Set-Cookie', `teqverse_auth_token=${sessionToken}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400`);
     db.saveLocalState();
 
     res.json({
@@ -890,11 +992,37 @@ router.post('/reset-password/request', async (req: Request, res: Response): Prom
 
     db.saveLocalState();
 
+    const resendKey = process.env.RESEND_API_KEY;
+    const fromEmail = process.env.RESEND_FROM_EMAIL;
+    const publicAppUrl = (process.env.PUBLIC_APP_URL || 'https://teqverse-school-management-software-nbudo2cb3.vercel.app').replace(/\/$/, '');
+    if (user.email && resendKey && fromEmail) {
+      const resetUrl = `${publicAppUrl}/?reset=${encodeURIComponent(resetToken)}`;
+      const safeName = String(user.full_name || user.username || 'there').replace(/[&<>"]/g, '');
+      const mail = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          from: fromEmail,
+          to: [user.email],
+          subject: 'Reset your TEQVERSE password',
+          html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#172033"><h2>Password reset request</h2><p>Hello ${safeName},</p><p>We received a request to reset your TEQVERSE password.</p><p><a href="${resetUrl}" style="display:inline-block;padding:12px 20px;background:#2563eb;color:#fff;text-decoration:none;border-radius:8px">Reset Password</a></p><p>This secure link expires in 2 hours and can only be used once. If you did not request this, ignore this email.</p></div>`
+        })
+      });
+      if (!mail.ok) {
+        const detail = await mail.text().catch(() => '');
+        console.error('[Password Reset Email] Resend failed:', mail.status, detail.slice(0, 300));
+        res.status(503).json({ error: 'Password reset email could not be sent. Please try again later.', code: 'RESET_EMAIL_FAILED' });
+        return;
+      }
+    } else {
+      console.warn('[Password Reset Email] Email unavailable or Resend is not configured for account:', user.id);
+    }
+
+    // Never expose reset tokens in API responses. Keep account-enumeration-safe messaging.
     res.json({
       success: true,
-      message: 'Password reset token generated successfully.',
-      resetToken,
-      expiresAt: resetExpiresAt
+      message: 'If the provided account exists and has a registered email, a password reset link has been sent.',
+      expiresInSeconds: 7200
     });
   } catch (err: any) {
     res.status(500).json({ error: 'Password reset request failed', message: err.message });

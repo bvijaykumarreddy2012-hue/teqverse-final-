@@ -1,0 +1,793 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Activity, ArrowLeft, ArrowRight, Bell, Building2, CheckCircle2, Download, Upload, Users, UserRound, Database,
+  ChevronRight, Clock3, Code2, FileText, Headphones, LayoutDashboard,
+  Mail, RefreshCw, Search, ShieldCheck, Workflow, Wallet, Receipt, HardDrive, CalendarClock
+} from 'lucide-react';
+import { apiClient } from '../../services/apiClient';
+import { jsPDF } from 'jspdf';
+
+type Permission =
+  | 'client.view' | 'client.support' | 'client.tasks'
+  | 'client.mail.read' | 'client.mail.reply' | 'client.mail.send'
+  | 'app.health.view' | 'app.logs.view' | 'release.request'
+  | 'client.students.view' | 'client.staff.view' | 'client.data.export' | 'client.data.import'
+  | 'client.roles.view' | 'client.roles.manage' | 'client.finance.view' | 'client.quotations.manage' | 'client.payments.view' | 'client.backups.manage' | 'client.audit.view' | 'client.documents.manage';
+
+interface DeveloperClient {
+  id: string;
+  code: string;
+  name: string;
+  city?: string | null;
+  state?: string | null;
+  permissions: string[] | string;
+  grant_expires_at?: string | null;
+}
+interface WorkspaceDetails {
+  success: boolean;
+  client: { id: string; code: string; name: string; email?: string | null; phone?: string | null; city?: string | null; state?: string | null; country?: string | null };
+  permissions: Permission[];
+  grant_expires_at?: string | null;
+}
+interface Props { fullName?: string; email?: string; onLogout: () => void; }
+interface ApiHealth { status: 'healthy' | 'degraded'; environment?: string; database?: { status: 'healthy' | 'degraded' | 'offline'; engine: 'PostgreSQL' | 'LocalPersistence'; latencyMs?: number; error?: string }; }
+type Section = 'overview' | 'support' | 'tasks' | 'mail' | 'health' | 'logs' | 'releases' | 'access' | 'data' | 'roles' | 'finance' | 'backups' | 'administration';
+
+const PERMISSION_LABELS: Record<Permission, string> = {
+  'client.view': 'View client workspace',
+  'client.support': 'Client support',
+  'client.tasks': 'Support task management',
+  'client.mail.read': 'Read client mail',
+  'client.mail.reply': 'Reply to client mail',
+  'client.mail.send': 'Send client mail',
+  'app.health.view': 'Application health',
+  'app.logs.view': 'Application logs',
+  'release.request': 'Request a release',
+  'client.students.view': 'View student records and counts',
+  'client.staff.view': 'View staff records and counts',
+  'client.data.export': 'Export approved client datasets',
+  'client.data.import': 'Import student and staff CSV data',
+  'client.roles.view': 'View school roles and permissions',
+  'client.roles.manage': 'Manage school role permissions',
+  'client.finance.view': 'View client finance',
+  'client.quotations.manage': 'Create and manage quotations',
+  'client.payments.view': 'View and record payment details',
+  'client.backups.manage': 'Create, schedule and restore backups',
+  'client.audit.view': 'View client audit logs',
+  'client.documents.manage': 'Manage client documents'
+};
+const NAV: Array<{ id: Section; label: string; description: string; permission?: Permission; icon: React.ElementType }> = [
+  { id: 'overview', label: 'Overview', description: 'Client workspace summary', permission: 'client.view', icon: LayoutDashboard },
+  { id: 'support', label: 'Support centre', description: 'Client support workspace', permission: 'client.support', icon: Headphones },
+  { id: 'tasks', label: 'Tasks', description: 'Assigned support tasks', permission: 'client.tasks', icon: Workflow },
+  { id: 'mail', label: 'Communication', description: 'Client email workspace', permission: 'client.mail.read', icon: Mail },
+  { id: 'health', label: 'Application health', description: 'Service and sync health', permission: 'app.health.view', icon: Activity },
+  { id: 'logs', label: 'Application logs', description: 'Technical diagnostics', permission: 'app.logs.view', icon: FileText },
+  { id: 'releases', label: 'Release requests', description: 'Request application releases', permission: 'release.request', icon: Bell },
+  { id: 'data', label: 'Students, staff & data', description: 'Institution records, import and export', permission: 'client.students.view', icon: Database },
+  { id: 'roles', label: 'School roles & permissions', description: 'Manage institution role permission matrix', permission: 'client.roles.view', icon: ShieldCheck },
+  { id: 'finance', label: 'Quotations & payments', description: 'Client quotations, invoices and payment records', permission: 'client.finance.view', icon: Wallet },
+  { id: 'backups', label: 'Backup & restore', description: 'Pre-change, scheduled backups and recovery', permission: 'client.backups.manage', icon: HardDrive },
+  { id: 'administration', label: 'Institution administration', description: 'School profile, academics, attendance, fees, documents, transport, meetings, subscriptions and audit', permission: 'client.view', icon: Building2 },
+  { id: 'access', label: 'Access & permissions', description: 'Your current client grant', icon: ShieldCheck }
+];
+const normalizePermissions = (value: DeveloperClient['permissions']): Permission[] => {
+  let parsed: unknown = value;
+  if (typeof value === 'string') { try { parsed = JSON.parse(value); } catch { parsed = []; } }
+  return Array.isArray(parsed) ? parsed.map(String).filter((item): item is Permission => item in PERMISSION_LABELS) : [];
+};
+const formatDate = (value?: string | null) => value ? new Date(value).toLocaleString() : 'No expiry';
+
+// Client workspace navigation is intentionally driven by the live server grant response.
+export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLogout }) => {
+  const [clients, setClients] = useState<DeveloperClient[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const [activeClient, setActiveClient] = useState<WorkspaceDetails | null>(null);
+  const activeClientRef = useRef<WorkspaceDetails | null>(null);
+  useEffect(() => { activeClientRef.current = activeClient; }, [activeClient]);
+  const [activeSection, setActiveSection] = useState<Section>('overview');
+  const [workspaceLoading, setWorkspaceLoading] = useState(false);
+  const [workspaceError, setWorkspaceError] = useState('');
+  const [apiHealth, setApiHealth] = useState<ApiHealth | null>(null);
+  const [healthLoading, setHealthLoading] = useState(true);
+
+  const loadClients = useCallback(async (silent = false) => {
+    if (silent) setRefreshing(true); else setLoading(true);
+    setError('');
+    try {
+      const response = await apiClient.get<{ success: boolean; clients: DeveloperClient[] }>('/api/developer-crm/me/clients', 45000);
+      if (response.status !== 200 || !response.data?.success) {
+        setError(response.error || 'Developer workspace could not be loaded. Your access may be inactive.');
+        setClients([]);
+        setActiveClient(null);
+        return;
+      }
+      const next = Array.isArray(response.data.clients) ? response.data.clients : [];
+      setClients(next);
+      if (activeClientRef.current && !next.some(client => client.id === activeClientRef.current!.client.id)) {
+        setActiveClient(null);
+        setActiveSection('overview');
+        setWorkspaceError('Your access to this client is no longer active.');
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Unable to connect to the Developer workspace.');
+      setClients([]);
+    } finally { setLoading(false); setRefreshing(false); }
+  }, []);
+
+  useEffect(() => { void loadClients(); }, [loadClients]);
+
+  useEffect(() => {
+    let mounted = true;
+    const loadApiHealth = async () => {
+      setHealthLoading(true);
+      try {
+        const response = await apiClient.get<ApiHealth>('/api/health');
+        if (mounted && response.status === 200 && response.data) setApiHealth(response.data);
+        else if (mounted) setApiHealth(null);
+      } catch { if (mounted) setApiHealth(null); }
+      finally { if (mounted) setHealthLoading(false); }
+    };
+    void loadApiHealth();
+    return () => { mounted = false; };
+  }, []);
+
+  const openWorkspace = async (client: DeveloperClient) => {
+    setWorkspaceLoading(true);
+    setWorkspaceError('');
+    try {
+      // The server revalidates developer status, grant status, expiry and client permission.
+      const response = await apiClient.get<WorkspaceDetails>(`/api/developer-crm/me/clients/${encodeURIComponent(client.id)}/workspace`, 45000);
+      if (response.status !== 200 || !response.data?.success) {
+        setWorkspaceError(response.error || 'Access to this client workspace was denied.');
+        return;
+      }
+      setActiveClient(response.data);
+      setActiveSection('overview');
+    } catch (err: any) { setWorkspaceError(err?.message || 'Unable to open this client workspace.'); }
+    finally { setWorkspaceLoading(false); }
+  };
+
+  const visibleClients = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    if (!term) return clients;
+    return clients.filter(client => [client.name, client.code, client.city, client.state].some(value => String(value || '').toLowerCase().includes(term)));
+  }, [clients, search]);
+
+  const permissions = activeClient?.permissions || [];
+  const allowedNav = NAV.filter(item => item.id === 'data' ? (permissions.includes('client.students.view') || permissions.includes('client.staff.view')) : item.id === 'roles' ? (permissions.includes('client.roles.view') || permissions.includes('client.roles.manage')) : (!item.permission || permissions.includes(item.permission)));
+  const selectedNav = NAV.find(item => item.id === activeSection);
+  const mailPermissions = permissions.filter(item => item.startsWith('client.mail.'));
+  const sectionRequires = NAV.find(item => item.id === activeSection)?.permission;
+
+  return (
+    <main className="tv-workspace min-h-screen bg-slate-950 text-slate-100">
+      <header className="sticky top-0 z-30 border-b border-slate-800 bg-slate-950/95 backdrop-blur">
+        <div className="mx-auto flex max-w-[1500px] items-center justify-between gap-4 px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-sky-400/20 bg-sky-400/10 text-sky-300"><Code2 className="h-5 w-5" /></div>
+            <div><p className="text-sm font-black tracking-wide">TEQVERSE</p><p className="text-[11px] text-slate-400">Developer Portal</p></div>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="hidden text-right sm:block"><p className="text-xs font-semibold">{fullName || 'Developer'}</p><p className="text-[10px] text-slate-500">{email || 'Developer account'}</p></div>
+            <span className="hidden rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-[10px] font-semibold text-emerald-300 md:inline-flex"><ShieldCheck className="mr-1.5 h-3.5 w-3.5" /> Developer access</span>
+            <button onClick={onLogout} className="rounded-lg border border-slate-700 px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-800">Sign out</button>
+          </div>
+        </div>
+      </header>
+      <div className="mx-auto max-w-[1500px] px-4 py-6 sm:px-6">
+        {activeClient ? (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <button onClick={() => { setActiveClient(null); setActiveSection('overview'); setWorkspaceError(''); }} className="mb-3 inline-flex items-center gap-2 text-xs font-semibold text-sky-300 hover:text-sky-200"><ArrowLeft className="h-4 w-4" /> All client institutions</button>
+                <div className="flex items-center gap-3"><div className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-500/15 text-indigo-300"><Building2 className="h-5 w-5" /></div><div><p className="text-xs text-slate-400">Client workspace · Client code {activeClient.client.code}</p><h1 className="text-xl font-black sm:text-2xl">{activeClient.client.name}</h1><p className="text-xs text-slate-400">{[activeClient.client.city, activeClient.client.state, activeClient.client.country].filter(Boolean).join(', ') || 'Institution workspace'}</p></div></div>
+              </div>
+              <div className="flex items-center gap-2"><span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-[10px] font-semibold text-emerald-300">Grant verified</span><button onClick={() => void openWorkspace({ ...activeClient.client, permissions, grant_expires_at: activeClient.grant_expires_at })} disabled={workspaceLoading} className="inline-flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-xs hover:bg-slate-800"><RefreshCw className={`h-3.5 w-3.5 ${workspaceLoading ? 'animate-spin' : ''}`} /> Recheck access</button></div>
+            </div>
+            {workspaceError && <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">{workspaceError}</div>}
+            <div className="grid gap-4 lg:grid-cols-[250px_minmax(0,1fr)]">
+              <aside className="h-fit rounded-2xl border border-slate-800 bg-slate-900 p-3">
+                <p className="px-3 pb-3 pt-1 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">Workspace navigation</p>
+                <nav className="space-y-1">
+                  {allowedNav.map(item => { const Icon = item.icon; return <button key={item.id} onClick={() => setActiveSection(item.id)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition ${activeSection === item.id ? 'bg-sky-500/15 text-sky-200 ring-1 ring-sky-500/20' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}><Icon className="h-4 w-4 shrink-0" /><span className="min-w-0 flex-1">{item.label}</span>{activeSection === item.id && <ChevronRight className="h-3.5 w-3.5" />}</button>; })}
+                </nav>
+                <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950/70 p-3"><p className="text-[10px] text-slate-500">Access expires</p><p className="mt-1 text-xs font-semibold text-slate-200">{formatDate(activeClient.grant_expires_at)}</p><p className="mt-2 text-[10px] text-slate-500">{permissions.length} permission(s) granted</p></div>
+              </aside>
+              <section className="min-w-0 space-y-4">                <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-6">                  <div className="flex items-start justify-between gap-3"><div><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-sky-300">Client workspace</p><h2 className="mt-1 text-xl font-bold">{selectedNav?.label || 'Overview'}</h2><p className="mt-1 text-xs text-slate-400">{selectedNav?.description}</p></div><div className="rounded-xl bg-slate-800 p-2.5 text-sky-300">{selectedNav ? React.createElement(selectedNav.icon, { className: 'h-5 w-5' }) : <Building2 className="h-5 w-5" />}</div></div>
+                  {activeSection === 'overview' && <div className="mt-6 grid gap-3 sm:grid-cols-2">
+                    <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4"><p className="text-[10px] text-slate-500">Institution code</p><p className="mt-1 text-sm font-bold">{activeClient.client.code}</p></div>
+                    <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4"><p className="text-[10px] text-slate-500">Platform capabilities</p><p className="mt-1 text-sm font-bold">{permissions.length} enabled</p></div>
+                    <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4"><p className="text-[10px] text-slate-500">Client contact</p><p className="mt-1 text-sm font-semibold">{activeClient.client.email || 'Not provided'}</p><p className="mt-1 text-xs text-slate-400">{activeClient.client.phone || 'No phone number'}</p></div>
+                    <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4"><p className="text-[10px] text-slate-500">Grant validity</p><p className="mt-1 text-sm font-bold">{formatDate(activeClient.grant_expires_at)}</p></div>
+                    <div className="sm:col-span-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4"><div className="flex items-center gap-2 text-emerald-300"><CheckCircle2 className="h-4 w-4" /><p className="text-xs font-bold">Workspace access verified</p></div><p className="mt-1 text-xs leading-5 text-slate-400">This workspace is available under your active client grant. All client administration capabilities are available to the active platform Developer identity and are audited.</p></div>
+                  </div>}
+                  {activeSection === 'access' && <div className="mt-6 grid gap-2 sm:grid-cols-2">{permissions.map(permission => <div key={permission} className="flex items-center gap-3 rounded-xl border border-slate-800 bg-slate-950/70 p-3"><CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" /><div><p className="text-xs font-semibold">{PERMISSION_LABELS[permission]}</p><p className="mt-0.5 font-mono text-[10px] text-slate-500">{permission}</p></div></div>)}</div>}
+                  {activeSection === 'support' && <DeveloperSupportWorkspace institutionId={activeClient.client.id} permissions={permissions} />}
+                  {activeSection === 'tasks' && <DeveloperTaskWorkspace institutionId={activeClient.client.id} />}
+                  {activeSection === 'data' && <DeveloperClientDataWorkspace institutionId={activeClient.client.id} permissions={permissions} />}
+                  {activeSection === 'roles' && <DeveloperSchoolRoleWorkspace institutionId={activeClient.client.id} permissions={permissions} />}
+                  {activeSection === 'finance' && <DeveloperClientFinanceWorkspace institutionId={activeClient.client.id} />}
+                  {activeSection === 'backups' && <DeveloperClientBackupWorkspace institutionId={activeClient.client.id} />}
+                  {activeSection === 'administration' && <DeveloperClientAdministrationWorkspace institutionId={activeClient.client.id} />}
+                  {(activeSection === 'health' || activeSection === 'logs') && <DeveloperClientOperationalPanel institutionId={activeClient.client.id} section={activeSection} />}
+                  {activeSection !== 'overview' && activeSection !== 'access' && activeSection !== 'support' && activeSection !== 'tasks' && activeSection !== 'health' && activeSection !== 'logs' && activeSection !== 'data' && activeSection !== 'roles' && activeSection !== 'finance' && activeSection !== 'backups' && activeSection !== 'administration' && <div className="mt-6 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4"><div className="flex items-center gap-2 text-amber-200"><Clock3 className="h-4 w-4" /><p className="text-xs font-bold">Permission available · workflow integration pending</p></div><p className="mt-2 text-xs leading-5 text-slate-400">Your current grant permits this area. The corresponding client-scoped operational API is not yet exposed in this release, so no school records or actions are loaded here. Access will be revalidated by the server when the workflow is connected.</p>{activeSection === 'mail' && <p className="mt-2 text-[11px] text-slate-500">Mail permissions: {mailPermissions.map(item => PERMISSION_LABELS[item]).join(', ') || 'Read access not granted'}</p>}</div>}
+                </div>
+                <div className="flex items-center justify-between text-[10px] text-slate-500"><span>Client data remains isolated by institution.</span><span>Server-verified grant · No cross-client access</span></div>
+              </section>            </div>
+          </div>
+        ) : (
+          <div className="space-y-6">
+            <section className="rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900 to-slate-950 p-6 sm:p-8">
+              <div className="flex flex-wrap items-start justify-between gap-4"><div><p className="text-[10px] font-bold uppercase tracking-[0.2em] text-sky-300">Platform operations</p><h1 className="mt-2 text-2xl font-black sm:text-3xl">Welcome, {fullName || 'Developer'}</h1><p className="mt-2 text-sm text-slate-400">{email || 'Authenticated Developer account'}</p><p className="mt-4 max-w-2xl text-xs leading-5 text-slate-400">Manage every registered client institution, school administration, permissions, finance, quotations, payments and backups under your active Developer identity.</p></div><div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-4"><ShieldCheck className="h-6 w-6 text-emerald-300" /><p className="mt-2 text-xs font-bold text-emerald-200">Verified Developer</p><p className="mt-1 text-[10px] text-slate-500">Platform-wide administration</p></div></div>
+            </section>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="rounded-xl border border-slate-800 bg-slate-900 p-4"><p className="text-xs text-slate-500">Client schools</p><p className="mt-2 text-2xl font-black tabular-nums">{clients.length}</p></div>
+              <div className="rounded-xl border border-slate-800 bg-slate-900 p-4"><p className="text-xs text-slate-500">Granted capabilities</p><p className="mt-2 text-2xl font-black tabular-nums">{clients.reduce((sum, client) => sum + normalizePermissions(client.permissions).length, 0)}</p></div>
+              <div className="rounded-xl border border-slate-800 bg-slate-900 p-4"><p className="text-xs text-slate-500">Access model</p><p className="mt-2 text-lg font-bold">Least privilege</p></div>
+              <div className="rounded-xl border border-slate-800 bg-slate-900 p-4"><div className="flex items-center justify-between gap-2"><p className="text-xs text-slate-500">Backend database</p><span className={`h-2 w-2 rounded-full ${apiHealth?.database?.status === 'healthy' && apiHealth.database.engine === 'PostgreSQL' ? 'bg-emerald-400' : 'bg-rose-400'}`} /></div><p className="mt-2 text-lg font-bold">{healthLoading ? 'Checking…' : apiHealth?.database?.status === 'healthy' && apiHealth.database.engine === 'PostgreSQL' ? 'Neon PostgreSQL' : apiHealth?.database?.engine || 'Unavailable'}</p><p className="mt-1 text-[10px] text-slate-500">{healthLoading ? 'Checking API connection' : apiHealth?.database?.status === 'healthy' && apiHealth.database.engine === 'PostgreSQL' ? `Connected · ${apiHealth.database.latencyMs ?? 0} ms` : apiHealth?.database?.error || 'Database connection not verified'}</p></div>
+            </div>
+            <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-lg font-bold">Client directory</h2><p className="mt-1 text-xs text-slate-400">Search, identify and select one institution at a time. Each institution has a permanent TEQVERSE client code.</p></div><button onClick={() => void loadClients(true)} disabled={loading || refreshing} className="inline-flex items-center gap-2 rounded-lg bg-sky-600 px-4 py-2 text-xs font-bold text-white hover:bg-sky-500 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} /> Refresh access</button></div>
+            {error && <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200">{error}</div>}
+            {workspaceError && <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200">{workspaceError}</div>}
+            <div className="relative max-w-md"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search client name, code or location" className="w-full rounded-xl border border-slate-800 bg-slate-900 py-2.5 pl-10 pr-3 text-xs text-white outline-none focus:border-sky-500" /></div>
+{loading ? <div className="rounded-2xl border border-slate-800 bg-slate-900 p-10 text-center text-xs text-slate-400">Loading registered client schools…</div> : clients.length === 0 ? <div className="rounded-2xl border border-dashed border-slate-700 bg-slate-900/70 p-10 text-center"><Building2 className="mx-auto h-8 w-8 text-slate-500" /><h3 className="mt-3 text-sm font-bold">No client schools found</h3><p className="mx-auto mt-2 max-w-lg text-xs leading-5 text-slate-400">No client institutions are currently registered in the authoritative platform database.</p></div> : visibleClients.length === 0 ? <p className="rounded-xl border border-slate-800 bg-slate-900 p-6 text-center text-xs text-slate-500">No clients match your search.</p> : <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900"><div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3"><div><p className="text-sm font-bold">Institution directory</p><p className="mt-1 text-[10px] text-slate-500">Select a client to open its dedicated administration workspace</p></div><span className="rounded-full bg-slate-800 px-3 py-1 text-[10px] font-semibold text-slate-300">{visibleClients.length} shown · {clients.length} total</span></div><div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left"><thead className="bg-slate-950/70 text-[10px] uppercase tracking-wider text-slate-500"><tr><th className="px-4 py-3 font-semibold">Institution</th><th className="px-4 py-3 font-semibold">Unique client code</th><th className="px-4 py-3 font-semibold">Location</th><th className="px-4 py-3 font-semibold">Access</th><th className="px-4 py-3 text-right font-semibold">Workspace</th></tr></thead><tbody>{visibleClients.map(client => { const granted = normalizePermissions(client.permissions); return <tr key={client.id} className="border-t border-slate-800/80 transition hover:bg-slate-800/40"><td className="px-4 py-3"><p className="text-xs font-semibold text-slate-100">{client.name}</p><p className="mt-1 font-mono text-[10px] text-slate-500">{client.id}</p></td><td className="px-4 py-3"><span className="inline-flex rounded-md border border-sky-500/25 bg-sky-500/10 px-2.5 py-1.5 font-mono text-[11px] font-bold tracking-wide text-sky-200">{client.code}</span></td><td className="px-4 py-3 text-xs text-slate-400">{[client.city,client.state].filter(Boolean).join(', ') || '—'}</td><td className="px-4 py-3"><span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/5 px-2.5 py-1 text-[10px] font-semibold text-emerald-300"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400"/>Managed</span><p className="mt-1 text-[10px] text-slate-500">{granted.length} capabilities{client.grant_expires_at ? ` · Expires ${new Date(client.grant_expires_at).toLocaleDateString()}` : ' · No expiry'}</p></td><td className="px-4 py-3 text-right"><button onClick={() => void openWorkspace(client)} disabled={workspaceLoading || !granted.includes('client.view')} className="inline-flex items-center gap-2 rounded-lg bg-sky-600 px-3 py-2 text-[11px] font-bold text-white transition hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-40">{workspaceLoading ? 'Opening…' : 'Select client'}<ArrowRight className="h-3.5 w-3.5"/></button></td></tr>;})}</tbody></table></div></div>}
+          </div>
+        )}
+      </div>
+    </main>
+  );
+};
+
+
+interface DeveloperSupportRequest {
+  id: string; request_no: string; requester_name: string; requester_role: string;
+  type: string; category: string; subject: string; description?: string;
+  priority: string; status: string; assigned_department?: string; assigned_to_name?: string;
+  resolution_remarks?: string; created_at: string; updated_at: string;
+}
+interface DeveloperSupportReply { id: string; author_name: string; author_role: string; message: string; status_transition?: string | null; created_at: string; }
+const SUPPORT_STATUSES = ['Acknowledged', 'In Progress', 'Waiting for Parent/Student', 'Resolved', 'Closed'];
+
+const DeveloperSupportWorkspace: React.FC<{ institutionId: string; permissions: Permission[] }> = ({ institutionId, permissions }) => {
+  const [requests, setRequests] = useState<DeveloperSupportRequest[]>([]);
+  const [selected, setSelected] = useState<DeveloperSupportRequest | null>(null);
+  const [replies, setReplies] = useState<DeveloperSupportReply[]>([]);
+  const [message, setMessage] = useState('');
+  const [nextStatus, setNextStatus] = useState('In Progress');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const canReply = permissions.includes('client.mail.reply');
+  const canManageTasks = permissions.includes('client.tasks');
+  const base = `/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/support/requests`;
+
+  const loadRequests = async () => {
+    setLoading(true); setError('');
+    const response = await apiClient.get<{ success: boolean; requests: DeveloperSupportRequest[] }>(base);
+    if (response.status !== 200 || !response.data?.success) {
+      setError(response.error || 'Unable to load client support requests.');
+      setRequests([]);
+    } else setRequests(response.data.requests || []);
+    setLoading(false);
+  };
+  useEffect(() => { void loadRequests(); }, [institutionId]);
+
+  const openRequest = async (request: DeveloperSupportRequest) => {
+    setError('');
+    const response = await apiClient.get<{ success: boolean; request: DeveloperSupportRequest; replies: DeveloperSupportReply[] }>(`${base}/${encodeURIComponent(request.id)}`);
+    if (response.status !== 200 || !response.data?.success) { setError(response.error || 'Unable to open support request.'); return; }
+    setSelected(response.data.request);
+    setReplies(response.data.replies || []);
+    setNextStatus(response.data.request.status === 'Submitted' ? 'Acknowledged' : 'In Progress');
+  };
+  const sendReply = async () => {
+    if (!selected || !message.trim() || !canReply) return;
+    setSaving(true); setError('');
+    const response = await apiClient.post(`${base}/${encodeURIComponent(selected.id)}/replies`, { message: message.trim() });
+    if (response.status !== 201 || !response.data?.success) setError(response.error || 'Reply could not be saved.');
+    else { setMessage(''); await openRequest(selected); }
+    setSaving(false);
+  };
+  const updateStatus = async () => {
+    if (!selected || !canManageTasks) return;
+    setSaving(true); setError('');
+    const response = await apiClient.put(`${base}/${encodeURIComponent(selected.id)}/status`, { status: nextStatus });
+    if (response.status !== 200 || !response.data?.success) setError(response.error || 'Support status could not be updated.');
+    else { await loadRequests(); await openRequest({ ...selected, status: nextStatus }); }
+    setSaving(false);
+  };
+
+  return <div className="mt-6 space-y-4">
+    <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-bold">Client support requests</h3><p className="mt-1 text-xs text-slate-400">Live requests from this institution, restricted to its active support grant.</p></div><button onClick={() => void loadRequests()} disabled={loading} className="rounded-lg border border-slate-700 px-3 py-2 text-xs hover:bg-slate-800"><RefreshCw className={`mr-2 inline h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />Refresh</button></div>
+    {error && <div role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">{error}</div>}
+    <div className="grid gap-4 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+      <div className="max-h-[560px] space-y-2 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/60 p-2">
+        {loading ? <p className="p-5 text-center text-xs text-slate-400">Loading support requests…</p> : requests.length === 0 ? <p className="p-5 text-center text-xs text-slate-500">No support requests found for this client.</p> : requests.map(request => <button key={request.id} onClick={() => void openRequest(request)} className={`w-full rounded-lg border p-3 text-left transition ${selected?.id === request.id ? 'border-sky-500/50 bg-sky-500/10' : 'border-slate-800 bg-slate-900 hover:border-slate-700'}`}><div className="flex items-start justify-between gap-2"><span className="text-[10px] font-mono text-slate-500">{request.request_no}</span><span className="rounded-full bg-slate-800 px-2 py-1 text-[9px] text-slate-300">{request.status}</span></div><p className="mt-2 text-xs font-semibold text-slate-100">{request.subject}</p><p className="mt-1 text-[10px] text-slate-500">{request.requester_name} · {request.category} · {request.priority}</p></button>)}
+      </div>
+      <div className="min-w-0 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+        {!selected ? <div className="flex min-h-48 flex-col items-center justify-center text-center"><Headphones className="h-7 w-7 text-slate-600" /><p className="mt-3 text-xs font-semibold text-slate-300">Select a support request</p><p className="mt-1 text-[10px] text-slate-500">Request details and its public conversation will appear here.</p></div> : <div className="space-y-4">
+          <div><p className="text-[10px] font-mono text-slate-500">{selected.request_no}</p><h4 className="mt-1 text-sm font-bold">{selected.subject}</h4><p className="mt-1 text-[10px] text-slate-500">{selected.requester_name} · {selected.requester_role} · {selected.priority}</p></div>
+          <p className="whitespace-pre-wrap rounded-lg border border-slate-800 bg-slate-900 p-3 text-xs leading-5 text-slate-300">{selected.description || 'No description provided.'}</p>
+          <div className="max-h-64 space-y-2 overflow-y-auto">{replies.map(reply => <div key={reply.id} className="rounded-lg border border-slate-800 bg-slate-900 p-3"><div className="flex justify-between gap-2"><span className="text-[10px] font-semibold">{reply.author_name} · {reply.author_role}</span><span className="text-[9px] text-slate-500">{new Date(reply.created_at).toLocaleString()}</span></div><p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-300">{reply.message}</p>{reply.status_transition && <p className="mt-1 text-[10px] text-sky-300">{reply.status_transition}</p>}</div>)}</div>
+          {canManageTasks && <div className="flex flex-wrap gap-2 border-t border-slate-800 pt-3"><select value={nextStatus} onChange={event => setNextStatus(event.target.value)} className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs">{SUPPORT_STATUSES.map(status => <option key={status}>{status}</option>)}</select><button onClick={() => void updateStatus()} disabled={saving} className="rounded-lg bg-sky-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Update status</button></div>}
+          {canReply && <div className="space-y-2 border-t border-slate-800 pt-3"><textarea value={message} onChange={event => setMessage(event.target.value)} rows={3} maxLength={10000} placeholder="Write a client-visible support reply…" className="w-full rounded-lg border border-slate-700 bg-slate-900 p-3 text-xs text-white outline-none focus:border-sky-500" /><button onClick={() => void sendReply()} disabled={saving || !message.trim()} className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{saving ? 'Saving…' : 'Send reply'}</button></div>}
+          {!canReply && <p className="text-[10px] text-slate-500">Your grant does not include client.mail.reply, so replies are disabled.</p>}
+        </div>}
+      </div>
+    </div>
+  </div>;
+};
+
+interface DeveloperTask { id: string; title: string; description: string; priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT'; status: 'TODO' | 'IN_PROGRESS' | 'BLOCKED' | 'DONE'; due_at?: string | null; created_at: string; updated_at: string; }
+const TASK_STATUSES: DeveloperTask['status'][] = ['TODO', 'IN_PROGRESS', 'BLOCKED', 'DONE'];
+const DeveloperTaskWorkspace: React.FC<{ institutionId: string }> = ({ institutionId }) => {
+  const [tasks, setTasks] = useState<DeveloperTask[]>([]); const [loading, setLoading] = useState(true); const [savingId, setSavingId] = useState(''); const [error, setError] = useState('');
+  const base = '/api/developer-crm/me/clients/' + encodeURIComponent(institutionId) + '/tasks';
+  const loadTasks = async () => { setLoading(true); setError(''); try { const response = await apiClient.get<{ success: boolean; tasks: DeveloperTask[] }>(base, 45000); if (response.status !== 200 || !response.data?.success) { setTasks([]); setError(response.error || 'Tasks could not be loaded.'); } else setTasks(Array.isArray(response.data.tasks) ? response.data.tasks : []); } catch (err: any) { setTasks([]); setError(err?.message || 'Unable to load assigned tasks.'); } finally { setLoading(false); } };
+  useEffect(() => { void loadTasks(); }, [institutionId]);
+  const updateStatus = async (task: DeveloperTask, status: DeveloperTask['status']) => { setSavingId(task.id); setError(''); try { const response = await apiClient.patch<{ success: boolean; task: Partial<DeveloperTask> }>(base + '/' + encodeURIComponent(task.id) + '/status', { status }); if (response.status !== 200 || !response.data?.success) setError(response.error || 'Task status could not be saved.'); else setTasks(current => current.map(item => item.id === task.id ? { ...item, ...response.data!.task } : item)); } catch (err: any) { setError(err?.message || 'Task status could not be saved.'); } finally { setSavingId(''); } };
+  const counts = TASK_STATUSES.reduce((result, status) => ({ ...result, [status]: tasks.filter(task => task.status === status).length }), {} as Record<DeveloperTask['status'], number>);
+  return <div className="mt-6 space-y-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-bold">Assigned development tasks</h3><p className="mt-1 text-xs text-slate-400">Tasks assigned by the TEQVERSE Platform Owner for this client.</p></div><button onClick={() => void loadTasks()} disabled={loading} className="rounded-lg border border-slate-700 px-3 py-2 text-xs hover:bg-slate-800"><RefreshCw className="mr-2 inline h-3.5 w-3.5" />Refresh</button></div>
+    {error && <div role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">{error}</div>}
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{TASK_STATUSES.map(status => <div key={status} className="rounded-lg border border-slate-800 bg-slate-950/60 p-3"><p className="text-[9px] font-semibold text-slate-500">{status.replace('_', ' ')}</p><p className="mt-1 text-xl font-black tabular-nums">{counts[status] || 0}</p></div>)}</div>
+    {loading ? <p className="rounded-xl border border-slate-800 bg-slate-950/60 p-8 text-center text-xs text-slate-400">Loading assigned tasks…</p> : tasks.length === 0 ? <div className="rounded-xl border border-dashed border-slate-700 bg-slate-950/50 p-8 text-center"><Workflow className="mx-auto h-7 w-7 text-slate-600" /><p className="mt-3 text-xs font-semibold">No tasks assigned</p><p className="mt-1 text-[10px] text-slate-500">Tasks assigned to your account for this client will appear here.</p></div> : <div className="space-y-2">{tasks.map(task => <article key={task.id} className="rounded-xl border border-slate-800 bg-slate-950/60 p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h4 className="text-xs font-bold">{task.title}</h4><span className="rounded-full bg-slate-800 px-2 py-1 text-[9px] font-bold text-slate-300">{task.priority}</span></div><p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-400">{task.description || 'No additional details.'}</p><p className="mt-2 text-[10px] text-slate-500">Due: {task.due_at ? new Date(task.due_at).toLocaleString() : 'Not specified'}</p></div><select aria-label={'Status for ' + task.title} value={task.status} disabled={savingId === task.id} onChange={event => void updateStatus(task, event.target.value as DeveloperTask['status'])} className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-[10px] text-slate-200">{TASK_STATUSES.map(status => <option key={status} value={status}>{status.replace('_', ' ')}</option>)}</select></div></article>)}</div>}</div>;
+};
+
+
+interface DeveloperClientOperationalPanelProps { institutionId: string; section: 'health' | 'logs'; }
+const DeveloperClientOperationalPanel: React.FC<DeveloperClientOperationalPanelProps> = ({ institutionId, section }) => {
+  const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const endpoint = section === 'health' ? 'health' : 'logs';
+  const load = useCallback(async () => {
+    setLoading(true); setError('');
+    try {
+      const response = await apiClient.get<any>(`/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/${endpoint}`, 45000);
+      if (response.status !== 200 || !response.data?.success) {
+        setError(response.error || `Unable to load client ${endpoint}.`); setData(null);
+      } else setData(section === 'health' ? response.data.health : response.data.logs || []);
+    } catch (err: any) { setError(err?.message || `Unable to load client ${endpoint}.`); setData(null); }
+    finally { setLoading(false); }
+  }, [institutionId, endpoint, section]);
+  useEffect(() => { void load(); }, [load]);
+  if (loading) return <div className="mt-6 rounded-xl border border-slate-800 bg-slate-950/70 p-6 text-xs text-slate-400">Loading live client {endpoint} from TEQVERSE PostgreSQL…</div>;  if (error) return <div className="mt-6 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200">{error}<button onClick={() => void load()} className="ml-3 underline">Retry</button></div>;
+  if (section === 'health') {
+    const health = data || {};
+    const items = [
+      ['Sync status', health.sync_status || 'Unknown'],
+      ['Last sync operation', health.last_sync_at ? new Date(health.last_sync_at).toLocaleString() : 'Never recorded'],
+      ['Sync operations · 24 hours', health.sync_operations_24h ?? 0],
+      ['Pending sync conflicts', health.pending_conflicts ?? 0],
+      ['Active accounts', health.active_accounts ?? 0],
+      ['Active sessions', health.active_sessions ?? 0]
+    ];
+    return <div className="mt-6 grid gap-3 sm:grid-cols-2">{items.map(([label, value]) => <div key={String(label)} className="rounded-xl border border-slate-800 bg-slate-950/70 p-4"><p className="text-[10px] text-slate-500">{label}</p><p className="mt-2 text-sm font-bold text-slate-100">{String(value)}</p></div>)}<p className="sm:col-span-2 text-[10px] text-slate-500">Institution-scoped PostgreSQL metrics. Recent sync activity does not guarantee every school device is online.</p></div>;
+  }
+  const logs = Array.isArray(data) ? data : [];
+  return <div className="mt-6 space-y-3"><div className="flex items-center justify-between"><p className="text-xs text-slate-400">Latest {logs.length} sync operations for this institution</p><button onClick={() => void load()} className="rounded-lg border border-slate-700 px-3 py-2 text-xs hover:bg-slate-800">Refresh logs</button></div><div className="overflow-x-auto rounded-xl border border-slate-800"><table className="w-full min-w-[680px] text-left text-xs"><thead className="bg-slate-950 text-slate-400"><tr>{['Processed','Entity','Action','Actor','Status','Versions'].map(label => <th key={label} className="px-3 py-3 font-semibold">{label}</th>)}</tr></thead><tbody>{logs.length ? logs.map((log:any) => <tr key={log.operation_id} className="border-t border-slate-800"><td className="px-3 py-3 text-slate-400">{log.processed_at ? new Date(log.processed_at).toLocaleString() : '—'}</td><td className="px-3 py-3">{log.entity_type} / {log.record_id}</td><td className="px-3 py-3">{log.action}</td><td className="px-3 py-3 font-mono text-slate-400">{log.actor_id}</td><td className="px-3 py-3">{log.status}</td><td className="px-3 py-3">{log.client_version ?? '—'} → {log.server_version ?? '—'}</td></tr>) : <tr><td colSpan={6} className="px-3 py-8 text-center text-slate-500">No sync operations recorded for this institution.</td></tr>}</tbody></table></div><p className="text-[10px] text-slate-500">Payloads and sensitive student information are intentionally excluded from this diagnostics view.</p></div>;
+};
+
+
+interface DeveloperClientDataWorkspaceProps { institutionId: string; permissions: Permission[]; }
+const parseCsvRows = (input: string): Record<string,string>[] => {
+  const rows: string[][] = [];
+  let row: string[] = [], cell = '', quoted = false;
+  for (let i=0;i<input.length;i++) {
+    const ch=input[i];
+    if (ch === '"' && quoted && input[i+1] === '"') { cell += '"'; i++; }
+    else if (ch === '"') quoted = !quoted;
+    else if (ch === ',' && !quoted) { row.push(cell); cell=''; }
+    else if ((ch === '\n' || ch === '\r') && !quoted) {
+      if (ch === '\r' && input[i+1] === '\n') i++;
+      row.push(cell); if (row.some(value=>value.trim())) rows.push(row); row=[]; cell='';
+    } else cell += ch;
+  }
+  row.push(cell); if (row.some(value=>value.trim())) rows.push(row);
+  if (rows.length < 2) return [];
+  const headers=rows[0].map(value=>value.trim().toLowerCase());
+  return rows.slice(1).map(values=>Object.fromEntries(headers.map((header,index)=>[header,(values[index]||'').trim()])));
+};
+const downloadTextFile = (filename: string, content: string, mime='text/csv;charset=utf-8') => {
+  const blob=new Blob([content],{type:mime});
+  const url=URL.createObjectURL(blob);  const anchor=document.createElement('a'); anchor.href=url; anchor.download=filename; anchor.click();
+  URL.revokeObjectURL(url);};
+const DeveloperClientDataWorkspace: React.FC<DeveloperClientDataWorkspaceProps> = ({ institutionId, permissions }) => {
+  const [summary,setSummary]=useState<any>(null);
+  const [loading,setLoading]=useState(true);
+  const [busy,setBusy]=useState('');
+  const [message,setMessage]=useState('');
+  const [error,setError]=useState('');
+  const [dataset,setDataset]=useState<'students'|'staff'>('students');
+  const canStudents=permissions.includes('client.students.view');
+  const canStaff=permissions.includes('client.staff.view');
+  const canExport=permissions.includes('client.data.export');
+  const canImport=permissions.includes('client.data.import');
+  const load=useCallback(async()=>{
+    setLoading(true);setError('');
+    try {
+      const response=await apiClient.get<any>(`/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/data-summary`,45000);
+      if(response.status!==200||!response.data?.success) throw new Error(response.error||'Data summary unavailable.');
+      setSummary(response.data.summary||{});
+    } catch(err:any){setError(err?.message||'Data summary unavailable.');setSummary(null);}
+    finally{setLoading(false);}
+  },[institutionId]);
+  useEffect(()=>{void load();},[load]);
+  const exportData=async(kind:'students'|'staff')=>{
+    setBusy('export-'+kind);setError('');setMessage('');
+    try{
+      const response=await apiClient.get<any>(`/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/data-export/${kind}`,60000);
+      if(response.status!==200||!response.data?.success) throw new Error(response.error||'Export failed.');
+      downloadTextFile(response.data.filename,response.data.csv);
+      setMessage(`Exported ${response.data.rowCount} ${kind} records.`);
+    }catch(err:any){setError(err?.message||'Export failed.');}
+    finally{setBusy('');}
+  };
+  const importFile=async(file?:File)=>{
+    if(!file)return;
+    setBusy('import');setError('');setMessage('');
+    try{
+      const text=await file.text();
+      const records=parseCsvRows(text);
+      if(!records.length) throw new Error('CSV is empty or has no header/data rows.');
+      const response=await apiClient.post<any>(`/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/data-import/${dataset}`,{records});
+      if(response.status!==200||!response.data?.success) throw new Error(response.error||'Import failed.');
+      setMessage(`Import complete: ${response.data.imported} added, ${response.data.skipped} duplicates skipped.`);      await load();
+    }catch(err:any){setError(err?.message||'Import failed.');}
+    finally{setBusy('');}
+  };
+  const template=dataset==='students'
+    ? 'admission_no,roll_no,first_name,last_name,class_grade,section,gender,dob,blood_group,parent_name,parent_phone,parent_email,father_name,father_phone,mother_name,mother_phone,emergency_contact,address,commute_type,status'
+    : 'emp_id,name,role,designation,department,phone,email,qualification,joining_date,status';
+  return <div className="mt-6 space-y-5">
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-sm font-bold">Institution data centre</h3><p className="mt-1 text-[11px] text-slate-400">Full tenant table inventory, live counts and controlled student/staff CSV operations for this school.</p></div><button onClick={()=>void load()} className="rounded-lg border border-slate-700 px-3 py-2 text-[11px] hover:bg-slate-800">Refresh counts</button></div>
+    {loading?<p className="text-xs text-slate-400">Loading institution counts…</p>:error&&!summary?<p role="alert" className="rounded-lg bg-rose-500/10 p-3 text-xs text-rose-200">{error}</p>:<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      {canStudents&&<div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4"><div className="flex items-center gap-2 text-sky-300"><Users className="h-4 w-4"/><span className="text-xs font-semibold">Students</span></div><p className="mt-3 text-2xl font-black">{summary?.students??'—'}</p><p className="text-[10px] text-slate-500">{summary?.active_students??'—'} active</p></div>}
+      {canStaff&&<div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4"><div className="flex items-center gap-2 text-violet-300"><UserRound className="h-4 w-4"/><span className="text-xs font-semibold">Staff</span></div><p className="mt-3 text-2xl font-black">{summary?.staff??'—'}</p><p className="text-[10px] text-slate-500">{summary?.active_staff??'—'} active</p></div>}
+      <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4"><div className="flex items-center gap-2 text-emerald-300"><Database className="h-4 w-4"/><span className="text-xs font-semibold">Classes / accounts</span></div><p className="mt-3 text-2xl font-black">{summary?.classes??'—'} / {summary?.accounts??'—'}</p></div>
+    </div>}
+    {summary?.tableCounts?.length>0&&<div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4"><div className="mb-3 flex items-center justify-between"><div><h4 className="text-xs font-bold">Complete client data inventory</h4><p className="mt-1 text-[10px] text-slate-500">Live counts for every tenant-scoped database table. Sensitive field values are not exposed in this inventory.</p></div><span className="text-[10px] text-slate-500">{summary.tableCounts.length} tables</span></div><div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{summary.tableCounts.map((item:any)=><div key={item.table} className="flex items-center justify-between gap-3 rounded-lg border border-slate-800 px-3 py-2"><span className="truncate font-mono text-[10px] text-slate-400">{item.table}</span><span className="text-xs font-bold tabular-nums">{Number(item.count).toLocaleString('en-IN')}</span></div>)}</div></div>}
+    {canExport&&<div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4"><h4 className="text-xs font-bold">Export data</h4><p className="mt-1 text-[10px] text-slate-500">CSV export is audited and restricted to the selected institution. Sensitive credentials and biometric templates are excluded.</p><div className="mt-3 flex flex-wrap gap-2">{canStudents&&<button disabled={!!busy} onClick={()=>void exportData('students')} className="inline-flex items-center gap-2 rounded-lg bg-sky-600 px-3 py-2 text-[11px] font-bold disabled:opacity-50"><Download className="h-3.5 w-3.5"/>{busy==='export-students'?'Exporting…':'Export students CSV'}</button>}{canStaff&&<button disabled={!!busy} onClick={()=>void exportData('staff')} className="inline-flex items-center gap-2 rounded-lg bg-sky-600 px-3 py-2 text-[11px] font-bold disabled:opacity-50"><Download className="h-3.5 w-3.5"/>{busy==='export-staff'?'Exporting…':'Export staff CSV'}</button>}</div></div>}
+    {canImport&&<div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4"><h4 className="text-xs font-bold">Import data</h4><p className="mt-1 text-[10px] text-slate-500">Only student and staff CSV templates are supported. Imports are limited to 500 rows per batch; duplicate admission/employee IDs are skipped, not overwritten.</p><div className="mt-3 flex flex-wrap items-center gap-2"><select value={dataset} onChange={event=>setDataset(event.target.value as 'students'|'staff')} className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-[11px]"><option value="students">Students</option><option value="staff">Staff</option></select><button onClick={()=>downloadTextFile(`TEQVERSE_${dataset}_import_template.csv`,template)} className="rounded-lg border border-slate-700 px-3 py-2 text-[11px]">Download template</button><label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-violet-600 px-3 py-2 text-[11px] font-bold"><Upload className="h-3.5 w-3.5"/> {busy==='import'?'Importing…':'Choose CSV'}<input type="file" accept=".csv,text/csv" className="hidden" disabled={!!busy} onChange={event=>{void importFile(event.target.files?.[0]);event.currentTarget.value='';}}/></label></div></div>}
+    {message&&<p role="status" className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3 text-xs text-emerald-300">{message}</p>}
+    {error&&summary&&<p role="alert" className="rounded-lg border border-rose-500/20 bg-rose-500/5 p-3 text-xs text-rose-200">{error}</p>}
+    {!canExport&&!canImport&&<p className="text-[11px] text-slate-500">Your current grant allows counts only. Ask the Platform Owner to grant import/export access if required.</p>}
+  </div>;
+};
+
+
+
+interface DeveloperSchoolRoleWorkspaceProps { institutionId: string; permissions: Permission[]; }
+interface SchoolRoleRecord { id: string; name: string; description?: string | null; is_system: boolean; is_active: boolean; permissions: any[] | string; }
+interface SchoolUserRecord { id: string; username: string; full_name: string; role: string; role_id?: string | null; status?: string; is_active?: boolean; has_direct_permission_overrides: boolean; assigned_role_name?: string | null; }
+const ERP_ACTIONS = ['view','create','edit','delete','approve','export','print'] as const;
+const DeveloperSchoolRoleWorkspace: React.FC<DeveloperSchoolRoleWorkspaceProps> = ({ institutionId, permissions }) => {
+  const [roles,setRoles]=useState<SchoolRoleRecord[]>([]);
+  const [schoolUsers,setSchoolUsers]=useState<SchoolUserRecord[]>([]);
+  const [userRoleDrafts,setUserRoleDrafts]=useState<Record<string,string>>({});
+  const [inheritOverrides,setInheritOverrides]=useState<Record<string,boolean>>({});
+  const [userSaveBusy,setUserSaveBusy]=useState<string>('');
+  const [modules,setModules]=useState<string[]>([]);
+  const [actions,setActions]=useState<string[]>([...ERP_ACTIONS]);
+  const [selectedId,setSelectedId]=useState('');
+  const [matrix,setMatrix]=useState<Record<string,Record<string,boolean>>>({});
+  const [newRoleName,setNewRoleName]=useState('');
+  const [loading,setLoading]=useState(false);
+  const [saving,setSaving]=useState(false);
+  const [error,setError]=useState('');
+  const [message,setMessage]=useState('');
+  const canManage=permissions.includes('client.roles.manage');
+  const selectedRole=roles.find(role=>role.id===selectedId);
+  const load=useCallback(async()=>{
+    setLoading(true);setError('');
+    try{
+      const response=await apiClient.get<any>(`/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/roles`,45000);
+      if(response.status!==200||!response.data?.success)throw new Error(response.error||'Role list unavailable.');
+      const nextRoles=Array.isArray(response.data.roles)?response.data.roles:[];
+      setRoles(nextRoles);
+      setModules(Array.isArray(response.data.permissionCatalog?.modules)?response.data.permissionCatalog.modules:[]);
+      setActions(Array.isArray(response.data.permissionCatalog?.actions)?response.data.permissionCatalog.actions:[...ERP_ACTIONS]);
+      setSelectedId(current=>nextRoles.some((role:SchoolRoleRecord)=>role.id===current)?current:(nextRoles[0]?.id||''));
+    }catch(err:any){setError(err?.message||'Role list unavailable.');}
+    finally{setLoading(false);}
+  },[institutionId]);
+  useEffect(()=>{void load();},[load]);
+  const loadUsers=useCallback(async()=>{
+    try{
+      const response=await apiClient.get<any>(`/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/users`,45000);
+      if(response.status!==200||!response.data?.success)throw new Error(response.error||'User assignments unavailable.');
+      const nextUsers=Array.isArray(response.data.users)?response.data.users:[];
+      setSchoolUsers(nextUsers);
+      setUserRoleDrafts(current=>Object.fromEntries(nextUsers.map((user:SchoolUserRecord)=>[user.id,current[user.id]||user.role_id||''])));
+      setInheritOverrides(current=>Object.fromEntries(nextUsers.map((user:SchoolUserRecord)=>[user.id,current[user.id]??false])));
+    }catch(err:any){setError(err?.message||'User assignments unavailable.');}
+  },[institutionId]);
+  useEffect(()=>{void loadUsers();},[loadUsers]);
+  useEffect(()=>{
+    const role=roles.find(item=>item.id===selectedId);
+    if(!role)return;
+    let entries:any=role.permissions;
+    if(typeof entries==='string'){try{entries=JSON.parse(entries);}catch{entries=[];}}
+    const next:Record<string,Record<string,boolean>>={};
+    for(const entry of Array.isArray(entries)?entries:[]){
+      if(typeof entry==='string'){next[entry]={view:true};continue;}
+      if(entry&&typeof entry==='object'&&entry.module){
+        next[String(entry.module)]={};
+        for(const action of actions)next[String(entry.module)][action]=entry[action]===true;
+      }
+    }
+    setMatrix(next);
+  },[selectedId,roles,actions]);
+  const saveUserRole=async(user:SchoolUserRecord)=>{
+    const roleId=userRoleDrafts[user.id]||'';
+    if(!canManage||!roleId)return;
+    setUserSaveBusy(user.id);setError('');setMessage('');
+    try{
+      const response=await apiClient.put<any>(`/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/users/${encodeURIComponent(user.id)}/role`,{
+        roleId,inheritRolePermissions:inheritOverrides[user.id]===true
+      });
+      if(response.status!==200||!response.data?.success)throw new Error(response.error||'User role assignment failed.');
+      setMessage(`Assigned ${user.full_name} to ${response.data.user?.role||'selected role'}.`);      await loadUsers();
+    }catch(err:any){setError(err?.message||'User role assignment failed.');}
+    finally{setUserSaveBusy('');}
+  };
+  const toggle=(module:string,action:string,value:boolean)=>{
+    setMatrix(current=>({...current,[module]:{...(current[module]||{}),[action]:value}}));
+  };
+  const serialize=()=>modules.map(module=>({module,...Object.fromEntries(actions.map(action=>[action,matrix[module]?.[action]===true]))})).filter(entry=>actions.some(action=>entry[action]===true));
+  const save=async()=>{
+    if(!canManage||!selectedRole)return;
+    setSaving(true);setError('');setMessage('');
+    try{
+      const response=await apiClient.put<any>(`/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/roles/${encodeURIComponent(selectedRole.id)}`,{permissions:serialize()});
+      if(response.status!==200||!response.data?.success)throw new Error(response.error||'Role permission update failed.');
+      setMessage(`Permissions saved for ${selectedRole.name}. Existing users will use the updated role permissions on their next authorized request.`);
+      await load();
+    }catch(err:any){setError(err?.message||'Role permission update failed.');}
+    finally{setSaving(false);}
+  };
+  const create=async()=>{
+    const name=newRoleName.trim();if(!name||!canManage)return;
+    setSaving(true);setError('');setMessage('');
+    try{
+      const response=await apiClient.post<any>(`/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/roles`,{name,description:'Custom role managed through TEQVERSE Developer Portal',permissions:[]});
+      if(response.status!==201||!response.data?.success)throw new Error(response.error||'Role creation failed.');
+      setNewRoleName('');setMessage(`Created custom role ${name}. Select it and configure permissions.`);
+      await load();
+      if(response.data.role?.id)setSelectedId(response.data.role.id);
+    }catch(err:any){setError(err?.message||'Role creation failed.');}
+    finally{setSaving(false);}
+  };
+  return <div className="mt-6 space-y-4">
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-sm font-bold">School role permission matrix</h3><p className="mt-1 text-[11px] text-slate-400">Institution-scoped roles and module-level actions. Every change is checked against your active client grant and recorded in the Developer audit log.</p></div><button onClick={()=>void load()} disabled={loading} className="rounded-lg border border-slate-700 px-3 py-2 text-[11px]"><RefreshCw className="mr-1 inline h-3 w-3"/>Refresh roles</button></div>
+    {loading?<p className="text-xs text-slate-400">Loading school roles…</p>:error&&!roles.length?<p role="alert" className="rounded-lg bg-rose-500/10 p-3 text-xs text-rose-200">{error}</p>:<>
+      {canManage&&<div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3"><input value={newRoleName} onChange={event=>setNewRoleName(event.target.value)} placeholder="New custom role name" maxLength={128} className="min-w-[220px] flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs"/><button onClick={()=>void create()} disabled={saving||!newRoleName.trim()} className="rounded-lg bg-violet-600 px-3 py-2 text-[11px] font-bold disabled:opacity-50">Create custom role</button></div>}
+      <div className="flex flex-wrap items-center gap-2"><label className="text-[11px] text-slate-400">Select role</label><select value={selectedId} onChange={event=>setSelectedId(event.target.value)} className="min-w-[220px] rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs">{roles.map(role=><option key={role.id} value={role.id}>{role.name}{role.is_system?' · System':''}</option>)}</select>{selectedRole&&<span className="text-[10px] text-slate-500">{selectedRole.is_system?'System role · name protected':'Custom role'}</span>}</div>
+      {selectedRole&&<div className="overflow-x-auto rounded-xl border border-slate-800"><table className="w-full min-w-[760px] text-left text-[11px]"><thead className="bg-slate-950 text-slate-400"><tr><th className="px-3 py-3">Module</th>{actions.map(action=><th key={action} className="px-2 py-3 text-center capitalize">{action}</th>)}</tr></thead><tbody className="divide-y divide-slate-800">{modules.map(module=><tr key={module} className="hover:bg-slate-800/30"><td className="px-3 py-2 font-semibold text-slate-200">{module}</td>{actions.map(action=><td key={action} className="px-2 py-2 text-center"><input type="checkbox" aria-label={module+' '+action} checked={matrix[module]?.[action]===true} disabled={!canManage||saving} onChange={event=>toggle(module,action,event.target.checked)}/></td>)}</tr>)}</tbody></table></div>}
+      {!canManage&&<p className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-[11px] text-amber-200">Read-only role access. Ask the Platform Owner for client.roles.manage to edit this matrix.</p>}
+      {canManage&&selectedRole&&<button onClick={()=>void save()} disabled={saving} className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-bold disabled:opacity-50">{saving?'Saving…':'Save role permissions'}</button>}
+      <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><h4 className="text-xs font-bold">Assign school users to roles</h4><p className="mt-1 text-[10px] text-slate-400">User accounts and roles are restricted to this school. Choose whether the user should inherit the selected role's permission matrix.</p></div><button onClick={()=>void loadUsers()} className="rounded-lg border border-slate-700 px-3 py-2 text-[10px]">Refresh users</button></div>
+        {!schoolUsers.length?<p className="text-[11px] text-slate-500">No school user accounts returned.</p>:<div className="overflow-x-auto"><table className="w-full min-w-[820px] text-left text-[11px]"><thead className="text-slate-400"><tr><th className="px-2 py-2">User</th><th className="px-2 py-2">Current role</th><th className="px-2 py-2">Assign role</th><th className="px-2 py-2">Permission source</th><th className="px-2 py-2">Action</th></tr></thead><tbody className="divide-y divide-slate-800">{schoolUsers.map(user=><tr key={user.id}><td className="px-2 py-3"><p className="font-semibold text-slate-200">{user.full_name}</p><p className="text-[10px] text-slate-500">{user.username} · {user.status||'Unknown status'}</p></td><td className="px-2 py-3 text-slate-300">{user.assigned_role_name||user.role||'Unassigned'}</td><td className="px-2 py-3"><select value={userRoleDrafts[user.id]||''} disabled={!canManage||userSaveBusy===user.id} onChange={event=>setUserRoleDrafts(current=>({...current,[user.id]:event.target.value}))} className="min-w-[170px] rounded-lg border border-slate-700 bg-slate-900 px-2 py-2"><option value="">Select role…</option>{roles.map(role=><option key={role.id} value={role.id}>{role.name}</option>)}</select></td><td className="px-2 py-3"><label className="flex items-center gap-2 text-[10px] text-slate-300"><input type="checkbox" checked={inheritOverrides[user.id]===true} disabled={!canManage||userSaveBusy===user.id} onChange={event=>setInheritOverrides(current=>({...current,[user.id]:event.target.checked}))}/>Clear direct overrides and use role permissions{user.has_direct_permission_overrides&&!inheritOverrides[user.id]&&<span className="text-amber-300">· Overrides preserved</span>}</label></td><td className="px-2 py-3"><button onClick={()=>void saveUserRole(user)} disabled={!canManage||!userRoleDrafts[user.id]||userSaveBusy===user.id} className="rounded-lg bg-sky-600 px-3 py-2 text-[10px] font-bold disabled:opacity-40">{userSaveBusy===user.id?'Saving…':'Save assignment'}</button></td></tr>)}</tbody></table></div>}
+        {!canManage&&<p className="text-[10px] text-amber-200">Read-only: request client.roles.manage to change user assignments.</p>}
+      </div>
+      {!roles.length&&!loading&&<p className="text-xs text-slate-500">No roles found for this institution.</p>}
+    </>}
+    {message&&<p role="status" className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3 text-xs text-emerald-300">{message}</p>}
+    {error&&roles.length>0&&<p role="alert" className="rounded-lg bg-rose-500/10 p-3 text-xs text-rose-200">{error}</p>}
+    <p className="text-[10px] leading-4 text-slate-500">Security: changes apply only to this institution. This console cannot grant Platform Owner or Developer identities school-level privileges. User assignments can explicitly clear direct permission overrides so the account inherits the selected institution role matrix.</p>
+  </div>;
+};
+
+
+/* Developer finance workspace: quotations and payment records are auditable. */
+const DeveloperClientFinanceWorkspace: React.FC<{ institutionId: string }> = ({ institutionId }) => {
+  const [data,setData] = useState<any>({ quotations: [], payments: [] });
+  const [loading,setLoading] = useState(true);
+  const [saving,setSaving] = useState(false);
+  const [error,setError] = useState('');
+  const [title,setTitle] = useState('TEQVERSE School ERP Subscription');
+  const [amount,setAmount] = useState('0');  const [tax,setTax] = useState('0');
+  const [discount,setDiscount] = useState('0');
+  const [reference,setReference] = useState('');  const [paymentAmount,setPaymentAmount] = useState('');
+  const base = `/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}`;
+  const load = async () => {
+    setLoading(true); setError('');
+    try { const r=await apiClient.get<any>(`${base}/finance`,45000); if(r.status!==200 || !r.data?.success) throw new Error(r.error||'Finance data unavailable'); setData(r.data); }
+    catch(e:any){setError(e?.message||'Finance data unavailable');} finally{setLoading(false);}
+  };
+  useEffect(()=>{void load();},[institutionId]);
+  const createQuote = async () => {
+    const sub=Number(amount), taxValue=Number(tax), discountValue=Number(discount), total=sub+taxValue-discountValue;
+    if(!title.trim() || !Number.isFinite(total) || sub<=0 || taxValue<0 || discountValue<0 || total<0){setError('Enter a valid quotation amount, tax and discount.');return;}
+    setSaving(true);setError('');
+    try { const r=await apiClient.post<any>(`${base}/quotations`,{title,items:[{description:title,quantity:1,unitPrice:sub,amount:sub}],subtotal:sub,taxAmount:taxValue,discountAmount:discountValue,totalAmount:total,status:'DRAFT'}); if(r.status!==201||!r.data?.success) throw new Error(r.error||'Quotation could not be created'); setAmount('0'); await load(); }
+    catch(e:any){setError(e?.message||'Quotation could not be created');} finally{setSaving(false);}
+  };
+  const downloadQuotation = (q:any) => {
+    const pdf = new jsPDF();
+    pdf.setFontSize(18); pdf.text('TEQVERSE Technologies',14,20);
+    pdf.setFontSize(12); pdf.text('Client Quotation',14,30);
+    pdf.setFontSize(10); pdf.text(`Quotation: ${q.quotation_no}`,14,40);
+    pdf.text(`Title: ${q.title}`,14,47);
+    pdf.text(`Date: ${new Date(q.created_at).toLocaleDateString()}`,14,54);
+    pdf.text(`Status: ${q.status}`,14,61);
+    pdf.text(`Subtotal: INR ${Number(q.subtotal).toFixed(2)}`,14,76);
+    pdf.text(`Tax: INR ${Number(q.tax_amount).toFixed(2)}`,14,83);
+    pdf.text(`Discount: INR ${Number(q.discount_amount).toFixed(2)}`,14,90);
+    pdf.setFontSize(13); pdf.text(`Total: INR ${Number(q.total_amount).toFixed(2)}`,14,102);
+    if(q.notes) { pdf.setFontSize(9); pdf.text(String(q.notes).slice(0,800),14,114,{maxWidth:180}); }
+    pdf.save(`${q.quotation_no}.pdf`);
+  };
+  const markQuotationSent = async (q:any) => {
+    setSaving(true);setError('');
+    try { const r=await apiClient.put<any>(`${base}/quotations/${encodeURIComponent(q.id)}/status`,{status:'SENT'}); if(r.status!==200||!r.data?.success)throw new Error(r.error||'Could not update quotation status'); await load(); }
+    catch(e:any){setError(e?.message||'Could not update quotation status');} finally{setSaving(false);}
+  };
+  const addPayment = async () => {
+    const value=Number(paymentAmount);
+    if(!reference.trim()||!Number.isFinite(value)||value<=0){setError('Enter a valid payment amount and transaction reference.');return;}
+    setSaving(true);setError('');
+    try { const r=await apiClient.post<any>(`${base}/payments`,{amount:value,transactionReference:reference.trim(),status:'PENDING',provider:'MANUAL_VERIFICATION',paymentMethod:'Manual verification'}); if(r.status!==201||!r.data?.success) throw new Error(r.error||'Payment record could not be saved'); setReference('');setPaymentAmount('');await load(); }
+    catch(e:any){setError(e?.message||'Payment record could not be saved');} finally{setSaving(false);}
+  };
+  return <div className="mt-6 space-y-5">
+    {error&&<div role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">{error}</div>}
+    <div className="grid gap-4 xl:grid-cols-2">
+      <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4 space-y-3">
+        <div className="flex items-center gap-2"><Receipt className="h-4 w-4 text-sky-300"/><h3 className="text-sm font-bold">Create client quotation</h3></div>
+        <input value={title} onChange={e=>setTitle(e.target.value)} placeholder="Quotation title" className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs"/>
+        <div className="grid grid-cols-3 gap-2"><label className="text-[10px] text-slate-400">Subtotal<input type="number" min="0" value={amount} onChange={e=>setAmount(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-xs"/></label><label className="text-[10px] text-slate-400">Tax<input type="number" min="0" value={tax} onChange={e=>setTax(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-xs"/></label><label className="text-[10px] text-slate-400">Discount<input type="number" min="0" value={discount} onChange={e=>setDiscount(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-xs"/></label></div>
+        <button onClick={()=>void createQuote()} disabled={saving} className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-bold disabled:opacity-50">{saving?'Saving…':'Create quotation'}</button>
+      </div>
+      <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4 space-y-3">
+        <div className="flex items-center gap-2"><Wallet className="h-4 w-4 text-emerald-300"/><h3 className="text-sm font-bold">Record payment for verification</h3></div>
+        <input value={paymentAmount} onChange={e=>setPaymentAmount(e.target.value)} type="number" min="0" placeholder="Amount (INR)" className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs"/>
+        <input value={reference} onChange={e=>setReference(e.target.value)} placeholder="UPI / bank / gateway transaction reference" className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs"/>
+        <button onClick={()=>void addPayment()} disabled={saving} className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs font-bold text-emerald-200 disabled:opacity-50">Save as pending verification</button>
+        <p className="text-[10px] leading-4 text-slate-500">Payments are not marked received automatically. Verify against the actual provider or bank record.</p>
+      </div>
+    </div>
+    <div className="grid gap-4 xl:grid-cols-2">
+      <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4"><div className="mb-3 flex items-center justify-between"><h3 className="text-sm font-bold">Quotation history</h3><button onClick={()=>void load()} className="text-[10px] text-sky-300">Refresh</button></div>{loading?'Loading…':(data.quotations||[]).length===0?<p className="text-xs text-slate-500">No quotations recorded.</p>:<div className="space-y-2">{data.quotations.map((q:any)=><div key={q.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 p-3"><div><p className="text-xs font-semibold">{q.quotation_no} · {q.title}</p><p className="mt-1 text-[10px] text-slate-500">{q.status} · {new Date(q.created_at).toLocaleDateString()}</p><p className="mt-1 text-xs font-bold">₹{Number(q.total_amount).toLocaleString('en-IN')}</p></div><div className="flex gap-2"><button onClick={()=>downloadQuotation(q)} className="rounded-md border border-slate-700 px-2 py-1.5 text-[10px]">Download PDF</button>{q.status==='DRAFT'&&<button disabled={saving} onClick={()=>void markQuotationSent(q)} className="rounded-md border border-sky-500/30 px-2 py-1.5 text-[10px] text-sky-200">Mark sent</button>}</div></div>)}</div>}</div>
+      <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4"><h3 className="mb-3 text-sm font-bold">Payment history</h3>{loading?'Loading…':(data.payments||[]).length===0?<p className="text-xs text-slate-500">No payment records.</p>:<div className="space-y-2">{data.payments.map((p:any)=><div key={p.id} className="flex items-center justify-between gap-3 rounded-lg border border-slate-800 p-3"><div className="min-w-0"><p className="truncate text-xs font-semibold">{p.transaction_reference}</p><p className="mt-1 text-[10px] text-slate-500">{p.status} · {p.provider||'Manual'} </p></div><p className="text-xs font-bold">₹{Number(p.amount).toLocaleString('en-IN')}</p></div>)}</div>}</div>
+    </div>  </div>;
+};
+
+/* Backup panel: full and incremental runs, pre-change snapshot and verified restore. */
+const DeveloperClientBackupWorkspace: React.FC<{ institutionId: string }> = ({ institutionId }) => {
+  const [data,setData] = useState<any>({backups:[],schedule:{enabled:true,full_interval_hours:24,incremental_interval_minutes:60,retention_days:30}});
+  const [loading,setLoading] = useState(true);
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState('');
+  const base=`/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/backups`;
+  const load=async()=>{setLoading(true);setError('');try{const r=await apiClient.get<any>(base,45000);if(r.status!==200||!r.data?.success)throw new Error(r.error||'Backup history unavailable');setData(r.data);}catch(e:any){setError(e?.message||'Backup history unavailable');}finally{setLoading(false);}};
+  useEffect(()=>{void load();},[institutionId]);
+  const run=async(backupType:string)=>{setBusy(true);setError('');try{const r=await apiClient.post<any>(`${base}/run`,{backupType});if(r.status!==201||!r.data?.success)throw new Error(r.error||r.data?.error||'Backup failed');await load();}catch(e:any){setError(e?.message||'Backup failed');}finally{setBusy(false);}};
+  const saveSchedule=async()=>{setBusy(true);setError('');try{const r=await apiClient.put<any>(`${base}/schedule`,{enabled:data.schedule.enabled,fullIntervalHours:Number(data.schedule.full_interval_hours),incrementalIntervalMinutes:Number(data.schedule.incremental_interval_minutes),retentionDays:Number(data.schedule.retention_days)});if(r.status!==200||!r.data?.success)throw new Error(r.error||'Schedule save failed');await load();}catch(e:any){setError(e?.message||'Schedule save failed');}finally{setBusy(false);}};
+  const restore=async(snapshotId:string)=>{if(!window.confirm('Restore missing records from this snapshot? A pre-restore snapshot will be created first. Existing records will not be overwritten.'))return;setBusy(true);setError('');try{const r=await apiClient.post<any>(`${base}/${encodeURIComponent(snapshotId)}/restore`,{confirm:true});if(r.status!==200||!r.data?.success)throw new Error(r.error||r.data?.error||'Restore failed');window.alert(`Restore completed. Missing rows restored: ${r.data.restoredRows}. Pre-restore snapshot: ${r.data.preRestoreSnapshot}`);await load();}catch(e:any){setError(e?.message||'Restore failed');}finally{setBusy(false);}};
+  return <div className="mt-6 space-y-5">
+    {error&&<div role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">{error}</div>}
+    <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4"><div className="flex items-center gap-2"><HardDrive className="h-4 w-4 text-sky-300"/><h3 className="text-sm font-bold">Backup operations</h3></div><p className="mt-2 text-xs text-slate-400">Encrypted tenant snapshots stored in Cloudflare R2. A pre-change snapshot is required before Developer-mediated school data mutations.</p><div className="mt-4 flex flex-wrap gap-2"><button disabled={busy} onClick={()=>void run('PRE_CHANGE')} className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-200 disabled:opacity-50">Pre-change snapshot</button><button disabled={busy} onClick={()=>void run('FULL')} className="rounded-lg bg-sky-600 px-3 py-2 text-xs font-bold disabled:opacity-50">Run full backup</button><button disabled={busy} onClick={()=>void run('INCREMENTAL')} className="rounded-lg border border-slate-700 px-3 py-2 text-xs font-bold disabled:opacity-50">Run incremental</button><button disabled={busy} onClick={()=>void load()} className="rounded-lg border border-slate-700 px-3 py-2 text-xs">Refresh</button></div></div>
+    <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4"><div className="mb-3 flex items-center gap-2"><CalendarClock className="h-4 w-4 text-sky-300"/><h3 className="text-sm font-bold">Automatic backup schedule</h3></div><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={Boolean(data.schedule.enabled)} onChange={e=>setData((old:any)=>({...old,schedule:{...old.schedule,enabled:e.target.checked}}))}/> Enable automatic backups</label><div className="mt-3 grid gap-3 sm:grid-cols-3"><label className="text-[10px] text-slate-400">Full backup interval (hours)<input type="number" min="1" max="168" value={data.schedule.full_interval_hours} onChange={e=>setData((old:any)=>({...old,schedule:{...old.schedule,full_interval_hours:e.target.value}}))} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-xs"/></label><label className="text-[10px] text-slate-400">Incremental interval (minutes)<input type="number" min="15" max="1440" value={data.schedule.incremental_interval_minutes} onChange={e=>setData((old:any)=>({...old,schedule:{...old.schedule,incremental_interval_minutes:e.target.value}}))} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-xs"/></label><label className="text-[10px] text-slate-400">Retention (days)<input type="number" min="7" max="365" value={data.schedule.retention_days} onChange={e=>setData((old:any)=>({...old,schedule:{...old.schedule,retention_days:e.target.value}}))} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-xs"/></label></div><button disabled={busy} onClick={()=>void saveSchedule()} className="mt-3 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs font-bold text-sky-200 disabled:opacity-50">Save schedule</button></div>
+    <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4"><h3 className="mb-3 text-sm font-bold">Backup history & recovery</h3>{loading?'Loading backup history…':(data.backups||[]).length===0?<p className="text-xs text-slate-500">No backups yet. Configure Cloudflare R2 and encryption key before the first run.</p>:<div className="space-y-2">{data.backups.map((b:any)=><div key={b.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 p-3"><div className="min-w-0"><p className="text-xs font-semibold">{b.backup_type} · {b.snapshot_id}</p><p className="mt-1 text-[10px] text-slate-500">{new Date(b.created_at).toLocaleString()} · {b.table_count} tables · {b.record_count} records · {(Number(b.size_bytes)/1024/1024).toFixed(2)} MB</p><p className="mt-1 break-all font-mono text-[9px] text-slate-600">SHA-256 {b.sha256}</p></div><button disabled={busy||b.status!=='COMPLETED'||String(b.backup_type).toUpperCase()==='INCREMENTAL'} title={String(b.backup_type).toUpperCase()==='INCREMENTAL'?'Incremental snapshots require their full base snapshot and cannot be restored alone':'Restore missing rows from this snapshot'} onClick={()=>void restore(b.snapshot_id)} className="rounded-lg border border-amber-500/30 px-3 py-2 text-[10px] font-bold text-amber-200 disabled:opacity-40">{String(b.backup_type).toUpperCase()==='INCREMENTAL'?'Incremental · restore full':'Restore missing rows'}</button></div>)}</div>}</div>
+  </div>;
+};
+
+type AdminArea = 'profile' | 'academics' | 'attendance' | 'fees' | 'documents' | 'meetings' | 'transport' | 'subscription' | 'audit';
+const ADMIN_AREAS: Array<{id:AdminArea;label:string}> = [
+  {id:'profile',label:'School profile'},{id:'academics',label:'Classes & academics'},
+  {id:'attendance',label:'Attendance'},{id:'fees',label:'Fees & collections'},
+  {id:'documents',label:'Documents'},{id:'meetings',label:'Meetings'},
+  {id:'transport',label:'Transport'},{id:'subscription',label:'Subscription'},
+  {id:'audit',label:'Audit logs'}
+];
+const DeveloperClientAdministrationWorkspace: React.FC<{institutionId:string}> = ({institutionId}) => {
+  const [area,setArea]=useState<AdminArea>('profile');
+  const [profile,setProfile]=useState<Record<string,any>>({});
+  const [rows,setRows]=useState<Record<string,any>[]>([]);
+  const [tables,setTables]=useState<string[]>([]);
+  const [summary,setSummary]=useState<Record<string,any>|null>(null);
+  const [loading,setLoading]=useState(false);
+  const [saving,setSaving]=useState(false);
+  const [error,setError]=useState('');
+  const [notice,setNotice]=useState('');
+  const [subPlan,setSubPlan]=useState('ENTERPRISE');
+  const [subStatus,setSubStatus]=useState('TRIAL');
+  const [subExpires,setSubExpires]=useState('');
+  const [newClassName,setNewClassName]=useState('');
+  const [newClassGrade,setNewClassGrade]=useState('1');
+  const [newClassRoom,setNewClassRoom]=useState('');
+  const load=useCallback(async(next:AdminArea=area)=>{
+    setLoading(true);setError('');setNotice('');
+    try{
+      if(next==='profile'){
+        const r=await apiClient.get<any>(`/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/profile`,45000);
+        if(r.status!==200||!r.data?.success)throw new Error(r.error||'School profile unavailable');
+        setProfile(r.data.profile||{});setRows([]);setTables([]);setSummary(null);
+      }else if(next==='subscription'){
+        const r=await apiClient.get<any>(`/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/subscription`,45000);
+        if(r.status!==200||!r.data?.success)throw new Error(r.error||'Subscription unavailable');
+        setRows(r.data.subscription?[r.data.subscription]:[]);setTables(['teqverse_institution_licenses']);setSummary(null);if(r.data.subscription){setSubPlan(r.data.subscription.plan||'ENTERPRISE');setSubStatus(r.data.subscription.status||'TRIAL');setSubExpires(r.data.subscription.expires_at?String(r.data.subscription.expires_at).slice(0,10):'');}
+      }else{
+        const r=await apiClient.get<any>(`/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/operations/${next}`,45000);
+        if(r.status!==200||!r.data?.success)throw new Error(r.error||'Client records unavailable');
+        setRows(Array.isArray(r.data.rows)?r.data.rows:[]);setTables(Array.isArray(r.data.tables)?r.data.tables:[]);setSummary(r.data.summary||null);
+      }
+    }catch(e:any){setError(e?.message||'Unable to load client administration data');setRows([]);setTables([]);}
+    finally{setLoading(false);}
+  },[institutionId,area]);
+  useEffect(()=>{void load(area);},[area,institutionId]);
+  const saveProfile=async()=>{
+    setSaving(true);setError('');setNotice('');
+    try{
+      const fields=['name','affiliation_no','board','academic_year','email','phone','address','city','state','country','primary_color'];
+      const payload:Record<string,string>=Object.fromEntries(fields.map(key=>[key,String(profile[key]??'')]));
+      const r=await apiClient.patch<any>(`/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/profile`,payload);
+      if(r.status!==200||!r.data?.success)throw new Error(r.error||'School profile update failed');
+      setProfile(r.data.profile||profile);setNotice('School profile saved. A pre-change backup was created and the update was audited.');
+    }catch(e:any){setError(e?.message||'Profile update failed');}
+    finally{setSaving(false);}
+  };
+  const saveSubscription=async()=>{
+    setSaving(true);setError('');setNotice('');
+    try{
+      const r=await apiClient.patch<any>(`/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/subscription`,{plan:subPlan,status:subStatus,expiresAt:subExpires?new Date(subExpires+'T23:59:59').toISOString():null});
+      if(r.status!==200||!r.data?.success)throw new Error(r.error||'Subscription update failed');
+      setNotice('Subscription updated. A pre-change backup was created and the action was audited.');
+      await load('subscription');
+    }catch(e:any){setError(e?.message||'Subscription update failed');}
+    finally{setSaving(false);}
+  };
+  const createClass=async()=>{
+    if(!newClassName.trim()){setError('Enter a class name');return;}
+    setSaving(true);setError('');setNotice('');
+    try{
+      const r=await apiClient.post<any>(`/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/classes`,{name:newClassName.trim(),gradeLevel:Number(newClassGrade),roomNumber:newClassRoom,sections:['A']});
+      if(r.status!==201||!r.data?.success)throw new Error(r.error||'Class creation failed');
+      setNewClassName('');setNewClassRoom('');setNotice('Class created. Pre-change snapshot and audit record were saved.');
+      await load('academics');
+    }catch(e:any){setError(e?.message||'Class creation failed');}
+    finally{setSaving(false);}
+  };
+  const markAttendance=async(row:Record<string,any>,status:string)=>{
+    setSaving(true);setError('');setNotice('');
+    try{
+      const r=await apiClient.patch<any>(`/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/attendance/${encodeURIComponent(String(row.id))}`,{status,remarks:String(row.remarks||'')});
+      if(r.status!==200||!r.data?.success)throw new Error(r.error||'Attendance update failed');
+      setNotice('Attendance updated with a pre-change backup and audit record.');
+      await load('attendance');
+    }catch(e:any){setError(e?.message||'Attendance update failed');}
+    finally{setSaving(false);}
+  };
+  const visibleRows=rows.slice(0,200);
+  return <div className="mt-6 space-y-4">
+    <div className="flex flex-wrap gap-2">{ADMIN_AREAS.map(item=><button key={item.id} onClick={()=>setArea(item.id)} className={`rounded-lg border px-3 py-2 text-[11px] font-semibold ${area===item.id?'border-sky-500/40 bg-sky-500/10 text-sky-200':'border-slate-700 text-slate-400 hover:bg-slate-800'}`}>{item.label}</button>)}<button onClick={()=>void load(area)} className="rounded-lg border border-slate-700 px-3 py-2 text-[11px] text-slate-300">Refresh</button></div>
+    {error&&<div role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">{error}</div>}
+    {notice&&<div role="status" className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-200">{notice}</div>}
+    {loading?<div className="rounded-xl border border-slate-800 bg-slate-950/70 p-8 text-center text-xs text-slate-400">Loading {area}…</div>:area==='profile'?<div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
+      <div className="mb-4"><h3 className="text-sm font-bold">Institution profile & configuration</h3><p className="mt-1 text-[11px] text-slate-500">Only approved public institution fields are editable here. Credentials, secrets and authentication configuration are not exposed.</p></div>
+      <div className="grid gap-3 sm:grid-cols-2">{[['name','School name'],['affiliation_no','Affiliation number'],['board','Board'],['academic_year','Academic year'],['email','Contact email'],['phone','Contact phone'],['address','Address'],['city','City'],['state','State'],['country','Country'],['primary_color','Brand primary color']].map(([key,label])=><label key={key} className="text-[10px] text-slate-400">{label}<input value={String(profile[key]??'')} onChange={e=>setProfile(old=>({...old,[key]:e.target.value}))} maxLength={key==='address'?4000:256} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white outline-none focus:border-sky-500"/></label>)}</div>
+      <button disabled={saving} onClick={()=>void saveProfile()} className="mt-4 rounded-lg bg-sky-600 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">{saving?'Saving…':'Save institution profile'}</button>
+    </div>:<div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-bold">{ADMIN_AREAS.find(item=>item.id===area)?.label}</h3><p className="mt-1 text-[10px] text-slate-500">Tenant-scoped records · maximum 200 rows per table · sensitive fields excluded</p></div><span className="rounded-full border border-slate-700 px-2 py-1 text-[10px] text-slate-400">{tables.length} table(s) · {rows.length} row(s)</span></div>
+      {summary&&<div className="mt-3 grid gap-2 sm:grid-cols-2"><div className="rounded-lg border border-slate-800 p-3"><p className="text-[10px] text-slate-500">Payment records</p><p className="mt-1 text-lg font-bold">{summary.payment_records??0}</p></div><div className="rounded-lg border border-slate-800 p-3"><p className="text-[10px] text-slate-500">Collected amount</p><p className="mt-1 text-lg font-bold">₹{Number(summary.collected_amount||0).toLocaleString('en-IN')}</p></div></div>}
+      {area==='subscription'&&visibleRows.length>0&&<div className="mt-4 grid gap-3 sm:grid-cols-3">
+        <label className="text-[10px] text-slate-400">Plan<select value={subPlan} onChange={e=>setSubPlan(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs"><option>BASIC</option><option>PRO</option><option>PREMIUM</option><option>ENTERPRISE</option></select></label>
+        <label className="text-[10px] text-slate-400">Status<select value={subStatus} onChange={e=>setSubStatus(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs"><option>TRIAL</option><option>ACTIVE</option><option>EXPIRED</option><option>SUSPENDED</option><option>REVOKED</option></select></label>
+        <label className="text-[10px] text-slate-400">Expiry date<input type="date" value={subExpires} onChange={e=>setSubExpires(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs"/></label>
+        <div className="sm:col-span-3"><button disabled={saving} onClick={()=>void saveSubscription()} className="rounded-lg bg-sky-600 px-4 py-2.5 text-xs font-bold disabled:opacity-50">{saving?'Saving…':'Save subscription & renewal'}</button><p className="mt-2 text-[10px] text-amber-300">Subscription changes are audited. Payment status is separate and cannot be marked received from this screen.</p></div>
+      </div>}
+      {area==='academics'&&<div className="mt-4 grid gap-2 rounded-lg border border-slate-800 p-3 sm:grid-cols-[2fr_1fr_1fr_auto]"><label className="text-[10px] text-slate-400">New class<input value={newClassName} onChange={e=>setNewClassName(e.target.value)} placeholder="Class 10 - A" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs"/></label><label className="text-[10px] text-slate-400">Grade level<input type="number" min="0" max="20" value={newClassGrade} onChange={e=>setNewClassGrade(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs"/></label><label className="text-[10px] text-slate-400">Room<input value={newClassRoom} onChange={e=>setNewClassRoom(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs"/></label><button disabled={saving} onClick={()=>void createClass()} className="self-end rounded-lg bg-sky-600 px-3 py-2 text-xs font-bold disabled:opacity-50">Add class</button></div>}
+            {tables.length>0&&<p className="mt-3 text-[10px] text-slate-500">Available data sources: {tables.join(', ')}</p>}
+      {visibleRows.length===0&&area!=='subscription'?<p className="mt-4 text-xs text-slate-500">No records found in the available tables for this institution.</p>:<div className="mt-3 overflow-x-auto"><table className="w-full min-w-[640px] text-left text-[10px]"><thead><tr className="border-b border-slate-800 text-slate-500"><th className="p-2">Source</th><th className="p-2">Record</th><th className="p-2">Details</th></tr></thead><tbody>{visibleRows.map((row,index)=>{const entries=Object.entries(row).filter(([key])=>key!=='_table');const identity=String(row.name||row.title||row.id||row.request_no||row.admission_no||row.transaction_reference||`Record ${index+1}`);return <tr key={String(row.id||index)} className="border-b border-slate-800/70 align-top"><td className="p-2 font-mono text-slate-500">{row._table||tables[0]||area}</td><td className="p-2 font-semibold text-slate-200">{identity}</td><td className="max-w-[520px] p-2 text-slate-400"><div className="flex flex-wrap gap-1">{entries.filter(([key])=>!['id','institution_id'].includes(key)).slice(0,8).map(([key,value])=><span key={key} className="rounded bg-slate-800 px-2 py-1">{key}: {typeof value==='object'?JSON.stringify(value):String(value??'—').slice(0,120)}</span>)}</div></td><td className="p-2">{area==='attendance'&&row.id&&<button disabled={saving} onClick={()=>void markAttendance(row,String(row.status||'').toUpperCase()==='PRESENT'?'ABSENT':'PRESENT')} className="rounded-md border border-sky-500/30 px-2 py-1 text-[9px] text-sky-200 disabled:opacity-40">{String(row.status||'').toUpperCase()==='PRESENT'?'Mark absent':'Mark present'}</button>}</td></tr>})}</tbody></table></div>}
+      {area==='attendance'&&<p className="mt-3 text-[10px] text-amber-300">Attendance changes are tenant-scoped, backed up before mutation and audited. Use the action beside a record to toggle Present/Absent.</p>}
+      {area==='documents'&&<p className="mt-3 text-[10px] text-amber-300">Document metadata is shown only. File contents, private storage paths and signed download credentials are not exposed in this dashboard.</p>}
+      {area==='audit'&&<p className="mt-3 text-[10px] text-slate-500">Audit history is read-only and access is recorded.</p>}
+    </div>}
+  </div>;
+};

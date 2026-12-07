@@ -144,6 +144,19 @@ class IdentityService {
   }
 
   /**
+   * Link a Parent login to one or more student records in the same school.
+   */
+  public async linkParentToStudents(
+    userId: string,
+    studentIds: string[]
+  ): Promise<ApiResponse<{ success: boolean; message: string; user: any }>> {
+    return apiClient.put(
+      `/api/v1/identity/users/${encodeURIComponent(userId)}/link-students`,
+      { studentIds }
+    );
+  }
+
+  /**
    * Admin-triggered password reset (returns secure activation/reset token)
    */
   public async resetUserPassword(

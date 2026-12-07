@@ -4,10 +4,10 @@
   "type": "module",
   "version": "1.0.9",
   "description": "TEQVERSE School Management ERP - Enterprise Cloud, Mobile & Offline Campus Edition",
-  "main": "electron/main.cjs",
+  "main": "dist-server/server.js",
   "scripts": {
     "dev": "tsx server.ts",
-    "start": "node server.ts",
+    "start": "node dist-server/server.js",
     "build:server": "esbuild server/serverApp.ts --bundle --platform=node --format=esm --banner:js=\"import { createRequire } from 'module'; import { fileURLToPath } from 'url'; import { dirname } from 'path'; const require = createRequire(import.meta.url); const __filename = fileURLToPath(import.meta.url); const __dirname = dirname(__filename);\" --outfile=dist-server/server.js --external:pg-native --external:vite",
     "build:api": "esbuild server/serverlessHandler.ts --bundle --platform=node --format=esm --banner:js=\"import { createRequire } from 'module'; import { fileURLToPath } from 'url'; import { dirname } from 'path'; const require = createRequire(import.meta.url); const __filename = fileURLToPath(import.meta.url); const __dirname = dirname(__filename); process.env.IS_SERVERLESS = 'true';\" --outfile=api/index.js --external:pg-native && node scripts/verify-api-bundle.cjs && node scripts/smoke-test-api-bundle.cjs",
     "build": "vite build && node scripts/verify-dist.cjs && node scripts/package-android-apk.cjs && node scripts/sync-latest-release-apk.cjs && npm run build:server && npm run build:api",
@@ -20,22 +20,26 @@
     "package:win": "node scripts/package-windows-zip.cjs",
     "package:apk": "node scripts/package-android-apk.cjs",
     "test:sync": "tsx tests/test-cloud-sync.ts",
+    "test:sync-date-normalization": "tsx tests/test-sync-date-normalization.ts",
     "test:vpn": "tsx tests/test-vpn-and-sync.ts",
     "test:e2e": "tsx tests/test-phase8-e2e-certification.ts",
     "test:pilot": "tsx tests/test-phase9-school-pilot-simulation.ts",
     "clean": "rm -rf dist server.js",
     "test": "tsc --noEmit",
+    "test:apk-integrity": "tsx tests/test-apk-downloader-integrity.ts",
     "test:stability": "tsx tests/test-stability-regression-gate.ts",
-    "test:integrity": "tsx tests/test-master-schema-and-backup-restore.ts && tsx tests/test-student-deletion-and-conflicts.ts && tsx tests/test-stability-regression-gate.ts && tsx tests/test-security-rbac-tenant-isolation.ts && tsx tests/test-null-safety-regression.ts && tsx tests/test-students-directory-regression.ts && npm run test:db-fail-closed",
+    "test:integrity": "tsx tests/test-class-structure-validation.ts && tsx tests/test-hostinger-startup-readiness.ts && npm run test:sync-date-normalization && tsx tests/test-developer-portal-workspace.ts && tsx tests/test-platform-master-dual-role.ts && tsx tests/test-client-monitoring-export-contract.ts && tsx tests/test-tenant-database-context.ts && tsx tests/test-master-schema-and-backup-restore.ts && tsx tests/test-student-deletion-and-conflicts.ts && tsx tests/test-stability-regression-gate.ts && tsx tests/test-security-rbac-tenant-isolation.ts && tsx tests/test-null-safety-regression.ts && tsx tests/test-students-directory-regression.ts && npm run test:db-fail-closed",
     "lint": "tsc --noEmit",
     "build:apk:local": "vite build && node scripts/verify-dist.cjs && node scripts/package-android-apk.cjs",
     "test:db-fail-closed": "tsx tests/test-production-db-fail-closed.ts",
-    "build:hostinger": "node scripts/update-sitemap-lastmod.cjs && vite build && node scripts/verify-dist.cjs && npm run build:server"
+    "build:hostinger": "node scripts/update-sitemap-lastmod.cjs && vite build && node scripts/verify-dist.cjs && npm run build:server",
+    "start:hostinger": "node dist-server/server.js",
+    "build:security-ci": "vite build && node scripts/verify-dist.cjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1156.0",
     "@aws-sdk/s3-request-presigner": "^3.1156.0",
-    "@capacitor/android": "^8.5.3",
+    "@capacitor/android": "^8.6.3",
     "@capacitor/app": "^8.1.2",
     "@capacitor/camera": "^8.2.6",
     "@capacitor/core": "^8.5.3",
@@ -73,7 +77,7 @@
     "tesseract.js": "^7.0.0",
     "vite": "^8.3.0",
     "vite-plugin-pwa": "^1.3.0",
-    "xlsx": "^0.18.5"
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.5.3",
@@ -89,5 +93,24 @@
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2"
+  },
+  "overrides": {
+    "@firebase/firestore": {
+      "@grpc/grpc-js": "1.13.7"
+    },
+    "rimraf": {
+      "glob": "14.0.7"
+    },
+    "workbox-build": {
+      "glob": "14.0.7"
+    },
+    "@esbuild-kit/core-utils": {
+      "esbuild": "0.25.12"
+    },
+    "websocket-driver": "0.8.3",
+    "tar": "8.1.3",
+    "@fastify/busboy": "3.2.7",
+    "esbuild": "$esbuild",
+    "terser": "5.51.3"
   }
 }

@@ -281,7 +281,7 @@ export const HostelView: React.FC<HostelViewProps> = ({ store, onUpdateStore }) 
   };
 
   return (
-    <div className="space-y-6">
+    <div className="tv-module-page tv-module-hostel space-y-6">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 rounded-2xl shadow-xs">
         <div>

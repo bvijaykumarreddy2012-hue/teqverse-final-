@@ -54,7 +54,7 @@ interface StudentProfileModalProps {
   onUpdateStore?: (updater: (prev: SchoolStoreData) => SchoolStoreData) => void;
 }
 
-type TabType = 'overview' | 'progress' | 'schemes' | 'fees' | 'exams' | 'issued_items' | 'attendance' | 'documents' | 'timeline';
+type TabType = 'overview' | 'progress' | 'parents' | 'reports' | 'schemes' | 'fees' | 'exams' | 'issued_items' | 'attendance' | 'documents' | 'timeline';
 
 export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
   student,
@@ -79,6 +79,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
   const [examMarks, setExamMarks] = useState<any[]>([]);
   const [hallTickets, setHallTickets] = useState<any[]>([]);
   const [attendanceRecords, setAttendanceRecords] = useState<any[]>([]);
+  const [certificates, setCertificates] = useState<any[]>([]);
   const [isLoadingData, setIsLoadingData] = useState(false);
 
   // Fetch complete real student lifecycle data from backend
@@ -95,6 +96,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
         examMarks: any[];
         hallTickets: any[];
         attendance: any[];
+        certificates?: any[];
       }>(`/api/v1/students/${student.id}/lifecycle?startDate=${startDate}&endDate=${endDate}`)
       .then(res => {
         const payload = res.data;
@@ -105,12 +107,15 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
           setExamMarks(payload.examMarks || []);
           setHallTickets(payload.hallTickets || []);
           setAttendanceRecords(payload.attendance || []);
+          setCertificates(payload.certificates || []);
         }
       })
       .catch(() => {
         // Fallback to local store filtering if offline or backend route initializing
         const storePayments = (store.payments || []).filter(p => p.studentId === student.id || p.admissionNo === student.admissionNo);
         setPayments(storePayments);
+        setAttendanceRecords((store.attendanceRecords || []).filter((row: any) => String(row.studentId || row.student_id || '') === String(student.id) || String(row.admissionNo || row.admission_no || '') === String(student.admissionNo)));
+        setExamMarks((store.marks || []).filter((row: any) => String(row.studentId || row.student_id || '') === String(student.id) || String(row.admissionNo || row.admission_no || '') === String(student.admissionNo)));
       })
       .finally(() => setIsLoadingData(false));
   }, [isOpen, student?.id, startDate, endDate]);
@@ -137,22 +142,41 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
 
   // Derived Totals
   const totalPaid = payments.reduce((acc, p) => acc + Number(p.amountPaid || p.amount_paid || 0), 0);
-  const currentFeeBalance = student.feeBalance !== undefined ? student.feeBalance : 0;
+  const currentFeeBalance = student.feeBalance !== undefined && student.feeBalance !== null ? Number(student.feeBalance) : null;
 
   // Derived Attendance & Academic Progress Metrics
   const totalAttRecords = attendanceRecords.length;
   const presentAttRecords = attendanceRecords.filter(a => (a.status || '').toUpperCase() === 'PRESENT').length;
   const lateAttRecords = attendanceRecords.filter(a => (a.status || '').toUpperCase() === 'LATE').length;
   const absentAttRecords = attendanceRecords.filter(a => (a.status || '').toUpperCase() === 'ABSENT').length;
-  const calculatedAttendancePct = totalAttRecords > 0 
-    ? Math.min(100, Math.round(((presentAttRecords + lateAttRecords * 0.8) / totalAttRecords) * 100)) 
-    : 94.5;
+  const calculatedAttendancePct = totalAttRecords > 0
+    ? Math.min(100, Math.round(((presentAttRecords + lateAttRecords * 0.8) / totalAttRecords) * 100))
+    : null;
 
   const totalExamMarksObtained = examMarks.reduce((acc, m) => acc + Number(m.marks_obtained || m.marksObtained || 0), 0);
   const totalExamMaxMarks = examMarks.reduce((acc, m) => acc + Number(m.max_marks || m.maxMarks || 100), 0);
-  const calculatedAcademicPct = totalExamMaxMarks > 0 
-    ? Math.round((totalExamMarksObtained / totalExamMaxMarks) * 100) 
-    : 88.5;
+  const calculatedAcademicPct = totalExamMaxMarks > 0
+    ? Math.round((totalExamMarksObtained / totalExamMaxMarks) * 100)
+    : null;
+  const monthlyAttendance = Object.values(attendanceRecords.reduce((groups: Record<string, any>, row: any) => {
+    const rawDate = row.date || row.attendance_date || row.created_at;
+    if (!rawDate) return groups;
+    const date = new Date(rawDate);
+    if (Number.isNaN(date.getTime())) return groups;
+    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+    if (!groups[key]) groups[key] = { key, month: date.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' }), total: 0, present: 0 };
+    groups[key].total += 1;
+    const status = String(row.status || '').toUpperCase();
+    if (['PRESENT', 'LATE', 'HALF_DAY'].includes(status)) groups[key].present += status === 'HALF_DAY' ? 0.5 : status === 'LATE' ? 0.8 : 1;
+    return groups;
+  }, {})).sort((a: any, b: any) => a.key.localeCompare(b.key));
+  const subjectPerformance = Object.values(examMarks.reduce((groups: Record<string, any>, row: any) => {
+    const subject = String(row.subject_name || row.subjectName || row.subject_id || row.subjectId || 'Subject');
+    if (!groups[subject]) groups[subject] = { subject, obtained: 0, maximum: 0 };
+    groups[subject].obtained += Number(row.marks_obtained ?? row.marksObtained ?? 0);
+    groups[subject].maximum += Number(row.max_marks ?? row.maxMarks ?? 100);
+    return groups;
+  }, {})).map((item: any) => ({ ...item, percentage: item.maximum > 0 ? Math.round(item.obtained / item.maximum * 100) : 0 }));
 
   // Daily Milestones & Goal Tracker State
   const [selectedMilestoneDate, setSelectedMilestoneDate] = useState<string>(new Date().toISOString().split('T')[0]);
@@ -167,23 +191,17 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
     completedAt?: string;
   }
 
-  const DEFAULT_DAILY_MILESTONES: DailyMilestoneItem[] = [
-    { id: 'm-1', title: 'Complete Daily Homework & Practice Set', category: 'Academic', completed: true, completedBy: 'Class Teacher', completedAt: '09:30 AM' },
-    { id: 'm-2', title: 'Uniform, ID Badge & Grooming Inspection', category: 'Compliance', completed: true, completedBy: 'Discipline In-Charge', completedAt: '08:15 AM' },
-    { id: 'm-3', title: 'Attend Practical Lab / Remedial Session', category: 'Academic', completed: false },
-    { id: 'm-4', title: 'Library Book Reading & Journal Entry', category: 'Library', completed: false },
-    { id: 'm-5', title: 'Parent Diary Acknowledgment Verification', category: 'Parent Contact', completed: false }
-  ];
+  const DEFAULT_DAILY_MILESTONES: DailyMilestoneItem[] = [];
 
   const milestoneStorageKey = `teqverse_daily_milestones_${student?.id}_${selectedMilestoneDate}`;
 
   const [dailyMilestones, setDailyMilestones] = useState<DailyMilestoneItem[]>(() => {
-    if (!student?.id) return DEFAULT_DAILY_MILESTONES;
+    if (!student?.id) return [];
     try {
       const saved = localStorage.getItem(`teqverse_daily_milestones_${student?.id}_${new Date().toISOString().split('T')[0]}`);
       if (saved) return JSON.parse(saved);
     } catch {}
-    return DEFAULT_DAILY_MILESTONES;
+    return [];
   });
 
   useEffect(() => {
@@ -193,10 +211,10 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
       if (saved) {
         setDailyMilestones(JSON.parse(saved));
       } else {
-        setDailyMilestones(DEFAULT_DAILY_MILESTONES);
+        setDailyMilestones([]);
       }
     } catch {
-      setDailyMilestones(DEFAULT_DAILY_MILESTONES);
+      setDailyMilestones([]);
     }
   }, [student?.id, selectedMilestoneDate]);
 
@@ -243,7 +261,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
   };
 
   const handleResetMilestones = () => {
-    saveMilestones(DEFAULT_DAILY_MILESTONES);
+    saveMilestones([]);
   };
 
   const milestoneCompletedCount = dailyMilestones.filter(m => m.completed).length;
@@ -323,6 +341,18 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
               Progress & Milestones
             </button>
 
+            <button
+              onClick={() => setActiveTab('parents')}
+              className={`px-3 py-1.5 rounded-lg whitespace-nowrap transition-colors flex items-center gap-1.5 cursor-pointer ${activeTab === 'parents' ? 'bg-white text-slate-900 font-bold' : 'text-slate-300 hover:text-white'}`}
+            >
+              <User className="w-3.5 h-3.5" /> Parents & Guardians
+            </button>
+            <button
+              onClick={() => setActiveTab('reports')}
+              className={`px-3 py-1.5 rounded-lg whitespace-nowrap transition-colors flex items-center gap-1.5 cursor-pointer ${activeTab === 'reports' ? 'bg-white text-slate-900 font-bold' : 'text-slate-300 hover:text-white'}`}
+            >
+              <FileText className="w-3.5 h-3.5" /> Reports
+            </button>
             <button
               onClick={() => setActiveTab('schemes')}
               className={`px-3 py-1.5 rounded-lg whitespace-nowrap transition-colors flex items-center gap-1.5 cursor-pointer ${
@@ -416,75 +446,18 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  {/* Attendance Progress Meter */}
-                  <div className="p-3 bg-white/5 rounded-lg border border-white/10 space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-slate-300 font-medium flex items-center gap-1">
-                        <Calendar className="w-3.5 h-3.5 text-teal-400" /> Attendance Rate
-                      </span>
-                      <span className="font-extrabold text-teal-400">{calculatedAttendancePct}%</span>
+                  {[
+                    { label: 'Attendance rate', value: calculatedAttendancePct === null ? 'No data' : `${calculatedAttendancePct}%`, detail: `${totalAttRecords} attendance entries` },
+                    { label: 'Academic average', value: calculatedAcademicPct === null ? 'No data' : `${calculatedAcademicPct}%`, detail: `${examMarks.length} mark entries` },
+                    { label: 'Payments recorded', value: String(payments.length), detail: `₹${totalPaid.toLocaleString('en-IN')} paid in selected range` },
+                    { label: 'Documents', value: String((student.documents || []).length), detail: `${certificates.length} certificates recorded` }
+                  ].map(metric => (
+                    <div key={metric.label} className="p-3 bg-white/5 rounded-lg border border-white/10 space-y-1">
+                      <div className="text-xs text-slate-300 font-medium">{metric.label}</div>
+                      <div className="text-xl font-extrabold text-white">{metric.value}</div>
+                      <div className="text-[10px] text-slate-400">{metric.detail}</div>
                     </div>
-                    <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
-                      <div
-                        className={`h-2 rounded-full transition-all duration-500 ${
-                          calculatedAttendancePct >= 90 ? 'bg-gradient-to-r from-teal-500 to-emerald-400' :
-                          calculatedAttendancePct >= 75 ? 'bg-gradient-to-r from-sky-500 to-blue-400' :
-                          'bg-gradient-to-r from-amber-500 to-red-500'
-                        }`}
-                        style={{ width: `${calculatedAttendancePct}%` }}
-                      />
-                    </div>
-                    <div className="text-[10px] text-slate-400 flex justify-between">
-                      <span>Target: 75% CBSE Min</span>
-                      <span className={calculatedAttendancePct >= 75 ? 'text-emerald-400 font-bold' : 'text-amber-400'}>
-                        {calculatedAttendancePct >= 75 ? '✓ Compliant' : '⚠️ Low'}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Academic Score Progress Meter */}
-                  <div className="p-3 bg-white/5 rounded-lg border border-white/10 space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-slate-300 font-medium flex items-center gap-1">
-                        <Award className="w-3.5 h-3.5 text-amber-400" /> Academic Average
-                      </span>
-                      <span className="font-extrabold text-amber-400">{calculatedAcademicPct}%</span>
-                    </div>
-                    <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
-                      <div
-                        className="h-2 rounded-full bg-gradient-to-r from-amber-500 via-yellow-400 to-emerald-400 transition-all duration-500"
-                        style={{ width: `${calculatedAcademicPct}%` }}
-                      />
-                    </div>
-                    <div className="text-[10px] text-slate-400 flex justify-between">
-                      <span>Term 1 & Midterm</span>
-                      <span className="text-amber-300 font-bold">Grade A1 Index</span>
-                    </div>
-                  </div>
-
-                  {/* Milestones Cleared */}
-                  <div className="p-3 bg-white/5 rounded-lg border border-white/10 space-y-1.5">
-                    <div className="text-xs text-slate-300 font-medium flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Milestones Cleared
-                    </div>
-                    <div className="text-lg font-extrabold text-white">4 / 5 Checkpoints</div>
-                    <div className="text-[10px] text-emerald-400 font-semibold">
-                      On Track for Annual Promotion
-                    </div>
-                  </div>
-
-                  {/* Active Honor Badge */}
-                  <div className="p-3 bg-white/5 rounded-lg border border-white/10 space-y-1.5">
-                    <div className="text-xs text-slate-300 font-medium flex items-center gap-1">
-                      <Sparkles className="w-3.5 h-3.5 text-amber-300" /> Active Honor Badge
-                    </div>
-                    <div className="text-xs font-bold text-amber-300 truncate">
-                      🌟 Attendance Distinction
-                    </div>
-                    <div className="text-[10px] text-slate-400">
-                      Top 10% Attendance Consistency
-                    </div>
-                  </div>
+                  ))}
                 </div>
               </div>
 
@@ -493,9 +466,9 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                   <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">Scholar Particulars</div>
                   <div className="space-y-1 text-xs">
                     <div className="flex justify-between"><span className="text-slate-500">Date of Birth:</span><span className="font-semibold text-slate-900 dark:text-slate-100">{student.dob || 'Not recorded'}</span></div>
-                    <div className="flex justify-between"><span className="text-slate-500">Gender:</span><span className="font-semibold text-slate-900 dark:text-slate-100">{student.gender || 'Male'}</span></div>
+                    <div className="flex justify-between"><span className="text-slate-500">Gender:</span><span className="font-semibold text-slate-900 dark:text-slate-100">{student.gender || 'Not recorded'}</span></div>
                     <div className="flex justify-between"><span className="text-slate-500">Blood Group:</span><span className="font-semibold text-slate-900 dark:text-slate-100">{student.bloodGroup || 'Not recorded'}</span></div>
-                    <div className="flex justify-between"><span className="text-slate-500">City / State:</span><span className="font-semibold text-slate-900 dark:text-slate-100">{student.city || 'Hyderabad'}, {student.state || 'Telangana'}</span></div>
+                    <div className="flex justify-between"><span className="text-slate-500">City / State:</span><span className="font-semibold text-slate-900 dark:text-slate-100">{[student.city, student.state].filter(Boolean).join(', ') || 'Not recorded'}</span></div>
                   </div>
                 </div>
 
@@ -613,484 +586,88 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
             </div>
           )}
 
-          {/* TAB 2: VISUAL PROGRESS TRACKER & MILESTONES */}
+          {/* TAB 2: DATA-DRIVEN STUDENT PROGRESS */}
           {activeTab === 'progress' && (
-            <div className="space-y-6 animate-in fade-in duration-200">
-              
-              {/* Top Banner Metric Summary */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="p-4 bg-gradient-to-br from-teal-900/40 via-slate-900 to-slate-900 rounded-xl border border-teal-500/30 text-white space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-slate-300 font-bold uppercase tracking-wider">Attendance Rate</span>
-                    <div className="p-1.5 rounded-lg bg-teal-500/20 text-teal-300"><Calendar className="w-4 h-4" /></div>
-                  </div>
-                  <div className="text-2xl font-black text-teal-300">{calculatedAttendancePct}%</div>
-                  <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
-                    <div className="bg-gradient-to-r from-teal-500 to-emerald-400 h-2 rounded-full" style={{ width: `${calculatedAttendancePct}%` }} />
-                  </div>
-                  <div className="text-[11px] text-slate-400 flex justify-between">
-                    <span>CBSE Min: 75%</span>
-                    <span className="text-emerald-400 font-bold">✓ {calculatedAttendancePct >= 75 ? 'Compliant' : 'Critical'}</span>
-                  </div>
-                </div>
-
-                <div className="p-4 bg-gradient-to-br from-indigo-900/40 via-slate-900 to-slate-900 rounded-xl border border-indigo-500/30 text-white space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-slate-300 font-bold uppercase tracking-wider">Academic Score</span>
-                    <div className="p-1.5 rounded-lg bg-indigo-500/20 text-indigo-300"><Award className="w-4 h-4" /></div>
-                  </div>
-                  <div className="text-2xl font-black text-amber-400">{calculatedAcademicPct}%</div>
-                  <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
-                    <div className="bg-gradient-to-r from-amber-500 to-emerald-400 h-2 rounded-full" style={{ width: `${calculatedAcademicPct}%` }} />
-                  </div>
-                  <div className="text-[11px] text-slate-400 flex justify-between">
-                    <span>Target: 80%+ Merit</span>
-                    <span className="text-amber-300 font-bold">Grade A1 Index</span>
-                  </div>
-                </div>
-
-                <div className="p-4 bg-gradient-to-br from-amber-900/40 via-slate-900 to-slate-900 rounded-xl border border-amber-500/30 text-white space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-slate-300 font-bold uppercase tracking-wider">Milestones Cleared</span>
-                    <div className="p-1.5 rounded-lg bg-amber-500/20 text-amber-300"><Flag className="w-4 h-4" /></div>
-                  </div>
-                  <div className="text-2xl font-black text-amber-300">4 / 5 Checkpoints</div>
-                  <div className="text-[11px] text-slate-300">
-                    Next: Final Evaluation & Board Clearance
-                  </div>
-                </div>
-
-                <div className="p-4 bg-gradient-to-br from-sky-900/40 via-slate-900 to-slate-900 rounded-xl border border-sky-500/30 text-white space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-slate-300 font-bold uppercase tracking-wider">Honor Badges</span>
-                    <div className="p-1.5 rounded-lg bg-sky-500/20 text-sky-300"><Medal className="w-4 h-4" /></div>
-                  </div>
-                  <div className="text-2xl font-black text-sky-300">5 Badges</div>
-                  <div className="text-[11px] text-sky-300 font-semibold">
-                    100% Punctuality & Fee Compliance
-                  </div>
-                </div>
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4"><div className="text-xs text-slate-500">Attendance rate</div><div className="text-2xl font-black text-teal-600">{calculatedAttendancePct === null ? '—' : `${calculatedAttendancePct}%`}</div><div className="text-xs text-slate-500">{totalAttRecords} recorded attendance entries</div></div>
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4"><div className="text-xs text-slate-500">Exam average</div><div className="text-2xl font-black text-indigo-600">{calculatedAcademicPct === null ? '—' : `${calculatedAcademicPct}%`}</div><div className="text-xs text-slate-500">{examMarks.length} recorded mark entries</div></div>
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4"><div className="text-xs text-slate-500">Fee balance</div><div className="text-2xl font-black text-amber-600">{currentFeeBalance === null ? 'Not recorded' : `₹${currentFeeBalance.toLocaleString('en-IN')}`}</div><div className="text-xs text-slate-500">As recorded in the student profile</div></div>
               </div>
-
-              {/* DAILY MILESTONES & TASK CHECKOFF WIDGET */}
-              <div className="p-5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
-                  <div className="flex items-center gap-2.5">
-                    <div className="p-2 rounded-lg bg-indigo-100 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400">
-                      <CheckSquare className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Daily Milestones & Goal Checkoff Widget</h3>
-                        <span className="px-2 py-0.5 text-[10px] font-extrabold rounded-full bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300">
-                          {isAdminOrTeacher ? 'Administrator Access' : 'Read-Only'}
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-500">Administrators and teachers can manually check off or assign daily scholar tasks</p>
-                    </div>
-                  </div>
-
-                  {/* Date Picker & Progress Summary */}
-                  <div className="flex items-center gap-3 self-end sm:self-auto">
-                    <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
-                      <CalendarDays className="w-3.5 h-3.5 text-slate-400" />
-                      <input
-                        type="date"
-                        value={selectedMilestoneDate}
-                        onChange={e => setSelectedMilestoneDate(e.target.value)}
-                        className="text-xs px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-medium"
-                      />
-                    </div>
-
-                    <div className="text-right">
-                      <div className="text-xs font-extrabold text-indigo-600 dark:text-indigo-400">
-                        {milestoneCompletedCount} / {milestoneTotalCount} ({milestoneProgressPct}%)
-                      </div>
-                      <div className="text-[10px] text-slate-400">Tasks Completed</div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Progress Bar */}
-                <div className="space-y-1">
-                  <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-2.5 overflow-hidden">
-                    <div
-                      className={`h-2.5 rounded-full transition-all duration-300 ${
-                        milestoneProgressPct === 100 
-                          ? 'bg-gradient-to-r from-emerald-500 to-teal-400' 
-                          : 'bg-gradient-to-r from-indigo-500 to-sky-400'
-                      }`}
-                      style={{ width: `${milestoneProgressPct}%` }}
-                    />
-                  </div>
-                  {milestoneProgressPct === 100 && (
-                    <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1 pt-1">
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>🎉 All daily milestones & goals cleared for {student.firstName}!</span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Quick Add Presets (for Admins/Teachers) */}
-                {isAdminOrTeacher && (
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1">Quick Presets:</span>
-                    <button
-                      type="button"
-                      onClick={() => handleAddCustomMilestone('📝 Completed Mathematics Practice Homework', 'Academic')}
-                      className="px-2 py-1 rounded-md bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-[11px] font-semibold transition-colors cursor-pointer"
-                    >
-                      + 📝 Homework
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleAddCustomMilestone('🎒 Uniform & ID Card Dress Code Verified', 'Compliance')}
-                      className="px-2 py-1 rounded-md bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-[11px] font-semibold transition-colors cursor-pointer"
-                    >
-                      + 🎒 Uniform
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleAddCustomMilestone('🔬 Attended Science Remedial Practical', 'Lab')}
-                      className="px-2 py-1 rounded-md bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-[11px] font-semibold transition-colors cursor-pointer"
-                    >
-                      + 🔬 Lab Class
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleAddCustomMilestone('💬 Parent Call Update & Journal Signed', 'Parent')}
-                      className="px-2 py-1 rounded-md bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-[11px] font-semibold transition-colors cursor-pointer"
-                    >
-                      + 💬 Parent Call
-                    </button>
-                  </div>
-                )}
-
-                {/* Daily Task List */}
-                <div className="space-y-2">
-                  {dailyMilestones.map(m => (
-                    <div
-                      key={m.id}
-                      className={`p-3 rounded-xl border transition-all flex items-center justify-between gap-3 ${
-                        m.completed
-                          ? 'bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/60 text-slate-900 dark:text-slate-100'
-                          : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3 min-w-0 flex-1">
-                        <button
-                          type="button"
-                          disabled={!isAdminOrTeacher}
-                          onClick={() => toggleMilestone(m.id)}
-                          className={`shrink-0 transition-transform ${
-                            isAdminOrTeacher ? 'cursor-pointer hover:scale-110' : 'cursor-not-allowed opacity-80'
-                          }`}
-                          title={isAdminOrTeacher ? (m.completed ? 'Mark as Pending' : 'Mark as Completed') : 'Administrator permission required'}
-                        >
-                          {m.completed ? (
-                            <CheckSquare className="w-5 h-5 text-emerald-600 dark:text-emerald-400 fill-emerald-100 dark:fill-emerald-950" />
-                          ) : (
-                            <Square className="w-5 h-5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200" />
-                          )}
-                        </button>
-
-                        <div className="min-w-0 flex-1">
-                          <div className={`text-xs font-bold leading-tight ${m.completed ? 'line-through text-slate-500 dark:text-slate-400' : 'text-slate-900 dark:text-slate-100'}`}>
-                            {m.title}
-                          </div>
-                          <div className="flex items-center gap-2 mt-0.5 text-[10px] text-slate-400">
-                            <span className="px-1.5 py-0.2 rounded bg-slate-200 dark:bg-slate-800 font-semibold">{m.category}</span>
-                            {m.completed && (
-                              <span className="text-emerald-600 dark:text-emerald-400 font-medium">
-                                ✓ Cleared by {m.completedBy || 'Administrator'} {m.completedAt ? `at ${m.completedAt}` : ''}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Action Buttons */}
-                      {isAdminOrTeacher && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteMilestone(m.id)}
-                          className="p-1 rounded-lg text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
-                          title="Remove Task"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-
-                {/* Custom Add Form & Reset Controls */}
-                {isAdminOrTeacher && (
-                  <div className="flex flex-col sm:flex-row items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-                    <form
-                      onSubmit={e => {
-                        e.preventDefault();
-                        handleAddCustomMilestone();
-                      }}
-                      className="flex items-center gap-2 w-full sm:w-auto flex-1"
-                    >
-                      <input
-                        type="text"
-                        placeholder="Add custom daily goal/milestone for student..."
-                        value={newMilestoneTitle}
-                        onChange={e => setNewMilestoneTitle(e.target.value)}
-                        className="text-xs px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 flex-1"
-                      />
-                      <button
-                        type="submit"
-                        disabled={!newMilestoneTitle.trim()}
-                        className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-bold text-xs flex items-center gap-1 cursor-pointer transition-colors shrink-0"
-                      >
-                        <PlusCircle className="w-3.5 h-3.5" />
-                        <span>Add Goal</span>
-                      </button>
-                    </form>
-
-                    <button
-                      type="button"
-                      onClick={handleResetMilestones}
-                      className="text-[11px] text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 underline cursor-pointer shrink-0"
-                    >
-                      Reset Standard Goals
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Attendance & Academic Progress Breakdown */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                
-                {/* Section A: Monthly Attendance Heatmap & Compliance */}
-                <div className="p-5 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <BarChart3 className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Monthly Attendance Breakdown</h3>
-                    </div>
-                    <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-teal-100 text-teal-800 dark:bg-teal-900/40 dark:text-teal-300">
-                      AY 2026-2027
-                    </span>
-                  </div>
-
-                  {/* Monthly Heatmap Bar Cards */}
-                  <div className="grid grid-cols-5 gap-2">
-                    {[
-                      { month: 'Jun', pct: 96, label: 'Excellent' },
-                      { month: 'Jul', pct: 92, label: 'Excellent' },
-                      { month: 'Aug', pct: 95, label: 'Excellent' },
-                      { month: 'Sep', pct: 98, label: 'Perfect' },
-                      { month: 'Oct', pct: 91, label: 'Excellent' },
-                      { month: 'Nov', pct: 94, label: 'Excellent' },
-                      { month: 'Dec', pct: 96, label: 'Excellent' },
-                      { month: 'Jan', pct: 93, label: 'Excellent' },
-                      { month: 'Feb', pct: 95, label: 'Excellent' },
-                      { month: 'Mar', pct: 97, label: 'Target' }
-                    ].map((m, idx) => (
-                      <div key={idx} className="p-2 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 text-center space-y-1">
-                        <div className="text-[10px] text-slate-400 font-bold uppercase">{m.month}</div>
-                        <div className="text-xs font-extrabold text-teal-600 dark:text-teal-400">{m.pct}%</div>
-                        <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
-                          <div className="bg-teal-500 h-1.5 rounded-full" style={{ width: `${m.pct}%` }} />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="p-3 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-around text-center text-xs">
-                    <div>
-                      <div className="text-slate-400 text-[10px] font-bold">DAYS PRESENT</div>
-                      <div className="text-sm font-extrabold text-emerald-600 dark:text-emerald-400">{presentAttRecords || 162} Days</div>
-                    </div>
-                    <div className="h-6 w-px bg-slate-200 dark:bg-slate-800" />
-                    <div>
-                      <div className="text-slate-400 text-[10px] font-bold">EXCUSED LEAVES</div>
-                      <div className="text-sm font-extrabold text-sky-600 dark:text-sky-400">6 Days</div>
-                    </div>
-                    <div className="h-6 w-px bg-slate-200 dark:bg-slate-800" />
-                    <div>
-                      <div className="text-slate-400 text-[10px] font-bold">ABSENCES</div>
-                      <div className="text-sm font-extrabold text-amber-600 dark:text-amber-400">{absentAttRecords || 2} Days</div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Section B: Academic Subject Mastery & Exam Progression */}
-                <div className="p-5 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Award className="w-4 h-4 text-amber-500" />
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Academic Subject Mastery</h3>
-                    </div>
-                    <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
-                      Overall Score: {calculatedAcademicPct}%
-                    </span>
-                  </div>
-
-                  <div className="space-y-3">
-                    {[
-                      { subject: 'Mathematics', score: 92, grade: 'A1', teacher: 'S. Lakshmi' },
-                      { subject: 'Science & Physics Lab', score: 88, grade: 'A1', teacher: 'P. Reddy' },
-                      { subject: 'English Literature', score: 90, grade: 'A1', teacher: 'M. Farheen' },
-                      { subject: 'Social Studies', score: 84, grade: 'A2', teacher: 'K. Naidu' },
-                      { subject: 'Computer Science & AI', score: 96, grade: 'A1', teacher: 'R. Subramanian' }
-                    ].map((s, idx) => (
-                      <div key={idx} className="p-3 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 space-y-1.5">
-                        <div className="flex justify-between items-center text-xs">
-                          <span className="font-bold text-slate-900 dark:text-slate-100">{s.subject}</span>
-                          <div className="flex items-center gap-2">
-                            <span className="text-slate-500 text-[11px]">{s.teacher}</span>
-                            <span className="px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-900/40 text-sky-700 dark:text-sky-300 font-extrabold text-[10px]">{s.grade}</span>
-                            <span className="font-extrabold text-amber-600 dark:text-amber-400">{s.score}%</span>
-                          </div>
-                        </div>
-                        <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-2 overflow-hidden">
-                          <div
-                            className="bg-gradient-to-r from-amber-500 to-emerald-400 h-2 rounded-full"
-                            style={{ width: `${s.score}%` }}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-              </div>
-
-              {/* Section C: Scholar Milestone Stepper Pathway */}
-              <div className="p-5 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <GraduationCap className="w-5 h-5 text-indigo-500" />
-                    <div>
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Scholar Academic Milestone Journey</h3>
-                      <p className="text-xs text-slate-500">Step-by-step progress checkpoints from admission to annual clearance</p>
-                    </div>
-                  </div>
-                  <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 px-3 py-1 rounded-full border border-indigo-200 dark:border-indigo-800">
-                    Phase 4 of 5 Active
-                  </span>
-                </div>
-
-                {/* Vertical Stepper Timeline */}
-                <div className="relative border-l-2 border-indigo-300 dark:border-indigo-800 ml-4 pl-6 space-y-6 my-2">
-                  {[
-                    {
-                      step: '1',
-                      title: 'Admission & Scholar Onboarding Clearance',
-                      date: 'June 2026',
-                      desc: `Official enrollment completed for ${student.classGrade} ${student.section}. Admission Number ${student.admissionNo || student.studentId} generated and active.`,
-                      status: 'Completed',
-                      statusColor: 'bg-emerald-500 text-white'
-                    },
-                    {
-                      step: '2',
-                      title: 'Biometric Template & Government ID Verification',
-                      date: 'July 2026',
-                      desc: 'Student Aadhaar PII and facial biometric template registered for smart attendance kiosk checks.',
-                      status: 'Completed',
-                      statusColor: 'bg-emerald-500 text-white'
-                    },
-                    {
-                      step: '3',
-                      title: 'Term-1 Comprehensive Examinations & Marks Audit',
-                      date: 'September 2026',
-                      desc: `Evaluated across 5 core subjects with an average performance index of ${calculatedAcademicPct}%. Report card issued.`,
-                      status: 'Achieved',
-                      statusColor: 'bg-emerald-500 text-white'
-                    },
-                    {
-                      step: '4',
-                      title: 'CBSE / State Attendance Compliance Target (>=75%)',
-                      date: 'Current Target',
-                      desc: `Maintained a verified attendance rate of ${calculatedAttendancePct}%, exceeding state minimum threshold requirements.`,
-                      status: calculatedAttendancePct >= 75 ? 'Achieved' : 'In Progress',
-                      statusColor: calculatedAttendancePct >= 75 ? 'bg-emerald-500 text-white' : 'bg-amber-500 text-white'
-                    },
-                    {
-                      step: '5',
-                      title: 'Annual Final Evaluation & Grade Promotion Clearance',
-                      date: 'March 2027 Target',
-                      desc: 'Preparation and clearance of final board examinations for seamless promotion to the next academic year.',
-                      status: 'Upcoming Target',
-                      statusColor: 'bg-slate-300 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
-                    }
-                  ].map((m, idx) => (
-                    <div key={idx} className="relative group">
-                      {/* Step Circle Marker */}
-                      <div className={`absolute -left-[35px] top-0.5 w-6 h-6 rounded-full font-bold text-xs flex items-center justify-center shadow-xs ${m.statusColor}`}>
-                        {m.status === 'Completed' || m.status === 'Achieved' ? '✓' : m.step}
-                      </div>
-
-                      <div className="p-3.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 space-y-1">
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                          <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100">{m.title}</h4>
-                          <div className="flex items-center gap-2">
-                            <span className="text-[10px] text-slate-400">{m.date}</span>
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                              m.status === 'Completed' || m.status === 'Achieved' 
-                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300' 
-                                : 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
-                            }`}>
-                              {m.status}
-                            </span>
-                          </div>
-                        </div>
-                        <p className="text-xs text-slate-600 dark:text-slate-400">{m.desc}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Section D: Scholar Honor Badges & Achievements Grid */}
-              <div className="p-5 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Medal className="w-4 h-4 text-amber-500" />
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Scholar Honor Badges & Achievements</h3>
-                  </div>
-                  <span className="text-xs text-slate-500">Auto-calculated from attendance & ledger integrity</span>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-                  {[
-                    { icon: '🌟', title: 'Attendance Star', desc: '>90% Term Attendance', active: calculatedAttendancePct >= 90 },
-                    { icon: '🎯', title: 'Academic Scholar', desc: '>85% Exam Average', active: calculatedAcademicPct >= 85 },
-                    { icon: '🛡️', title: 'Zero Dues', desc: '100% Fee Clearance', active: currentFeeBalance === 0 },
-                    { icon: '📜', title: 'Fully Verified', desc: 'All Documents Filed', active: (student.documents || []).length > 0 },
-                    { icon: '⚡', title: 'Punctuality Merit', desc: 'Zero Late Punches', active: lateAttRecords === 0 }
-                  ].map((badge, idx) => (
-                    <div
-                      key={idx}
-                      className={`p-3 rounded-xl border text-center space-y-1 transition-all ${
-                        badge.active
-                          ? 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-300 dark:border-amber-700 text-slate-900 dark:text-slate-100 shadow-xs'
-                          : 'bg-slate-100/50 dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 text-slate-400 opacity-60'
-                      }`}
-                    >
-                      <div className="text-2xl">{badge.icon}</div>
-                      <div className="text-xs font-extrabold truncate">{badge.title}</div>
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">{badge.desc}</div>
-                      <div className="pt-1">
-                        <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full ${
-                          badge.active ? 'bg-amber-200 text-amber-900 dark:bg-amber-900/60 dark:text-amber-200' : 'bg-slate-200 text-slate-600'
-                        }`}>
-                          {badge.active ? '★ Awarded' : 'Locked'}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
+              <section className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+                <div><h3 className="font-bold text-sm">Monthly attendance trend</h3><p className="text-xs text-slate-500">Calculated from this student's recorded attendance entries only</p></div>
+                {monthlyAttendance.length ? <div className="space-y-2">{monthlyAttendance.map((month: any) => { const pct = month.total ? Math.round(month.present / month.total * 100) : 0; return <div key={month.key} className="grid grid-cols-[70px_1fr_48px] items-center gap-3 text-xs"><span className="text-slate-500">{month.month}</span><div className="h-3 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden"><div className="h-full rounded-full bg-teal-500" style={{ width: `${pct}%` }} /></div><strong className="text-right">{pct}%</strong></div>; })}</div> : <p className="py-6 text-center text-xs text-slate-500">No attendance history is available for this student in the selected date range.</p>}
+              </section>
+              <section className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+                <div><h3 className="font-bold text-sm">Subject-wise academic performance</h3><p className="text-xs text-slate-500">Aggregated from recorded examination marks; no estimated grades are shown</p></div>
+                {subjectPerformance.length ? <div className="space-y-3">{subjectPerformance.map((item: any) => <div key={item.subject} className="space-y-1"><div className="flex justify-between text-xs"><span className="font-semibold">{item.subject}</span><span>{item.obtained} / {item.maximum} · {item.percentage}%</span></div><div className="h-3 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden"><div className="h-full rounded-full bg-indigo-500" style={{ width: `${Math.max(0, Math.min(100, item.percentage))}%` }} /></div></div>)}</div> : <p className="py-6 text-center text-xs text-slate-500">No published examination marks are available for this student.</p>}
+              </section>
             </div>
           )}
 
+          {activeTab === 'parents' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {[
+                  { title: 'Father / Primary Guardian', name: student.fatherName || student.parentName, phone: student.fatherPhone || student.parentPhone, email: student.fatherEmail || student.parentEmail, occupation: student.fatherOccupation, relation: student.fatherOccupation ? 'Father' : 'Primary contact' },
+                  { title: 'Mother / Secondary Guardian', name: student.motherName, phone: student.motherPhone, email: student.motherEmail, occupation: student.motherOccupation, relation: 'Mother' }
+                ].map((guardian, index) => (
+                  <section key={guardian.title} className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+                    <h3 className="font-bold text-sm">{guardian.title}</h3>
+                    <div className="space-y-2 text-xs">
+                      <div className="flex justify-between gap-3"><span className="text-slate-500">Name</span><strong>{guardian.name || 'Not recorded'}</strong></div>
+                      <div className="flex justify-between gap-3"><span className="text-slate-500">Phone</span><strong>{guardian.phone || 'Not recorded'}</strong></div>
+                      <div className="flex justify-between gap-3"><span className="text-slate-500">Email</span><strong className="break-all">{guardian.email || 'Not recorded'}</strong></div>
+                      <div className="flex justify-between gap-3"><span className="text-slate-500">Occupation</span><strong>{guardian.occupation || 'Not recorded'}</strong></div>
+                    </div>
+                    {guardian.phone && <a className="inline-flex text-xs font-bold text-sky-600" href={`tel:${guardian.phone}`}>Call contact</a>}
+                    {guardian.email && <a className="ml-3 inline-flex text-xs font-bold text-sky-600" href={`mailto:${guardian.email}`}>Email contact</a>}
+                  </section>
+                ))}
+              </div>
+              <section className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
+                <h3 className="font-bold text-sm">Emergency & residential details</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div><span className="text-slate-500">Emergency contact</span><p className="font-semibold">{student.emergencyContact || 'Not recorded'}</p></div>
+                  <div><span className="text-slate-500">Alternate contact</span><p className="font-semibold">{student.alternateContact || student.guardianAlternatePhone || 'Not recorded'}</p></div>
+                  <div className="sm:col-span-2"><span className="text-slate-500">Residential address</span><p className="font-semibold">{[student.address, student.city, student.state, student.pincode].filter(Boolean).join(', ') || 'Not recorded'}</p></div>
+                </div>
+              </section>
+              <p className="text-[11px] text-slate-500">Only guardian details stored in this student's school record are shown. Add or correct missing contact details in the student admission/edit form.</p>
+            </div>
+          )}
+          {activeTab === 'reports' && (
+            <div className="space-y-4">
+              <section className="rounded-xl border border-slate-200 dark:border-slate-800 p-4">
+                <div className="flex items-center justify-between gap-3 mb-3">
+                  <h3 className="font-bold text-sm">Student report & certificates</h3>
+                  <button type="button" onClick={() => window.print()} className="px-3 py-2 rounded-lg bg-sky-600 text-white text-xs font-bold">Print portfolio</button>
+                </div>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+                  <div><span className="text-slate-500">Attendance</span><p className="text-lg font-black">{calculatedAttendancePct === null ? '—' : `${calculatedAttendancePct}%`}</p></div>
+                  <div><span className="text-slate-500">Academic average</span><p className="text-lg font-black">{calculatedAcademicPct === null ? '—' : `${calculatedAcademicPct}%`}</p></div>
+                  <div><span className="text-slate-500">Payments in range</span><p className="text-lg font-black">{payments.length}</p></div>
+                  <div><span className="text-slate-500">Certificates</span><p className="text-lg font-black">{certificates.length}</p></div>
+                </div>
+              </section>
+              <section className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
+                <h3 className="font-bold text-sm">Certificates & official records</h3>
+                {certificates.length ? certificates.map((record: any, index: number) => <div key={record.id || index} className="flex justify-between gap-3 border-b border-slate-100 dark:border-slate-800 py-2 text-xs"><span>{record.certificate_type || record.certificateType || record.title || 'Certificate'}</span><span className="text-slate-500">{record.issue_date || record.issueDate || record.created_at || 'Date not recorded'}</span></div>) : <p className="text-xs text-slate-500 py-4 text-center">No certificate records found for this student.</p>}
+              </section>
+              <section className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
+                <h3 className="font-bold text-sm">Data completeness checklist</h3>
+                {[
+                  ['Admission number', student.admissionNo],
+                  ['Date of birth', student.dob],
+                  ['Parent / guardian name', student.fatherName || student.parentName],
+                  ['Parent phone', student.parentPhone || student.fatherPhone],
+                  ['Address', student.address],
+                  ['Student photo', student.photoUrl],
+                  ['Supporting documents', (student.documents || []).length > 0]
+                ].map(([label, value]: any) => <div key={label} className="flex justify-between gap-3 text-xs py-1"><span>{label}</span><strong className={value ? 'text-emerald-600' : 'text-amber-600'}>{value ? 'Recorded' : 'Missing'}</strong></div>)}
+              </section>
+            </div>
+          )}
           {/* TAB 3: GOVERNMENT SCHEMES & BENEFITS */}
           {activeTab === 'schemes' && (
             <div className="space-y-4">
@@ -1141,7 +718,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                   </div>
                   <div>
                     <div className="text-[10px] text-slate-400 font-bold uppercase">Current Outstanding Balance</div>
-                    <div className="text-lg font-extrabold text-amber-600 dark:text-amber-400">₹{currentFeeBalance.toLocaleString('en-IN')}</div>
+                    <div className="text-lg font-extrabold text-amber-600 dark:text-amber-400">{currentFeeBalance === null ? 'Not recorded' : `₹${currentFeeBalance.toLocaleString('en-IN')}`}</div>
                   </div>
                 </div>
 
@@ -1254,19 +831,14 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
             </div>
           )}
 
-          {/* TAB 6: ATTENDANCE */}
+          {/* TAB 6: ACTUAL ATTENDANCE RECORDS */}
           {activeTab === 'attendance' && (
             <div className="space-y-4 text-xs">
-              <div className="p-4 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                <div>
-                  <div className="text-xs font-bold text-slate-900 dark:text-slate-100">Overall Term Attendance</div>
-                  <div className="text-lg font-extrabold text-teal-600 dark:text-teal-400 mt-0.5">94.5% Present</div>
-                </div>
-                <div className="text-right text-slate-500">
-                  <div>Present: <strong>162 Days</strong></div>
-                  <div>Absent: <strong>8 Days</strong></div>
-                </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {[['Total records', totalAttRecords], ['Present', presentAttRecords], ['Absent', absentAttRecords], ['Late', lateAttRecords]].map(([label, value]) => <div key={String(label)} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3"><div className="text-slate-500">{label}</div><div className="text-xl font-black">{value}</div></div>)}
+                <div className="col-span-2 sm:col-span-4 rounded-xl border border-slate-200 dark:border-slate-800 p-4"><div className="font-bold">Overall recorded attendance</div><div className="text-xl font-black text-teal-600">{calculatedAttendancePct === null ? 'No data' : `${calculatedAttendancePct}%`}</div></div>
               </div>
+              {attendanceRecords.length ? <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800"><table className="w-full text-left"><thead className="bg-slate-100 dark:bg-slate-800"><tr><th className="p-3">Date</th><th className="p-3">Status</th><th className="p-3">Remarks</th></tr></thead><tbody>{attendanceRecords.map((row: any, index: number) => <tr key={row.id || index} className="border-t border-slate-100 dark:border-slate-800"><td className="p-3">{row.date || row.attendance_date || row.created_at || '—'}</td><td className="p-3 font-bold">{row.status || '—'}</td><td className="p-3">{row.remarks || row.remark || '—'}</td></tr>)}</tbody></table></div> : <p className="py-8 text-center text-slate-500">No attendance records found for this student in the selected date range.</p>}
             </div>
           )}
 

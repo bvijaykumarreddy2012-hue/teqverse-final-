@@ -75,7 +75,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
   // Schedule Form State
   const [meetingScope, setMeetingScope] = useState<'General' | 'Class' | 'Individual'>('Class');
   const [newTitle, setNewTitle] = useState('');
-  const [newType, setNewType] = useState<any>('Parent-Teacher Meeting');
+  const [newType, setNewType] = useState<any>('Live Interactive Class');
   const [newDate, setNewDate] = useState(new Date().toISOString().split('T')[0]);
   const [newStartTime, setNewStartTime] = useState('10:00');
   const [newEndTime, setNewEndTime] = useState('11:00');
@@ -280,22 +280,29 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
   const startLocalCameraAndMic = async (videoEnabled = true, audioEnabled = true) => {
     setLiveErrorBanner(null);
 
-    try {
-      if (androidPermissionService.isNativeAndroid()) {
+    // Native Android requires explicit OS permission requests. On web, do not
+    // preflight camera and microphone separately: request the combined stream
+    // directly from the user gesture below so the browser can show its prompts.
+    if (androidPermissionService.isNativeAndroid()) {
+      try {
         if (videoEnabled) {
-          await androidPermissionService.requestPermission('camera', 'live-classroom');
+          const cameraPermission = await androidPermissionService.requestPermission('camera', 'live-classroom');
+          if (cameraPermission.state !== 'granted') {
+            setLiveErrorBanner(cameraPermission.message || 'Camera permission was not granted. Allow it in device settings and retry.');
+            return null;
+          }
         }
         if (audioEnabled) {
-          await androidPermissionService.requestPermission('microphone', 'live-classroom');
+          const microphonePermission = await androidPermissionService.requestPermission('microphone', 'live-classroom');
+          if (microphonePermission.state !== 'granted') {
+            setLiveErrorBanner(microphonePermission.message || 'Microphone permission was not granted. Allow it in device settings and retry.');
+            return null;
+          }
         }
-      } else {
-        await Promise.all([
-          videoEnabled ? androidPermissionService.setPermissionEnabled('camera', true, 'live-classroom') : Promise.resolve(),
-          audioEnabled ? androidPermissionService.setPermissionEnabled('microphone', true, 'live-classroom') : Promise.resolve()
-        ]);
+      } catch (permissionError: any) {
+        setLiveErrorBanner(permissionError?.message || 'Could not request camera/microphone permission. Check device settings.');
+        return null;
       }
-    } catch {
-      // Proceed to media acquisition
     }
 
     if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
@@ -476,17 +483,25 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
 
   const handleGrantDevicePermissions = async () => {
     setLiveErrorBanner(null);
-    try {
-      await Promise.all([
-        androidPermissionService.setPermissionEnabled('camera', true, 'live-classroom'),
-        androidPermissionService.setPermissionEnabled('microphone', true, 'live-classroom')
-      ]);
-      if (activeLiveSession) {
-        await startLocalCameraAndMic(false, false);
-      }
-      setLiveStatusBanner('Camera, Microphone & File permissions enabled for Live Classroom.');
-    } catch {
-      setPermissionModal({ isOpen: true, type: 'camera' });
+    setLiveStatusBanner(null);
+    // getUserMedia must be called directly from this click to trigger the
+    // browser's real camera/microphone permission prompts. There is no separate
+    // browser "file permission"; file access is requested through the picker.
+    const stream = await startLocalCameraAndMic(true, true);
+    if (!stream) {
+      setLiveErrorBanner(
+        'Camera or microphone access was not granted. In Chrome, select the site controls beside the address bar, allow Camera and Microphone for this site, then reload and retry.'
+      );
+      return;
+    }
+    const hasCamera = stream.getVideoTracks().length > 0;
+    const hasMicrophone = stream.getAudioTracks().length > 0;
+    if (hasCamera && hasMicrophone) {
+      setLiveStatusBanner('Camera and microphone are connected and ready for the live classroom.');
+    } else {
+      setLiveStatusBanner(
+        `Media ready: Camera ${hasCamera ? 'allowed' : 'unavailable'}; Microphone ${hasMicrophone ? 'allowed' : 'unavailable'}.`
+      );
     }
   };
 
@@ -1073,10 +1088,10 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
             )}
             {activeTab === 'document-vault'
               ? 'Official Institutional Document & File Vault'
-              : 'Live Video Meetings, Screen Sharing & Official Document Vault'}
+              : 'Class Plus Live Classes & Live Meetings'}
           </h1>
           <p className={`text-xs mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-            Host live video/audio classes with screen sharing, schedule recurring PTMs, and store SHA-256 verified institutional files &amp; student documents.
+            Deliver Class Plus live lessons, host secure school meetings and PTMs, track attendance, share screens, and manage verified institutional documents.
           </p>
         </div>
 
@@ -1091,7 +1106,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              Scheduled Meetings
+              PTM & School Meetings
             </button>
             <button
               type="button"
@@ -1106,7 +1121,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
               }`}
             >
               <Video className="w-3.5 h-3.5" />
-              Live Video &amp; Screen Share ({virtualMeetings.length})
+              Class Plus Live Classes ({virtualMeetings.length})
             </button>
             <button
               type="button"
@@ -1131,7 +1146,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md shadow-emerald-600/20 cursor-pointer transition-all"
           >
             <Radio className="w-3.5 h-3.5" />
-            Instant Video Meeting
+            Start Live Class / Meeting
           </button>
 
           <button
@@ -1148,7 +1163,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
         </div>
       </div>
 
-      {/* TAB 2: LIVE VIRTUAL CLASSROOM */}
+      {/* TAB 2: CLASS PLUS LIVE CLASSES */}
       {activeTab === 'live-classroom' && (
         <div className="space-y-4">
           {/* Quick Control Bar for Device Permissions & Instant Launch */}
@@ -1924,7 +1939,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
         </div>
       )}
 
-      {/* TAB 1: PTM & CONFERENCES */}
+      {/* TAB 1: PTM & SCHOOL MEETINGS */}
       {activeTab === 'meetings' && (
         <>
           {/* Scope Filter Tabs and Search Bar */}
@@ -1952,9 +1967,9 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
                     {tab === 'All'
                       ? 'All Meetings'
                       : tab === 'Class'
-                      ? 'Class-Wise PTM'
+                      ? 'Class-Wise Parent Meeting'
                       : tab === 'Individual'
-                      ? 'Individual Scholar PTM'
+                      ? 'Individual Parent Meeting'
                       : 'General / Staff'}
                   </button>
                 ))}
@@ -2249,7 +2264,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
               <div className="flex items-center gap-2">
                 <Video className="w-5 h-5 text-sky-500" />
                 <h3 className="text-base font-bold">
-                  Schedule Video/Audio Meeting, Screen Share &amp; PTM
+                  Schedule Class Plus Live Class or School Meeting
                 </h3>
               </div>
               <button
@@ -2397,7 +2412,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
                     }`}
                   >
                     <option value="Parent-Teacher Meeting">Parent-Teacher Meeting (PTM)</option>
-                    <option value="Live Interactive Class">Live Interactive Video Class</option>
+                    <option value="Live Interactive Class">Class Plus Live Interactive Class</option>
                     <option value="Staff Meeting">Staff &amp; Faculty Meeting</option>
                     <option value="Principal Meeting">Principal Committee Meeting</option>
                     <option value="Management Meeting">Management &amp; Trustee Assembly</option>

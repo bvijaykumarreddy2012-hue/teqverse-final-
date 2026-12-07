@@ -126,10 +126,24 @@ export const DEFAULT_PAYROLL_POLICY: PayrollPunctualityPolicy = {
 /**
  * Default Standard Faculty Salary Structure generator
  */
-export function createDefaultSalaryStructure(staff: TeacherStaff): StaffSalaryStructure {
-  const basic = staff.salaryBasic || 45000;
-  const hra = staff.salaryHra || Math.round(basic * 0.25);
-  const allowances = staff.salaryAllowances || Math.round(basic * 0.12);
+export function createDefaultSalaryStructure(staff: TeacherStaff | null | undefined): StaffSalaryStructure {
+  // Keep the payroll editor renderable even when the store has no valid staff record.
+  const safeStaff: TeacherStaff = staff && typeof staff === 'object'
+    ? staff
+    : ({
+        id: 'unassigned',
+        empId: '',
+        name: 'Select Staff',
+        department: '',
+        designation: '',
+        salaryBasic: 45000,
+        salaryHra: 11250,
+        salaryAllowances: 5400,
+        joiningDate: '2023-06-01'
+      } as TeacherStaff);
+  const basic = safeStaff.salaryBasic || 45000;
+  const hra = safeStaff.salaryHra || Math.round(basic * 0.25);
+  const allowances = safeStaff.salaryAllowances || Math.round(basic * 0.12);
   const da = Math.round(basic * 0.08);
   const specialAllowance = Math.round(basic * 0.05);
   const conveyance = 1600;
@@ -145,13 +159,13 @@ export function createDefaultSalaryStructure(staff: TeacherStaff): StaffSalarySt
   const tdsAmount = grossEarnings > 80000 ? Math.round(grossEarnings * 0.1) : grossEarnings > 50000 ? Math.round(grossEarnings * 0.05) : 0;
 
   return {
-    id: `sal-struct-${staff.id}`,
-    staffId: staff.id,
-    empId: staff.empId,
-    staffName: staff.name,
-    department: staff.department,
-    designation: staff.designation,
-    joiningDate: staff.joiningDate || '2023-06-01',
+    id: `sal-struct-${safeStaff.id}`,
+    staffId: safeStaff.id,
+    empId: safeStaff.empId,
+    staffName: safeStaff.name,
+    department: safeStaff.department,
+    designation: safeStaff.designation,
+    joiningDate: safeStaff.joiningDate || '2023-06-01',
     effectiveFrom: '2026-04-01',
     salaryBasis: 'CALENDAR_DAYS',
     monthlyGrossSalary: grossEarnings,

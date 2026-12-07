@@ -1,0 +1,219 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const dashboard = fs.readFileSync(path.join(process.cwd(), 'src', 'views', 'dashboards', 'DeveloperDashboardView.tsx'), 'utf8');
+const routes = fs.readFileSync(path.join(process.cwd(), 'server', 'routes', 'developerCrmRoutes.ts'), 'utf8');
+const ownerDashboard = fs.readFileSync(path.join(process.cwd(), 'src', 'views', 'dashboards', 'PlatformOwnerDashboardView.tsx'), 'utf8');
+
+assert.ok(dashboard.includes("'/api/developer-crm/me/clients'"), 'Developer portal must load every registered client school');
+assert.ok(dashboard.includes('/api/developer-crm/me/clients/${encodeURIComponent(client.id)}/workspace'), 'Opening a workspace must use the server verification endpoint');
+assert.ok(dashboard.includes('permissions.includes(item.permission)'), 'Navigation must be rendered from the server-returned platform capability set');
+assert.ok(dashboard.includes("!granted.includes('client.view')"), 'Client workspace entry must require the server-returned client.view capability');
+assert.ok(dashboard.includes('Recheck access'), 'Portal must expose an access recheck');
+assert.ok(routes.includes("router.get('/me/clients/:institutionId/workspace', requireRole('Developer')"), 'Workspace endpoint must be Developer-role guarded');
+assert.ok(routes.includes('WHERE i.id = $1 AND i.id <> \'teqverse-platform\''), 'Workspace endpoint must bind the requested institution to the active Developer client directory');
+assert.ok(routes.includes('requireActiveDeveloper(req.user!.id)'), 'Workspace endpoint must revalidate the active Developer identity');
+assert.ok(routes.includes('d.expires_at IS NULL OR d.expires_at > CURRENT_TIMESTAMP'), 'Developer access must reject expired Developer accounts');
+assert.ok(routes.includes('d.expires_at IS NULL OR d.expires_at > CURRENT_TIMESTAMP'), 'Workspace endpoint must reject expired Developer access');
+assert.ok(routes.includes("'client.view'"), 'Developer workspace must expose the full platform capability set');
+assert.ok(routes.includes('DEVELOPER_CLIENT_WORKSPACE_OPENED'), 'Workspace opening must be audit logged');
+
+
+assert.ok(routes.includes("'/me/clients/:institutionId/support/requests'"), 'Support list endpoint must exist');
+assert.ok(routes.includes("'/me/clients/:institutionId/support/requests/:requestId'"), 'Support detail endpoint must exist');
+assert.ok(routes.includes("'/me/clients/:institutionId/support/requests/:requestId/replies'"), 'Support reply endpoint must exist');
+assert.ok(routes.includes("'/me/clients/:institutionId/support/requests/:requestId/status'"), 'Support status endpoint must exist');
+assert.ok(routes.includes('permissions: [...FULL_DEVELOPER_PERMISSIONS]'), 'Active Developer identity must receive the full named permission catalog for downstream APIs');
+assert.ok(routes.includes('Active Developer access required.'), 'Support detail and mutation routes must validate active Developer access');
+assert.ok(routes.includes("createInstitutionBackup(institutionId, req.user!.id, 'PRE_CHANGE')"), 'Developer support mutations must create a pre-change backup');
+assert.ok(routes.includes('CLIENT_PERMISSION_DENIED') || routes.includes('DEVELOPER_ACCESS_DENIED'), 'Unauthorized Developer requests must fail closed');
+assert.ok(routes.includes("is_internal_remark = FALSE"), 'Developer support detail must not expose internal remarks');
+assert.ok(dashboard.includes('<DeveloperSupportWorkspace institutionId={activeClient.client.id} permissions={permissions} />'), 'Support navigation must render the live support workspace');
+assert.ok(dashboard.includes('apiClient.post(\u0060\u0024{base}/\u0024{encodeURIComponent(selected.id)}/replies\u0060'), 'Support workspace must submit replies through its scoped endpoint');
+
+
+assert.ok(routes.includes("import { ensureLicenseSchema } from '../services/licenseAuthority';"), 'Owner overview must ensure the authoritative license schema before reading trial data');
+assert.ok(routes.includes('AS active_trials'), 'Owner overview must report active trial count');
+assert.ok(routes.includes('AS active_licenses'), 'Owner overview must report active paid license count');
+assert.ok(routes.includes('AS expired_or_blocked_licenses'), 'Owner overview must report expired, suspended, and revoked licenses');
+assert.ok(routes.includes('AS licenses_expiring_7_days'), 'Owner overview must flag licenses expiring within seven days');
+assert.ok(routes.includes('AS license_expires_at'), 'Owner school rows must include the actual license expiry timestamp');
+assert.ok(routes.includes('AS license_days_remaining'), 'Owner school rows must include calculated days remaining');
+assert.ok(ownerDashboard.includes("label: 'Active 7-day trials'"), 'Owner dashboard must show active trial count');
+assert.ok(ownerDashboard.includes("label: 'Expiring in 7 days'"), 'Owner dashboard must show upcoming license expiry count');
+assert.ok(ownerDashboard.includes('school.license_status'), 'Owner school table must show each school license/demo state');
+assert.ok(ownerDashboard.includes('school.license_expires_at'), 'Owner school table must show each school expiry date');
+assert.ok(routes.includes("router.get('/owner/tasks', requirePlatformOwner"), 'Task assignment list must be restricted to Platform Owner');
+assert.ok(routes.includes('FROM developer_client_tasks t'), 'Owner task list must read persisted developer tasks');
+assert.ok(routes.includes('JOIN platform_developers d ON d.id = t.developer_id'), 'Owner task list must resolve assigned Developer identity');
+assert.ok(routes.includes('JOIN institutions i ON i.id = t.institution_id'), 'Owner task list must resolve client school identity');
+assert.ok(ownerDashboard.includes("'/api/developer-crm/owner/tasks'"), 'Owner dashboard must load task assignments from the API');
+assert.ok(ownerDashboard.includes('const assignDeveloperTask = async'), 'Owner dashboard must provide a task assignment submit handler');
+assert.ok(ownerDashboard.includes('institutionId: selectedClient'), 'Owner task assignment must explicitly bind the selected client institution');
+assert.ok(ownerDashboard.includes('client.tasks permission'), 'Owner UI must explain the required task permission');
+assert.ok(ownerDashboard.includes('Developer task assignment'), 'Owner dashboard must render the assignment workspace');
+assert.ok(ownerDashboard.includes('Assign task'), 'Owner dashboard must expose the assignment action');
+assert.ok(ownerDashboard.includes('visibleOwnerTasks.map(task'), 'Owner dashboard must render persisted task assignments');
+assert.ok(ownerDashboard.includes('taskSearch'), 'Owner task tracker must provide text search');
+assert.ok(ownerDashboard.includes('taskStatusFilter'), 'Owner task tracker must filter by status');
+assert.ok(ownerDashboard.includes('taskPriorityFilter'), 'Owner task tracker must filter by priority');
+assert.ok(ownerDashboard.includes('ownerTaskCounts'), 'Owner task tracker must summarize task progress');
+assert.ok(ownerDashboard.includes('visibleOwnerTasks.map(task'), 'Owner task table must render filtered assignments');
+assert.ok(ownerDashboard.includes('No tasks match these filters.'), 'Owner task tracker must explain an empty filtered result');
+assert.ok(ownerDashboard.includes("label:'Overdue',value:ownerTaskCounts.overdue"), 'Owner task tracker must count overdue unfinished tasks');
+assert.ok(ownerDashboard.includes("' · Overdue'"), 'Owner task table must visibly flag overdue unfinished tasks');
+assert.ok(routes.includes("router.post('/owner/developers/:developerId/tasks'"), 'Owner must be able to assign developer tasks');
+assert.ok(routes.includes("router.get('/me/clients/:institutionId/tasks'"), 'Developer must load tasks for the selected client');
+assert.ok(routes.includes("router.patch('/me/clients/:institutionId/tasks/:taskId/status'"), 'Developer must update a task status');
+assert.ok(routes.includes('WHERE developer_id = $1 AND institution_id = $2'), 'Task list must be restricted to developer and client');
+assert.ok(routes.includes('WHERE id = $1 AND developer_id = $2 AND institution_id = $3'), 'Task update must reject cross-developer and cross-client task IDs');
+assert.ok(routes.includes('DEVELOPER_TASK_STATUS_CHANGED'), 'Task status changes must be audited');
+assert.ok(dashboard.includes('<DeveloperTaskWorkspace institutionId={activeClient.client.id} />'), 'Tasks navigation must render the live task workspace');
+assert.ok(dashboard.includes('/tasks'), 'Task workspace must call its scoped API');
+const migration = fs.readFileSync(path.join(process.cwd(), 'server', 'db', 'migrate.ts'), 'utf8');
+assert.ok(migration.includes('CREATE TABLE IF NOT EXISTS developer_client_tasks'), 'Task table migration must be additive and idempotent');
+assert.ok(migration.includes('idx_developer_client_tasks_scope'), 'Task lookup must have a scope index');
+
+assert.ok(routes.includes("'/me/clients/:institutionId/overview'"), 'Client overview API must be available');
+assert.ok(routes.includes("'/me/clients/:institutionId/health'"), 'Client health API must be available');
+assert.ok(routes.includes("'/me/clients/:institutionId/logs'"), 'Client logs API must be available');
+assert.ok(routes.includes("}, 'client.view');"), 'Overview must require client.view');
+assert.ok(routes.includes("}, 'app.health.view');"), 'Health must require app.health.view');
+assert.ok(routes.includes("}, 'app.logs.view');"), 'Logs must require app.logs.view');
+assert.ok(routes.includes('WHERE institution_id=$1'), 'Operational data queries must scope records to the requested institution');
+assert.ok(dashboard.includes('<DeveloperClientOperationalPanel institutionId={activeClient.client.id} section={activeSection} />'), 'Health and logs views must load live client-scoped data');
+assert.ok(dashboard.includes('Payloads and sensitive student information are intentionally excluded'), 'Developer logs view must not expose raw sync payloads');
+
+
+assert.ok(routes.includes("'/me/clients/:institutionId/data-summary'"), 'Developer data summary endpoint must be available');
+assert.ok(routes.includes("'/me/clients/:institutionId/data-export/:dataset'"), 'Developer dataset export endpoint must be available');
+assert.ok(routes.includes("'/me/clients/:institutionId/data-import/:dataset'"), 'Developer student/staff import endpoint must be available');
+assert.ok(routes.includes("}, 'client.data.export');"), 'Developer exports must require an explicit client.data.export grant');
+assert.ok(routes.includes("Dataset view permission is required in addition to export permission."), 'Dataset export must also require the corresponding student or staff visibility permission');
+assert.ok(routes.includes("students:permissions.includes('client.students.view')"), 'Student counts must be hidden without student visibility permission');
+assert.ok(routes.includes("staff:permissions.includes('client.staff.view')"), 'Staff counts must be hidden without staff visibility permission');
+assert.ok(routes.includes("!['students','staff'].includes(dataset)"), 'Developer export must be limited to student and staff datasets');
+assert.ok(routes.includes("}, 'client.data.import');"), 'Developer imports must require an explicit client.data.import grant');
+assert.ok(routes.includes("ON CONFLICT (institution_id,admission_no) DO NOTHING"), 'Student imports must skip duplicate admission numbers without overwriting existing records');
+assert.ok(routes.includes("ON CONFLICT (institution_id,emp_id) DO NOTHING"), 'Staff imports must skip duplicate employee IDs without overwriting existing records');
+assert.ok(routes.includes("records.length > 500"), 'Developer import batches must be bounded');
+assert.ok(routes.includes("DEVELOPER_CLIENT_DATA_IMPORTED"), 'Developer imports must be audited');
+assert.ok(dashboard.includes('DeveloperClientDataWorkspace'), 'Developer portal must expose the institution data centre');
+assert.ok(dashboard.includes('Export students CSV'), 'Developer portal must expose student CSV export');
+assert.ok(dashboard.includes('Export staff CSV'), 'Developer portal must expose staff CSV export');
+assert.ok(dashboard.includes('Choose CSV'), 'Developer portal must expose CSV import');
+
+assert.ok(ownerDashboard.includes('DEVELOPER_ACCESS_PROFILES'), 'Platform Owner must have role-based Developer access presets');
+assert.ok(ownerDashboard.includes('Select all capabilities'), 'Platform Owner must be able to select all available Developer capabilities');
+assert.ok(ownerDashboard.includes('client.data.import'), 'Platform Owner must be able to grant data import separately');
+assert.ok(ownerDashboard.includes('client.data.export'), 'Platform Owner must be able to grant data export separately');
+
+
+assert.ok(routes.includes("'/me/clients/:institutionId/roles'"), 'Developer school role list endpoint must exist');
+assert.ok(routes.includes("'/me/clients/:institutionId/roles/:roleId'"), 'Developer school role permission update endpoint must exist');
+assert.ok(routes.includes("}, 'client.roles.view');"), 'School role listing must require explicit client.roles.view');
+assert.ok(routes.includes("}, 'client.roles.manage');"), 'School role creation and updates must require explicit client.roles.manage');
+assert.ok(routes.includes('WHERE id = $2 AND institution_id = $3'), 'Role updates must be tenant-scoped');
+assert.ok(routes.includes('normalizeErpRolePermissions'), 'Role permissions must be validated against the ERP permission catalog');
+assert.ok(routes.includes('DEVELOPER_CLIENT_ROLE_PERMISSIONS_UPDATED'), 'School role permission changes must be audit logged');
+assert.ok(dashboard.includes('DeveloperSchoolRoleWorkspace'), 'Developer portal must render the school role permission console');
+assert.ok(dashboard.includes('Save role permissions'), 'Developer portal must expose role permission saving');
+assert.ok(dashboard.includes('client.roles.manage'), 'Developer portal must distinguish role read and manage grants');
+assert.ok(ownerDashboard.includes("client.roles.view"), 'Platform Owner must be able to grant school role visibility');
+assert.ok(ownerDashboard.includes("client.roles.manage"), 'Platform Owner must be able to grant school role management');
+
+
+assert.ok(routes.includes("'/owner/developers/:developerId/clients/bulk'"), 'Platform Owner must have a bulk client grant endpoint');
+assert.ok(routes.includes('CLIENT_GRANTS_BULK_UPDATED'), 'Bulk client grants must be audit logged');
+assert.ok(routes.includes('institutionIds.length > 250'), 'Bulk client grant size must be bounded');
+assert.ok(routes.includes('await db.withTransaction(async (client: any)'), 'Bulk client grants must be applied transactionally');
+assert.ok(ownerDashboard.includes('applyBulkClientGrant'), 'Platform Owner UI must expose bulk client permission assignment');
+assert.ok(ownerDashboard.includes('Apply to all'), 'Platform Owner UI must label bulk grant action');
+assert.ok(ownerDashboard.includes('Role manager'), 'Platform Owner must have a school role manager grant preset');
+
+
+assert.ok(routes.includes("'/me/clients/:institutionId/users'"), 'Developer school user list endpoint must exist');
+assert.ok(routes.includes("'/me/clients/:institutionId/users/:userId/role'"), 'Developer school user role assignment endpoint must exist');
+assert.ok(routes.includes("}, 'client.roles.view');"), 'School user listing must require role visibility grant');
+assert.ok(routes.includes("}, 'client.roles.manage');"), 'School user role assignment must require role management grant');
+assert.ok(routes.includes('WHERE id = $4 AND institution_id = $5'), 'User role assignment must be tenant-scoped');
+assert.ok(routes.includes('SET role_id = $1'), 'User role assignment must persist role_id');
+assert.ok(routes.includes("permissions = CASE WHEN $3 = TRUE THEN '[]'::jsonb"), 'User assignment must explicitly support inheriting role permissions by clearing direct overrides');
+assert.ok(routes.includes('DEVELOPER_CLIENT_USER_ROLE_ASSIGNED'), 'User role assignment must be audit logged');
+assert.ok(dashboard.includes('Assign school users to roles'), 'Developer role console must include school user assignment');
+assert.ok(dashboard.includes('use role permissions'), 'Developer must be able to choose role inheritance');
+assert.ok(dashboard.includes('Save assignment'), 'Developer must be able to save a user role assignment');
+assert.ok(dashboard.includes('client.roles.manage'), 'User role assignment UI must be hidden from read-only grants');
+
+
+assert.ok(routes.includes("router.get('/me/clients/:institutionId/finance'"), 'Developer must have client finance overview');
+assert.ok(routes.includes("router.post('/me/clients/:institutionId/quotations'"), 'Developer must create client quotations');
+assert.ok(routes.includes("router.post('/me/clients/:institutionId/payments'"), 'Developer must record client payment references');
+assert.ok(routes.includes("router.get('/me/clients/:institutionId/backups'"), 'Developer must inspect client backup history');
+assert.ok(routes.includes("router.put('/me/clients/:institutionId/backups/schedule'"), 'Developer must configure automatic backup schedules');
+assert.ok(routes.includes("router.post('/me/clients/:institutionId/backups/run'"), 'Developer must trigger full, incremental and pre-change backups');
+assert.ok(routes.includes("router.post('/me/clients/:institutionId/backups/:snapshotId/restore'"), 'Developer must restore a tenant backup after explicit confirmation');
+assert.ok(routes.includes('createInstitutionBackup(institutionId, req.user!.id, \'PRE_CHANGE\')'), 'Developer client mutations must take pre-change snapshots');
+assert.ok(routes.includes('runDueDeveloperBackups'), 'Scheduled tenant backup runner must be available');
+assert.ok(routes.includes('aes-256-gcm'), 'Backups must use authenticated AES-256-GCM encryption');
+assert.ok(routes.includes('BACKUP_TENANT_MISMATCH'), 'Restore must reject a snapshot from another tenant');
+assert.ok(dashboard.includes('DeveloperClientFinanceWorkspace'), 'Developer portal must render finance and quotation management');
+assert.ok(dashboard.includes('DeveloperClientBackupWorkspace'), 'Developer portal must render backup and restore management');
+assert.ok(dashboard.includes('Save as pending verification'), 'Payment records must default to pending verification');
+
+assert.ok(routes.includes("router.put('/me/clients/:institutionId/quotations/:quotationId/status'"), 'Developer must issue and track quotation status');
+assert.ok(routes.includes('db.runWithTenantContext(institutionId, () => next())'), 'Client operations must execute inside the selected institution database context');
+assert.ok(routes.includes('retention_days'), 'Backup retention must be configurable and enforced');
+assert.ok(routes.includes('DeleteObjectCommand'), 'Expired backup objects must be removed from durable storage');
+assert.ok(dashboard.includes('Download PDF'), 'Developer must download client quotation PDFs');
+
+assert.ok(routes.includes('parent_table') && routes.includes('child_table'), 'Backup restore must query PostgreSQL foreign-key dependencies');
+assert.ok(routes.includes('restoreOrder'), 'Backup restore must process parent tables before dependent tables');
+assert.ok(routes.includes('BACKUP_RESTORE_DEPENDENCY_CYCLE'), 'Backup restore must stop safely when foreign-key cycles prevent a safe parent-first order');
+assert.ok(routes.includes('INCREMENTAL_RESTORE_REQUIRES_BASE'), 'Standalone incremental restore must be rejected');
+assert.ok(dashboard.includes("String(b.backup_type).toUpperCase()==='INCREMENTAL'"), 'UI must disable standalone incremental restore');
+
+
+const operationsRoutes = fs.readFileSync(path.join(process.cwd(), 'server', 'routes', 'developerCrmRoutes.ts'), 'utf8');
+const developerDashboard = fs.readFileSync(path.join(process.cwd(), 'src', 'views', 'dashboards', 'DeveloperDashboardView.tsx'), 'utf8');
+assert.ok(operationsRoutes.includes("router.get('/me/clients/:institutionId/profile'"), 'Developer must read the selected institution profile');
+assert.ok(operationsRoutes.includes("router.patch('/me/clients/:institutionId/profile'"), 'Developer must update approved institution profile fields');
+assert.ok(operationsRoutes.includes('DEVELOPER_CLIENT_PROFILE_UPDATED'), 'Institution profile changes must be audited');
+assert.ok(operationsRoutes.includes("router.get('/me/clients/:institutionId/operations/:area'"), 'Developer must access tenant-scoped operational inventory');
+assert.ok(operationsRoutes.includes('DEVELOPER_OPERATION_TABLES'), 'Operational inventory must use an explicit table allowlist');
+assert.ok(operationsRoutes.includes('DEVELOPER_SAFE_COLUMN_DENY'), 'Operational inventory must exclude secrets and sensitive document content');
+assert.ok(operationsRoutes.includes("router.get('/me/clients/:institutionId/subscription'"), 'Developer must inspect client subscription and demo expiry');
+assert.ok(operationsRoutes.includes("router.patch('/me/clients/:institutionId/subscription'"), 'Developer must manage subscription plan, status and renewal expiry');
+assert.ok(operationsRoutes.includes("const status = 'PENDING'"), 'Developer payment entries must remain pending until an external provider verifies receipt');
+assert.ok(operationsRoutes.includes("router.post('/me/clients/:institutionId/classes'"), 'Developer must create institution classes');
+assert.ok(operationsRoutes.includes("router.patch('/me/clients/:institutionId/classes/:classId'"), 'Developer must update institution classes');
+assert.ok(operationsRoutes.includes("router.patch('/me/clients/:institutionId/attendance/:attendanceId'"), 'Developer must manage attendance records');
+assert.ok(operationsRoutes.includes("router.post('/me/clients/:institutionId/classes'"), 'Developer must create classes');
+assert.ok(operationsRoutes.includes("router.patch('/me/clients/:institutionId/classes/:classId'"), 'Developer must update classes');
+assert.ok(operationsRoutes.includes('DEVELOPER_ATTENDANCE_UPDATED'), 'Attendance changes must be audited');
+assert.ok(operationsRoutes.includes('preChangeBackup'), 'Developer administration writes must retain pre-change backup evidence');
+assert.ok(developerDashboard.includes("id: 'administration'"), 'Developer Portal must expose the institution administration workspace');
+assert.ok(developerDashboard.includes('DeveloperClientAdministrationWorkspace'), 'Developer Portal must render institution administration');
+assert.ok(developerDashboard.includes('School profile'), 'Institution administration must expose school profile management');
+assert.ok(developerDashboard.includes('Classes & academics'), 'Institution administration must expose academic records');
+assert.ok(developerDashboard.includes('Attendance'), 'Institution administration must expose attendance records');
+assert.ok(developerDashboard.includes('Subscription'), 'Institution administration must expose subscription details');
+assert.ok(developerDashboard.includes('Save subscription & renewal'), 'Institution administration must expose subscription renewal controls');
+assert.ok(developerDashboard.includes('Add class'), 'Institution administration must expose class creation');
+assert.ok(developerDashboard.includes('Mark absent'), 'Institution administration must expose attendance updates');
+assert.ok(developerDashboard.includes('Documents'), 'Institution administration must expose authorized document metadata');
+const workspaceRouteStart = operationsRoutes.indexOf("router.get('/me/clients/:institutionId/workspace'");
+const workspaceRouteEnd = operationsRoutes.indexOf("router.get('/owner/overview'", workspaceRouteStart);
+const workspaceRoute = operationsRoutes.slice(workspaceRouteStart, workspaceRouteEnd);
+assert.ok(workspaceRoute.includes('c.client_code AS code'), 'Workspace response must return the permanent client code');
+assert.ok(workspaceRoute.includes('JOIN developer_client_codes c ON c.institution_id = i.id'), 'Workspace query must join the client-code table before selecting c.client_code');
+
+console.log('Developer Portal administration, finance, backup, tenant-isolation and audit contract tests passed');
+
+assert.ok(dashboard.includes('Institution directory'), 'Developer client selector must use a professional searchable directory instead of permission-heavy cards');
+assert.ok(dashboard.includes('Select client'), 'Each client directory row must open only the selected workspace');
+assert.ok(dashboard.includes('Unique client code'), 'Client directory must display a unique client code column');
+assert.ok(routes.includes('CREATE TABLE IF NOT EXISTS developer_client_codes'), 'Client codes must be stored in a dedicated table, separate from the institution code');
+assert.ok(routes.includes("'TEQ-CL-' || LPAD(nextval('developer_client_code_seq')::text, 6, '0')"), 'Every registered institution must receive a generated permanent client code');
+assert.ok(routes.includes('c.client_code AS code'), 'Client list and workspace APIs must return the permanent client code');

@@ -8,7 +8,6 @@ import {
   Calculator,
   BookOpen,
   UsersRound,
-  User,
   HeartHandshake,
   Check
 } from 'lucide-react';
@@ -71,14 +70,6 @@ const STAKEHOLDERS: StakeholderItem[] = [
     targetTab: 'staff'
   },
   {
-    role: 'Student',
-    title: 'Students',
-    subtitle: 'Academic Details & Progress',
-    icon: User,
-    color: 'from-cyan-500 to-blue-600',
-    targetTab: 'students'
-  },
-  {
     role: 'Parent',
     title: 'Parents',
     subtitle: "Child's Attendance, Fees & Results",
@@ -116,7 +107,7 @@ export const StakeholderPortalSelector: React.FC<StakeholderPortalSelectorProps>
         </span>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
         {STAKEHOLDERS.map(item => {
           const Icon = item.icon;
           const isSelected =

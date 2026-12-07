@@ -44,6 +44,7 @@ import { SchoolBuildingIllustration } from './common/SchoolBuildingIllustration'
 import { ApkDownloadModal } from './ApkDownloadModal';
 import { fetchReleaseManifest, ReleaseManifest } from '../services/appUpdateService';
 import { APP_VERSION } from '../version';
+import { SchoolRegistrationPanel } from './SchoolRegistrationPanel';
 
 interface LoginPageProps {
   onLogin: (role: UserRole, username: string, institutionId?: string, institutionData?: any, identity?: any) => void;
@@ -58,6 +59,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 }) => {
   const { theme, toggleTheme } = useTheme();
   const isDark = theme === 'dark';
+  // Canonical sample role accounts are development fixtures, not production school accounts.
+  const isProductionBuild = import.meta.env.PROD;
   const [store] = useState(() => loadSchoolStore());
   const [manifest, setManifest] = useState<ReleaseManifest | null>(null);
   const [isApkModalOpen, setIsApkModalOpen] = useState(false);
@@ -68,7 +71,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       if (data) setManifest(data);
     });
   }, []);
-  const [schoolId, setSchoolId] = useState('TV-SCH-2026');
+  const [schoolId, setSchoolId] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -78,6 +81,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isForgotModalOpen, setIsForgotModalOpen] = useState(false);
+  const [forgotIdentifier, setForgotIdentifier] = useState('');
+  const [isSendingReset, setIsSendingReset] = useState(false);
+  const [forgotFeedback, setForgotFeedback] = useState<string | null>(null);
+  const [resetTokenFromUrl, setResetTokenFromUrl] = useState('');
+  const [isResetLinkOpen, setIsResetLinkOpen] = useState(false);
+  const [resetLinkPassword, setResetLinkPassword] = useState('');
+  const [resetLinkConfirm, setResetLinkConfirm] = useState('');
+  const [isSavingReset, setIsSavingReset] = useState(false);
   const [isRoleCredentialsModalOpen, setIsRoleCredentialsModalOpen] = useState(false);
 
   // One-Time Account Activation Modal State
@@ -87,6 +98,146 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
   const [activationError, setActivationError] = useState<string | null>(null);
   const [isActivating, setIsActivating] = useState(false);
+
+  // Open the one-time activation dialog when a school admin follows the emailed activation link.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const activationQueryToken = params.get('activate');
+    if (activationQueryToken) {
+      setActivationTokenInput(activationQueryToken);
+      setIsActivateModalOpen(true);
+      params.delete('activate');
+      const query = params.toString();
+      window.history.replaceState({}, '', window.location.pathname + (query ? `?${query}` : '') + window.location.hash);
+    }
+  }, []);
+
+  // Handle secure password-reset links sent to the registered email address.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get('reset');
+    if (token) {
+      setResetTokenFromUrl(token);
+      setIsResetLinkOpen(true);
+      params.delete('reset');
+      const query = params.toString();
+      window.history.replaceState({}, '', window.location.pathname + (query ? `?${query}` : '') + window.location.hash);
+    }
+  }, []);
+
+  const handleRequestPasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setForgotFeedback(null);
+    if (!forgotIdentifier.trim()) {
+      setForgotFeedback('Enter your registered username, email, or mobile number.');
+      return;
+    }
+    setIsSendingReset(true);
+    try {
+      const response: any = await apiClient.post('/api/auth/reset-password/request', { usernameOrEmail: forgotIdentifier.trim() });
+      if (response?.status >= 400 || response?.error) {
+        setForgotFeedback(response.error || 'Unable to send the reset email. Please try again.');
+      } else {
+        setForgotFeedback(response?.data?.message || response?.message || 'If the account exists, a reset link has been sent to its registered email.');
+      }
+    } catch (err: any) {
+      setForgotFeedback(err?.message || 'Unable to send the reset email. Please try again.');
+    } finally {
+      setIsSendingReset(false);
+    }
+  };
+
+  const handleConfirmEmailPasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage(null);
+    if (resetLinkPassword.length < 8) {
+      setErrorMessage('Password must contain at least 8 characters.');
+      return;
+    }
+    if (resetLinkPassword !== resetLinkConfirm) {
+      setErrorMessage('Passwords do not match.');
+      return;
+    }
+    setIsSavingReset(true);
+    try {
+      const response: any = await apiClient.post('/api/auth/reset-password/confirm', {
+        resetToken: resetTokenFromUrl,
+        newPassword: resetLinkPassword
+      });
+      if (response?.status >= 400 || response?.error || response?.data?.success === false) {
+        setErrorMessage(response.error || response.data?.error || 'This reset link is invalid or expired. Request a new one.');
+        return;
+      }
+      setIsResetLinkOpen(false);
+      setResetTokenFromUrl('');
+      setResetLinkPassword('');
+      setResetLinkConfirm('');
+      setSuccessMessage('Password reset successfully. Sign in with your new password.');
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Password reset failed. Request a new link.');
+    } finally {
+      setIsSavingReset(false);
+    }
+  };
+
+  const handleActivateSchoolAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setActivationError(null);
+
+    if (!activationTokenInput.trim()) {
+      setActivationError('The activation link is missing its token. Open the latest activation email link again.');
+      return;
+    }
+    if (newPasswordInput.length < 8) {
+      setActivationError('Password must contain at least 8 characters.');
+      return;
+    }
+    if (newPasswordInput !== confirmPasswordInput) {
+      setActivationError('The passwords do not match.');
+      return;
+    }
+
+    setIsActivating(true);
+    try {
+      const response = await identityService.activateAccount({
+        token: activationTokenInput.trim(),
+        newPassword: newPasswordInput
+      });
+
+      if (response.status !== 200 || !response.data?.success || !response.data?.token || !response.data?.user) {
+        setActivationError(response.error || response.data?.message || 'Activation failed. Request a fresh activation email and try again.');
+        return;
+      }
+
+      const activatedUser = response.data.user;
+      const role = typeof activatedUser.role === 'string' ? activatedUser.role.trim() : '';
+      if (!role || !activatedUser.username) {
+        apiClient.setToken(null);
+        setActivationError('Your account was activated, but its login role or username is missing. Contact TEQVERSE support.');
+        return;
+      }
+
+      setIsActivateModalOpen(false);
+      setActivationTokenInput('');
+      setNewPasswordInput('');
+      setConfirmPasswordInput('');
+      setSuccessMessage('Account activated successfully. Signing you in...');
+      onLogin(
+        role as UserRole,
+        activatedUser.username,
+        activatedUser.institutionId,
+        {
+          name: activatedUser.institutionName,
+          code: activatedUser.institutionCode
+        },
+        activatedUser
+      );
+    } catch (error: any) {
+      setActivationError(error?.message || 'Unable to activate your account. Please try again.');
+    } finally {
+      setIsActivating(false);
+    }
+  };
 
   // First-Time Login Password Reset State
   const [isFirstTimeModalOpen, setIsFirstTimeModalOpen] = useState(false);
@@ -226,7 +377,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
     // Validation: Only require Username and Password
     if (!username.trim()) {
-      setErrorMessage('Please enter your registered Username or User ID.');
+      setErrorMessage('Enter your registered username, email, or mobile number.');
       return;
     }
     if (!password) {
@@ -255,12 +406,32 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         username: username.trim(),
         password
       };
-      if (schoolId.trim()) {
-        loginPayload.institutionCode = schoolId.trim();
-      }
+      // Do not send the legacy demo School ID by default. Registered school
+      // accounts must resolve their institution from the unique login identifier.
+      // The server rejects ambiguous email/mobile matches instead of choosing a tenant.
 
       try {
         apiRes = await apiClient.post('/api/auth/login', loginPayload);
+
+        // Hostinger can cold-start the Node process after an idle period. During
+        // that window the API intentionally returns 503/SERVICE_STARTING until
+        // PostgreSQL migrations and licensing initialization are complete.
+        // Wait briefly for the public health endpoint to become ready, then retry
+        // the original login once; never fall back to local credentials online.
+        if (apiRes?.code === 'SERVICE_STARTING') {
+          const maxReadinessChecks = 10;
+          for (let attempt = 0; attempt < maxReadinessChecks; attempt += 1) {
+            await new Promise(resolve => window.setTimeout(resolve, 2000));
+            const health = await apiClient.get('/api/health', 6000);
+            if (health.status === 200 && health.data?.status === 'healthy' &&
+                health.data?.startup?.status === 'ready' &&
+                health.data?.database?.status === 'healthy') {
+              apiRes = await apiClient.post('/api/auth/login', loginPayload);
+              break;
+            }
+          }
+        }
+
         if (apiRes && (apiRes.code === 'TIMEOUT_ERROR' || apiRes.code === 'REQUEST_ABORTED')) {
           apiRes = await apiClient.post('/api/auth/login', loginPayload);
         }
@@ -361,6 +532,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       if (apiRes && (apiRes.status === 401 || apiRes.status === 400)) {
         setIsLoading(false);
         setErrorMessage(sanitizeLoginError(apiRes.error) || 'Invalid username, email, mobile number, or password.');
+        return;
+      }
+
+      if (apiRes?.code === 'SERVICE_STARTING') {
+        setIsLoading(false);
+        setErrorMessage('TEQVERSE server is still initializing its database. Please wait a moment and try signing in again. Your credentials have not been rejected.');
         return;
       }
 
@@ -538,18 +715,22 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={() => setIsRoleCredentialsModalOpen(true)}
-            className={`transition-colors cursor-pointer flex items-center gap-1.5 font-bold px-2.5 py-1 rounded-lg border text-xs ${
-              isDark
-                ? 'bg-sky-500/15 border-sky-500/40 text-sky-300 hover:bg-sky-500/25'
-                : 'bg-sky-50 border-sky-300 text-sky-800 hover:bg-sky-100'
-            }`}
-          >
-            <KeyRound className="w-3.5 h-3.5 text-sky-400" />
-            <span>Role Credentials</span>
-          </button>
+          {!isProductionBuild && (
+            <>
+                      <button
+                        type="button"
+                        onClick={() => setIsRoleCredentialsModalOpen(true)}
+                        className={`transition-colors cursor-pointer flex items-center gap-1.5 font-bold px-2.5 py-1 rounded-lg border text-xs ${
+                          isDark
+                            ? 'bg-sky-500/15 border-sky-500/40 text-sky-300 hover:bg-sky-500/25'
+                            : 'bg-sky-50 border-sky-300 text-sky-800 hover:bg-sky-100'
+                        }`}
+                      >
+                        <KeyRound className="w-3.5 h-3.5 text-sky-400" />
+                        <span>Role Credentials</span>
+                      </button>
+            </>
+          )}
 
           <button
             onClick={() => setIsForgotModalOpen(true)}
@@ -788,7 +969,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     autoFocus
                     value={username}
                     onChange={e => setUsername(e.target.value)}
-                    placeholder="Enter your unique User ID (e.g. admin, ravi123)"
+                    placeholder="Username, registered email, or mobile number"
                     className={`w-full border rounded-xl pl-9 pr-3 py-2 text-xs outline-none transition-colors ${
                       isDark
                         ? 'bg-[#020b18] border-slate-700/80 text-white placeholder-slate-500 focus:border-sky-400'
@@ -874,47 +1055,52 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 {isLoading ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin text-white" />
-                    <span>Signing into School ERP...</span>
+                    <span>Signing in securely...</span>
                   </>
                 ) : (
                   <>
-                    <span>Sign In to School ERP</span>
+                    <span>Sign In</span>
                     <ArrowRight className="w-4 h-4" />
                   </>
                 )}
               </button>
             </form>
+            <SchoolRegistrationPanel isDark={isDark} />
 
-            {/* Quick Fill Role Credentials Shortcut */}
-            <div className="mt-2.5 text-center">
-              <button
-                type="button"
-                onClick={() => setIsRoleCredentialsModalOpen(true)}
-                className={`w-full py-1.5 px-3 rounded-xl border text-[11px] font-bold cursor-pointer flex items-center justify-center gap-1.5 transition-colors ${
-                  isDark
-                    ? 'bg-slate-900/80 hover:bg-slate-800 border-slate-700/80 text-sky-400'
-                    : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-sky-700'
-                }`}
-              >
-                <Users className="w-3.5 h-3.5" />
-                <span>Quick Role Credentials (10 Roles)</span>
-              </button>
-            </div>
+            {!isProductionBuild && (
+              <>
+                          {/* Quick Fill Role Credentials Shortcut */}
+                          <div className="mt-2.5 text-center">
+                            <button
+                              type="button"
+                              onClick={() => setIsRoleCredentialsModalOpen(true)}
+                              className={`w-full py-1.5 px-3 rounded-xl border text-[11px] font-bold cursor-pointer flex items-center justify-center gap-1.5 transition-colors ${
+                                isDark
+                                  ? 'bg-slate-900/80 hover:bg-slate-800 border-slate-700/80 text-sky-400'
+                                  : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-sky-700'
+                              }`}
+                            >
+                              <Users className="w-3.5 h-3.5" />
+                              <span>Quick Role Credentials (10 Roles)</span>
+                            </button>
+                          </div>
+              </>
+            )}
 
             {/* School Administration Support Notice */}
             <div className={`mt-3 pt-2.5 border-t text-center text-[11px] ${
               isDark ? 'border-slate-800/80 text-slate-400' : 'border-slate-200/90 text-slate-500'
             }`}>
-              <span>Need help signing in? </span>
-              <button
-                type="button"
-                onClick={() => setIsForgotModalOpen(true)}
-                className={`font-semibold cursor-pointer underline hover:opacity-80 transition-opacity ${
-                  isDark ? 'text-sky-400' : 'text-sky-600'
-                }`}
-              >
-                Contact School Administration
-              </button>
+              <>
+                <span>Need help signing in? </span>
+                <button
+                  type="button"
+                  onClick={() => setIsForgotModalOpen(true)}
+                  className={`font-semibold cursor-pointer underline hover:opacity-80 transition-opacity ${isDark ? 'text-sky-400' : 'text-sky-600'}`}
+                >
+                  Contact School Administration
+                </button>
+              </>
             </div>
         </div>
       </div>
@@ -927,59 +1113,103 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         />
       </main>
 
-      {/* Forgot Password Recovery Modal */}
-      {isForgotModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md animate-in fade-in duration-150">
-          <div className={`border rounded-2xl w-full max-w-md p-6 shadow-2xl relative ${
-            isDark ? 'bg-slate-900 border-slate-800 text-slate-100' : 'bg-white border-slate-200 text-slate-900'
-          }`}>
-            <div className={`flex items-center justify-between pb-3 border-b mb-4 ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
+      {/* New School Administrator Account Activation */}
+      {isActivateModalOpen && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
+          <div className={`w-full max-w-md rounded-2xl border p-6 shadow-2xl ${isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-200 text-slate-900'}`}>
+            <div className="flex items-start justify-between gap-3 mb-2">
               <div className="flex items-center gap-2">
-                <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${
-                  isDark ? 'bg-sky-500/10 text-sky-400' : 'bg-sky-100 text-sky-700'
-                }`}>
-                  <KeyRound className="w-4 h-4" />
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center">
+                  <ShieldCheck className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className={`text-sm font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>Password Recovery</h3>
-                  <div className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Teqverse School Management Support</div>
+                  <h2 className="text-base font-bold">Activate School Admin Account</h2>
+                  <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Create your private password to access TEQVERSE</p>
                 </div>
               </div>
-              <button
-                onClick={() => setIsForgotModalOpen(false)}
-                className={`p-1 cursor-pointer ${isDark ? 'text-slate-400 hover:text-white' : 'text-slate-400 hover:text-slate-700'}`}
-                aria-label="Close"
-              >
+              <button type="button" onClick={() => setIsActivateModalOpen(false)} className="p-1 text-slate-400 hover:text-slate-700" aria-label="Close activation">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <p className={`text-xs leading-relaxed mb-4 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
-              Student and staff security credentials in <strong>Teqverse School Management</strong> are administered by your school's <strong>Super Admin</strong> or <strong>IT Directorate</strong>.
-            </p>
+            {activationError && (
+              <div role="alert" className="my-4 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-500 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{activationError}</span>
+              </div>
+            )}
 
-            <div className={`p-3.5 rounded-xl border text-xs space-y-2 mb-4 ${
-              isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'
-            }`}>
-              <div className="flex items-center justify-between">
-                <span className={isDark ? 'text-slate-400' : 'text-slate-500'}>School IT Helpdesk:</span>
-                <span className={`font-mono font-bold ${isDark ? 'text-sky-400' : 'text-sky-700'}`}>+91 80 2845 0000</span>
+            <form onSubmit={handleActivateSchoolAdmin} className="mt-5 space-y-3">
+              <div>
+                <label htmlFor="school-activation-password" className="mb-1 block text-xs font-semibold">Create password</label>
+                <input
+                  id="school-activation-password"
+                  type="password"
+                  autoComplete="new-password"
+                  required
+                  minLength={8}
+                  value={newPasswordInput}
+                  onChange={e => setNewPasswordInput(e.target.value)}
+                  placeholder="At least 8 characters"
+                  className={`w-full rounded-xl border px-3 py-2.5 text-sm outline-none focus:border-sky-500 ${isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'}`}
+                />
               </div>
-              <div className="flex items-center justify-between">
-                <span className={isDark ? 'text-slate-400' : 'text-slate-500'}>Support Desk:</span>
-                <span className={`font-mono ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>support@teqverse.in</span>
+              <div>
+                <label htmlFor="school-activation-confirm" className="mb-1 block text-xs font-semibold">Confirm password</label>
+                <input
+                  id="school-activation-confirm"
+                  type="password"
+                  autoComplete="new-password"
+                  required
+                  minLength={8}
+                  value={confirmPasswordInput}
+                  onChange={e => setConfirmPasswordInput(e.target.value)}
+                  placeholder="Re-enter your password"
+                  className={`w-full rounded-xl border px-3 py-2.5 text-sm outline-none focus:border-sky-500 ${isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'}`}
+                />
               </div>
-              <div className="flex items-center justify-between">
-                <span className={isDark ? 'text-slate-400' : 'text-slate-500'}>Administrative Hours:</span>
-                <span className={isDark ? 'text-slate-300' : 'text-slate-700'}>08:00 AM – 04:30 PM IST</span>
-              </div>
-            </div>
+              <p className={`text-[10px] leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Your one-time activation link expires after 48 hours and can only be used once.</p>
+              <button
+                type="submit"
+                disabled={isActivating || !activationTokenInput}
+                className="w-full rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-4 py-3 text-sm font-bold text-white disabled:opacity-60 flex items-center justify-center gap-2"
+              >
+                {isActivating ? <><Loader2 className="w-4 h-4 animate-spin" /> Activating account...</> : <><CheckCircle2 className="w-4 h-4" /> Activate Account & Sign In</>}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
 
-            <div className={`text-[11px] mb-5 p-2.5 rounded-lg border ${
-              isDark ? 'bg-sky-500/10 border-sky-500/20 text-sky-300' : 'bg-sky-50 border-sky-200 text-sky-800'
-            }`}>
-              Security Note: First-time administrative logins prompt for private password setup upon initial authentication.
+      {/* Forgot Password Recovery Modal */}
+      {isForgotModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md">
+          <div className={`border rounded-2xl w-full max-w-md p-6 shadow-2xl ${isDark ? 'bg-slate-900 border-slate-800 text-slate-100' : 'bg-white border-slate-200 text-slate-900'}`}>
+            <div className="flex items-center justify-between mb-4">
+              <div><h3 className="text-base font-bold">Reset your password</h3><p className="text-xs text-slate-400">We'll email a secure reset link to your registered email.</p></div>
+              <button type="button" onClick={() => setIsForgotModalOpen(false)} aria-label="Close"><X className="w-4 h-4" /></button>
             </div>
+            <form onSubmit={handleRequestPasswordReset} className="space-y-3">
+              <label className="block text-xs font-semibold">Username, email, or mobile number</label>
+              <input value={forgotIdentifier} onChange={e => setForgotIdentifier(e.target.value)} required autoComplete="username" placeholder="Enter registered username / email / mobile" className={`w-full rounded-xl border p-3 text-sm outline-none ${isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`} />
+              {forgotFeedback && <p role="status" className="text-xs text-sky-500">{forgotFeedback}</p>}
+              <button type="submit" disabled={isSendingReset} className="w-full rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 p-3 text-sm font-bold text-white disabled:opacity-60">{isSendingReset ? 'Sending reset link...' : 'Send Reset Link'}</button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Password reset link landing screen */}
+      {isResetLinkOpen && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+          <div className={`border rounded-2xl w-full max-w-md p-6 shadow-2xl ${isDark ? 'bg-slate-900 border-slate-800 text-slate-100' : 'bg-white border-slate-200 text-slate-900'}`}>
+            <h3 className="text-base font-bold mb-1">Create a new password</h3>
+            <p className="text-xs text-slate-400 mb-4">Choose a password with at least 8 characters.</p>
+            <form onSubmit={handleConfirmEmailPasswordReset} className="space-y-3">
+              <input type="password" required minLength={8} autoComplete="new-password" value={resetLinkPassword} onChange={e => setResetLinkPassword(e.target.value)} placeholder="New password" className={`w-full rounded-xl border p-3 text-sm ${isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`} />
+              <input type="password" required minLength={8} autoComplete="new-password" value={resetLinkConfirm} onChange={e => setResetLinkConfirm(e.target.value)} placeholder="Confirm new password" className={`w-full rounded-xl border p-3 text-sm ${isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`} />
+              <button type="submit" disabled={isSavingReset} className="w-full rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 p-3 text-sm font-bold text-white disabled:opacity-60">{isSavingReset ? 'Saving password...' : 'Reset Password'}</button>
+            </form>
           </div>
         </div>
       )}
@@ -1141,7 +1371,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       )}
 
       {/* 10 Institutional Role Credentials Reference Modal */}
-      {isRoleCredentialsModalOpen && (
+      {isRoleCredentialsModalOpen && !isProductionBuild && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-150">
           <div className={`border rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl relative overflow-hidden ${
             isDark ? 'bg-slate-900 border-slate-700 text-slate-100' : 'bg-white border-slate-200 text-slate-900'

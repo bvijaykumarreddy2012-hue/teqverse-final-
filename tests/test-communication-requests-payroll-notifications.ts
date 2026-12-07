@@ -412,6 +412,10 @@ async function runSuite() {
 
       // Check Grade 10-A student received it, Grade 8-B student did NOT receive it
       const stu1Notifs = await apiReq(baseUrl, 'GET', '/api/v1/notifications', student1Token);
+      assert.strictEqual(stu1Notifs.status, 200, `Student 1 notification API failed: ${JSON.stringify(stu1Notifs.data)}`);
+      assert.ok(Array.isArray(stu1Notifs.data?.notifications), `Student 1 notification payload malformed: ${JSON.stringify(stu1Notifs.data)}`);
+      assert.strictEqual(stu1Notifs.status, 200, `Student 1 notifications endpoint failed: ${JSON.stringify(stu1Notifs.data)}`);
+      assert.ok(Array.isArray(stu1Notifs.data?.notifications), `Student 1 notifications payload malformed: ${JSON.stringify(stu1Notifs.data)}`);
       const stu2Token = generateToken({
         id: student2UserId,
         username: stu2Res.data.provisionedAccount?.username || 'student.ananya',
@@ -420,6 +424,10 @@ async function runSuite() {
         fullName: 'Ananya Nair'
       } as any).token;
       const stu2Notifs = await apiReq(baseUrl, 'GET', '/api/v1/notifications', stu2Token);
+      assert.strictEqual(stu2Notifs.status, 200, `Student 2 notification API failed: ${JSON.stringify(stu2Notifs.data)}`);
+      assert.ok(Array.isArray(stu2Notifs.data?.notifications), `Student 2 notification payload malformed: ${JSON.stringify(stu2Notifs.data)}`);
+      assert.strictEqual(stu2Notifs.status, 200, `Student 2 notifications endpoint failed: ${JSON.stringify(stu2Notifs.data)}`);
+      assert.ok(Array.isArray(stu2Notifs.data?.notifications), `Student 2 notifications payload malformed: ${JSON.stringify(stu2Notifs.data)}`);
 
       const stu1Got = stu1Notifs.data.notifications.some((n: any) => n.title === 'Grade 10-A Science Lab Briefing');
       const stu2Got = stu2Notifs.data.notifications.some((n: any) => n.title === 'Grade 10-A Science Lab Briefing');
@@ -481,6 +489,10 @@ async function runSuite() {
       assert.strictEqual(payRes.status, 201);
 
       const parentNotifsBefore = await apiReq(baseUrl, 'GET', '/api/v1/notifications', parentToken);
+      assert.strictEqual(parentNotifsBefore.status, 200, `Parent notification API failed: ${JSON.stringify(parentNotifsBefore.data)}`);
+      assert.ok(Array.isArray(parentNotifsBefore.data?.notifications), `Parent notification payload malformed: ${JSON.stringify(parentNotifsBefore.data)}`);
+      assert.strictEqual(parentNotifsBefore.status, 200, `Parent notifications endpoint failed: ${JSON.stringify(parentNotifsBefore.data)}`);
+      assert.ok(Array.isArray(parentNotifsBefore.data?.notifications), `Parent notifications payload malformed: ${JSON.stringify(parentNotifsBefore.data)}`);
       const feeNotifMatches = parentNotifsBefore.data.notifications.filter(
         (n: any) => n.category === 'FEES' && n.title.includes(receiptNo)
       );
@@ -507,6 +519,10 @@ async function runSuite() {
       assert.strictEqual(invalidPayRes.status, 400);
 
       const parentNotifsAfter = await apiReq(baseUrl, 'GET', '/api/v1/notifications', parentToken);
+      assert.strictEqual(parentNotifsAfter.status, 200, `Parent notification API failed after payment: ${JSON.stringify(parentNotifsAfter.data)}`);
+      assert.ok(Array.isArray(parentNotifsAfter.data?.notifications), `Parent notification payload malformed after payment: ${JSON.stringify(parentNotifsAfter.data)}`);
+      assert.strictEqual(parentNotifsAfter.status, 200, `Parent notifications endpoint failed after payment: ${JSON.stringify(parentNotifsAfter.data)}`);
+      assert.ok(Array.isArray(parentNotifsAfter.data?.notifications), `Parent notifications payload malformed after payment: ${JSON.stringify(parentNotifsAfter.data)}`);
       const feeNotifAfterMatches = parentNotifsAfter.data.notifications.filter(
         (n: any) => n.category === 'FEES' && n.title.includes(receiptNo)
       );

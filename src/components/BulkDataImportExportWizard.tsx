@@ -34,6 +34,7 @@ import {
 } from '../types';
 import { useTheme } from '../context/ThemeContext';
 import { recordAuditLog } from '../services/auditService';
+import { apiClient } from '../services/apiClient';
 
 export type WizardEntity = 'students' | 'staff';
 export type WizardFlow = 'import' | 'export';
@@ -377,7 +378,7 @@ export const BulkDataImportExportWizard: React.FC<BulkDataImportExportWizardProp
   const [validatedRows, setValidatedRows] = useState<ValidatedRow[]>([]);
   const [validationFilter, setValidationFilter] = useState<'ALL' | 'ERRORS' | 'VALID'>('ALL');
   const [importConflictStrategy, setImportConflictStrategy] = useState<'upsert' | 'append_only' | 'strict'>('upsert');
-  const [executionStats, setExecutionStats] = useState<{ imported: number; updated: number; skipped: number } | null>(null);
+  const [executionStats, setExecutionStats] = useState<{ imported: number; updated: number; skipped: number; failed: number } | null>(null);
 
   // Inline cell editor state
   const [editingCell, setEditingCell] = useState<{ rowIdx: number; fieldKey: string } | null>(null);
@@ -733,161 +734,147 @@ export const BulkDataImportExportWizard: React.FC<BulkDataImportExportWizardProp
     setValidatedRows(revalidated);
   };
 
-  // Execute Import into store
-  const handleExecuteImport = () => {
+  // Persist imports through the authenticated API so records are shared across devices.
+  const handleExecuteImport = async () => {
     const validItems = validatedRows.filter(r => r.isValid).map(r => r.data);
     if (validItems.length === 0) {
       alert('No valid rows available to import. Please rectify data errors first.');
       return;
     }
 
+    if (!apiClient.getToken()) {
+      alert('Your session has expired. Please sign in again before importing.');
+      return;
+    }
+
+    const listResponse = entity === 'students'
+      ? await apiClient.fetchStudents()
+      : await apiClient.get<{ staff: any[] }>('/api/v1/staff');
+
+    if (listResponse.status !== 200) {
+      alert(listResponse.error || 'Could not load existing records from the server. Nothing was imported.');
+      return;
+    }
+
+    const serverRecords: any[] = entity === 'students'
+      ? (listResponse.data as any)?.students || []
+      : (listResponse.data as any)?.staff || [];
+    const keyFor = (item: any) => String(entity === 'students' ? item.admissionNo || item.admission_no : item.empId || item.emp_id || item.employeeCode || '').trim().toLowerCase();
+    const existingByKey = new Map<string, any>();
+    serverRecords.forEach(record => {
+      const key = keyFor(record);
+      if (key) existingByKey.set(key, record);
+    });
+
+    const conflicts = validItems.filter(item => existingByKey.has(keyFor(item)));
+    if (importConflictStrategy === 'strict' && conflicts.length > 0) {
+      alert(`Strict mode stopped the import: ${conflicts.length} record(s) already exist on the server. No records were changed.`);
+      return;
+    }
+
     let importedCount = 0;
     let updatedCount = 0;
     let skippedCount = 0;
+    let failedCount = 0;
+    const savedItems: any[] = [];
+    const failures: string[] = [];
 
-    onUpdateStore(prev => {
-      const next = { ...prev };
+    for (const item of validItems) {
+      const key = keyFor(item);
+      const existing = existingByKey.get(key);
 
-      if (entity === 'students') {
-        let currentStudents = [...prev.students];
-        const newClassesToAdd: Set<string> = new Set();
-
-        validItems.forEach(item => {
-          const existingIdx = currentStudents.findIndex(
-            s => s.admissionNo.toLowerCase() === item.admissionNo.toLowerCase()
-          );
-
-          if (existingIdx >= 0) {
-            if (importConflictStrategy === 'upsert') {
-              currentStudents[existingIdx] = {
-                ...currentStudents[existingIdx],
-                ...item,
-                status: (item.status as StudentStatus) || 'Active'
-              };
-              updatedCount++;
-            } else {
-              skippedCount++;
-            }
-          } else {
-            const newStu: Student = {
-              id: `stu-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-              admissionNo: item.admissionNo,
-              studentId: `STU${currentStudents.length + 1001}`,
-              rollNo: item.rollNo || '10A-01',
-              firstName: item.firstName,
-              lastName: item.lastName,
-              dob: item.dob || '2011-01-01',
-              gender: item.gender || 'Male',
-              classGrade: item.classGrade || 'Grade 10',
-              section: item.section || 'A',
-              fatherName: item.fatherName || 'Guardian',
-              parentPhone: item.parentPhone || '9876543210',
-              motherName: item.motherName || '',
-              parentEmail: item.parentEmail || '',
-              emergencyContact: item.parentPhone || '9876543210',
-              address: item.address || 'Bengaluru',
-              city: prev.profile.city,
-              state: prev.profile.state,
-              pincode: prev.profile.pincode,
-              bloodGroup: item.bloodGroup || 'O+',
-              aadhaarNo: item.aadhaarNo || '',
-              admissionDate: new Date().toISOString().split('T')[0],
-              academicYear: prev.profile.academicYear,
-              status: (item.status as StudentStatus) || 'Active',
-              commuteType: item.commuteType || 'Day Scholar (Bus)',
-              transportOpted: item.commuteType === 'Day Scholar (Bus)'
-            };
-            currentStudents.unshift(newStu);
-            importedCount++;
-
-            if (item.classGrade && !prev.classes.some(c => c.name.toLowerCase() === item.classGrade.toLowerCase())) {
-              newClassesToAdd.add(item.classGrade);
-            }
-          }
-        });
-
-        // Auto-add new classes if missing
-        if (newClassesToAdd.size > 0) {
-          const createdClasses = Array.from(newClassesToAdd).map(cName => ({
-            id: `c-${cName.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
-            name: cName,
-            sections: ['A', 'B'],
-            maxStudents: 40
-          }));
-          next.classes = [...prev.classes, ...createdClasses];
-        }
-
-        next.students = currentStudents;
-      } else {
-        // Staff import
-        let currentStaff = [...prev.staff];
-        validItems.forEach(item => {
-          const existingIdx = currentStaff.findIndex(
-            st => st.empId.toLowerCase() === item.empId.toLowerCase()
-          );
-
-          if (existingIdx >= 0) {
-            if (importConflictStrategy === 'upsert') {
-              currentStaff[existingIdx] = {
-                ...currentStaff[existingIdx],
-                ...item,
-                salaryBasic: Number(item.salaryBasic) || currentStaff[existingIdx].salaryBasic,
-                status: item.status || 'Active'
-              };
-              updatedCount++;
-            } else {
-              skippedCount++;
-            }
-          } else {
-            const newSt: TeacherStaff = {
-              id: `staff-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-              empId: item.empId,
-              name: item.name,
-              role: (item.role as UserRole) || 'Teacher',
-              designation: item.designation || 'Faculty',
-              department: item.department || 'Academics',
-              qualification: 'Post Graduate',
-              phone: item.phone,
-              email: item.email,
-              joiningDate: new Date().toISOString().split('T')[0],
-              assignedClasses: ['Grade 10-A'],
-              assignedSubjects: ['General'],
-              salaryBasic: Number(item.salaryBasic) || 35000,
-              salaryHra: Number(item.salaryHra) || 8000,
-              salaryAllowances: Number(item.salaryAllowances) || 5000,
-              status: item.status || 'Active',
-              accountNumber: item.accountNumber || '109201994825',
-              ifscCode: item.ifscCode || 'CNRB0002811',
-              panNo: item.panNo || 'ABCDE1234F',
-              aadhaarNo: item.aadhaarNo || '4455-6677-8899'
-            };
-            currentStaff.unshift(newSt);
-            importedCount++;
-          }
-        });
-        next.staff = currentStaff;
+      if (existing && importConflictStrategy === 'append_only') {
+        skippedCount++;
+        continue;
       }
 
-      return next;
-    });
+      const payload = entity === 'students'
+        ? {
+            admissionNo: item.admissionNo,
+            firstName: item.firstName,
+            lastName: item.lastName,
+            classGrade: item.classGrade,
+            section: item.section || 'A',
+            rollNo: item.rollNo || '',
+            gender: item.gender || 'Other',
+            dob: item.dob || null,
+            fatherName: item.fatherName || '',
+            parentName: item.fatherName || '',
+            parentPhone: item.parentPhone || '',
+            parentEmail: item.parentEmail || '',
+            motherName: item.motherName || '',
+            emergencyContact: item.parentPhone || '',
+            address: item.address || '',
+            bloodGroup: item.bloodGroup || '',
+            commuteType: item.commuteType || 'Self',
+            status: item.status || 'Active'
+          }
+        : {
+            empId: item.empId,
+            name: item.name,
+            role: item.role || 'Teacher',
+            designation: item.designation || 'Faculty',
+            department: item.department || 'General',
+            phone: item.phone || '',
+            email: item.email || '',
+            qualification: item.qualification || '',
+            joiningDate: item.joiningDate || new Date().toISOString().slice(0, 10),
+            salaryBasic: Number(item.salaryBasic) || 0,
+            status: item.status || 'Active',
+            provisionAccount: false
+          };
 
-    recordAuditLog(
-      store,
-      onUpdateStore,
-      'usr-admin',
-      'Super Admin',
-      'Super Admin',
-      'CREATE',
-      entity,
-      `batch-${Date.now()}`,
-      `Bulk Data Import Wizard (${entity})`,
-      null,
-      { imported: importedCount, updated: updatedCount, skipped: skippedCount },
-      false
-    );
+      const response = existing
+        ? await apiClient.put(
+            entity === 'students'
+              ? `/api/v1/students/${encodeURIComponent(String(existing.id))}`
+              : `/api/v1/staff/${encodeURIComponent(String(existing.id))}`,
+            payload
+          )
+        : await apiClient.post(
+            entity === 'students' ? '/api/v1/students' : '/api/v1/staff',
+            payload
+          );
 
-    setExecutionStats({ imported: importedCount, updated: updatedCount, skipped: skippedCount });
+      const expectedStatus = existing ? 200 : 201;
+      if (response.status !== expectedStatus) {
+        failedCount++;
+        failures.push(`${key || '(missing identifier)'}: ${response.error || `HTTP ${response.status}`}`);
+        continue;
+      }
+
+      if (existing) updatedCount++;
+      else importedCount++;
+      savedItems.push(item);
+    }
+
+    if (importedCount + updatedCount > 0) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('teqverse_force_cloud_sync'));
+      }
+
+      recordAuditLog(
+        store,
+        onUpdateStore,
+        'usr-admin',
+        'Super Admin',
+        'Super Admin',
+        'CREATE',
+        entity,
+        `batch-${Date.now()}`,
+        `Bulk Data Import Wizard (${entity})`,
+        null,
+        { imported: importedCount, updated: updatedCount, skipped: skippedCount, failed: failedCount },
+        false
+      );
+    }
+
+    setExecutionStats({ imported: importedCount, updated: updatedCount, skipped: skippedCount, failed: failedCount });
     setStep(5);
+
+    if (failures.length > 0) {
+      alert(`Import finished with ${failedCount} failed row(s). The successful records were saved to the server.\n\n${failures.slice(0, 8).join('\n')}${failures.length > 8 ? '\n…and more. Export the validation report for details.' : ''}`);
+    }
   };
 
   // Execute Export
@@ -1589,13 +1576,13 @@ export const BulkDataImportExportWizard: React.FC<BulkDataImportExportWizardProp
               </div>
 
               <div className="space-y-1">
-                <h3 className="text-xl font-black">Data Import Completed Successfully!</h3>
+                <h3 className="text-xl font-black">Data Import Processing Finished</h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   The {entity === 'students' ? 'scholar directory' : 'faculty staff records'} have been updated and validated.
                 </p>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl border border-slate-200 dark:border-slate-800">
+              <div className="grid grid-cols-4 gap-2 bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl border border-slate-200 dark:border-slate-800">
                 <div>
                   <div className="text-[10px] font-bold text-slate-400 uppercase">Created</div>
                   <div className="text-lg font-black text-emerald-600">{executionStats.imported}</div>
@@ -1607,6 +1594,10 @@ export const BulkDataImportExportWizard: React.FC<BulkDataImportExportWizardProp
                 <div>
                   <div className="text-[10px] font-bold text-slate-400 uppercase">Skipped</div>
                   <div className="text-lg font-black text-slate-400">{executionStats.skipped}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-bold text-slate-400 uppercase">Failed</div>
+                  <div className="text-lg font-black text-rose-600">{executionStats.failed}</div>
                 </div>
               </div>
 

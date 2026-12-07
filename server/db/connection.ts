@@ -1,9 +1,13 @@
 import { Pool, PoolClient } from 'pg';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'fs';
 import path from 'path';
 import dotenv from 'dotenv';
 
 dotenv.config();
+
+interface TenantDatabaseContext { institutionId: string; }
+const tenantDatabaseContext = new AsyncLocalStorage<TenantDatabaseContext>();
 
 export interface DbHealthResult {
   status: 'healthy' | 'degraded' | 'offline';
@@ -101,7 +105,7 @@ class DatabaseAdapter {
           max: process.env.VERCEL ? 5 : 20,
           idleTimeoutMillis: 30000,
           connectionTimeoutMillis: 8000,
-          ssl: useSsl ? { rejectUnauthorized: false } : undefined
+          ssl: useSsl ? { rejectUnauthorized: true } : undefined
         });
 
         // Handle background idle connection drops (e.g. ECONNRESET, ETIMEDOUT, server restart)
@@ -251,11 +255,34 @@ class DatabaseAdapter {
     return this.loadLocalState();
   }
 
-  public async query<T = any>(sql: string, params: any[] = []): Promise<T[]> {
-    const startTime = Date.now();
+  public runWithTenantContext<T>(institutionId: string, callback: () => T): T {
+    const tenantId = String(institutionId || '').trim();
+    if (!tenantId) throw new Error('A non-empty institutionId is required for tenant database context.');
+    return tenantDatabaseContext.run({ institutionId: tenantId }, callback);
+  }
 
+  public getCurrentTenantContext(): string | null {
+    return tenantDatabaseContext.getStore()?.institutionId || null;
+  }
+
+  public async queryWithTenantContext<T = any>(institutionId: string, sql: string, params: any[] = []): Promise<T[]> {
+    return this.runWithTenantContext(institutionId, () => this.query<T>(sql, params));
+  }
+
+  public async query<T = any>(sql: string, params: any[] = []): Promise<T[]> {
     if (this.engine === 'PostgreSQL' && this.pgPool) {
+      const tenantId = tenantDatabaseContext.getStore()?.institutionId;
       try {
+        if (tenantId) {
+          // A pooled connection is scoped only for this statement. SET LOCAL
+          // semantics are provided by set_config(..., true) inside the same
+          // transaction; the setting cannot leak to the next pool borrower.
+          return await this.withTransaction(async (client: PoolClient) => {
+            const result = await client.query(sql, params);
+            return result.rows as T[];
+          }, tenantId);
+        }
+
         const result = await this.pgPool.query(sql, params);
         return result.rows as T[];
       } catch (err: any) {
@@ -270,7 +297,7 @@ class DatabaseAdapter {
             err.message.includes('Connection ended unexpectedly')
           ))
         );
-        if (isConnReset) {
+        if (isConnReset && !tenantId) {
           console.warn('[DB] Retrying query after connection reset:', err.message);
           try {
             const retryResult = await this.pgPool.query(sql, params);
@@ -285,7 +312,6 @@ class DatabaseAdapter {
       }
     }
 
-    // Local in-memory emulation for core sync and ERP operations
     return this.executeLocalQuery<T>(sql, params);
   }
 
@@ -313,32 +339,54 @@ class DatabaseAdapter {
     return [] as T[];
   }
 
-  public async withTransaction<T>(callback: (client: PoolClient | DatabaseAdapter) => Promise<T>): Promise<T> {
+  public withTransaction<T>(
+    callback: (client: PoolClient) => Promise<T>,
+    institutionId?: string
+  ): Promise<T>;
+  public withTransaction<T>(
+    callback: (client: PoolClient | DatabaseAdapter) => Promise<T>
+  ): Promise<T>;
+  public async withTransaction<T>(
+    callback: (client: any) => Promise<T>,
+    institutionId?: string
+  ): Promise<T> {
+    const effectiveInstitutionId = institutionId ?? tenantDatabaseContext.getStore()?.institutionId;
     if (this.engine === 'PostgreSQL' && this.pgPool) {
+      if (effectiveInstitutionId !== undefined && !String(effectiveInstitutionId).trim()) {
+        throw new Error('A non-empty institutionId is required for tenant-scoped transactions.');
+      }
       const client = await this.pgPool.connect();
       try {
         await client.query('BEGIN');
+        if (effectiveInstitutionId !== undefined) {
+          await client.query("SELECT set_config('app.institution_id', $1, true)", [String(effectiveInstitutionId)]);
+        }
         const res = await callback(client);
         await client.query('COMMIT');
         return res;
       } catch (e) {
-        await client.query('ROLLBACK');
+        try {
+          await client.query('ROLLBACK');
+        } catch (rollbackError) {
+          console.error('[DB] Transaction rollback failed:', rollbackError);
+        }
         throw e;
       } finally {
         client.release();
       }
     }
 
-    // Local transactions are synchronous in-memory
+    if (effectiveInstitutionId !== undefined && institutionId !== undefined) {
+      throw new Error('Tenant-scoped PostgreSQL transactions are unavailable in LocalPersistence mode.');
+    }
+    // Local transactions are synchronous in-memory.
     const snapshot = JSON.stringify(this.localState);
     try {
       const res = await callback(this);
       this.saveLocalState();
       return res;
     } catch (e) {
-      if (snapshot) {
-        this.localState = JSON.parse(snapshot);
-      }
+      if (snapshot) this.localState = JSON.parse(snapshot);
       throw e;
     }
   }

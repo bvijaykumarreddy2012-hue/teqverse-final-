@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Clock,
   Printer,
@@ -13,9 +13,11 @@ import {
 } from 'lucide-react';
 import { SchoolStoreData } from '../types';
 import { useTheme } from '../context/ThemeContext';
+import { apiClient } from '../services/apiClient';
 
 interface TimetableViewProps {
   store: SchoolStoreData;
+  onUpdateStore: (updater: (prev: SchoolStoreData) => SchoolStoreData) => void;
 }
 
 interface PeriodSchedule {
@@ -32,122 +34,96 @@ interface PeriodSchedule {
 
 const DEFAULT_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
 
-const INITIAL_PERIODS: PeriodSchedule[] = [
-  {
-    id: 'p1',
-    periodNumber: 1,
-    time: '08:30 - 09:15',
-    days: {
-      Monday: { subject: 'Mathematics (Standard)', teacher: 'Mr. Arvind S.' },
-      Tuesday: { subject: 'Mathematics (Standard)', teacher: 'Mr. Arvind S.' },
-      Wednesday: { subject: 'English Literature', teacher: 'Ms. Rebecca D.' },
-      Thursday: { subject: 'Science (Physics)', teacher: 'Dr. K. S. Ramanathan' },
-      Friday: { subject: 'Mathematics (Standard)', teacher: 'Mr. Arvind S.' }
-    }
-  },
-  {
-    id: 'p2',
-    periodNumber: 2,
-    time: '09:15 - 10:00',
-    days: {
-      Monday: { subject: 'Science (Physics)', teacher: 'Dr. K. S. Ramanathan' },
-      Tuesday: { subject: 'Science (Chemistry)', teacher: 'Mrs. Jayashree S.' },
-      Wednesday: { subject: 'Mathematics (Standard)', teacher: 'Mr. Arvind S.' },
-      Thursday: { subject: 'Social Studies & Civics', teacher: 'Mr. Suresh M.' },
-      Friday: { subject: 'Science (Physics)', teacher: 'Dr. K. S. Ramanathan' }
-    }
-  },
-  {
-    id: 'p3',
-    periodNumber: 3,
-    time: '10:00 - 10:45',
-    days: {
-      Monday: { subject: 'English Literature', teacher: 'Ms. Rebecca D.' },
-      Tuesday: { subject: 'Social Studies & Civics', teacher: 'Mr. Suresh M.' },
-      Wednesday: { subject: 'Science (Biology)', teacher: 'Dr. K. S. Ramanathan' },
-      Thursday: { subject: 'Mathematics (Standard)', teacher: 'Mr. Arvind S.' },
-      Friday: { subject: 'English Literature', teacher: 'Ms. Rebecca D.' }
-    }
-  },
-  {
-    id: 'p4',
-    periodNumber: 4,
-    time: '11:05 - 11:50',
-    days: {
-      Monday: { subject: 'Chemistry Lab', teacher: 'Mrs. Jayashree S.' },
-      Tuesday: { subject: 'Computer Applications & AI', teacher: 'Mrs. Priya N.' },
-      Wednesday: { subject: 'Social Studies & Civics', teacher: 'Mr. Suresh M.' },
-      Thursday: { subject: 'English Grammar', teacher: 'Ms. Rebecca D.' },
-      Friday: { subject: 'Science (Chemistry)', teacher: 'Mrs. Jayashree S.' }
-    }
-  },
-  {
-    id: 'p5',
-    periodNumber: 5,
-    time: '11:50 - 12:35',
-    days: {
-      Monday: { subject: 'Social Studies & Civics', teacher: 'Mr. Suresh M.' },
-      Tuesday: { subject: 'Physics Practical Lab', teacher: 'Dr. K. S. Ramanathan' },
-      Wednesday: { subject: 'Computer Applications & AI', teacher: 'Mrs. Priya N.' },
-      Thursday: { subject: 'Physical Education / Sports', teacher: 'Coach Ramesh' },
-      Friday: { subject: 'Social Studies & Civics', teacher: 'Mr. Suresh M.' }
-    }
-  },
-  {
-    id: 'p6',
-    periodNumber: 6,
-    time: '01:15 - 02:00',
-    days: {
-      Monday: { subject: 'Computer Applications & AI', teacher: 'Mrs. Priya N.' },
-      Tuesday: { subject: 'Second Language (Hindi/Tamil)', teacher: 'Mrs. K. Meenakshi' },
-      Wednesday: { subject: 'Second Language (Hindi/Tamil)', teacher: 'Mrs. K. Meenakshi' },
-      Thursday: { subject: 'Art & Design Thinking', teacher: 'Mr. David Paul' },
-      Friday: { subject: 'Computer Applications & AI', teacher: 'Mrs. Priya N.' }
-    }
-  },
-  {
-    id: 'p7',
-    periodNumber: 7,
-    time: '02:00 - 02:45',
-    days: {
-      Monday: { subject: 'Physical Education / Sports', teacher: 'Coach Ramesh' },
-      Wednesday: { subject: 'Library & Reading Session', teacher: 'Mrs. V. Lakshmi' },
-      Tuesday: { subject: 'Value Education & Ethics', teacher: 'Dr. K. S. Ramanathan' },
-      Thursday: { subject: 'Music & Performing Arts', teacher: 'Ms. S. Malathi' },
-      Friday: { subject: 'Club Activities & Robotics', teacher: 'Mrs. Priya N.' }
-    }
-  }
-];
-
-export const TimetableView: React.FC<TimetableViewProps> = ({ store }) => {
+export const TimetableView: React.FC<TimetableViewProps> = ({ store, onUpdateStore }) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
-  const [selectedClass, setSelectedClass] = useState('Grade 10');
-  const [selectedSection, setSelectedSection] = useState('A');
+  const [selectedClass, setSelectedClass] = useState(store.classes?.[0]?.name || '');
+  const [selectedSection, setSelectedSection] = useState(store.classes?.[0]?.sections?.[0] || 'A');
   const [isPrintPreviewOpen, setIsPrintPreviewOpen] = useState(false);
   const [isEditMode, setIsEditMode] = useState(false);
   const [saveSuccessNotice, setSaveSuccessNotice] = useState(false);
+  const [serverSyncError, setServerSyncError] = useState('');
+  const [serverLoading, setServerLoading] = useState(false);
 
   // Timetables keyed by class + section
   const [timetables, setTimetables] = useState<Record<string, PeriodSchedule[]>>(() => {
+    if (store.timetables && typeof store.timetables === 'object') return store.timetables;
     try {
       const stored = localStorage.getItem('school_timetables_v2');
       if (stored) return JSON.parse(stored);
     } catch {
-      // fallback
+      // Ignore an invalid legacy browser cache and start with an empty school timetable.
     }
-    return {
-      'Grade 10-A': INITIAL_PERIODS
-    };
+    return {};
   });
 
-  const timetableKey = `${selectedClass}-${selectedSection}`;
-  const currentPeriods = timetables[timetableKey] || INITIAL_PERIODS;
+  // The school store is the cross-device source of truth. localStorage is retained only
+  // as a legacy migration/cache fallback; saved changes are written through the sync store.
+  useEffect(() => {
+    if (store.timetables && typeof store.timetables === 'object') {
+      setTimetables(store.timetables);
+    }
+  }, [store.timetables]);
 
-  // Selected Class details for dynamic sections
-  const activeClassObj = store.classes.find(c => c.name === selectedClass);
-  const classSections = activeClassObj?.sections || ['A', 'B', 'C', 'D'];
+  const commitTimetables = async (next: Record<string, PeriodSchedule[]>) => {
+    if (!activeClassObj) return false;
+    setServerSyncError('');
+    const response = await apiClient.put(
+      '/api/v1/academics/timetables/' + encodeURIComponent(activeClassObj.id) + '/' + encodeURIComponent(selectedSection),
+      { schedule: next[timetableKey] || [] }
+    );
+    if (response.status < 200 || response.status >= 300) {
+      setServerSyncError(response.error || 'Timetable could not be saved to the school server.');
+      return false;
+    }
+    setTimetables(next);
+    try { localStorage.setItem('school_timetables_v2', JSON.stringify(next)); } catch {}
+    onUpdateStore(prev => ({ ...prev, timetables: next }));
+    return true;
+  };
+
+  // Selected class and section are always resolved from this school's own class directory.
+  const activeClassObj = (store.classes || []).find(c => c.name === selectedClass);
+  const classSections: string[] = activeClassObj?.sections || [];
+  const timetableKey = `${selectedClass}-${selectedSection}`;
+  const currentPeriods = activeClassObj ? (timetables[timetableKey] || []) : [];
+
+  useEffect(() => {
+    if (!activeClassObj) {
+      const firstClass = store.classes?.[0];
+      if (firstClass?.name) {
+        setSelectedClass(firstClass.name);
+        setSelectedSection(firstClass.sections?.[0] || 'A');
+      }
+      return;
+    }
+    if (classSections.length > 0 && !classSections.includes(selectedSection)) {
+      setSelectedSection(classSections[0]);
+    }
+  }, [activeClassObj?.name, classSections.join('|'), selectedSection, store.classes]);
+
+  useEffect(() => {
+    if (!activeClassObj?.id || !selectedSection) return;
+    let cancelled = false;
+    setServerLoading(true);
+    setServerSyncError('');
+    apiClient.get('/api/v1/academics/timetables/' + encodeURIComponent(activeClassObj.id) + '/' + encodeURIComponent(selectedSection))
+      .then(response => {
+        if (cancelled) return;
+        if (response.status !== 200) {
+          setServerSyncError(response.error || 'Could not load timetable from the school server.');
+          return;
+        }
+        const key = activeClassObj.name + '-' + selectedSection;
+        const next = { ...timetables, [key]: Array.isArray(response.data?.schedule) ? response.data.schedule : [] };
+        setTimetables(next);
+        onUpdateStore(prev => ({ ...prev, timetables: { ...(prev.timetables || {}), [key]: next[key] } }));
+      })
+      .catch(() => { if (!cancelled) setServerSyncError('Could not connect to the timetable service.'); })
+      .finally(() => { if (!cancelled) setServerLoading(false); });
+    return () => { cancelled = true; };
+  }, [activeClassObj?.id, selectedSection]);
 
   // Editing state for specific cell modal
   const [editingCell, setEditingCell] = useState<{
@@ -175,15 +151,13 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ store }) => {
     });
 
     const newStore = { ...timetables, [timetableKey]: updated };
-    setTimetables(newStore);
-    localStorage.setItem('school_timetables_v2', JSON.stringify(newStore));
+    commitTimetables(newStore);
   };
 
   const handleTimeChange = (periodId: string, newTime: string) => {
     const updated = currentPeriods.map(p => (p.id === periodId ? { ...p, time: newTime } : p));
     const newStore = { ...timetables, [timetableKey]: updated };
-    setTimetables(newStore);
-    localStorage.setItem('school_timetables_v2', JSON.stringify(newStore));
+    commitTimetables(newStore);
   };
 
   const handleAddPeriod = () => {
@@ -202,33 +176,45 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ store }) => {
     };
     const updated = [...currentPeriods, newPeriod];
     const newStore = { ...timetables, [timetableKey]: updated };
-    setTimetables(newStore);
-    localStorage.setItem('school_timetables_v2', JSON.stringify(newStore));
+    commitTimetables(newStore);
   };
 
   const handleRemovePeriod = (periodId: string) => {
     const updated = currentPeriods.filter(p => p.id !== periodId);
     const newStore = { ...timetables, [timetableKey]: updated };
-    setTimetables(newStore);
-    localStorage.setItem('school_timetables_v2', JSON.stringify(newStore));
+    commitTimetables(newStore);
   };
 
   const handleResetToDefault = () => {
-    if (confirm(`Reset timetable for ${selectedClass} - Section ${selectedSection} to standard defaults?`)) {
-      const newStore = { ...timetables, [timetableKey]: INITIAL_PERIODS };
-      setTimetables(newStore);
-      localStorage.setItem('school_timetables_v2', JSON.stringify(newStore));
+    if (confirm(`Clear the timetable for ${selectedClass} - Section ${selectedSection}? This does not affect other classes or sections.`)) {
+      const newStore = { ...timetables, [timetableKey]: [] };
+      commitTimetables(newStore);
     }
   };
 
   const handleSaveModalCell = () => {
     if (!editingCell) return;
-    handleCellChange(editingCell.periodId, editingCell.day, 'subject', editingCell.subject);
-    handleCellChange(editingCell.periodId, editingCell.day, 'teacher', editingCell.teacher);
+    const updated = currentPeriods.map(period => period.id === editingCell.periodId
+      ? {
+          ...period,
+          days: {
+            ...period.days,
+            [editingCell.day]: {
+              ...(period.days[editingCell.day] || { subject: '', teacher: '' }),
+              subject: editingCell.subject,
+              teacher: editingCell.teacher
+            }
+          }
+        }
+      : period
+    );
+    commitTimetables({ ...timetables, [timetableKey]: updated });
     setEditingCell(null);
   };
 
-  const handleSaveAll = () => {
+  const handleSaveAll = async () => {
+    const saved = await commitTimetables(timetables);
+    if (!saved) return;
     setSaveSuccessNotice(true);
     setIsEditMode(false);
     setTimeout(() => setSaveSuccessNotice(false), 3000);
@@ -236,6 +222,8 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ store }) => {
 
   return (
     <div className="space-y-5">
+      {serverSyncError && <div role="alert" className="rounded-xl border border-rose-300 bg-rose-50 text-rose-700 px-4 py-3 text-xs">{serverSyncError}</div>}
+      {serverLoading && <div className="text-xs text-sky-600">Loading authoritative timetable from school server…</div>}
       {/* Top Header */}
       <div
         className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 border p-5 rounded-2xl transition-colors ${
@@ -319,7 +307,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ store }) => {
                 isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
               }`}
             >
-              {store.classes.map(c => (
+              {(store.classes || []).map(c => (
                 <option key={c.id} value={c.name}>
                   {c.name}
                 </option>
@@ -359,7 +347,8 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ store }) => {
           {isEditMode && (
             <button
               onClick={handleAddPeriod}
-              className="px-3 py-1.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-400 border border-sky-500/30 text-xs font-bold cursor-pointer transition-colors flex items-center gap-1"
+              disabled={!activeClassObj}
+              className="px-3 py-1.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-400 border border-sky-500/30 text-xs font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors flex items-center gap-1"
             >
               <Plus className="w-3.5 h-3.5" />
               Add Period Slot
@@ -368,12 +357,13 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ store }) => {
 
           <button
             onClick={handleResetToDefault}
-            className={`px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors flex items-center gap-1 ${
+            disabled={!activeClassObj || currentPeriods.length === 0}
+            className={`px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors flex items-center gap-1 ${
               isDark ? 'border-slate-700 text-slate-400 hover:text-white' : 'border-slate-300 text-slate-600 hover:text-slate-900'
             }`}
           >
             <RotateCcw className="w-3 h-3" />
-            Reset Defaults
+            Clear Timetable
           </button>
         </div>
       </div>

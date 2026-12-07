@@ -208,41 +208,13 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ store, onUpdateStore }) =>
     passingMarks: 35
   });
 
-  // Local in-memory marks state initialized from store.marks or default
+  // Gradebook starts from actual saved marks only. Demo scores are never presented as student results.
   const [localMarks, setLocalMarks] = useState<Record<string, Record<string, number>>>(() => {
     const map: Record<string, Record<string, number>> = {};
-    const defaultSampleScores: Record<string, Record<string, number>> = {
-      'std-001': {
-        'Mathematics (Standard)': 94,
-        'Science (Physics & Chem)': 91,
-        'English Literature': 88,
-        'Social Studies & Civics': 86,
-        'Computer Applications & AI': 98
-      },
-      'std-002': {
-        'Mathematics (Standard)': 85,
-        'Science (Physics & Chem)': 89,
-        'English Literature': 92,
-        'Social Studies & Civics': 84,
-        'Computer Applications & AI': 95
-      },
-      'std-003': {
-        'Mathematics (Standard)': 78,
-        'Science (Physics & Chem)': 74,
-        'English Literature': 82,
-        'Social Studies & Civics': 80,
-        'Computer Applications & AI': 88
-      }
-    };
-
-    if (store.marks && store.marks.length > 0) {
-      store.marks.forEach(m => {
-        if (!map[m.studentId]) map[m.studentId] = {};
-        map[m.studentId][m.subject] = m.marksObtained;
-      });
-    } else {
-      Object.assign(map, defaultSampleScores);
-    }
+    (store.marks || []).forEach(mark => {
+      if (!map[mark.studentId]) map[mark.studentId] = {};
+      map[mark.studentId][mark.subject] = mark.marksObtained;
+    });
     return map;
   });
 
@@ -255,6 +227,16 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ store, onUpdateStore }) =>
     status: 'Upcoming',
     applicableClasses: ['Grade 10', 'Grade 9']
   };
+
+  // Keep the gradebook aligned with the selected exam when cloud data arrives or the exam changes.
+  React.useEffect(() => {
+    const nextMap: Record<string, Record<string, number>> = {};
+    (store.marks || []).filter(mark => mark.examId === activeExam.id).forEach(mark => {
+      if (!nextMap[mark.studentId]) nextMap[mark.studentId] = {};
+      nextMap[mark.studentId][mark.subject] = mark.marksObtained;
+    });
+    setLocalMarks(nextMap);
+  }, [store.marks, activeExam.id]);
 
   // Scheduled papers for active exam and selected class
   const activePapers = useMemo(() => {
@@ -458,7 +440,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ store, onUpdateStore }) =>
         const { grade } = computeGrade(percentage);
 
         newMarkEntries.push({
-          id: `mrk-${studentId}-${subject.replace(/\s+/g, '_')}`,
+          id: `mrk-${activeExam.id}-${studentId}-${subject.replace(/\s+/g, '_')}`,
           examId: activeExam.id,
           studentId,
           studentName: `${student.firstName} ${student.lastName}`,
@@ -474,13 +456,18 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ store, onUpdateStore }) =>
     });
 
     if (onUpdateStore) {
-      onUpdateStore(prev => ({
-        ...prev,
-        marks: newMarkEntries
-      }));
+      onUpdateStore(prev => {
+        const existing = [...(prev.marks || [])];
+        newMarkEntries.forEach(mark => {
+          const index = existing.findIndex(item => item.id === mark.id);
+          if (index >= 0) existing[index] = { ...existing[index], ...mark };
+          else existing.push(mark);
+        });
+        return { ...prev, marks: existing };
+      });
     }
 
-    showToast('Marks & progress results permanently synced to database!');
+    showToast('Marks saved locally and queued for cloud synchronization.');
   };
 
   // Auto-Fill Sample Marks for Fast Demo / Testing
@@ -762,7 +749,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ store, onUpdateStore }) =>
   const activeFontFamilyCss = getFontFamilyCss(store.profile.fontFamily);
 
   return (
-    <div className="space-y-5 pb-10">
+    <div className="tv-module-page tv-module-exams space-y-5 pb-10">
       {/* Top Header & Exam Selector */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 rounded-3xl shadow-xs">
         <div>

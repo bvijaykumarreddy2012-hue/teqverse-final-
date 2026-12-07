@@ -9,10 +9,15 @@ export type PermissionActionType = 'view' | 'edit' | 'delete' | 'export' | 'prin
  * Follows the Fail-Closed security principle: any unlisted module/action is strictly denied.
  */
 export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> = {
+  // Platform-level identities are intentionally isolated from school ERP modules.
+  // Their access is provided only by dedicated Platform Owner / Developer portals and APIs.
+  'Platform Owner': {},
+  'Developer': {},
   'Super Admin': {
     all: ['view', 'create', 'edit', 'delete', 'export', 'print', 'approve']
   },
   'School Admin': {
+    'learning-hub': ['view', 'create', 'edit', 'delete'],
     dashboard: ['view', 'create', 'edit', 'print', 'export'],
     today: ['view', 'print', 'export'],
     students: ['view', 'create', 'edit', 'delete', 'print', 'export'],
@@ -59,6 +64,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     roles: ['view', 'create', 'edit', 'delete', 'export', 'print']
   },
   'Principal': {
+    'learning-hub': ['view', 'create', 'edit'],
     dashboard: ['view', 'print', 'export'],
     today: ['view', 'print', 'export'],
     students: ['view', 'create', 'edit', 'print', 'export'],
@@ -104,6 +110,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     'lan-offline': ['view']
   },
   'Vice Principal': {
+    'learning-hub': ['view', 'create', 'edit'],
     dashboard: ['view', 'print', 'export'],
     today: ['view', 'print'],
     students: ['view', 'create', 'edit', 'print', 'export'],
@@ -150,6 +157,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     requests: ['view', 'print']
   },
   'Teacher': {
+    'learning-hub': ['view', 'create', 'edit'],
     dashboard: ['view'],
     today: ['view'],
     students: ['view', 'print'],
@@ -165,6 +173,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     requests: ['view', 'edit']
   },
   'Class Teacher': {
+    'learning-hub': ['view', 'create', 'edit'],
     dashboard: ['view'],
     today: ['view'],
     students: ['view', 'print'],
@@ -253,10 +262,12 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
   // portal. Individual records are resolved from the authenticated account's explicit
   // student linkage inside StudentParentDashboardView; generic ERP list views are denied.
   'Student': {
+    'learning-hub': ['view'],
     dashboard: ['view'],
     'parent-portal': ['view', 'create']
   },
   'Parent': {
+    'learning-hub': ['view'],
     dashboard: ['view'],
     'parent-portal': ['view', 'create']
   }
