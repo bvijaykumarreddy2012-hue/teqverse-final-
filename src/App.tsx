@@ -44,6 +44,7 @@ const UserRolesView = React.lazy(() => import('./views/UserRolesView').then(modu
 const SchoolBrandingView = React.lazy(() => import('./views/SchoolBrandingView').then(module => ({ default: module.SchoolBrandingView })));
 const FeedbackRequestsView = React.lazy(() => import('./views/FeedbackRequestsView').then(module => ({ default: module.FeedbackRequestsView })));
 const OfflineAnalyticsDashboardView = React.lazy(() => import('./views/OfflineAnalyticsDashboardView').then(module => ({ default: module.OfflineAnalyticsDashboardView })));
+const ReportsHubView = React.lazy(() => import('./views/ReportsHubView').then(module => ({ default: module.ReportsHubView })));
 const AdmissionsEnrolmentsView = React.lazy(() => import('./views/AdmissionsEnrolmentsView').then(module => ({ default: module.AdmissionsEnrolmentsView })));
 const ParentStudentPortalView = React.lazy(() => import('./views/ParentStudentPortalView').then(module => ({ default: module.ParentStudentPortalView })));
 const StudentParentDashboardView = React.lazy(() => import('./views/dashboards/StudentParentDashboardView').then(module => ({ default: module.StudentParentDashboardView })));
@@ -1863,24 +1864,28 @@ function AppContent() {
         }
         return <FeesView store={store} onUpdateStore={handleUpdateStore} initialTab="statement" />;
 
-      case 'fee-reports':
       case 'basic-reports':
+        return <ReportsHubView store={store} mode="basic" />;
+
       case 'advanced-reports':
-        if (currentTab === 'advanced-reports' && !canAccess('PROFESSIONAL')) {
+        if (!canAccess('PRO')) {
           return (
             <PlanGate
-              featureName="Advanced Institutional Demographic Reports"
-              requiredPlan="PROFESSIONAL"
+              featureName="Advanced 100+ Institutional Reports"
+              requiredPlan="PRO"
               currentPlan={evaluatedPlan}
               onUpgradeClick={() => setCurrentTab('subscription-license')}
             />
           );
         }
-        if (currentTab === 'fee-reports' && !canAccess('PROFESSIONAL')) {
+        return <ReportsHubView store={store} mode="advanced" />;
+
+      case 'fee-reports':
+        if (!canAccess('PRO')) {
           return (
             <PlanGate
               featureName="Advanced Fee Realization & Defaulter Reports"
-              requiredPlan="PROFESSIONAL"
+              requiredPlan="PRO"
               currentPlan={evaluatedPlan}
               onUpgradeClick={() => setCurrentTab('subscription-license')}
             />
