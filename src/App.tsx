@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { LoginPage } from './components/LoginPage';
-const DeveloperDashboardView = React.lazy(() => import('./views/dashboards/DeveloperDashboardView').then(module => ({ default: module.DeveloperDashboardView })));
-const PlatformOwnerDashboardView = React.lazy(() => import('./views/dashboards/PlatformOwnerDashboardView').then(module => ({ default: module.PlatformOwnerDashboardView })));
+import { DeveloperDashboardView } from './views/dashboards/DeveloperDashboardView';
+import { PlatformOwnerDashboardView } from './views/dashboards/PlatformOwnerDashboardView';
 import { Header } from './components/Header';
 import { Sidebar, NavItemKey, hasSidebarItemPermission } from './components/Sidebar';
 import { PlanGate } from './components/PlanGate';
@@ -36,7 +36,7 @@ const PayrollManagementView = React.lazy(() => import('./views/PayrollManagement
 import { AdmissionApplicationForm } from './components/AdmissionApplicationForm';
 const LanOfflineView = React.lazy(() => import('./views/LanOfflineView').then(module => ({ default: module.LanOfflineView })));
 const BackupDataView = React.lazy(() => import('./views/BackupDataView').then(module => ({ default: module.BackupDataView })));
-const SubscriptionLicenseView = React.lazy(() => import('./views/SubscriptionLicenseView').then(module => ({ default: module.SubscriptionLicenseView })));
+import { SubscriptionLicenseView } from './views/SubscriptionLicenseView';
 const HostelView = React.lazy(() => import('./views/HostelView').then(module => ({ default: module.HostelView })));
 const AccountsView = React.lazy(() => import('./views/AccountsView').then(module => ({ default: module.AccountsView })));
 const UserRolesView = React.lazy(() => import('./views/UserRolesView').then(module => ({ default: module.UserRolesView })));
