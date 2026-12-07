@@ -589,7 +589,27 @@ async function main() {
         })
       ]);
       assert.strictEqual(notifRes.status, 200, `Notifications endpoint failed with HTTP ${notifRes.status}`);
-      assert.strictEqual(payrollRes.status, 200, `Payroll endpoint failed with HTTP ${payrollRes.status}`);
+
+      // Gate 14 intentionally runs with LocalPersistence (the test must never
+      // write payroll data to a cloud database). The payroll API is PostgreSQL-
+      // authoritative and must reject this mode explicitly rather than silently
+      // falling back to browser/local payroll calculations.
+      if (db.engine === 'LocalPersistence') {
+        assert.strictEqual(payrollRes.status, 503, `LocalPersistence payroll must be unavailable, got HTTP ${payrollRes.status}`);
+        assert.strictEqual(
+          payrollRes.data?.code,
+          'POSTGRES_REQUIRED',
+          `Expected POSTGRES_REQUIRED from local payroll guard, got ${payrollRes.data?.code || payrollRes.error}`
+        );
+      } else {
+        assert.strictEqual(payrollRes.status, 200, `PostgreSQL payroll records endpoint failed with HTTP ${payrollRes.status}`);
+        assert.strictEqual(
+          payrollRes.data?.source,
+          'postgresql',
+          'Payroll records must identify PostgreSQL as their authoritative source'
+        );
+      }
+
       assert.strictEqual(ocrStatusRes.status, 200, `OCR status endpoint failed with HTTP ${ocrStatusRes.status}`);
       assert.strictEqual(ocrEmptyRes.status, 400, `OCR validation should return HTTP 400 on empty payload, got ${ocrEmptyRes.status}`);
 
