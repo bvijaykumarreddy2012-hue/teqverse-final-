@@ -205,26 +205,36 @@ function probeTls(host: string): Promise<{ ok: boolean; protocol?: string; code?
   });
 }
 
-let backupStorageTlsCheck: Promise<void> | null = null;
+let backupStorageTlsCheck: { key: string; promise: Promise<void> } | null = null;
+let backupStorageTlsFailureKey: string | null = null;
 let backupStorageTlsFailureUntil = 0;
 let backupStorageTlsLastFailure: unknown = null;
 const BACKUP_TLS_FAILURE_COOLDOWN_MS = 5 * 60 * 1000;
 
 async function verifyBackupStorageTls(config: BackupStorageConfig, forceFreshCheck = false): Promise<void> {
-  if (!forceFreshCheck && backupStorageTlsFailureUntil > Date.now() && backupStorageTlsLastFailure) {
+  const checkKey = `${config.provider}:${config.host}`;
+  if (!forceFreshCheck && backupStorageTlsFailureKey === checkKey &&
+      backupStorageTlsFailureUntil > Date.now() && backupStorageTlsLastFailure) {
     throw backupStorageTlsLastFailure;
   }
-  if (backupStorageTlsFailureUntil <= Date.now()) {
+  if (backupStorageTlsFailureUntil <= Date.now() || backupStorageTlsFailureKey !== checkKey) {
+    backupStorageTlsFailureKey = null;
     backupStorageTlsFailureUntil = 0;
     backupStorageTlsLastFailure = null;
   }
-  if (backupStorageTlsCheck) return backupStorageTlsCheck;
-  backupStorageTlsCheck = (async () => {
+  if (!forceFreshCheck && backupStorageTlsCheck?.key === checkKey) {
+    return backupStorageTlsCheck.promise;
+  }
+
+  const checkPromise = (async () => {
     const configured = await probeTls(config.host);
     if (configured.ok) {
-      backupStorageTlsFailureUntil = 0;
-      backupStorageTlsLastFailure = null;
-      console.log(`[Developer Backup Storage] R2 TLS handshake verified (${config.host}, ${configured.protocol || 'TLS'}).`);
+      if (backupStorageTlsFailureKey === checkKey) {
+        backupStorageTlsFailureKey = null;
+        backupStorageTlsFailureUntil = 0;
+        backupStorageTlsLastFailure = null;
+      }
+      console.log(`[Developer Backup Storage] ${config.provider.toUpperCase()} TLS handshake verified (${config.host}, ${configured.protocol || 'TLS'}).`);
       return;
     }
 
@@ -242,12 +252,14 @@ async function verifyBackupStorageTls(config: BackupStorageConfig, forceFreshChe
       : 'Check Hostinger outbound HTTPS connectivity and Cloudflare R2 endpoint availability.';
     throw Object.assign(new Error(`R2 TLS handshake failed for ${config.host}. ${guidance}`), { code: 'BACKUP_R2_TLS_HANDSHAKE_FAILED' });
   })().catch(error => {
-    backupStorageTlsCheck = null;
+    if (backupStorageTlsCheck?.promise === checkPromise) backupStorageTlsCheck = null;
+    backupStorageTlsFailureKey = checkKey;
     backupStorageTlsLastFailure = error;
     backupStorageTlsFailureUntil = Date.now() + BACKUP_TLS_FAILURE_COOLDOWN_MS;
     throw error;
   });
-  return backupStorageTlsCheck;
+  backupStorageTlsCheck = { key: checkKey, promise: checkPromise };
+  return checkPromise;
 }
 
 function backupObjectClient(config: BackupStorageConfig): S3Client {
