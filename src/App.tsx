@@ -101,7 +101,6 @@ import { performStartupIntegrityCheck } from './services/cryptoLicenseEngine';
 import { useVoiceControl } from './hooks/useVoiceControl';
 const UtilitiesView = React.lazy(() => import('./views/UtilitiesView').then(module => ({ default: module.UtilitiesView })));
 import { ShieldAlert } from 'lucide-react';
-import { hasPermission } from './services/permissionService';
 import { androidPermissionService } from './services/androidPermissionService';
 import { loadGoogleFont } from './utils/fontLoader';
 
