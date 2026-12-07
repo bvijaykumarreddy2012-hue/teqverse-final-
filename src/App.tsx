@@ -5,11 +5,11 @@ const PlatformOwnerDashboardView = React.lazy(() => import('./views/dashboards/P
 import { Header } from './components/Header';
 import { Sidebar, NavItemKey, hasSidebarItemPermission } from './components/Sidebar';
 import { PlanGate } from './components/PlanGate';
-import { FirstRunModal } from './components/FirstRunModal';
-import { IdleTimeoutWarningModal } from './components/IdleTimeoutWarningModal';
+const FirstRunModal = React.lazy(() => import('./components/FirstRunModal').then(module => ({ default: module.FirstRunModal })));
+const IdleTimeoutWarningModal = React.lazy(() => import('./components/IdleTimeoutWarningModal').then(module => ({ default: module.IdleTimeoutWarningModal })));
 import { useIdleTimeout } from './hooks/useIdleTimeout';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { InAppUpdateChecker } from './components/InAppUpdateChecker';
+const InAppUpdateChecker = React.lazy(() => import('./components/InAppUpdateChecker').then(module => ({ default: module.InAppUpdateChecker })));
 import { APP_VERSION } from './version';
 
 const DashboardView = React.lazy(() => import('./views/DashboardView').then(module => ({ default: module.DashboardView })));
@@ -66,7 +66,7 @@ import {
   CanonicalPlan,
   FeatureKey
 } from './services/licenseService';
-import { FeatureLockedUpgradeModal } from './components/FeatureLockedUpgradeModal';
+const FeatureLockedUpgradeModal = React.lazy(() => import('./components/FeatureLockedUpgradeModal').then(module => ({ default: module.FeatureLockedUpgradeModal })));
 import {
   loadSchoolStore,
   saveSchoolStore,
@@ -77,22 +77,22 @@ import { apiClient } from './services/apiClient';
 import { vpnService } from './services/vpnService';
 import { fcmService } from './services/fcmService';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
-import { UniversalSearchModal } from './components/UniversalSearchModal';
-import { FloatingVoiceControlWidget } from './components/FloatingVoiceControlWidget';
-import { VoiceAssistantModal } from './components/VoiceAssistantModal';
-import { TeqverseAiAssistantModal } from './components/TeqverseAiAssistantModal';
-import { LiveWebSearchAgentModal } from './components/LiveWebSearchAgentModal';
-import { UniversalOcrIntelligenceModal } from './components/UniversalOcrIntelligenceModal';
-import { AdminAiControlModal } from './components/AdminAiControlModal';
-import { BiometricAttendanceModal } from './components/BiometricAttendanceModal';
-import { BulkDataImportExportWizard } from './components/BulkDataImportExportWizard';
-import { AboutModal } from './components/AboutModal';
-import { SyncConflictModal } from './components/SyncConflictModal';
-import { DataConsistencyDiagnosticsModal } from './components/DataConsistencyDiagnosticsModal';
-import { DisclaimerModal } from './components/DisclaimerModal';
-import { ApkDownloadModal } from './components/ApkDownloadModal';
-import { DevicePermissionsSettingsModal } from './components/common/DevicePermissionsSettingsModal';
-import { AltShortcutsOverlayModal } from './components/AltShortcutsOverlayModal';
+const UniversalSearchModal = React.lazy(() => import('./components/UniversalSearchModal').then(module => ({ default: module.UniversalSearchModal })));
+const FloatingVoiceControlWidget = React.lazy(() => import('./components/FloatingVoiceControlWidget').then(module => ({ default: module.FloatingVoiceControlWidget })));
+const VoiceAssistantModal = React.lazy(() => import('./components/VoiceAssistantModal').then(module => ({ default: module.VoiceAssistantModal })));
+const TeqverseAiAssistantModal = React.lazy(() => import('./components/TeqverseAiAssistantModal').then(module => ({ default: module.TeqverseAiAssistantModal })));
+const LiveWebSearchAgentModal = React.lazy(() => import('./components/LiveWebSearchAgentModal').then(module => ({ default: module.LiveWebSearchAgentModal })));
+const UniversalOcrIntelligenceModal = React.lazy(() => import('./components/UniversalOcrIntelligenceModal').then(module => ({ default: module.UniversalOcrIntelligenceModal })));
+const AdminAiControlModal = React.lazy(() => import('./components/AdminAiControlModal').then(module => ({ default: module.AdminAiControlModal })));
+const BiometricAttendanceModal = React.lazy(() => import('./components/BiometricAttendanceModal').then(module => ({ default: module.BiometricAttendanceModal })));
+const BulkDataImportExportWizard = React.lazy(() => import('./components/BulkDataImportExportWizard').then(module => ({ default: module.BulkDataImportExportWizard })));
+const AboutModal = React.lazy(() => import('./components/AboutModal').then(module => ({ default: module.AboutModal })));
+const SyncConflictModal = React.lazy(() => import('./components/SyncConflictModal').then(module => ({ default: module.SyncConflictModal })));
+const DataConsistencyDiagnosticsModal = React.lazy(() => import('./components/DataConsistencyDiagnosticsModal').then(module => ({ default: module.DataConsistencyDiagnosticsModal })));
+const DisclaimerModal = React.lazy(() => import('./components/DisclaimerModal').then(module => ({ default: module.DisclaimerModal })));
+const ApkDownloadModal = React.lazy(() => import('./components/ApkDownloadModal').then(module => ({ default: module.ApkDownloadModal })));
+const DevicePermissionsSettingsModal = React.lazy(() => import('./components/common/DevicePermissionsSettingsModal').then(module => ({ default: module.DevicePermissionsSettingsModal })));
+const AltShortcutsOverlayModal = React.lazy(() => import('./components/AltShortcutsOverlayModal').then(module => ({ default: module.AltShortcutsOverlayModal })));
 import { TamperLockScreen } from './components/TamperLockScreen';
 import { performStartupIntegrityCheck } from './services/cryptoLicenseEngine';
 import { useVoiceControl } from './hooks/useVoiceControl';
@@ -2604,7 +2604,9 @@ function AppContent() {
 export default function App() {
   return (
     <ThemeProvider>
-      <AppContent />
+      <React.Suspense fallback={<div className="flex min-h-screen items-center justify-center text-sm text-slate-500">Loading TEQVERSE…</div>}>
+        <AppContent />
+      </React.Suspense>
     </ThemeProvider>
   );
 }
