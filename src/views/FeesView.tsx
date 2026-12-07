@@ -1190,9 +1190,9 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
           </p>
         </div>
 
-        <div className="flex flex-col items-start gap-2 w-full">
+        <div className="flex flex-row flex-wrap items-center justify-start xl:justify-end gap-2 w-full min-w-0">
           {/* Main Navigation Tabs */}
-          <div className="flex p-1 bg-slate-100 dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 flex-nowrap gap-1 overflow-x-auto max-w-full">
+          <div className="flex p-1 bg-slate-100 dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 flex-wrap gap-1 max-w-full">
             {/* 1. Collect Fee */}
             <button
               onClick={() => setActiveTab('matrix')}

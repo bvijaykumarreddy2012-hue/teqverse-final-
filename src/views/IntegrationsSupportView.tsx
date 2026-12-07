@@ -94,14 +94,14 @@ export const IntegrationsSupportView: React.FC<IntegrationsSupportViewProps> = (
   const [ticketNotes, setTicketNotes] = useState('');
 
   const [integrations, setIntegrations] = useState<Record<string, boolean>>(() => ({
-    biometric: true,
-    smsGateway: true,
-    paymentGateway: true,
-    emailService: true,
-    gpsTracking: true,
-    whatsappApi: true,
-    accountingSoftware: true,
-    apiAccess: true,
+    biometric: false,
+    smsGateway: false,
+    paymentGateway: false,
+    emailService: false,
+    gpsTracking: false,
+    whatsappApi: false,
+    accountingSoftware: false,
+    apiAccess: false,
     ...((store as any).integrationToggles || {})
   }));
 
@@ -254,7 +254,7 @@ export const IntegrationsSupportView: React.FC<IntegrationsSupportViewProps> = (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         {integrationCards.map(card => {
           const Icon = card.icon;
-          const isConnected = integrations[card.key] !== false;
+          const isEnabled = integrations[card.key] === true;
           return (
             <div
               key={card.key}
@@ -275,12 +275,12 @@ export const IntegrationsSupportView: React.FC<IntegrationsSupportViewProps> = (
                 type="button"
                 onClick={() => handleToggleIntegration(card.key)}
                 className={`px-2.5 py-1 rounded-full text-[10px] font-bold cursor-pointer shrink-0 ${
-                  isConnected
-                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                  isEnabled
+                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
                     : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
                 }`}
               >
-                {isConnected ? 'Connected' : 'Disabled'}
+                {isEnabled ? 'Enabled • unverified' : 'Not configured'}
               </button>
             </div>
           );
@@ -296,15 +296,15 @@ export const IntegrationsSupportView: React.FC<IntegrationsSupportViewProps> = (
               <Activity className="w-4 h-4 text-emerald-500" />
               System Status & Deployment Mode
             </h3>
-            <span className="text-[11px] font-bold text-emerald-600">All Systems Operational</span>
+            <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400">Live health checks not connected</span>
           </div>
 
           <div className="grid grid-cols-4 gap-3 text-center">
             {[
-              { label: 'Uptime', value: '99.9%', ring: 'border-blue-500 text-blue-600' },
-              { label: 'Server Load', value: 'Normal', ring: 'border-emerald-500 text-emerald-600' },
-              { label: 'Database', value: 'Healthy', ring: 'border-emerald-500 text-emerald-600' },
-              { label: 'Backup', value: 'Active', ring: 'border-indigo-500 text-indigo-600' }
+              { label: 'Uptime', value: 'N/A', ring: 'border-slate-400 text-slate-500' },
+              { label: 'Server Load', value: 'N/A', ring: 'border-slate-400 text-slate-500' },
+              { label: 'Database', value: 'N/A', ring: 'border-slate-400 text-slate-500' },
+              { label: 'Backup', value: 'Unverified', ring: 'border-amber-500 text-amber-600' }
             ].map(stat => (
               <div
                 key={stat.label}

@@ -498,11 +498,11 @@ export const AdmissionsEnrolmentsView: React.FC<AdmissionsEnrolmentsViewProps> =
 
       {/* 6-Step Admission Process Flow Banner (Matching Catalogue Page 5) */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs">
-        <div className="flex items-center justify-between mb-3">
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 mb-3 min-w-0">
           <h2 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-300">
             6-Step Digital Admission Process Flow
           </h2>
-          <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
+          <span className="max-w-full sm:max-w-[58%] whitespace-normal break-words text-left sm:text-right text-[11px] text-slate-500 dark:text-slate-400 font-medium leading-relaxed">
             Supported Documents: {SUPPORTED_DOCUMENTS.join(' • ')}
           </span>
         </div>

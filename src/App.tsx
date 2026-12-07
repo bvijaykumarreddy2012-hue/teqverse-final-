@@ -45,6 +45,7 @@ const SchoolBrandingView = React.lazy(() => import('./views/SchoolBrandingView')
 const FeedbackRequestsView = React.lazy(() => import('./views/FeedbackRequestsView').then(module => ({ default: module.FeedbackRequestsView })));
 const OfflineAnalyticsDashboardView = React.lazy(() => import('./views/OfflineAnalyticsDashboardView').then(module => ({ default: module.OfflineAnalyticsDashboardView })));
 const ReportsHubView = React.lazy(() => import('./views/ReportsHubView').then(module => ({ default: module.ReportsHubView })));
+const AutomatedAlertsView = React.lazy(() => import('./views/AutomatedAlertsView').then(module => ({ default: module.AutomatedAlertsView })));
 const AdmissionsEnrolmentsView = React.lazy(() => import('./views/AdmissionsEnrolmentsView').then(module => ({ default: module.AdmissionsEnrolmentsView })));
 const ParentStudentPortalView = React.lazy(() => import('./views/ParentStudentPortalView').then(module => ({ default: module.ParentStudentPortalView })));
 const StudentParentDashboardView = React.lazy(() => import('./views/dashboards/StudentParentDashboardView').then(module => ({ default: module.StudentParentDashboardView })));
@@ -1768,11 +1769,10 @@ function AppContent() {
 
       case 'ai-intelligence':
       case 'ai-document-intelligence':
-      case 'teqverse-ai':
         if (!canAccess('PREMIUM')) {
           return (
             <PlanGate
-              featureName="TEQVERSE AI Assistant & Document Intelligence Engine"
+              featureName="TEQVERSE AI Document Intelligence"
               requiredPlan="PREMIUM"
               currentPlan={evaluatedPlan}
               onUpgradeClick={() => setCurrentTab('subscription-license')}
@@ -1783,6 +1783,27 @@ function AppContent() {
           <AiDocumentIntelligenceView
             store={store}
             onUpdateStore={handleUpdateStore}
+            currentRole={currentRole}
+            onNavigate={tab => setCurrentTab(tab)}
+          />
+        );
+
+      case 'teqverse-ai':
+        if (!canAccess('PREMIUM')) {
+          return (
+            <PlanGate
+              featureName="TEQVERSE AI Copilot"
+              requiredPlan="PREMIUM"
+              currentPlan={evaluatedPlan}
+              onUpgradeClick={() => setCurrentTab('subscription-license')}
+            />
+          );
+        }
+        return (
+          <TeqverseAiAssistantModal
+            isOpen={true}
+            onClose={() => setCurrentTab('dashboard')}
+            store={store}
             currentRole={currentRole}
             onNavigate={tab => setCurrentTab(tab)}
           />
@@ -1959,7 +1980,7 @@ function AppContent() {
             />
           );
         }
-        return <LanOfflineView />;
+        return <AutomatedAlertsView store={store} onNavigate={tab => setCurrentTab(tab)} />;
 
       case 'accounts':
         if (!canAccess('PROFESSIONAL')) {

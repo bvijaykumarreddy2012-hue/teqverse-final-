@@ -17,7 +17,7 @@ export const LanOfflineView: React.FC = () => {
 
         <div className="flex items-center gap-2 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 px-3.5 py-1.5 rounded-xl text-emerald-700 dark:text-emerald-400 text-xs font-bold">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-          100% Offline Capable • Zero Cloud Reliance
+          LAN deployment • Host setup required
         </div>
       </div>
 
@@ -34,7 +34,7 @@ export const LanOfflineView: React.FC = () => {
               <Server className="w-5 h-5" />
             </div>
             <div className="text-xs font-bold text-slate-900 dark:text-white">Main School Host PC</div>
-            <div className="text-[11px] text-sky-600 dark:text-sky-400 font-mono mt-0.5">192.168.1.100:3000</div>
+            <div className="text-[11px] text-sky-600 dark:text-sky-400 font-mono mt-0.5">SCHOOL_HOST_IP:3000</div>
             <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-2">
               Primary server hosting the central database & desktop server.
             </div>
@@ -82,7 +82,7 @@ export const LanOfflineView: React.FC = () => {
         </h4>
         <ol className="list-decimal list-inside space-y-2 text-slate-600 dark:text-slate-400 leading-relaxed">
           <li>
-            On the <strong className="text-slate-800 dark:text-slate-200">Main School Host PC</strong>, run <code className="text-amber-600 dark:text-amber-400 font-mono">START_DESKTOP.cmd</code>. Note the local IP address (e.g. <code className="text-sky-600 dark:text-sky-400 font-mono">192.168.1.100</code>).
+            On the <strong className="text-slate-800 dark:text-slate-200">Main School Host PC</strong>, run <code className="text-amber-600 dark:text-amber-400 font-mono">START_DESKTOP.cmd</code>. Note the local IP address (e.g. <code className="text-sky-600 dark:text-sky-400 font-mono">SCHOOL_HOST_IP</code>).
           </li>
           <li>
             Ensure the other school computers are connected to the same Wi-Fi router or Ethernet switch.
@@ -94,7 +94,7 @@ export const LanOfflineView: React.FC = () => {
             </code>
           </li>
           <li>
-            The TEQVERSE School ERP interface will load instantly with real-time synchronized data!
+            The TEQVERSE School ERP interface will connect when the host server, firewall, database and client network are configured and reachable.
           </li>
         </ol>
       </div>
