@@ -496,6 +496,8 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
     fullName: string;
     roleName: string;
     mobileNumber: string;
+    activationMode?: boolean;
+    invitationSent?: boolean;
   } | null>(null);
   const [isCopiedNotice, setIsCopiedNotice] = useState(false);
 
@@ -1303,7 +1305,6 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
       return;
     }
 
-    const suppliedPassword = newPassword.trim() || 'TeqVerse@2026!';
     const matchedRole = customRoles.find(role => role.name.toLowerCase() === newUserRole.toLowerCase());
 
     try {
@@ -1317,8 +1318,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
         linkedEntityType: linkedDirectoryRecord?.linkedEntityType,
         linkedEntityId: linkedDirectoryRecord?.id,
         permissions: matchedRole?.permissions,
-        requireActivation: false,
-        password: suppliedPassword
+        requireActivation: true
       });
 
       const created = response.data?.user;
@@ -1331,8 +1331,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
         linkedEntityType: linkedDirectoryRecord?.linkedEntityType || (created as any).linkedEntityType,
         linkedEntityId: linkedDirectoryRecord?.id || (created as any).linkedEntityId,
         designation: newUserDesignation.trim() || linkedDirectoryRecord?.designation || created.designation,
-        password: suppliedPassword,
-        status: 'Active' as const
+        status: (created as any).status || 'Pending Activation'
       };
       onUpdateStore(prev => ({
         ...prev,
@@ -1342,10 +1341,12 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
 
       setGeneratedCredentials({
         username: createdUser.username,
-        tempPassword: (created as any).tempPassword || suppliedPassword,
+        tempPassword: 'Set password using the secure email activation link',
         fullName: createdUser.fullName,
         roleName: createdUser.role,
-        mobileNumber: createdUser.phone || ''
+        mobileNumber: createdUser.phone || '',
+        activationMode: true,
+        invitationSent: (response.data as any)?.invitation?.sent === true
       });
 
       setIsAddUserModalOpen(false);
@@ -5614,9 +5615,11 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                 </span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-slate-500">Temporary Password:</span>
-                <span className="font-mono font-bold text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/60 px-2 py-0.5 rounded border border-amber-200 dark:border-amber-800">
-                  {generatedCredentials.tempPassword}
+                <span className="text-slate-500">{generatedCredentials.activationMode ? 'Activation Email:' : 'Temporary Password:'}</span>
+                <span className={generatedCredentials.activationMode ? 'font-bold text-xs text-amber-700 dark:text-amber-300 text-right' : 'font-mono font-bold text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/60 px-2 py-0.5 rounded border border-amber-200 dark:border-amber-800'}>
+                  {generatedCredentials.activationMode
+                    ? (generatedCredentials.invitationSent ? 'Sent — verify email and set password' : 'Not sent — check school email configuration')
+                    : generatedCredentials.tempPassword}
                 </span>
               </div>
             </div>
@@ -5638,7 +5641,9 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                 Forward Credentials Message (SMS / WhatsApp)
               </label>
               <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-[11px] font-mono text-slate-700 dark:text-slate-300 leading-relaxed select-all">
-                Dear {generatedCredentials.fullName}, your Teqverse ERP login credentials for role &quot;{generatedCredentials.roleName}&quot; are: Username: {generatedCredentials.username} | Temp Password: {generatedCredentials.tempPassword}. Log in at school portal and complete your first-time password reset using your registered mobile number &amp; DOB.
+                {generatedCredentials.activationMode
+                  ? `Dear ${generatedCredentials.fullName}, your TEQVERSE account username is ${generatedCredentials.username}. ${generatedCredentials.invitationSent ? 'Please check your registered email for the secure verification and password setup link.' : 'Your activation email was not sent. Please contact your school administrator to resend the invitation.'}`
+                  : `Dear ${generatedCredentials.fullName}, your Teqverse ERP login credentials for role "${generatedCredentials.roleName}" are: Username: ${generatedCredentials.username} | Temp Password: ${generatedCredentials.tempPassword}. Log in at school portal and complete your first-time password reset using your registered mobile number & DOB.`}
               </div>
             </div>
 
@@ -5646,7 +5651,9 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
               <button
                 type="button"
                 onClick={() => {
-                  const messageText = `Dear ${generatedCredentials.fullName}, your Teqverse ERP login credentials for role "${generatedCredentials.roleName}" are: Username: ${generatedCredentials.username} | Temp Password: ${generatedCredentials.tempPassword}. Log in at school portal and complete your first-time password reset using your registered mobile number & DOB.`;
+                  const messageText = generatedCredentials.activationMode
+                    ? `Dear ${generatedCredentials.fullName}, your TEQVERSE account username is ${generatedCredentials.username}. ${generatedCredentials.invitationSent ? 'Please check your registered email for the secure verification and password setup link.' : 'Your activation email was not sent. Please contact your school administrator to resend the invitation.'}`
+                    : `Dear ${generatedCredentials.fullName}, your Teqverse ERP login credentials for role "${generatedCredentials.roleName}" are: Username: ${generatedCredentials.username} | Temp Password: ${generatedCredentials.tempPassword}. Log in at school portal and complete your first-time password reset using your registered mobile number & DOB.`;
                   navigator.clipboard.writeText(messageText);
                   setIsCopiedNotice(true);
                   setTimeout(() => setIsCopiedNotice(false), 2500);
