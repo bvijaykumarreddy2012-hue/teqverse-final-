@@ -252,10 +252,12 @@ async function verifyBackupStorageTls(config: BackupStorageConfig, forceFreshChe
       : 'Check Hostinger outbound HTTPS connectivity and Cloudflare R2 endpoint availability.';
     throw Object.assign(new Error(`R2 TLS handshake failed for ${config.host}. ${guidance}`), { code: 'BACKUP_R2_TLS_HANDSHAKE_FAILED' });
   })().catch(error => {
-    if (backupStorageTlsCheck?.promise === checkPromise) backupStorageTlsCheck = null;
-    backupStorageTlsFailureKey = checkKey;
-    backupStorageTlsLastFailure = error;
-    backupStorageTlsFailureUntil = Date.now() + BACKUP_TLS_FAILURE_COOLDOWN_MS;
+    if (backupStorageTlsCheck?.promise === checkPromise) {
+      backupStorageTlsCheck = null;
+      backupStorageTlsFailureKey = checkKey;
+      backupStorageTlsLastFailure = error;
+      backupStorageTlsFailureUntil = Date.now() + BACKUP_TLS_FAILURE_COOLDOWN_MS;
+    }
     throw error;
   });
   backupStorageTlsCheck = { key: checkKey, promise: checkPromise };
