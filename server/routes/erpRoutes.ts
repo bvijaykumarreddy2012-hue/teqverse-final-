@@ -1339,7 +1339,7 @@ router.post('/staff', authenticateToken, requirePermission('staff', 'create'), a
   const email = String(staffData.email || '').trim().toLowerCase();
   const qualification = staffData.qualification || '';
   const joiningDate = staffData.joining_date || staffData.joiningDate || new Date().toISOString().split('T')[0];
-  const salaryBasic = staffData.salary_basic !== undefined ? Number(staffData.salary_basic) : 35000;
+  const salaryBasic = staffData.salary_basic !== undefined ? Number(staffData.salary_basic) : 0;
   const status = staffData.status || 'Active';
   const photoUrl = staffData.photo_url || '';
   const biometricEnrolled = Boolean(staffData.biometric_enrolled);
