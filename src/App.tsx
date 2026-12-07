@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { LoginPage } from './components/LoginPage';
-import { DeveloperDashboardView } from './views/dashboards/DeveloperDashboardView';
-import { PlatformOwnerDashboardView } from './views/dashboards/PlatformOwnerDashboardView';
+const DeveloperDashboardView = React.lazy(() => import('./views/dashboards/DeveloperDashboardView').then(module => ({ default: module.DeveloperDashboardView })));
+const PlatformOwnerDashboardView = React.lazy(() => import('./views/dashboards/PlatformOwnerDashboardView').then(module => ({ default: module.PlatformOwnerDashboardView })));
 import { Header } from './components/Header';
 import { Sidebar, NavItemKey, hasSidebarItemPermission } from './components/Sidebar';
 import { PlanGate } from './components/PlanGate';
@@ -12,42 +12,42 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { InAppUpdateChecker } from './components/InAppUpdateChecker';
 import { APP_VERSION } from './version';
 
-import { DashboardView } from './views/DashboardView';
-import { DashboardRouter } from './views/dashboards/DashboardRouter';
-import { TodayDashboardView } from './views/TodayDashboardView';
-import { AiDocumentIntelligenceView } from './views/AiDocumentIntelligenceView';
-import { StudentsView } from './views/StudentsView';
-import { ClassesView } from './views/ClassesView';
-import { AttendanceView } from './views/AttendanceView';
-import { FeesView } from './views/FeesView';
-import { ExamsView } from './views/ExamsView';
-import { HallTicketView } from './views/HallTicketView';
-import { IdCardGeneratorView } from './views/IdCardGeneratorView';
-import { CertificatesView } from './views/CertificatesView';
-import { MeetingsView } from './views/MeetingsView';
-import { LearningHubView } from './views/LearningHubView';
-import { EventsInvitationsView } from './views/EventsInvitationsView';
-import { TimetableView } from './views/TimetableView';
-import { LibraryView } from './views/LibraryView';
-import { TransportView } from './views/TransportView';
-import { InventoryView } from './views/InventoryView';
-import { StaffHrView } from './views/StaffHrView';
-import { PayrollManagementView } from './views/PayrollManagementView';
+const DashboardView = React.lazy(() => import('./views/DashboardView').then(module => ({ default: module.DashboardView })));
+const DashboardRouter = React.lazy(() => import('./views/dashboards/DashboardRouter').then(module => ({ default: module.DashboardRouter })));
+const TodayDashboardView = React.lazy(() => import('./views/TodayDashboardView').then(module => ({ default: module.TodayDashboardView })));
+const AiDocumentIntelligenceView = React.lazy(() => import('./views/AiDocumentIntelligenceView').then(module => ({ default: module.AiDocumentIntelligenceView })));
+const StudentsView = React.lazy(() => import('./views/StudentsView').then(module => ({ default: module.StudentsView })));
+const ClassesView = React.lazy(() => import('./views/ClassesView').then(module => ({ default: module.ClassesView })));
+const AttendanceView = React.lazy(() => import('./views/AttendanceView').then(module => ({ default: module.AttendanceView })));
+const FeesView = React.lazy(() => import('./views/FeesView').then(module => ({ default: module.FeesView })));
+const ExamsView = React.lazy(() => import('./views/ExamsView').then(module => ({ default: module.ExamsView })));
+const HallTicketView = React.lazy(() => import('./views/HallTicketView').then(module => ({ default: module.HallTicketView })));
+const IdCardGeneratorView = React.lazy(() => import('./views/IdCardGeneratorView').then(module => ({ default: module.IdCardGeneratorView })));
+const CertificatesView = React.lazy(() => import('./views/CertificatesView').then(module => ({ default: module.CertificatesView })));
+const MeetingsView = React.lazy(() => import('./views/MeetingsView').then(module => ({ default: module.MeetingsView })));
+const LearningHubView = React.lazy(() => import('./views/LearningHubView').then(module => ({ default: module.LearningHubView })));
+const EventsInvitationsView = React.lazy(() => import('./views/EventsInvitationsView').then(module => ({ default: module.EventsInvitationsView })));
+const TimetableView = React.lazy(() => import('./views/TimetableView').then(module => ({ default: module.TimetableView })));
+const LibraryView = React.lazy(() => import('./views/LibraryView').then(module => ({ default: module.LibraryView })));
+const TransportView = React.lazy(() => import('./views/TransportView').then(module => ({ default: module.TransportView })));
+const InventoryView = React.lazy(() => import('./views/InventoryView').then(module => ({ default: module.InventoryView })));
+const StaffHrView = React.lazy(() => import('./views/StaffHrView').then(module => ({ default: module.StaffHrView })));
+const PayrollManagementView = React.lazy(() => import('./views/PayrollManagementView').then(module => ({ default: module.PayrollManagementView })));
 import { AdmissionApplicationForm } from './components/AdmissionApplicationForm';
-import { LanOfflineView } from './views/LanOfflineView';
-import { BackupDataView } from './views/BackupDataView';
-import { SubscriptionLicenseView } from './views/SubscriptionLicenseView';
-import { HostelView } from './views/HostelView';
-import { AccountsView } from './views/AccountsView';
-import { UserRolesView } from './views/UserRolesView';
-import { SchoolBrandingView } from './views/SchoolBrandingView';
-import { FeedbackRequestsView } from './views/FeedbackRequestsView';
-import { OfflineAnalyticsDashboardView } from './views/OfflineAnalyticsDashboardView';
-import { AdmissionsEnrolmentsView } from './views/AdmissionsEnrolmentsView';
-import { ParentStudentPortalView } from './views/ParentStudentPortalView';
-import { StudentParentDashboardView } from './views/dashboards/StudentParentDashboardView';
-import { IntegrationsSupportView } from './views/IntegrationsSupportView';
-import { AuditHistoryView } from './views/AuditHistoryView';
+const LanOfflineView = React.lazy(() => import('./views/LanOfflineView').then(module => ({ default: module.LanOfflineView })));
+const BackupDataView = React.lazy(() => import('./views/BackupDataView').then(module => ({ default: module.BackupDataView })));
+const SubscriptionLicenseView = React.lazy(() => import('./views/SubscriptionLicenseView').then(module => ({ default: module.SubscriptionLicenseView })));
+const HostelView = React.lazy(() => import('./views/HostelView').then(module => ({ default: module.HostelView })));
+const AccountsView = React.lazy(() => import('./views/AccountsView').then(module => ({ default: module.AccountsView })));
+const UserRolesView = React.lazy(() => import('./views/UserRolesView').then(module => ({ default: module.UserRolesView })));
+const SchoolBrandingView = React.lazy(() => import('./views/SchoolBrandingView').then(module => ({ default: module.SchoolBrandingView })));
+const FeedbackRequestsView = React.lazy(() => import('./views/FeedbackRequestsView').then(module => ({ default: module.FeedbackRequestsView })));
+const OfflineAnalyticsDashboardView = React.lazy(() => import('./views/OfflineAnalyticsDashboardView').then(module => ({ default: module.OfflineAnalyticsDashboardView })));
+const AdmissionsEnrolmentsView = React.lazy(() => import('./views/AdmissionsEnrolmentsView').then(module => ({ default: module.AdmissionsEnrolmentsView })));
+const ParentStudentPortalView = React.lazy(() => import('./views/ParentStudentPortalView').then(module => ({ default: module.ParentStudentPortalView })));
+const StudentParentDashboardView = React.lazy(() => import('./views/dashboards/StudentParentDashboardView').then(module => ({ default: module.StudentParentDashboardView })));
+const IntegrationsSupportView = React.lazy(() => import('./views/IntegrationsSupportView').then(module => ({ default: module.IntegrationsSupportView })));
+const AuditHistoryView = React.lazy(() => import('./views/AuditHistoryView').then(module => ({ default: module.AuditHistoryView })));
 
 import {
   LicenseInfo,
@@ -96,7 +96,7 @@ import { AltShortcutsOverlayModal } from './components/AltShortcutsOverlayModal'
 import { TamperLockScreen } from './components/TamperLockScreen';
 import { performStartupIntegrityCheck } from './services/cryptoLicenseEngine';
 import { useVoiceControl } from './hooks/useVoiceControl';
-import { UtilitiesView } from './views/UtilitiesView';
+const UtilitiesView = React.lazy(() => import('./views/UtilitiesView').then(module => ({ default: module.UtilitiesView })));
 import { ShieldAlert } from 'lucide-react';
 import { hasPermission } from './services/permissionService';
 import { androidPermissionService } from './services/androidPermissionService';
@@ -2321,7 +2321,18 @@ function AppContent() {
         <main className="flex-1 overflow-y-auto p-3 sm:p-5 lg:p-6 custom-scrollbar transition-colors duration-150 bg-slate-50 dark:bg-[#020a16] text-slate-900 dark:text-slate-100 w-full">
           <div className="w-full max-w-[1920px] mx-auto space-y-6">
             <ErrorBoundary fallbackTitle="Module Error" onReset={() => setCurrentTab('dashboard')}>
-              {renderActiveView()}
+              <React.Suspense
+                fallback={
+                  <div className="flex min-h-[240px] items-center justify-center" role="status" aria-live="polite">
+                    <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 text-sm font-medium text-slate-600 shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+                      <span className="h-4 w-4 animate-spin rounded-full border-2 border-sky-500 border-t-transparent" />
+                      Loading module…
+                    </div>
+                  </div>
+                }
+              >
+                {renderActiveView()}
+              </React.Suspense>
             </ErrorBoundary>
           </div>
         </main>
