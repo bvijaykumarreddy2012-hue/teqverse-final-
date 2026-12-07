@@ -69,6 +69,9 @@ async function runTests() {
   assert(developerSource.includes("BACKUP_NEON_TLS_HANDSHAKE_FAILED"), 'Neon storage TLS failures must be reported distinctly');
   assert(developerSource.includes("rejectUnauthorized: true"), 'Backup storage TLS verification must remain enabled');
   assert(developerSource.includes('verifyBackupStorageTls'), 'Backup storage must diagnose the configured R2 TLS endpoint before uploads');
+  assert(developerSource.includes('config.provider.toUpperCase()'), 'Backup TLS success logs must identify the active storage provider');
+  assert(developerSource.includes('const checkKey = `${config.provider}:${config.host}`'), 'Backup TLS cache must be scoped to the selected provider and endpoint');
+  assert(developerSource.includes('backupStorageTlsCheck?.key === checkKey'), 'Backup TLS in-flight checks must only be reused for the matching provider and endpoint');
   assert(developerSource.includes('BACKUP_TLS_FAILURE_COOLDOWN_MS'), 'Shared R2 TLS failures must be cached briefly to avoid repeated probes');
   assert(developerSource.includes('forceFreshTlsCheck = false'), 'Backup creation must expose an explicit fresh TLS check for operator-triggered actions');
   assert(developerSource.includes('createInstitutionBackup(institutionId, req.user!.id, type as any, true)'), 'Manual backup requests must bypass a stale scheduler TLS failure cooldown');
