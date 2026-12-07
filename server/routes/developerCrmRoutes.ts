@@ -1,6 +1,8 @@
 import { Router, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import tls from 'node:tls';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { S3Client, PutObjectCommand, GetObjectCommand, ListObjectsV2Command, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { db } from '../db/connection';
 import { authenticateToken, AuthenticatedRequest, requireRole } from '../middleware/auth';
@@ -121,45 +123,47 @@ async function ensureControlCentreSchema(): Promise<void> {
   return controlCentreSchemaReady;
 }
 interface BackupStorageConfig {
-  provider: 'r2' | 'neon';
+  provider: 'hostinger' | 'r2' | 'neon';
   endpoint: string;
   bucket: string;
   accessKeyId: string;
   secretAccessKey: string;
   host: string;
   region: string;
+  directory: string;
 }
 
 function backupStorageConfig(): BackupStorageConfig {
-  const provider = String(process.env.BACKUP_STORAGE_PROVIDER || 'r2').trim().toLowerCase();
-  const bucket = String(
-    provider === 'neon'
-      ? process.env.NEON_BACKUP_BUCKET || 'teqverse-erp-backups'
-      : process.env.R2_BUCKET_NAME || ''
-  ).trim();
-  const accessKeyId = String(
-    provider === 'neon'
-      ? process.env.AWS_ACCESS_KEY_ID || process.env.NEON_STORAGE_ACCESS_KEY_ID || ''
-      : process.env.R2_ACCESS_KEY_ID || ''
-  ).trim();
-  const secretAccessKey = String(
-    provider === 'neon'
-      ? process.env.AWS_SECRET_ACCESS_KEY || process.env.NEON_STORAGE_SECRET_ACCESS_KEY || ''
-      : process.env.R2_SECRET_ACCESS_KEY || ''
-  ).trim();
-  const endpoint = String(
-    provider === 'neon'
-      ? process.env.AWS_ENDPOINT_URL_S3 || process.env.NEON_STORAGE_ENDPOINT || ''
-      : process.env.R2_ENDPOINT || (process.env.R2_ACCOUNT_ID ? `https://${String(process.env.R2_ACCOUNT_ID).trim()}.r2.cloudflarestorage.com` : '')
-  ).trim();
-  const region = String(
-    provider === 'neon'
-      ? process.env.AWS_REGION || 'us-east-2'
-      : 'auto'
-  ).trim();
+  const provider = String(process.env.BACKUP_STORAGE_PROVIDER || 'hostinger').trim().toLowerCase();
+  if (provider === 'hostinger') {
+    // Keep encrypted backups outside public_html. HOME is the hosting account's
+    // persistent filesystem; operators may override this with an absolute path.
+    const directory = path.resolve(String(
+      process.env.HOSTINGER_BACKUP_DIR ||
+      path.join(process.env.HOME || process.cwd(), '.teqverse-private-backups')
+    ));
+    if (directory === path.resolve(process.cwd(), 'public_html') ||
+        directory.startsWith(path.resolve(process.cwd(), 'public_html') + path.sep)) {
+      throw Object.assign(new Error('Hostinger backup directory must be outside the public web root.'), { code: 'BACKUP_DIRECTORY_PUBLICLY_ACCESSIBLE' });
+    }
+    return { provider: 'hostinger', endpoint: '', bucket: '', accessKeyId: '', secretAccessKey: '', host: '', region: '', directory };
+  }
 
+  const bucket = String(provider === 'neon'
+    ? process.env.NEON_BACKUP_BUCKET || 'teqverse-erp-backups'
+    : process.env.R2_BUCKET_NAME || '').trim();
+  const accessKeyId = String(provider === 'neon'
+    ? process.env.AWS_ACCESS_KEY_ID || process.env.NEON_STORAGE_ACCESS_KEY_ID || ''
+    : process.env.R2_ACCESS_KEY_ID || '').trim();
+  const secretAccessKey = String(provider === 'neon'
+    ? process.env.AWS_SECRET_ACCESS_KEY || process.env.NEON_STORAGE_SECRET_ACCESS_KEY || ''
+    : process.env.R2_SECRET_ACCESS_KEY || '').trim();
+  const endpoint = String(provider === 'neon'
+    ? process.env.AWS_ENDPOINT_URL_S3 || process.env.NEON_STORAGE_ENDPOINT || ''
+    : process.env.R2_ENDPOINT || (process.env.R2_ACCOUNT_ID ? `https://${String(process.env.R2_ACCOUNT_ID).trim()}.r2.cloudflarestorage.com` : '')).trim();
+  const region = String(provider === 'neon' ? process.env.AWS_REGION || 'us-east-2' : 'auto').trim();
   if (provider !== 'r2' && provider !== 'neon') {
-    throw Object.assign(new Error('BACKUP_STORAGE_PROVIDER must be either r2 or neon.'), { code: 'BACKUP_STORAGE_PROVIDER_INVALID' });
+    throw Object.assign(new Error('BACKUP_STORAGE_PROVIDER must be hostinger, r2, or neon.'), { code: 'BACKUP_STORAGE_PROVIDER_INVALID' });
   }
   const missing = [
     ...(!endpoint ? [provider === 'neon' ? 'AWS_ENDPOINT_URL_S3' : 'R2_ACCOUNT_ID or R2_ENDPOINT'] : []),
@@ -167,26 +171,19 @@ function backupStorageConfig(): BackupStorageConfig {
     ...(!secretAccessKey ? [provider === 'neon' ? 'AWS_SECRET_ACCESS_KEY' : 'R2_SECRET_ACCESS_KEY'] : []),
     ...(!bucket ? [provider === 'neon' ? 'NEON_BACKUP_BUCKET' : 'R2_BUCKET_NAME'] : [])
   ];
-  if (missing.length) {
-    throw Object.assign(new Error('Durable backup storage is not configured.'), { code: 'BACKUP_STORAGE_NOT_CONFIGURED', missing });
-  }
-
+  if (missing.length) throw Object.assign(new Error('Durable backup storage is not configured.'), { code: 'BACKUP_STORAGE_NOT_CONFIGURED', missing });
   let parsed: URL;
-  try {
-    parsed = new URL(endpoint);
-  } catch {
+  try { parsed = new URL(endpoint); } catch {
     throw Object.assign(new Error('Backup storage endpoint must be a valid HTTPS URL.'), { code: 'BACKUP_STORAGE_ENDPOINT_INVALID' });
   }
   const validHost = provider === 'neon'
-    ? parsed.hostname.toLowerCase().endsWith('.storage.c-7.us-east-2.aws.neon.tech') ||
-      parsed.hostname.toLowerCase().endsWith('.storage.neon.tech')
+    ? parsed.hostname.toLowerCase().endsWith('.storage.c-7.us-east-2.aws.neon.tech') || parsed.hostname.toLowerCase().endsWith('.storage.neon.tech')
     : parsed.hostname.toLowerCase().endsWith('.r2.cloudflarestorage.com');
   if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.search || parsed.hash ||
       !validHost || (parsed.pathname !== '/' && parsed.pathname !== '')) {
-    throw Object.assign(new Error('Backup storage endpoint must be an HTTPS endpoint for the selected provider, without credentials, query, or path.'), { code: 'BACKUP_STORAGE_ENDPOINT_INVALID' });
+    throw Object.assign(new Error('Backup storage endpoint must be an HTTPS endpoint for the selected provider.'), { code: 'BACKUP_STORAGE_ENDPOINT_INVALID' });
   }
-
-  return { provider, endpoint: parsed.origin, host: parsed.hostname, bucket, accessKeyId, secretAccessKey, region };
+  return { provider: provider as 'r2'|'neon', endpoint: parsed.origin, host: parsed.hostname, bucket, accessKeyId, secretAccessKey, region, directory: '' };
 }
 function probeTls(host: string): Promise<{
   ok: boolean; protocol?: string; code?: string; message?: string;
@@ -325,6 +322,60 @@ function backupObjectClient(config: BackupStorageConfig): S3Client {
     credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey }
   });
 }
+function safeBackupPath(config: BackupStorageConfig, storageKey: string): string {
+  const parts = storageKey.split('/');
+  if (!parts.length || parts.some(part => !part || part === '.' || part === '..' || !/^[a-zA-Z0-9._-]+$/.test(part))) {
+    throw Object.assign(new Error('Invalid backup storage key.'), { code: 'BACKUP_STORAGE_KEY_INVALID' });
+  }
+  const target = path.resolve(config.directory, ...parts);
+  if (!target.startsWith(config.directory + path.sep)) {
+    throw Object.assign(new Error('Backup path escaped the configured storage directory.'), { code: 'BACKUP_STORAGE_KEY_INVALID' });
+  }
+  return target;
+}
+async function writeBackupObject(config: BackupStorageConfig, storageKey: string, payload: Buffer): Promise<void> {
+  if (config.provider !== 'hostinger') {
+    const client = backupObjectClient(config);
+    await client.send(new PutObjectCommand({ Bucket: config.bucket, Key: storageKey, Body: payload, ContentType: 'application/octet-stream' }));
+    return;
+  }
+  const target = safeBackupPath(config, storageKey);
+  await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
+  await fs.chmod(path.dirname(target), 0o700);
+  await fs.writeFile(target, payload, { flag: 'wx', mode: 0o600 });
+}
+async function readBackupObject(config: BackupStorageConfig, storageKey: string): Promise<Buffer> {
+  if (config.provider !== 'hostinger') {
+    const object = await backupObjectClient(config).send(new GetObjectCommand({ Bucket: config.bucket, Key: storageKey }));
+    return readS3Body(object.Body);
+  }
+  return fs.readFile(safeBackupPath(config, storageKey));
+}
+async function listBackupObjects(config: BackupStorageConfig, prefix: string): Promise<Array<{key:string; lastModified:Date}>> {
+  if (config.provider !== 'hostinger') {
+    const result = await backupObjectClient(config).send(new ListObjectsV2Command({ Bucket: config.bucket, Prefix: prefix, MaxKeys: 1000 }));
+    return (result.Contents || []).filter(item => Boolean(item.Key)).map(item => ({ key: String(item.Key), lastModified: item.LastModified || new Date(0) }));
+  }
+  const directory = safeBackupPath(config, prefix + 'placeholder').replace(/placeholder$/, '');
+  let entries: any[] = [];
+  try { entries = await fs.readdir(directory, { withFileTypes: true }); }
+  catch (error: any) { if (error?.code === 'ENOENT') return []; throw error; }
+  const result: Array<{key:string;lastModified:Date}> = [];
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith('.enc')) continue;
+    const key = prefix + entry.name;
+    const stat = await fs.stat(safeBackupPath(config, key));
+    result.push({ key, lastModified: stat.mtime });
+  }
+  return result;
+}
+async function deleteBackupObject(config: BackupStorageConfig, storageKey: string): Promise<void> {
+  if (config.provider !== 'hostinger') {
+    await backupObjectClient(config).send(new DeleteObjectCommand({ Bucket: config.bucket, Key: storageKey }));
+    return;
+  }
+  await fs.unlink(safeBackupPath(config, storageKey));
+}
 function backupEncryptionKey(): Buffer {
   const secret = process.env.TEQVERSE_BACKUP_ENCRYPTION_KEY || process.env.JWT_SECRET;
   if (!secret || secret.length < 32) throw Object.assign(new Error('Set TEQVERSE_BACKUP_ENCRYPTION_KEY (32+ characters) or a strong JWT_SECRET.'), { code: 'BACKUP_ENCRYPTION_KEY_MISSING' });
@@ -342,8 +393,7 @@ async function createInstitutionBackup(institutionId: string, actorId: string, b
   await ensureControlCentreSchema();
   const key = backupEncryptionKey();
   const storage = backupStorageConfig();
-  await verifyBackupStorageTls(storage, forceFreshTlsCheck);
-  const client = backupObjectClient(storage);
+  if (storage.provider !== 'hostinger') await verifyBackupStorageTls(storage, forceFreshTlsCheck);
   const tables = await db.query(`SELECT c.table_name,
       BOOL_OR(c.column_name = 'updated_at') AS has_updated_at,
       BOOL_OR(c.column_name = 'created_at') AS has_created_at
@@ -378,10 +428,8 @@ async function createInstitutionBackup(institutionId: string, actorId: string, b
   const checksum = crypto.createHash('sha256').update(payload).digest('hex');
   const snapshotId = `tvb-${institutionId}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
   const storageKey = `backups/${institutionId}/${snapshotId}.enc`;
-  await client.send(new PutObjectCommand({ Bucket: storage.bucket, Key: storageKey, Body: payload,
-    ContentType: 'application/octet-stream', Metadata: { institutionid: institutionId, snapshotid: snapshotId, sha256: checksum, backuptype: backupType } }));
-  const storedObject = await client.send(new GetObjectCommand({ Bucket: storage.bucket, Key: storageKey }));
-  const storedPayload = await readS3Body(storedObject.Body);
+  await writeBackupObject(storage, storageKey, payload);
+  const storedPayload = await readBackupObject(storage, storageKey);
   const storedChecksum = crypto.createHash('sha256').update(storedPayload).digest('hex');
   if (storedChecksum !== checksum) throw Object.assign(new Error('Uploaded backup failed read-after-write SHA-256 verification.'), { code: 'BACKUP_READBACK_CHECKSUM_MISMATCH' });
   await db.query(`INSERT INTO developer_backup_runs
@@ -395,11 +443,11 @@ async function createInstitutionBackup(institutionId: string, actorId: string, b
   const retention = await db.query('SELECT retention_days FROM developer_backup_schedules WHERE institution_id=$1 LIMIT 1',[institutionId]);
   const retentionDays = Math.max(7, Math.min(365, Number(retention[0]?.retention_days || 30)));
   const cutoff = Date.now() - retentionDays * 86400000;
-  const stored = await client.send(new ListObjectsV2Command({ Bucket: storage.bucket, Prefix: `backups/${institutionId}/`, MaxKeys: 1000 }));
-  for (const item of stored.Contents || []) {
-    if (item.Key && item.Key !== storageKey && item.LastModified && item.LastModified.getTime() < cutoff) {
-      await client.send(new DeleteObjectCommand({ Bucket: storage.bucket, Key: item.Key }));
-      await db.query('DELETE FROM developer_backup_runs WHERE storage_key=$1',[item.Key]);
+  const stored = await listBackupObjects(storage, `backups/${institutionId}/`);
+  for (const item of stored) {
+    if (item.key !== storageKey && item.lastModified.getTime() < cutoff) {
+      await deleteBackupObject(storage, item.key);
+      await db.query('DELETE FROM developer_backup_runs WHERE storage_key=$1',[item.key]);
     }
   }
   return { snapshotId, storageKey, sha256: checksum, sizeBytes: payload.length, tableCount: Object.keys(data).length, recordCount, backupType };
@@ -1752,7 +1800,7 @@ router.post('/me/clients/:institutionId/backups/run', requireRole('Developer'), 
     if (!(await requireActiveDeveloper(req.user!.id))) { res.status(403).json({ success: false, code: 'DEVELOPER_ACCESS_DENIED' }); return; }
     const type = String(req.body?.backupType || 'FULL').toUpperCase();
     if (!['FULL','PRE_CHANGE','INCREMENTAL'].includes(type)) { res.status(400).json({ success: false, code: 'INVALID_BACKUP_TYPE' }); return; }
-    // An operator-triggered backup must bypass the scheduler's cached TLS failure and recheck R2 immediately.
+    // An operator-triggered backup verifies the selected storage provider before writing.
     const result = await createInstitutionBackup(institutionId, req.user!.id, type as any, true);
     await audit(req.user!.id, 'CLIENT_BACKUP_CREATED', 'backup', result.snapshotId, { institutionId, ...result });
     res.status(201).json({ success: true, backup: result });
@@ -1776,10 +1824,8 @@ router.post('/me/clients/:institutionId/backups/:snapshotId/restore', requireRol
       return;
     }
     const storage = backupStorageConfig();
-    await verifyBackupStorageTls(storage, true);
-    const s3 = backupObjectClient(storage);
-    const object = await s3.send(new GetObjectCommand({ Bucket: storage.bucket, Key: row[0].storage_key }));
-    const payload = await readS3Body(object.Body);
+    if (storage.provider !== 'hostinger') await verifyBackupStorageTls(storage, true);
+    const payload = await readBackupObject(storage, String(row[0].storage_key));
     const checksum = crypto.createHash('sha256').update(payload).digest('hex');
     if (checksum !== row[0].sha256) { res.status(409).json({ success: false, code: 'BACKUP_CHECKSUM_MISMATCH' }); return; }
     if (payload.subarray(0,4).toString() !== 'TVB1') { res.status(400).json({ success: false, code: 'BACKUP_FORMAT_INVALID' }); return; }
@@ -1870,18 +1916,22 @@ router.post('/me/clients/:institutionId/backups/:snapshotId/restore', requireRol
 
 export async function runDueDeveloperBackups(shouldContinue: () => boolean = () => true): Promise<{ full: number; incremental: number; failed: number }> {
   await ensureControlCentreSchema();
-  if (!process.env.R2_BUCKET_NAME || (!process.env.R2_ACCOUNT_ID && !process.env.R2_ENDPOINT) || !process.env.R2_ACCESS_KEY_ID ||
-      !process.env.R2_SECRET_ACCESS_KEY || !(process.env.TEQVERSE_BACKUP_ENCRYPTION_KEY || process.env.JWT_SECRET)) {
-    console.warn('[Developer Backup Scheduler] Skipped: Cloudflare R2 and backup encryption configuration are required.');
+  if (!(process.env.TEQVERSE_BACKUP_ENCRYPTION_KEY || process.env.JWT_SECRET)) {
+    console.warn('[Developer Backup Scheduler] Skipped: backup encryption configuration is required.');
     return { full: 0, incremental: 0, failed: 0 };
   }
-  // R2 is shared by every tenant. Verify it once before the tenant loop so
-  // an endpoint outage cannot trigger repeated TLS handshakes and duplicate
-  // tenant-level failures during the same scheduler cycle.
+  // Hostinger uses the account's private persistent filesystem and needs no
+  // external object-storage credentials or outbound TLS handshake.
   try {
-    await verifyBackupStorageTls(backupStorageConfig());
+    const storage = backupStorageConfig();
+    if (storage.provider !== 'hostinger') await verifyBackupStorageTls(storage);
+    else {
+      await fs.mkdir(storage.directory, { recursive: true, mode: 0o700 });
+      await fs.chmod(storage.directory, 0o700);
+      await fs.access(storage.directory);
+    }
   } catch (error: any) {
-    console.error('[Developer Backup Scheduler] Storage preflight failed; skipping this cycle without attempting tenant uploads:', error?.message || error);
+    console.error('[Developer Backup Scheduler] Storage preflight failed; skipping this cycle:', error?.message || error);
     return { full: 0, incremental: 0, failed: 1 };
   }
 
