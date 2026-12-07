@@ -2517,14 +2517,17 @@ router.post('/fees/collect', authenticateToken, requireRole('Super Admin', 'Scho
           let remainingAmount = amountPaid;
           const openInvoices = await client.query(`
             SELECT i.id, i.invoice_number, i.total_amount,
-              GREATEST(i.total_amount - COALESCE(SUM(pa.allocated_amount), 0), 0)::numeric(14,2) AS balance_due
+              GREATEST(i.total_amount - COALESCE((
+                SELECT SUM(pa.allocated_amount) FROM payment_allocations pa
+                WHERE pa.institution_id = i.institution_id AND pa.invoice_id = i.id
+              ), 0), 0)::numeric(14,2) AS balance_due
             FROM fee_invoices i
-            LEFT JOIN payment_allocations pa
-              ON pa.institution_id = i.institution_id AND pa.invoice_id = i.id
             WHERE i.institution_id = $1 AND i.student_id = $2
               AND i.status NOT IN ('CANCELLED', 'VOID')
-            GROUP BY i.id, i.invoice_number, i.total_amount, i.issue_date, i.created_at
-            HAVING GREATEST(i.total_amount - COALESCE(SUM(pa.allocated_amount), 0), 0) > 0
+              AND GREATEST(i.total_amount - COALESCE((
+                SELECT SUM(pa.allocated_amount) FROM payment_allocations pa
+                WHERE pa.institution_id = i.institution_id AND pa.invoice_id = i.id
+              ), 0), 0) > 0
             ORDER BY i.issue_date ASC, i.created_at ASC
             FOR UPDATE OF i
           `, [user.institutionId, studentId]);
