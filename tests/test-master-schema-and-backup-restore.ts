@@ -62,6 +62,12 @@ async function runTests() {
   assert(developerSource.includes("'PRE_CHANGE'"), 'Developer client mutations must take pre-change snapshots');
   assert(developerSource.includes('BACKUP_READBACK_CHECKSUM_MISMATCH'), 'Backup upload must verify stored objects by reading them back');
   assert(developerSource.includes('R2_ENDPOINT'), 'Backup storage must support a verified custom Cloudflare R2 endpoint override');
+  assert(developerSource.includes("process.env.BACKUP_STORAGE_PROVIDER || 'r2'"), 'Existing R2 backup provider must remain the default until Neon is explicitly selected');
+  assert(developerSource.includes("process.env.AWS_ENDPOINT_URL_S3"), 'Backup storage must support the branch-scoped Neon S3 endpoint');
+  assert(developerSource.includes("process.env.AWS_ACCESS_KEY_ID"), 'Neon backup storage must use its scoped S3 access key');
+  assert(developerSource.includes("process.env.AWS_SECRET_ACCESS_KEY"), 'Neon backup storage must use its scoped S3 secret');
+  assert(developerSource.includes("BACKUP_NEON_TLS_HANDSHAKE_FAILED"), 'Neon storage TLS failures must be reported distinctly');
+  assert(developerSource.includes("rejectUnauthorized: true"), 'Backup storage TLS verification must remain enabled');
   assert(developerSource.includes('verifyBackupStorageTls'), 'Backup storage must diagnose the configured R2 TLS endpoint before uploads');
   assert(developerSource.includes('BACKUP_TLS_FAILURE_COOLDOWN_MS'), 'Shared R2 TLS failures must be cached briefly to avoid repeated probes');
   assert(developerSource.includes('forceFreshTlsCheck = false'), 'Backup creation must expose an explicit fresh TLS check for operator-triggered actions');

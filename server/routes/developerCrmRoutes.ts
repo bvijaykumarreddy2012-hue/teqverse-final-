@@ -116,45 +116,73 @@ async function ensureControlCentreSchema(): Promise<void> {
   return controlCentreSchemaReady;
 }
 interface BackupStorageConfig {
+  provider: 'r2' | 'neon';
   endpoint: string;
   bucket: string;
   accessKeyId: string;
   secretAccessKey: string;
   host: string;
+  region: string;
 }
 
 function backupStorageConfig(): BackupStorageConfig {
-  const accountId = String(process.env.R2_ACCOUNT_ID || '').trim();
-  const endpointOverride = String(process.env.R2_ENDPOINT || '').trim();
-  const accessKeyId = String(process.env.R2_ACCESS_KEY_ID || '').trim();
-  const secretAccessKey = String(process.env.R2_SECRET_ACCESS_KEY || '').trim();
-  const bucket = String(process.env.R2_BUCKET_NAME || '').trim();
+  const provider = String(process.env.BACKUP_STORAGE_PROVIDER || 'r2').trim().toLowerCase();
+  const bucket = String(
+    provider === 'neon'
+      ? process.env.NEON_BACKUP_BUCKET || 'teqverse-erp-backups'
+      : process.env.R2_BUCKET_NAME || ''
+  ).trim();
+  const accessKeyId = String(
+    provider === 'neon'
+      ? process.env.AWS_ACCESS_KEY_ID || process.env.NEON_STORAGE_ACCESS_KEY_ID || ''
+      : process.env.R2_ACCESS_KEY_ID || ''
+  ).trim();
+  const secretAccessKey = String(
+    provider === 'neon'
+      ? process.env.AWS_SECRET_ACCESS_KEY || process.env.NEON_STORAGE_SECRET_ACCESS_KEY || ''
+      : process.env.R2_SECRET_ACCESS_KEY || ''
+  ).trim();
+  const endpoint = String(
+    provider === 'neon'
+      ? process.env.AWS_ENDPOINT_URL_S3 || process.env.NEON_STORAGE_ENDPOINT || ''
+      : process.env.R2_ENDPOINT || (process.env.R2_ACCOUNT_ID ? `https://${String(process.env.R2_ACCOUNT_ID).trim()}.r2.cloudflarestorage.com` : '')
+  ).trim();
+  const region = String(
+    provider === 'neon'
+      ? process.env.AWS_REGION || 'us-east-2'
+      : 'auto'
+  ).trim();
+
+  if (provider !== 'r2' && provider !== 'neon') {
+    throw Object.assign(new Error('BACKUP_STORAGE_PROVIDER must be either r2 or neon.'), { code: 'BACKUP_STORAGE_PROVIDER_INVALID' });
+  }
   const missing = [
-    ...(!accountId && !endpointOverride ? ['R2_ACCOUNT_ID or R2_ENDPOINT'] : []),
-    ...(!accessKeyId ? ['R2_ACCESS_KEY_ID'] : []),
-    ...(!secretAccessKey ? ['R2_SECRET_ACCESS_KEY'] : []),
-    ...(!bucket ? ['R2_BUCKET_NAME'] : [])
+    ...(!endpoint ? [provider === 'neon' ? 'AWS_ENDPOINT_URL_S3' : 'R2_ACCOUNT_ID or R2_ENDPOINT'] : []),
+    ...(!accessKeyId ? [provider === 'neon' ? 'AWS_ACCESS_KEY_ID' : 'R2_ACCESS_KEY_ID'] : []),
+    ...(!secretAccessKey ? [provider === 'neon' ? 'AWS_SECRET_ACCESS_KEY' : 'R2_SECRET_ACCESS_KEY'] : []),
+    ...(!bucket ? [provider === 'neon' ? 'NEON_BACKUP_BUCKET' : 'R2_BUCKET_NAME'] : [])
   ];
   if (missing.length) {
     throw Object.assign(new Error('Durable backup storage is not configured.'), { code: 'BACKUP_STORAGE_NOT_CONFIGURED', missing });
   }
 
-  const endpoint = endpointOverride || `https://${accountId}.r2.cloudflarestorage.com`;
   let parsed: URL;
   try {
     parsed = new URL(endpoint);
   } catch {
-    throw Object.assign(new Error('R2_ENDPOINT must be a valid HTTPS Cloudflare R2 S3 endpoint.'), { code: 'BACKUP_R2_ENDPOINT_INVALID' });
+    throw Object.assign(new Error('Backup storage endpoint must be a valid HTTPS URL.'), { code: 'BACKUP_STORAGE_ENDPOINT_INVALID' });
   }
+  const validHost = provider === 'neon'
+    ? parsed.hostname.toLowerCase().endsWith('.storage.c-7.us-east-2.aws.neon.tech') ||
+      parsed.hostname.toLowerCase().endsWith('.storage.neon.tech')
+    : parsed.hostname.toLowerCase().endsWith('.r2.cloudflarestorage.com');
   if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.search || parsed.hash ||
-      !parsed.hostname.toLowerCase().endsWith('.r2.cloudflarestorage.com') ||
-      (parsed.pathname !== '/' && parsed.pathname !== '')) {
-    throw Object.assign(new Error('R2_ENDPOINT must be an HTTPS Cloudflare R2 endpoint host without credentials, query, or path.'), { code: 'BACKUP_R2_ENDPOINT_INVALID' });
+      !validHost || (parsed.pathname !== '/' && parsed.pathname !== '')) {
+    throw Object.assign(new Error('Backup storage endpoint must be an HTTPS endpoint for the selected provider, without credentials, query, or path.'), { code: 'BACKUP_STORAGE_ENDPOINT_INVALID' });
   }
 
-  return { endpoint: parsed.origin, host: parsed.hostname, bucket, accessKeyId, secretAccessKey };
+  return { provider, endpoint: parsed.origin, host: parsed.hostname, bucket, accessKeyId, secretAccessKey, region };
 }
-
 function probeTls(host: string): Promise<{ ok: boolean; protocol?: string; code?: string; message?: string }> {
   return new Promise(resolve => {
     let settled = false;
@@ -200,6 +228,10 @@ async function verifyBackupStorageTls(config: BackupStorageConfig, forceFreshChe
       return;
     }
 
+    if (config.provider === 'neon') {
+      console.error(`[Developer Backup Storage] Neon Object Storage TLS failed (${config.host}, ${configured.code || 'TLS_ERROR'}). ${configured.message || ''}`);
+      throw Object.assign(new Error(`Neon Object Storage TLS verification failed for ${config.host}. Check endpoint availability and Hostinger outbound HTTPS connectivity.`), { code: 'BACKUP_NEON_TLS_HANDSHAKE_FAILED' });
+    }
     const generic = await probeTls('r2.cloudflarestorage.com');
     const genericStatus = generic.ok
       ? `generic Cloudflare R2 edge TLS is reachable (${generic.protocol || 'TLS'})`
@@ -220,7 +252,7 @@ async function verifyBackupStorageTls(config: BackupStorageConfig, forceFreshChe
 
 function backupObjectClient(config: BackupStorageConfig): S3Client {
   return new S3Client({
-    region: 'auto',
+    region: config.region,
     endpoint: config.endpoint,
     // R2 is S3-compatible; path-style addressing avoids bucket-prefixed TLS/SNI.
     forcePathStyle: true,
