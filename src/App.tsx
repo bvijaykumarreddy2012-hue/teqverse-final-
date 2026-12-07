@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { FloatingVoiceControlWidget } from './components/FloatingVoiceControlWidget';
+import { InAppUpdateChecker } from './components/InAppUpdateChecker';
 import { LoginPage } from './components/LoginPage';
 const DeveloperDashboardView = React.lazy(() => import('./views/dashboards/DeveloperDashboardView').then(module => ({ default: module.DeveloperDashboardView })));
 const PlatformOwnerDashboardView = React.lazy(() => import('./views/dashboards/PlatformOwnerDashboardView').then(module => ({ default: module.PlatformOwnerDashboardView })));
@@ -9,7 +11,6 @@ const FirstRunModal = React.lazy(() => import('./components/FirstRunModal').then
 const IdleTimeoutWarningModal = React.lazy(() => import('./components/IdleTimeoutWarningModal').then(module => ({ default: module.IdleTimeoutWarningModal })));
 import { useIdleTimeout } from './hooks/useIdleTimeout';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { InAppUpdateChecker } from './components/InAppUpdateChecker';
 import { APP_VERSION } from './version';
 
 const DashboardView = React.lazy(() => import('./views/DashboardView').then(module => ({ default: module.DashboardView })));
@@ -78,7 +79,6 @@ import { vpnService } from './services/vpnService';
 import { fcmService } from './services/fcmService';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 const UniversalSearchModal = React.lazy(() => import('./components/UniversalSearchModal').then(module => ({ default: module.UniversalSearchModal })));
-import { FloatingVoiceControlWidget } from './components/FloatingVoiceControlWidget';
 const VoiceAssistantModal = React.lazy(() => import('./components/VoiceAssistantModal').then(module => ({ default: module.VoiceAssistantModal })));
 const TeqverseAiAssistantModal = React.lazy(() => import('./components/TeqverseAiAssistantModal').then(module => ({ default: module.TeqverseAiAssistantModal })));
 const LiveWebSearchAgentModal = React.lazy(() => import('./components/LiveWebSearchAgentModal').then(module => ({ default: module.LiveWebSearchAgentModal })));
