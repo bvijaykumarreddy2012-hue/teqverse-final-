@@ -96,6 +96,6 @@ export async function ensureInstitutionRoles(targetInstitutionId?: string): Prom
     }
   }
 
-  if (db.engine !== 'PostgreSQL' && rolesCreated > 0) db.saveLocalState();
+  if (rolesCreated > 0) db.saveLocalState();
   return { institutions: institutionIds.length, rolesCreated };
 }
