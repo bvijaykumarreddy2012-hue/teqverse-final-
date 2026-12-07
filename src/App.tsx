@@ -1625,22 +1625,30 @@ function AppContent() {
   // The configured master account receives the combined Platform Owner + Developer console.
   if (currentRole === 'Platform Owner') {
     return (
-      <PlatformOwnerDashboardView
-        fullName={currentUserIdentity?.fullName || currentUserIdentity?.full_name || currentUserHandle}
-        email={currentUserIdentity?.email}
-        onLogout={handleLogout}
-      />
+      <ErrorBoundary fallbackTitle="Platform Workspace Error" onReset={() => window.location.reload()}>
+        <React.Suspense fallback={<div className="flex min-h-screen items-center justify-center text-sm text-slate-500">Loading platform workspace…</div>}>
+          <PlatformOwnerDashboardView
+            fullName={currentUserIdentity?.fullName || currentUserIdentity?.full_name || currentUserHandle}
+            email={currentUserIdentity?.email}
+            onLogout={handleLogout}
+          />
+        </React.Suspense>
+      </ErrorBoundary>
     );
   }
 
   // Platform Developers use a separate workspace and are not gated by school-institution licenses.
   if (currentRole === 'Developer') {
     return (
-      <DeveloperDashboardView
-        fullName={currentUserIdentity?.fullName || currentUserIdentity?.full_name || currentUserHandle}
-        email={currentUserIdentity?.email}
-        onLogout={handleLogout}
-      />
+      <ErrorBoundary fallbackTitle="Developer Workspace Error" onReset={() => window.location.reload()}>
+        <React.Suspense fallback={<div className="flex min-h-screen items-center justify-center text-sm text-slate-500">Loading developer workspace…</div>}>
+          <DeveloperDashboardView
+            fullName={currentUserIdentity?.fullName || currentUserIdentity?.full_name || currentUserHandle}
+            email={currentUserIdentity?.email}
+            onLogout={handleLogout}
+          />
+        </React.Suspense>
+      </ErrorBoundary>
     );
   }
 
@@ -1657,15 +1665,19 @@ function AppContent() {
               ERP access is paused until the TEQVERSE cloud authority verifies this institution and its license. Connect to the internet and retry; your school records and database are preserved and will not be deleted.
             </p>
           </div>
-          <SubscriptionLicenseView
-            license={license}
-            students={store.students || []}
-            onUpdateLicense={updated => {
-              setLicense(updated);
-              saveLicense(updated);
-            }}
-            currentRole={currentRole}
-          />
+          <ErrorBoundary fallbackTitle="License Screen Error" onReset={() => window.location.reload()}>
+            <React.Suspense fallback={<div className="rounded-xl border border-slate-800 bg-slate-900 p-5 text-sm text-slate-300">Loading license details…</div>}>
+              <SubscriptionLicenseView
+                license={license}
+                students={store.students || []}
+                onUpdateLicense={updated => {
+                  setLicense(updated);
+                  saveLicense(updated);
+                }}
+                currentRole={currentRole}
+              />
+            </React.Suspense>
+          </ErrorBoundary>
           <button
             onClick={() => {
               apiClient.post('/api/auth/logout', {}).finally(() => {
