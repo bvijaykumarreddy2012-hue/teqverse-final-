@@ -72,6 +72,10 @@ async function runTests() {
   assert(developerSource.includes('config.provider.toUpperCase()'), 'Backup TLS success logs must identify the active storage provider');
   assert(developerSource.includes('const checkKey = `${config.provider}:${config.host}`'), 'Backup TLS cache must be scoped to the selected provider and endpoint');
   assert(developerSource.includes('backupStorageTlsCheck?.key === checkKey'), 'Backup TLS in-flight checks must only be reused for the matching provider and endpoint');
+  assert(developerSource.includes("probeTls('cloudflare.com')"), 'R2 TLS diagnostics must include a Cloudflare control endpoint');
+  assert(developerSource.includes("probeTls('example.com')"), 'R2 TLS diagnostics must include a neutral public HTTPS control endpoint');
+  assert(developerSource.includes('peer.valid_to'), 'TLS diagnostics must capture certificate expiry when a peer certificate is available');
+  assert(developerSource.includes('rejectUnauthorized: true'), 'TLS diagnostics must never disable certificate verification');
   assert(developerSource.includes('BACKUP_TLS_FAILURE_COOLDOWN_MS'), 'Shared R2 TLS failures must be cached briefly to avoid repeated probes');
   assert(developerSource.includes('forceFreshTlsCheck = false'), 'Backup creation must expose an explicit fresh TLS check for operator-triggered actions');
   assert(developerSource.includes('createInstitutionBackup(institutionId, req.user!.id, type as any, true)'), 'Manual backup requests must bypass a stale scheduler TLS failure cooldown');

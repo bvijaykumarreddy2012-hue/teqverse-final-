@@ -65,6 +65,11 @@ function validExpiry(value: unknown): Date | null {
   return date;
 }
 
+function certificateName(value: string | string[] | undefined): string | undefined {
+  if (Array.isArray(value)) return value.filter(Boolean).join(', ') || undefined;
+  return value || undefined;
+}
+
 let controlCentreSchemaReady: Promise<void> | null = null;
 async function ensureControlCentreSchema(): Promise<void> {
   if (!controlCentreSchemaReady) controlCentreSchemaReady = (async () => {
@@ -183,24 +188,57 @@ function backupStorageConfig(): BackupStorageConfig {
 
   return { provider, endpoint: parsed.origin, host: parsed.hostname, bucket, accessKeyId, secretAccessKey, region };
 }
-function probeTls(host: string): Promise<{ ok: boolean; protocol?: string; code?: string; message?: string }> {
+function probeTls(host: string): Promise<{
+  ok: boolean; protocol?: string; code?: string; message?: string;
+  remoteAddress?: string; authorizationError?: string;
+  certificate?: { subject?: string; issuer?: string; validFrom?: string; validTo?: string; fingerprint256?: string };
+}> {
   return new Promise(resolve => {
     let settled = false;
-    const finish = (result: { ok: boolean; protocol?: string; code?: string; message?: string }) => {
+    const finish = (result: {
+      ok: boolean; protocol?: string; code?: string; message?: string;
+      remoteAddress?: string; authorizationError?: string;
+      certificate?: { subject?: string; issuer?: string; validFrom?: string; validTo?: string; fingerprint256?: string };
+    }) => {
       if (settled) return;
       settled = true;
       resolve(result);
     };
     const socket = tls.connect({ host, port: 443, servername: host, minVersion: 'TLSv1.2', rejectUnauthorized: true }, () => {
+      const peer = socket.getPeerCertificate();
+      const certificate = peer && Object.keys(peer).length ? {
+        subject: certificateName(peer.subject?.CN),
+        issuer: certificateName(peer.issuer?.CN),
+        validFrom: peer.valid_from,
+        validTo: peer.valid_to,
+        fingerprint256: peer.fingerprint256
+      } : undefined;
       const protocol = socket.getProtocol() || undefined;
+      const remoteAddress = socket.remoteAddress;
       socket.end();
-      finish({ ok: true, protocol });
+      finish({ ok: true, protocol, remoteAddress, certificate });
     });
-    socket.setTimeout(7000, () => {
-      socket.destroy(new Error('TLS handshake timed out'));
-    });
+    socket.setTimeout(7000, () => socket.destroy(new Error('TLS handshake timed out')));
     socket.once('error', error => {
-      finish({ ok: false, code: (error as NodeJS.ErrnoException).code || 'TLS_ERROR', message: error.message });
+      let certificate: { subject?: string; issuer?: string; validFrom?: string; validTo?: string; fingerprint256?: string } | undefined;
+      try {
+        const peer = socket.getPeerCertificate();
+        if (peer && Object.keys(peer).length) certificate = {
+          subject: certificateName(peer.subject?.CN),
+          issuer: certificateName(peer.issuer?.CN),
+          validFrom: peer.valid_from,
+          validTo: peer.valid_to,
+          fingerprint256: peer.fingerprint256
+        };
+      } catch { /* Peer certificate may be unavailable after an early handshake failure. */ }
+      finish({
+        ok: false,
+        code: (error as NodeJS.ErrnoException).code || 'TLS_ERROR',
+        message: error.message,
+        remoteAddress: socket.remoteAddress,
+        authorizationError: typeof socket.authorizationError === 'string' ? socket.authorizationError : undefined,
+        certificate
+      });
     });
   });
 }
@@ -242,14 +280,24 @@ async function verifyBackupStorageTls(config: BackupStorageConfig, forceFreshChe
       console.error(`[Developer Backup Storage] Neon Object Storage TLS failed (${config.host}, ${configured.code || 'TLS_ERROR'}). ${configured.message || ''}`);
       throw Object.assign(new Error(`Neon Object Storage TLS verification failed for ${config.host}. Check endpoint availability and Hostinger outbound HTTPS connectivity.`), { code: 'BACKUP_NEON_TLS_HANDSHAKE_FAILED' });
     }
-    const generic = await probeTls('r2.cloudflarestorage.com');
-    const genericStatus = generic.ok
-      ? `generic Cloudflare R2 edge TLS is reachable (${generic.protocol || 'TLS'})`
-      : `generic Cloudflare R2 edge TLS also failed (${generic.code || 'TLS_ERROR'})`;
-    console.error(`[Developer Backup Storage] Configured R2 endpoint TLS failed (${config.host}, ${configured.code || 'TLS_ERROR'}); ${genericStatus}. ${configured.message || ''}`);
-    const guidance = generic.ok
-      ? 'The account-specific R2 endpoint may not be provisioned correctly. Verify R2_ACCOUNT_ID/R2_ENDPOINT in Hostinger and contact Cloudflare Support if the account endpoint still fails TLS.'
-      : 'Check Hostinger outbound HTTPS connectivity and Cloudflare R2 endpoint availability.';
+    const [generic, cloudflareControl, publicHttpsControl] = await Promise.all([
+      probeTls('r2.cloudflarestorage.com'),
+      probeTls('cloudflare.com'),
+      probeTls('example.com')
+    ]);
+    const describe = (label: string, result: Awaited<ReturnType<typeof probeTls>>) => {
+      const certificate = result.certificate
+        ? `, cert subject=${result.certificate.subject || 'unknown'}, issuer=${result.certificate.issuer || 'unknown'}, validTo=${result.certificate.validTo || 'unknown'}, fingerprint256=${result.certificate.fingerprint256 || 'unknown'}`
+        : '';
+      return `${label}=${result.ok ? 'OK' : result.code || 'TLS_ERROR'}${result.protocol ? `/${result.protocol}` : ''}${result.remoteAddress ? ` remote=${result.remoteAddress}` : ''}${result.authorizationError ? ` authorization=${result.authorizationError}` : ''}${certificate}`;
+    };
+    console.error(
+      `[Developer Backup Storage] R2 TLS diagnostic: configured host ${config.host} (${describe('configured', configured)}); ${describe('generic-r2', generic)}; ${describe('cloudflare-control', cloudflareControl)}; ${describe('public-https-control', publicHttpsControl)}. No credentials or account identifiers are logged.`
+    );
+    const controlsReachable = cloudflareControl.ok && publicHttpsControl.ok;
+    const guidance = controlsReachable
+      ? 'General outbound HTTPS works; investigate the R2 endpoint/account endpoint configuration and Cloudflare R2 service status.'
+      : 'General outbound HTTPS TLS checks also fail; investigate Hostinger outbound TLS interception, CA trust store, or host-level networking before changing R2 configuration.';
     throw Object.assign(new Error(`R2 TLS handshake failed for ${config.host}. ${guidance}`), { code: 'BACKUP_R2_TLS_HANDSHAKE_FAILED' });
   })().catch(error => {
     if (backupStorageTlsCheck?.promise === checkPromise) {
