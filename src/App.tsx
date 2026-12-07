@@ -1456,7 +1456,13 @@ function AppContent() {
 
   const handleSaveProfile = (profile: SchoolProfile) => {
     const setupTenantKey = String(profile.schoolId || profile.code || store.profile.schoolId || store.profile.code || 'default').trim().toLowerCase();
-    localStorage.setItem(`teqverse_school_setup_done:${setupTenantKey}`, 'true');
+    // Browser storage can be unavailable in private/restricted contexts. Never let
+    // that storage failure crash the setup modal or prevent the profile update.
+    try {
+      localStorage.setItem(`teqverse_school_setup_done:${setupTenantKey}`, 'true');
+    } catch (setupStorageError) {
+      console.warn('[School Setup] Could not persist the local completion hint:', setupStorageError);
+    }
     handleUpdateStore(prev => ({ ...prev, profile }));
   };
 
