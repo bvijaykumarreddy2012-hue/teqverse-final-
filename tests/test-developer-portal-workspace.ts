@@ -340,3 +340,23 @@ assert.ok(developerDashboard.includes('Developer access expiry'), 'Expiry regist
 assert.ok(developerDashboard.includes('Pending integration'), 'Developer home must disclose pending module integrations');
 assert.ok(developerDashboard.includes('Module implementation status'), 'Developer home must expose pending implementation status');
 assert.ok(operationsRoutes.includes('i.created_at,c.client_code'), 'Command-center API must label institution registration date as joined date');
+
+// Platform health diagnostics, client visibility and renewal date management.
+const systemHealthWorkspace = readFileSync('src/components/DeveloperSystemHealthWorkspace.tsx','utf8');
+const licenseWorkspace = readFileSync('src/components/DeveloperLicenseWorkspace.tsx','utf8');
+assert.ok(developerDashboard.includes('DeveloperSystemHealthWorkspace'), 'Developer System Health module must mount the diagnostics workspace');
+assert.ok(systemHealthWorkspace.includes('/platform-health'), 'System Health must load live selected-client platform health');
+assert.ok(systemHealthWorkspace.includes('/application-errors?limit=100'), 'System Health must show frontend/backend application telemetry');
+assert.ok(systemHealthWorkspace.includes('/logs?limit=100'), 'System Health must show recent backend sync logs');
+assert.ok(systemHealthWorkspace.includes('Hostinger application runtime'), 'System Health must show Hostinger application runtime status');
+assert.ok(systemHealthWorkspace.includes('Neon database'), 'System Health must show PostgreSQL database metrics');
+assert.ok(systemHealthWorkspace.includes('Control-panel deployment/build logs: not connected'), 'System Health must clearly disclose unavailable Hostinger control-panel log integration');
+assert.ok(operationsRoutes.includes("router.get('/me/clients/:institutionId/platform-health'"), 'Platform health endpoint must exist');
+assert.ok(operationsRoutes.includes("},'app.logs.view');") || operationsRoutes.includes("}, 'app.logs.view');"), 'Platform health must require application log permission');
+assert.ok(operationsRoutes.includes('pg_database_size(current_database())'), 'Platform health must expose PostgreSQL database size');
+assert.ok(operationsRoutes.includes('process.memoryUsage()'), 'Platform health must expose backend process memory metrics');
+assert.ok(operationsRoutes.includes('g.is_active,i.created_at,l.expires_at AS subscription_expires_at'), 'Client directory must include inactive grants and subscription expiry');
+assert.ok(developerDashboard.includes('subscription_expires_at'), 'Expiry register must display school subscription expiry separately');
+assert.ok(licenseWorkspace.includes('saveExpiryDate'), 'School license workspace must allow editing subscription expiry date');
+assert.ok(licenseWorkspace.includes('/subscription'), 'Subscription expiry edits must use the audited subscription API');
+assert.ok(licenseWorkspace.includes('Developer access grant dates remain controlled by the Platform Owner'), 'Subscription expiry editor must distinguish Developer grant expiry');
