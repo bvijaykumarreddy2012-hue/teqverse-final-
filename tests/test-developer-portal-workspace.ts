@@ -179,8 +179,6 @@ assert.ok(routes.includes('INCREMENTAL_RESTORE_REQUIRES_BASE'), 'Standalone incr
 assert.ok(dashboard.includes("String(b.backup_type).toUpperCase()==='INCREMENTAL'"), 'UI must disable standalone incremental restore');
 
 
-const operationsRoutes = fs.readFileSync(path.join(process.cwd(), 'server', 'routes', 'developerCrmRoutes.ts'), 'utf8');
-const developerDashboard = fs.readFileSync(path.join(process.cwd(), 'src', 'views', 'dashboards', 'DeveloperDashboardView.tsx'), 'utf8');
 assert.ok(operationsRoutes.includes("router.get('/me/clients/:institutionId/profile'"), 'Developer must read the selected institution profile');
 assert.ok(operationsRoutes.includes("router.patch('/me/clients/:institutionId/profile'"), 'Developer must update approved institution profile fields');
 assert.ok(operationsRoutes.includes('DEVELOPER_CLIENT_PROFILE_UPDATED'), 'Institution profile changes must be audited');
