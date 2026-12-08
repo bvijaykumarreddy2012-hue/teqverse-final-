@@ -24,7 +24,6 @@ import {
   Search,
   ExternalLink
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import {
   SchoolStoreData,
   Student,
@@ -565,6 +564,7 @@ export const BulkDataImportExportWizard: React.FC<BulkDataImportExportWizardProp
 
     try {
       const buffer = await file.arrayBuffer();
+      const XLSX = await import('xlsx');
       const workbook = XLSX.read(buffer, { type: 'array' });
       const firstSheetName = workbook.SheetNames[0];
       const worksheet = workbook.Sheets[firstSheetName];
@@ -594,7 +594,7 @@ export const BulkDataImportExportWizard: React.FC<BulkDataImportExportWizardProp
   };
 
   // Download official sample templates
-  const handleDownloadTemplate = (format: 'xlsx' | 'csv') => {
+  const handleDownloadTemplate = async (format: 'xlsx' | 'csv') => {
     const sampleRows = entity === 'students'
       ? [
           {
@@ -674,6 +674,7 @@ export const BulkDataImportExportWizard: React.FC<BulkDataImportExportWizardProp
     const filename = `TEQVERSE_${entity === 'students' ? 'Students' : 'Staff'}_Template.${format}`;
 
     if (format === 'xlsx') {
+      const XLSX = await import('xlsx');
       const ws = XLSX.utils.json_to_sheet(sampleRows);
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'Sample_Data');
@@ -861,7 +862,7 @@ export const BulkDataImportExportWizard: React.FC<BulkDataImportExportWizardProp
   };
 
   // Execute Export
-  const handleExecuteExport = () => {
+  const handleExecuteExport = async () => {
     let sourceList: any[] = entity === 'students' ? store.students : store.staff;
 
     // Apply filters
@@ -900,6 +901,7 @@ export const BulkDataImportExportWizard: React.FC<BulkDataImportExportWizardProp
     const filename = `TEQVERSE_${entity === 'students' ? 'Students' : 'Staff'}_Export_${dateStr}.${exportFormat === 'excel' ? 'xlsx' : 'csv'}`;
 
     if (exportFormat === 'excel') {
+      const XLSX = await import('xlsx');
       const ws = XLSX.utils.json_to_sheet(exportRows);
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, `${entity === 'students' ? 'Students' : 'Staff'}_Data`);
