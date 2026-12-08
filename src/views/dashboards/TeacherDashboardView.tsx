@@ -235,7 +235,6 @@ export const TeacherDashboardView: React.FC<TeacherDashboardViewProps> = ({
           <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-5 text-center text-xs text-slate-500 dark:text-slate-400">
             No verified timetable entries are available for this account yet.
           </div>
-          </div>
         </div>
 
         {/* Homework & Class Notices */}
@@ -282,7 +281,6 @@ export const TeacherDashboardView: React.FC<TeacherDashboardViewProps> = ({
                 No homework assignments are available for this account.
               </p>
             )}
-          </div>
           </div>
         </div>
       </div>
