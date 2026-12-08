@@ -845,6 +845,162 @@ router.get('/me/clients', requireRole('Developer'), async (req: AuthenticatedReq
 
 
 
+
+/**
+ * Developer-wide client onboarding. The Developer role is the platform's
+ * operational owner for school onboarding: verified self-registrations are
+ * visible globally, and approval grants the active Developer full client
+ * operations capabilities. School records remain tenant-scoped in workspace APIs.
+ */
+router.get('/me/registrations', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    if (!(await requireActiveDeveloper(req.user!.id))) {
+      res.status(403).json({ success: false, error: 'Active Developer access required.', code: 'DEVELOPER_ACCESS_DENIED' });
+      return;
+    }
+    const rows = await db.query(
+      `SELECT i.id AS institution_id, c.client_code AS school_code, i.name AS school_name,
+              i.email AS school_email, i.phone, i.address, i.city, i.state, i.country,
+              i.created_at AS registered_at, u.id AS admin_user_id,
+              u.full_name AS contact_name, u.username, u.email AS admin_email,
+              u.status AS approval_status, u.is_active, u.updated_at AS status_updated_at,
+              COALESCE(g.is_active,FALSE) AND (g.expires_at IS NULL OR g.expires_at>CURRENT_TIMESTAMP) AS developer_grant_active,
+              COALESCE(jsonb_array_length(g.permissions),0) AS granted_capabilities
+         FROM institutions i
+         JOIN users u ON u.institution_id=i.id AND LOWER(COALESCE(u.role,''))='school admin'
+         LEFT JOIN developer_client_codes c ON c.institution_id=i.id
+         LEFT JOIN platform_developers d ON d.user_id=$1
+         LEFT JOIN developer_client_grants g ON g.institution_id=i.id AND g.developer_id=d.id
+        WHERE i.id NOT IN ('teqverse-platform','inst-teqverse-main')
+          AND UPPER(COALESCE(i.code,'')) NOT IN ('TEQVERSE-PLATFORM','TEQVERSE-01')
+        ORDER BY CASE WHEN LOWER(COALESCE(u.status,''))='pending developer approval' THEN 0
+                      WHEN LOWER(COALESCE(u.status,''))='active' AND COALESCE(u.is_active,FALSE)=TRUE THEN 1
+                      ELSE 2 END, i.created_at DESC`,
+      [req.user!.id]
+    );
+    const summary = {
+      total: rows.length,
+      pending: rows.filter((row: any) => String(row.approval_status || '').toLowerCase() === 'pending developer approval').length,
+      approved: rows.filter((row: any) => String(row.approval_status || '').toLowerCase() === 'active' && row.is_active === true).length,
+      rejected: rows.filter((row: any) => String(row.approval_status || '').toLowerCase() === 'rejected').length,
+      assigned: rows.filter((row: any) => row.developer_grant_active === true).length
+    };
+    res.json({ success: true, registrations: rows, summary });
+  } catch (error: any) {
+    console.error('[Developer Global Client Directory]', error?.message || error);
+    res.status(503).json({ success: false, error: 'Global client registration directory is temporarily unavailable.', code: 'DEVELOPER_REGISTRATION_DIRECTORY_UNAVAILABLE' });
+  }
+});
+
+router.post('/me/registrations/:institutionId/review', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
+  const institutionId = String(req.params.institutionId || '').trim();
+  const decision = String(req.body?.decision || '').trim().toLowerCase();
+  const reason = String(req.body?.reason || '').trim().slice(0, 2000);
+  if (!institutionId || !['approve','reject'].includes(decision) || (decision === 'reject' && reason.length < 5)) {
+    res.status(400).json({ success: false, error: 'Choose approve or reject; rejection requires a reason of at least 5 characters.', code: 'INVALID_REGISTRATION_REVIEW' });
+    return;
+  }
+  try {
+    if (!(await requireActiveDeveloper(req.user!.id))) {
+      res.status(403).json({ success: false, error: 'Active Developer access required.', code: 'DEVELOPER_ACCESS_DENIED' });
+      return;
+    }
+    const result = await db.withTransaction(async (client: any) => {
+      const found = await client.query(
+        `SELECT u.id,u.status,u.is_active,i.name
+           FROM users u JOIN institutions i ON i.id=u.institution_id
+          WHERE u.institution_id=$1 AND LOWER(COALESCE(u.role,''))='school admin'
+            AND i.id NOT IN ('teqverse-platform','inst-teqverse-main')
+          ORDER BY u.created_at ASC LIMIT 1 FOR UPDATE OF u`,
+        [institutionId]
+      );
+      if (!found.length) return null;
+      const current = String(found[0].status || '').toLowerCase();
+      if (current !== 'pending developer approval') {
+        throw Object.assign(new Error('Only email-verified registrations awaiting Developer approval can be reviewed.'), { code: 'REGISTRATION_NOT_PENDING' });
+      }
+      const status = decision === 'approve' ? 'Active' : 'Rejected';
+      const updated = await client.query(
+        'UPDATE users SET status=$1,is_active=$2,updated_at=CURRENT_TIMESTAMP WHERE id=$3 RETURNING id,username,email,status,is_active',
+        [status, decision === 'approve', found[0].id]
+      );
+      let grant = null;
+      if (decision === 'approve') {
+        const developer = await client.query(
+          "SELECT id FROM platform_developers WHERE user_id=$1 AND status='ACTIVE' AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP) LIMIT 1",
+          [req.user!.id]
+        );
+        if (!developer.length) throw Object.assign(new Error('Active Developer record was not found.'), { code: 'DEVELOPER_ACCESS_DENIED' });
+        const permissions = [...ALLOWED_CLIENT_PERMISSIONS];
+        const grants = await client.query(
+          `INSERT INTO developer_client_grants
+            (id,developer_id,institution_id,permissions,expires_at,granted_by_user_id,is_active)
+           VALUES ($1,$2,$3,$4::jsonb,NULL,$5,TRUE)
+           ON CONFLICT (developer_id,institution_id) DO UPDATE SET
+             permissions=EXCLUDED.permissions,expires_at=NULL,granted_by_user_id=EXCLUDED.granted_by_user_id,
+             is_active=TRUE,updated_at=CURRENT_TIMESTAMP
+           RETURNING id,permissions,is_active`,
+          [crypto.randomUUID(),developer[0].id,institutionId,JSON.stringify(permissions),req.user!.id]
+        );
+        grant = grants[0];
+      }
+      await client.query(
+        `INSERT INTO developer_audit_events(id,actor_user_id,action,target_type,target_id,details)
+         VALUES($1,$2,$3,'institution',$4,$5::jsonb)`,
+        [crypto.randomUUID(),req.user!.id,decision==='approve'?'DEVELOPER_SCHOOL_REGISTRATION_APPROVED':'DEVELOPER_SCHOOL_REGISTRATION_REJECTED',
+         institutionId,JSON.stringify({schoolName:found[0].name,reason:reason||null,adminUserId:found[0].id,fullDeveloperGrant:decision==='approve'})]
+      );
+      return { registration: updated[0], grant };
+    });
+    if (!result) { res.status(404).json({ success:false,error:'School registration was not found.',code:'REGISTRATION_NOT_FOUND' }); return; }
+    res.json({ success:true,decision,registration:result.registration,grant:result.grant,developerGrantCreated:Boolean(result.grant) });
+  } catch (error: any) {
+    if (error?.code === 'REGISTRATION_NOT_PENDING' || error?.code === 'DEVELOPER_ACCESS_DENIED') {
+      res.status(error.code === 'DEVELOPER_ACCESS_DENIED' ? 403 : 409).json({ success:false,error:error.message,code:error.code });
+      return;
+    }
+    console.error('[Developer Registration Review]',error?.message||error);
+    res.status(503).json({ success:false,error:'Registration review could not be saved.',code:'REGISTRATION_REVIEW_FAILED' });
+  }
+});
+
+router.post('/me/registrations/:institutionId/grant-access', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
+  const institutionId = String(req.params.institutionId || '').trim();
+  try {
+    if (!(await requireActiveDeveloper(req.user!.id))) {
+      res.status(403).json({ success:false,error:'Active Developer access required.',code:'DEVELOPER_ACCESS_DENIED' });
+      return;
+    }
+    const school = await db.query(
+      `SELECT i.id FROM institutions i JOIN users u ON u.institution_id=i.id
+        WHERE i.id=$1 AND LOWER(COALESCE(u.role,''))='school admin'
+          AND LOWER(COALESCE(u.status,''))='active' AND COALESCE(u.is_active,FALSE)=TRUE
+        LIMIT 1`,
+      [institutionId]
+    );
+    if (!school.length) { res.status(409).json({ success:false,error:'Only an approved and active school can receive Developer workspace access.',code:'SCHOOL_NOT_APPROVED' }); return; }
+    const developer = await db.query(
+      "SELECT id FROM platform_developers WHERE user_id=$1 AND status='ACTIVE' AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP) LIMIT 1",
+      [req.user!.id]
+    );
+    if (!developer.length) { res.status(403).json({ success:false,error:'Active Developer access required.',code:'DEVELOPER_ACCESS_DENIED' }); return; }
+    const permissions = [...ALLOWED_CLIENT_PERMISSIONS];
+    const grants = await db.query(
+      `INSERT INTO developer_client_grants(id,developer_id,institution_id,permissions,expires_at,granted_by_user_id,is_active)
+       VALUES($1,$2,$3,$4::jsonb,NULL,$5,TRUE)
+       ON CONFLICT(developer_id,institution_id) DO UPDATE SET permissions=EXCLUDED.permissions,expires_at=NULL,
+         granted_by_user_id=EXCLUDED.granted_by_user_id,is_active=TRUE,updated_at=CURRENT_TIMESTAMP
+       RETURNING id,permissions,is_active`,
+      [crypto.randomUUID(),developer[0].id,institutionId,JSON.stringify(permissions),req.user!.id]
+    );
+    await audit(req.user!.id,'DEVELOPER_FULL_CLIENT_ACCESS_GRANTED','developer_client_grant',grants[0].id,{institutionId,permissions});
+    res.json({success:true,grant:grants[0]});
+  } catch (error:any) {
+    console.error('[Developer Grant Client Access]',error?.message||error);
+    res.status(503).json({success:false,error:'Developer client access could not be granted.',code:'DEVELOPER_GRANT_FAILED'});
+  }
+});
+
 /**
  * Client-scoped support APIs. Each handler revalidates the developer identity,
  * active grant, expiry and exact permission in PostgreSQL. The institution ID
