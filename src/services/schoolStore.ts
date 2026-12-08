@@ -1741,13 +1741,13 @@ export function loadSchoolStore(): SchoolStoreData {
         parsed.exams = [];
       }
       if (!parsed.classes || !Array.isArray(parsed.classes)) {
-        parsed.classes = INITIAL_CLASSES;
+        parsed.classes = [];
       }
       if (!parsed.subjects || !Array.isArray(parsed.subjects)) {
-        parsed.subjects = INITIAL_SUBJECTS;
+        parsed.subjects = [];
       }
       if (!parsed.feeHeads || !Array.isArray(parsed.feeHeads)) {
-        parsed.feeHeads = SAMPLE_FEE_HEADS;
+        parsed.feeHeads = [];
       }
       if (!parsed.payments || !Array.isArray(parsed.payments)) {
         parsed.payments = [];
@@ -1759,10 +1759,10 @@ export function loadSchoolStore(): SchoolStoreData {
         parsed.books = [];
       }
       if (!parsed.hostelBlocks || !Array.isArray(parsed.hostelBlocks)) {
-        parsed.hostelBlocks = INITIAL_HOSTEL_BLOCKS;
+        parsed.hostelBlocks = [];
       }
       if (!parsed.hostelRooms || !Array.isArray(parsed.hostelRooms)) {
-        parsed.hostelRooms = INITIAL_HOSTEL_ROOMS;
+        parsed.hostelRooms = [];
       }
       if (!parsed.hostelStudents || !Array.isArray(parsed.hostelStudents)) {
         parsed.hostelStudents = [];
@@ -1883,15 +1883,15 @@ export function loadSchoolStore(): SchoolStoreData {
 
   const initial: SchoolStoreData = {
     profile: INITIAL_SCHOOL_PROFILE,
-    classes: INITIAL_CLASSES,
-    subjects: INITIAL_SUBJECTS,
+    classes: [],
+    subjects: [],
     students: [],
     staff: [],
-    feeHeads: SAMPLE_FEE_HEADS,
+    feeHeads: [],
     payments: [],
     vouchers: [],
-    hostelBlocks: INITIAL_HOSTEL_BLOCKS,
-    hostelRooms: INITIAL_HOSTEL_ROOMS,
+    hostelBlocks: [],
+    hostelRooms: [],
     hostelStudents: [],
     hostelLeaves: [],
     roles: [INITIAL_CUSTOM_ROLES[0]],
@@ -1975,15 +1975,15 @@ export function resetToCleanSchool(schoolName = 'My School'): SchoolStoreData {
       ...INITIAL_SCHOOL_PROFILE,
       name: schoolName
     },
-    classes: INITIAL_CLASSES,
-    subjects: INITIAL_SUBJECTS,
+    classes: [],
+    subjects: [],
     students: [],
     staff: [],
-    feeHeads: SAMPLE_FEE_HEADS,
+    feeHeads: [],
     payments: [],
     vouchers: [],
-    hostelBlocks: INITIAL_HOSTEL_BLOCKS,
-    hostelRooms: INITIAL_HOSTEL_ROOMS,
+    hostelBlocks: [],
+    hostelRooms: [],
     hostelStudents: [],
     hostelLeaves: [],
     roles: [INITIAL_CUSTOM_ROLES[0]],
