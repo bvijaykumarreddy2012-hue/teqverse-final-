@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - release/complete-five-role-erp-single-pr
       - ci/erp-pull-request-validation
       - feature/database-safety-foundation
       - feature/professional-developer-portal
