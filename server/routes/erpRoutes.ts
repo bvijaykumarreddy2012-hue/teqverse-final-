@@ -3946,6 +3946,140 @@ router.get('/students/:id/lifecycle', authenticateToken, requirePermission('stud
   });
 });
 
+// Student medical records are stored separately from the general student roster.
+router.get('/students/medical-records', authenticateToken, requirePermission('students', 'view'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  if (db.engine !== 'PostgreSQL') {
+    res.status(503).json({ error: 'Student medical records require the authoritative PostgreSQL database.', code: 'POSTGRESQL_REQUIRED' });
+    return;
+  }
+  try {
+    const rows = await db.query(
+      `SELECT s.id AS student_id, s.blood_group, smr.record, smr.updated_at
+       FROM students s
+       LEFT JOIN student_medical_records smr
+         ON smr.student_id = s.id AND smr.institution_id = s.institution_id
+       WHERE s.institution_id = $1 AND COALESCE(s.is_deleted, FALSE) = FALSE
+       ORDER BY s.first_name, s.last_name`,
+      [user.institutionId]
+    );
+    const allowedStudentIds = await getAllowedStudentIdsForCaller(user);
+    const records = rows
+      .filter((row: any) => allowedStudentIds === null || allowedStudentIds.has(String(row.student_id)))
+      .map((row: any) => ({
+        studentId: String(row.student_id),
+        bloodGroup: row.blood_group || '',
+        record: row.record && typeof row.record === 'object' ? row.record : {},
+        updatedAt: row.updated_at || null
+      }));
+    res.json({ success: true, records });
+  } catch (err: any) {
+    console.error('[ERP Routes] Student medical records fetch failed:', err.message);
+    res.status(500).json({ error: 'Failed to load student medical records.' });
+  }
+});
+
+router.put('/students/:id/medical-record', authenticateToken, requirePermission('students', 'edit'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const studentId = String(req.params.id || '').trim();
+  const body = req.body?.record;
+  if (db.engine !== 'PostgreSQL') {
+    res.status(503).json({ error: 'Student medical records require the authoritative PostgreSQL database.', code: 'POSTGRESQL_REQUIRED' });
+    return;
+  }
+  if (!studentId || !body || typeof body !== 'object' || Array.isArray(body)) {
+    res.status(400).json({ error: 'A valid student ID and medical record are required.', code: 'INVALID_MEDICAL_RECORD' });
+    return;
+  }
+
+  const cleanText = (value: unknown, max: number): string => String(value ?? '').trim().slice(0, max);
+  const cleanList = (value: unknown): string[] => Array.isArray(value)
+    ? value.slice(0, 30).map(item => cleanText(item, 160)).filter(Boolean)
+    : [];
+  const bloodGroup = cleanText(body.bloodGroup, 4);
+  const allowedBloodGroups = ['O+', 'A+', 'B+', 'AB+', 'O-', 'A-', 'B-', 'AB-'];
+  const vaccinationStatus = cleanText(body.vaccinationStatus || 'Up to Date', 32);
+  const allowedVaccination = ['Up to Date', 'Partially Vaccinated', 'Pending Booster', 'Exempt'];
+  const checkupDate = cleanText(body.lastHealthCheckupDate, 10);
+  if (bloodGroup && !allowedBloodGroups.includes(bloodGroup)) {
+    res.status(400).json({ error: 'Invalid blood group.', code: 'INVALID_BLOOD_GROUP' });
+    return;
+  }
+  if (!allowedVaccination.includes(vaccinationStatus)) {
+    res.status(400).json({ error: 'Invalid vaccination status.', code: 'INVALID_VACCINATION_STATUS' });
+    return;
+  }
+  if (checkupDate && !/^\\d{4}-\\d{2}-\\d{2}$/.test(checkupDate)) {
+    res.status(400).json({ error: 'Checkup date must use YYYY-MM-DD format.', code: 'INVALID_CHECKUP_DATE' });
+    return;
+  }
+
+  const record = {
+    allergies: cleanList(body.allergies),
+    medicalConditions: cleanList(body.medicalConditions),
+    regularMedications: cleanText(body.regularMedications, 1000),
+    dietaryRestrictions: cleanText(body.dietaryRestrictions, 500),
+    emergencyDoctorName: cleanText(body.emergencyDoctorName, 160),
+    emergencyDoctorPhone: cleanText(body.emergencyDoctorPhone, 64),
+    hasMedicalAlert: Boolean(body.hasMedicalAlert),
+    vaccinationStatus,
+    lastHealthCheckupDate: checkupDate || '',
+    medicalNotes: cleanText(body.medicalNotes, 2000),
+    bloodGroup
+  };
+
+  try {
+    const students = await db.query(
+      'SELECT id FROM students WHERE id = $1 AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE',
+      [studentId, user.institutionId]
+    );
+    if (!students.length) {
+      res.status(404).json({ error: 'Student not found in this institution.', code: 'STUDENT_NOT_FOUND' });
+      return;
+    }
+
+    const saved = await db.query(
+      `INSERT INTO student_medical_records
+         (id, institution_id, student_id, record, created_by, updated_by)
+       VALUES ($1, $2, $3, $4::jsonb, $5, $5)
+       ON CONFLICT (institution_id, student_id)
+       DO UPDATE SET record = EXCLUDED.record, updated_by = EXCLUDED.updated_by, updated_at = NOW()
+       RETURNING record, updated_at`,
+      [`med-${crypto.randomUUID()}`, user.institutionId, studentId, JSON.stringify(record), user.id]
+    );
+    if (bloodGroup) {
+      await db.query(
+        'UPDATE students SET blood_group = $1, version = version + 1, updated_at = NOW() WHERE id = $2 AND institution_id = $3',
+        [bloodGroup, studentId, user.institutionId]
+      );
+    }
+
+    try {
+      await db.query(
+        `INSERT INTO user_audit_events
+           (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
+         VALUES ($1, $2, $3, 'STUDENT_MEDICAL_RECORD_UPDATED', $3, $4, $5, $6::jsonb, $7)`,
+        [
+          `aud-${crypto.randomUUID()}`,
+          user.institutionId,
+          user.id,
+          user.fullName || user.id,
+          user.role || 'Unknown',
+          JSON.stringify({ studentId, fieldsUpdated: Object.keys(record).filter(key => key !== 'medicalNotes') }),
+          req.ip || null
+        ]
+      );
+    } catch (auditError: any) {
+      console.error('[ERP Routes] Medical record audit event failed:', auditError.message);
+    }
+
+    res.json({ success: true, studentId, record: saved[0]?.record || record, updatedAt: saved[0]?.updated_at || null });
+  } catch (err: any) {
+    console.error('[ERP Routes] Student medical record save failed:', err.message);
+    res.status(500).json({ error: 'Failed to save student medical record.' });
+  }
+});
+
 // Create Government Scheme Record for Student
 router.post('/students/:id/schemes', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Teacher'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
