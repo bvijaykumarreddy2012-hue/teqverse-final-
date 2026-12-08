@@ -264,10 +264,22 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
     finally { setWorkspaceLoading(false); }
   };
 
-  const visibleClients = commandCenter?.clients ?? clients.filter(client => {
+  // Command-center metrics are returned by the dedicated endpoint. The basic
+  // assigned-clients endpoint does not include those fields, so provide explicit
+  // neutral fallbacks until command-center data has loaded.
+  const visibleClients: CommandCenterClient[] = commandCenter?.clients ?? clients.filter(client => {
     const term = search.trim().toLowerCase();
     return !term || [client.name,client.code,client.id,client.city,client.state].some(value => String(value || '').toLowerCase().includes(term));
-  });
+  }).map(client => ({
+    ...client,
+    student_count: 0,
+    staff_count: 0,
+    account_count: 0,
+    recently_active_accounts: 0,
+    active_sessions: 0,
+    last_sync_at: null,
+    connectivity_status: 'NEVER_SYNCED' as const
+  }));
   const directoryTotal = commandCenter?.pagination.total ?? clients.length;
   const directoryPages = commandCenter?.pagination.pages ?? 1;
   const directoryCurrentPage = commandCenter?.pagination.page ?? 1;
