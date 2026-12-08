@@ -3987,7 +3987,14 @@ router.post('/students/:id/behaviour-records', authenticateToken, requirePermiss
   const actionTaken = clean(body.actionTaken, 4000);
   const followUpDate = clean(body.followUpDate, 10) || null;
   const status = clean(body.status || 'OPEN', 24).toUpperCase();
-  const validDate = (value: string | null) => !value || (/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)));
+  const validDate = (value: string | null) => {
+    if (!value) return true;
+    const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return false;
+    const year = Number(match[1]); const month = Number(match[2]); const day = Number(match[3]);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  };
   if (!studentId || !category || !description || !validDate(incidentDate) || !validDate(followUpDate) ||
       !['LOW','MEDIUM','HIGH','CRITICAL'].includes(severity) || !['OPEN','FOLLOW_UP','RESOLVED'].includes(status)) {
     res.status(400).json({ error: 'Valid incident date, category, description, severity, status and follow-up date are required.', code: 'INVALID_BEHAVIOUR_RECORD' }); return;
@@ -4029,7 +4036,14 @@ router.put('/students/:id/behaviour-records/:recordId', authenticateToken, requi
   const actionTaken = clean(body.actionTaken, 4000);
   const followUpDate = clean(body.followUpDate, 10) || null;
   const status = clean(body.status || 'OPEN', 24).toUpperCase();
-  const validDate = (value: string | null) => !value || (/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)));
+  const validDate = (value: string | null) => {
+    if (!value) return true;
+    const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return false;
+    const year = Number(match[1]); const month = Number(match[2]); const day = Number(match[3]);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  };
   if (!studentId || !recordId || !category || !description || !validDate(incidentDate) || !validDate(followUpDate) ||
       !['LOW','MEDIUM','HIGH','CRITICAL'].includes(severity) || !['OPEN','FOLLOW_UP','RESOLVED'].includes(status)) {
     res.status(400).json({ error: 'Invalid behaviour record.', code: 'INVALID_BEHAVIOUR_RECORD' }); return;
@@ -4086,6 +4100,8 @@ router.get('/students/:id/counselling-records', authenticateToken, requirePermis
   const studentId = String(req.params.id || '').trim();
   if (db.engine !== 'PostgreSQL') { res.status(503).json({ error: 'Counselling records require PostgreSQL.', code: 'POSTGRESQL_REQUIRED' }); return; }
   try {
+    const allowed = await getAllowedStudentIdsForCaller(user);
+    if (allowed !== null && !allowed.has(studentId)) { res.status(404).json({ error: 'Student not found.' }); return; }
     const rows = await db.query(
       `SELECT id, student_id, session_date, counsellor_name, reason, notes, outcome, next_review_date, confidentiality_level, created_at, updated_at
        FROM student_counselling_records WHERE institution_id=$1 AND student_id=$2 AND deleted_at IS NULL
@@ -4112,11 +4128,20 @@ router.post('/students/:id/counselling-records', authenticateToken, requirePermi
   const outcome = clean(body.outcome, 4000);
   const nextReviewDate = clean(body.nextReviewDate, 10) || null;
   const confidentiality = clean(body.confidentialityLevel || 'RESTRICTED', 24).toUpperCase();
-  const validDate = (value: string | null) => !value || (/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)));
+  const validDate = (value: string | null) => {
+    if (!value) return true;
+    const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return false;
+    const year = Number(match[1]); const month = Number(match[2]); const day = Number(match[3]);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  };
   if (!studentId || !reason || !notes || !validDate(sessionDate) || !validDate(nextReviewDate) || !['RESTRICTED','HIGHLY_RESTRICTED'].includes(confidentiality)) {
     res.status(400).json({ error: 'Valid session date, reason and counselling notes are required.', code: 'INVALID_COUNSELLING_RECORD' }); return;
   }
   try {
+    const allowed = await getAllowedStudentIdsForCaller(user);
+    if (allowed !== null && !allowed.has(studentId)) { res.status(404).json({ error: 'Student not found.' }); return; }
     const students = await db.query('SELECT id FROM students WHERE id=$1 AND institution_id=$2 AND COALESCE(is_deleted,FALSE)=FALSE', [studentId, user.institutionId]);
     if (!students.length) { res.status(404).json({ error: 'Student not found in this institution.' }); return; }
     const id = `cns-${crypto.randomUUID()}`;
@@ -4151,11 +4176,20 @@ router.put('/students/:id/counselling-records/:recordId', authenticateToken, req
   const outcome = clean(body.outcome, 4000);
   const nextReviewDate = clean(body.nextReviewDate, 10) || null;
   const confidentiality = clean(body.confidentialityLevel || 'RESTRICTED', 24).toUpperCase();
-  const validDate = (value: string | null) => !value || (/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)));
+  const validDate = (value: string | null) => {
+    if (!value) return true;
+    const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return false;
+    const year = Number(match[1]); const month = Number(match[2]); const day = Number(match[3]);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  };
   if (!studentId || !recordId || !reason || !notes || !validDate(sessionDate) || !validDate(nextReviewDate) || !['RESTRICTED','HIGHLY_RESTRICTED'].includes(confidentiality)) {
     res.status(400).json({ error: 'Invalid counselling record.', code: 'INVALID_COUNSELLING_RECORD' }); return;
   }
   try {
+    const allowed = await getAllowedStudentIdsForCaller(user);
+    if (allowed !== null && !allowed.has(studentId)) { res.status(404).json({ error: 'Student not found.' }); return; }
     const saved = await db.query(
       `UPDATE student_counselling_records SET session_date=$1,counsellor_name=$2,reason=$3,notes=$4,outcome=$5,next_review_date=$6,confidentiality_level=$7,updated_by=$8,updated_at=NOW()
        WHERE id=$9 AND student_id=$10 AND institution_id=$11 AND deleted_at IS NULL RETURNING *`,
@@ -4178,6 +4212,8 @@ router.delete('/students/:id/counselling-records/:recordId', authenticateToken, 
   const user = req.user!;
   if (db.engine !== 'PostgreSQL') { res.status(503).json({ error: 'Counselling records require PostgreSQL.', code: 'POSTGRESQL_REQUIRED' }); return; }
   try {
+    const allowed = await getAllowedStudentIdsForCaller(user);
+    if (allowed !== null && !allowed.has(studentId)) { res.status(404).json({ error: 'Student not found.' }); return; }
     const studentId = String(req.params.id || '').trim();
     const recordId = String(req.params.recordId || '').trim();
     const deleted = await db.query(
