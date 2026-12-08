@@ -786,6 +786,43 @@ const NEW_TABLE_DDLS = [
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uk_student_medical_record UNIQUE (institution_id, student_id)
   )`,
+
+  `CREATE TABLE IF NOT EXISTS student_behaviour_records (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    student_id VARCHAR(64) NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    incident_date DATE NOT NULL,
+    category VARCHAR(64) NOT NULL,
+    severity VARCHAR(16) NOT NULL DEFAULT 'LOW' CHECK (severity IN ('LOW','MEDIUM','HIGH','CRITICAL')),
+    description TEXT NOT NULL,
+    action_taken TEXT NOT NULL DEFAULT '',
+    follow_up_date DATE,
+    status VARCHAR(24) NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN','FOLLOW_UP','RESOLVED')),
+    created_by VARCHAR(64) NOT NULL REFERENCES users(id),
+    updated_by VARCHAR(64) NOT NULL REFERENCES users(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_at TIMESTAMPTZ
+  )`,
+  "CREATE INDEX IF NOT EXISTS idx_student_behaviour_scope ON student_behaviour_records(institution_id, student_id, incident_date DESC) WHERE deleted_at IS NULL",
+  `CREATE TABLE IF NOT EXISTS student_counselling_records (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    student_id VARCHAR(64) NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    session_date DATE NOT NULL,
+    counsellor_name VARCHAR(160) NOT NULL DEFAULT '',
+    reason VARCHAR(240) NOT NULL,
+    notes TEXT NOT NULL,
+    outcome TEXT NOT NULL DEFAULT '',
+    next_review_date DATE,
+    confidentiality_level VARCHAR(24) NOT NULL DEFAULT 'RESTRICTED' CHECK (confidentiality_level IN ('RESTRICTED','HIGHLY_RESTRICTED')),
+    created_by VARCHAR(64) NOT NULL REFERENCES users(id),
+    updated_by VARCHAR(64) NOT NULL REFERENCES users(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_at TIMESTAMPTZ
+  )`,
+  "CREATE INDEX IF NOT EXISTS idx_student_counselling_scope ON student_counselling_records(institution_id, student_id, session_date DESC) WHERE deleted_at IS NULL",
   `CREATE TABLE IF NOT EXISTS platform_developers (
     id VARCHAR(64) PRIMARY KEY,
     user_id VARCHAR(64) NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
@@ -1681,6 +1718,8 @@ export const REQUIRED_ERP_TABLES = [
   'classes',
   'students',
   'student_medical_records',
+  'student_behaviour_records',
+  'student_counselling_records',
   'staff',
   'student_attendance',
   'biometric_punches',
@@ -1775,6 +1814,8 @@ async function verifyRequiredSchema(query: MigrationQuery): Promise<void> {
       to_regclass('public.guardian_profiles') AS guardian_profiles_tbl,
       to_regclass('public.student_guardians') AS student_guardians_tbl,
       to_regclass('public.student_medical_records') AS student_medical_records_tbl,
+      to_regclass('public.student_behaviour_records') AS student_behaviour_records_tbl,
+      to_regclass('public.student_counselling_records') AS student_counselling_records_tbl,
       to_regclass('public.schema_migrations') AS schema_migrations_tbl,
       to_regclass('public.fee_invoices') AS fee_invoices_tbl,
       to_regclass('public.fee_invoice_items') AS fee_invoice_items_tbl,
@@ -1795,6 +1836,8 @@ async function verifyRequiredSchema(query: MigrationQuery): Promise<void> {
   if (!rows[0]?.guardian_profiles_tbl) missingTables.push('guardian_profiles');
   if (!rows[0]?.student_guardians_tbl) missingTables.push('student_guardians');
   if (!rows[0]?.student_medical_records_tbl) missingTables.push('student_medical_records');
+  if (!rows[0]?.student_behaviour_records_tbl) missingTables.push('student_behaviour_records');
+  if (!rows[0]?.student_counselling_records_tbl) missingTables.push('student_counselling_records');
   if (!rows[0]?.schema_migrations_tbl) missingTables.push('schema_migrations');
   if (!rows[0]?.fee_invoices_tbl) missingTables.push('fee_invoices');
   if (!rows[0]?.fee_invoice_items_tbl) missingTables.push('fee_invoice_items');
