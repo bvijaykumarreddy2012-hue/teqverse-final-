@@ -146,6 +146,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     [store, apiStudents]
   );
 
+
+  const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   React.useEffect(() => {
     const studentId = selectedStudent?.id;
     if (!studentId) return;
@@ -192,7 +194,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isBulkWizardOpen, setIsBulkWizardOpen] = useState(false);
   const [isBiometricModalOpen, setIsBiometricModalOpen] = useState(false);
-  const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
   const [printableStudent, setPrintableStudent] = useState<Student | null>(null);
   const [idCardStudent, setIdCardStudent] = useState<Student | null>(null);
