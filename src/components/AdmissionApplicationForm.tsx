@@ -479,13 +479,15 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
       return;
     }
 
-    const dobText = String(formData.dob || '').trim();
-    const parsedDob = new Date(`${dobText}T00:00:00.000Z`);
+    const dobInput = String(formData.dob || '').trim();
+    const dobMatch = dobInput.match(/^(\d{2})[-/](\d{2})[-/](\d{4})$/);
+    const dobText = dobMatch ? `${dobMatch[3]}-${dobMatch[2]}-${dobMatch[1]}` : '';
+    const parsedDob = dobText ? new Date(`${dobText}T00:00:00.000Z`) : new Date(Number.NaN);
     const todayUtc = new Date().toISOString().slice(0, 10);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(dobText) ||
+    if (!dobMatch ||
         Number.isNaN(parsedDob.getTime()) ||
         parsedDob.toISOString().slice(0, 10) !== dobText) {
-      setSubmissionError('Enter a valid date of birth in YYYY-MM-DD format.');
+      setSubmissionError('Enter date of birth as DD-MM-YYYY (day-month-year).');
       setActiveSection('personal');
       return;
     }
@@ -513,7 +515,7 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
       firstName: formData.firstName.trim(),
       middleName: formData.middleName.trim() || undefined,
       lastName: formData.lastName.trim(),
-      dob: formData.dob,
+      dob: dobText,
       gender: formData.gender,
       bloodGroup: formData.bloodGroup,
       aadhaarNo: formData.aadhaarNo.trim() || undefined,
@@ -799,11 +801,14 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
                   <div>
                     <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Date of Birth *</label>
                     <input
-                      type="date"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="bday"
                       required
-                      max={new Date().toISOString().slice(0, 10)}
-                      value={formData.dob}
-                      onChange={e => setFormData({ ...formData, dob: e.target.value })}
+                      maxLength={10}
+                      placeholder="DD-MM-YYYY"
+                      value={/^\d{4}-\d{2}-\d{2}$/.test(formData.dob || '') ? `${formData.dob.slice(8, 10)}-${formData.dob.slice(5, 7)}-${formData.dob.slice(0, 4)}` : formData.dob}
+                      onChange={e => setFormData({ ...formData, dob: e.target.value.replace(/[^0-9/-]/g, '').slice(0, 10) })}
                       className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-slate-100 focus:border-sky-500 outline-none font-medium font-mono"
                     />
                   </div>
