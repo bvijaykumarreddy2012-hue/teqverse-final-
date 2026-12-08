@@ -623,7 +623,23 @@ async function main() {
     const syncStudentId = `stu-sync-web-${Date.now()}`;
     const syncReceiptNo = `REC-WIN-${Date.now()}`;
 
-    await runTest('4.1 Create student on Web via POST /api/v1/sync/push and verify it appears on Windows and Android delta pulls', async () => {
+    await runTest('4.1 Sync downloads contain only modules granted to each institutional role', async () => {
+      const cashierToken = makeToken('Cashier', 'INST-ALPHA');
+      const cashierPull = await apiReq('GET', '/api/v1/sync/pull?since=1970-01-01T00:00:00.000Z', cashierToken);
+      assert.strictEqual(cashierPull.status, 200);
+      assert.deepStrictEqual(cashierPull.data.delta.staff, [], 'Cashier must not download staff records');
+      assert.deepStrictEqual(cashierPull.data.delta.payrollRecords, [], 'Cashier must not download payroll records');
+      assert.deepStrictEqual(cashierPull.data.delta.permissionSettings, [], 'Cashier must not download role/permission configuration');
+
+      const accountantToken = makeToken('Accountant', 'INST-ALPHA');
+      const accountantPull = await apiReq('GET', '/api/v1/sync/pull?since=1970-01-01T00:00:00.000Z', accountantToken);
+      assert.strictEqual(accountantPull.status, 200);
+      assert.deepStrictEqual(accountantPull.data.delta.staff, [], 'Accountant must not download staff directory records');
+      assert.deepStrictEqual(accountantPull.data.delta.classes, [], 'Accountant must not download class configuration');
+      assert.deepStrictEqual(accountantPull.data.delta.exams, [], 'Accountant must not download exam configuration');
+    });
+
+    await runTest('4.2 Create student on Web via POST /api/v1/sync/push and verify it appears on Windows and Android delta pulls', async () => {
       const pushRes = await apiReq('POST', '/api/v1/sync/push', alphaAdminToken, {
         operations: [
           {
