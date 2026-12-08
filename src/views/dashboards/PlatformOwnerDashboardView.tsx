@@ -51,6 +51,7 @@ const DEVELOPER_PERMISSIONS = [
   {id:'client.data.import',label:'Import student/staff CSV datasets'},
   {id:'client.roles.view',label:'View school roles and permissions'},
   {id:'client.roles.manage',label:'Manage school role permissions'},
+  {id:'client.audit.view',label:'View school login security alerts and audit logs'},
   {id:'client.support',label:'Provide client support'},
   {id:'client.tasks',label:'Manage support tasks'},
   {id:'client.mail.read',label:'Read client mail'},
@@ -66,9 +67,10 @@ const DEVELOPER_ACCESS_PROFILES: Record<string,string[]> = {
   'Data operator':['client.view','client.students.view','client.staff.view','client.data.export','client.data.import'],
   'Support engineer':['client.view','client.support','client.tasks','app.health.view','app.logs.view','release.request'],
   'Role auditor':['client.view','client.roles.view'],
+  'Security auditor':['client.view','client.audit.view'],
   'Role manager':['client.view','client.roles.view','client.roles.manage'],
   'License operator':['client.view','client.licenses.manage'],
-  'Full client operations':['client.view','client.students.view','client.staff.view','client.data.export','client.data.import','client.roles.view','client.roles.manage','client.support','client.tasks','app.health.view','app.logs.view','release.request']
+  'Full client operations':['client.view','client.students.view','client.staff.view','client.data.export','client.data.import','client.roles.view','client.roles.manage','client.audit.view','client.support','client.tasks','app.health.view','app.logs.view','release.request']
 };
 interface DeveloperRow { id: string; user_id: string; full_name: string; email: string; username: string; status: string; expires_at?: string | null; active_client_grants: number; }
 interface Props { fullName?: string; email?: string; onLogout: () => void; }
