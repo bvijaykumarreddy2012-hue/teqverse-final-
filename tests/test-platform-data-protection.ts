@@ -17,6 +17,8 @@ assert.match(protection, /trg_teqverse_block_institution_delete/i);
 assert.match(protection, /trg_teqverse_block_institution_truncate/i);
 assert.match(protection, /Institution hard deletion is disabled/i);
 assert.ok(protection.includes('teqverse_block_institution_hard_delete'));
+assert.match(protection, /teqverse_block_unjournaled_truncate/i);
+assert.match(protection, /BEFORE TRUNCATE ON public\.%I/i);
 
 assert.match(backup, /async function createPlatformBackup/i);
 assert.match(backup, /scope: 'PLATFORM'/);
