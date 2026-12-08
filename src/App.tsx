@@ -73,7 +73,8 @@ const FeatureLockedUpgradeModal = React.lazy(() => import('./components/FeatureL
 import {
   loadSchoolStore,
   saveSchoolStore,
-  resetToCleanSchool
+  resetToCleanSchool,
+  setActiveSchoolTenant
 } from './services/schoolStore';
 import { syncEngine } from './services/syncEngine';
 import { apiClient } from './services/apiClient';
@@ -1507,18 +1508,23 @@ function AppContent() {
     setSessionExpiredMessage(null);
     resetTimer();
 
-    // Automatically establish school tenant context and branding
-    if (institutionData || institutionId) {
-      setStore(prev => ({
-        ...prev,
+    // Switch to the authenticated school's isolated browser store before rendering
+    // any operational dashboard. Never carry records from the previous tenant.
+    if (institutionId && role !== 'Developer') {
+      setActiveSchoolTenant(institutionId);
+      const tenantStore = loadSchoolStore(institutionId);
+      setStore({
+        ...tenantStore,
         profile: {
-          ...prev.profile,
-          name: institutionData?.name || prev.profile.name,
-          code: institutionData?.code || prev.profile.code,
-          academicYear: institutionData?.academicYear || prev.profile.academicYear,
-          schoolId: institutionId || prev.profile.schoolId || 'TV-SCH-2026'
+          ...tenantStore.profile,
+          name: institutionData?.name || tenantStore.profile.name,
+          code: institutionData?.code || tenantStore.profile.code,
+          academicYear: institutionData?.academicYear || tenantStore.profile.academicYear,
+          schoolId: institutionId
         }
-      }));
+      });
+    } else if (role === 'Developer') {
+      setActiveSchoolTenant(null);
     }
 
     // Cloud API and live meetings work over standard HTTPS without requiring a VPN.
