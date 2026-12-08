@@ -403,7 +403,7 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
             <label className="mt-3 block text-[9px] font-semibold uppercase tracking-wider text-slate-500">Select institution</label>
             <select aria-label="Select client institution" value={activeClient?.client.id||''} onChange={event=>{const selected=clients.find(client=>client.id===event.target.value);if(selected)void openWorkspace(selected);}} disabled={workspaceLoading||clients.length===0} className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2.5 text-[11px] text-slate-200 outline-none focus:border-sky-400 disabled:opacity-50">
               <option value="">{clients.length?'Choose a school…':'No assigned schools'}</option>
-              {clients.map(client=><option key={client.id} value={client.id}>{client.name} · {client.code}</option>)}
+              {clients.map(client=><option key={client.id} value={client.id} disabled={client.is_active===false||!!(client.grant_expires_at&&new Date(client.grant_expires_at).getTime()<=Date.now())}>{client.name} · {client.code}{client.is_active===false?' · INACTIVE':client.grant_expires_at&&new Date(client.grant_expires_at).getTime()<=Date.now()?' · EXPIRED':''}</option>)}
             </select>
             {workspaceLoading&&<p className="mt-2 text-[9px] text-sky-300">Verifying school access…</p>}
             {activeClient&&<p className="mt-2 truncate text-[9px] text-emerald-300">Selected: {activeClient.client.name}</p>}
