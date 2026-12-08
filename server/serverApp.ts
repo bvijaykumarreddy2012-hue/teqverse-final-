@@ -461,7 +461,7 @@ async function startServer() {
           res.setHeader('Expires', '0');
         } else if (
           requestPath.startsWith('/assets/') &&
-          /-[A-Za-z0-9_-]{8,}\\.(?:js|css)$/.test(requestPath)
+          /-[A-Za-z0-9_-]{8,}\.(?:js|css)$/.test(requestPath)
         ) {
           res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
         }
