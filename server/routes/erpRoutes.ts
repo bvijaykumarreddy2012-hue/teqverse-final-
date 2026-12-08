@@ -590,6 +590,7 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
     student_id: studentData.student_id || studentData.studentId || id,
     roll_no: rollNo,
     first_name: firstName,
+    middle_name: String(studentData.middle_name || studentData.middleName || '').trim(),
     last_name: lastName,
     father_name: studentData.father_name || studentData.fatherName || parentName,
     father_phone: studentData.father_phone || studentData.fatherPhone || parentPhone,
@@ -605,6 +606,13 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
     parent_phone: parentPhone,
     parent_email: parentEmail,
     address,
+    city: String(studentData.city || '').trim(),
+    state: String(studentData.state || '').trim(),
+    pincode: String(studentData.pincode || '').trim(),
+    bus_route: String(studentData.bus_route || studentData.busRoute || '').trim(),
+    bus_route_no: String(studentData.bus_route_no || studentData.busRouteNo || '').trim(),
+    bus_stop: String(studentData.bus_stop || studentData.busStop || '').trim(),
+    medical_alerts: String(studentData.medical_alerts || studentData.medicalAlerts || '').trim(),
     commute_type: commuteType,
     status,
     photo_url: photoUrl,
@@ -680,22 +688,24 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
 
       await query(`
         INSERT INTO students (
-          id, institution_id, admission_no, student_id, roll_no, first_name, last_name,
+          id, institution_id, admission_no, student_id, roll_no, first_name, middle_name, last_name,
           father_name, father_phone, mother_name, mother_phone, emergency_contact,
           class_grade, section, gender, dob, blood_group, parent_name,
-          parent_phone, parent_email, address, commute_type, status, photo_url,
-          biometric_enrolled, biometric_template_id, fee_balance, version, created_at, updated_at
+          parent_phone, parent_email, address, city, state, pincode, bus_route, bus_route_no, bus_stop, medical_alerts,
+          commute_type, status, photo_url, biometric_enrolled, biometric_template_id, fee_balance, version, created_at, updated_at
         ) VALUES (
-          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-          $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, NOW(), NOW()
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
+          $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32,
+          $33, $34, $35, $36, NOW(), NOW()
         )
         ON CONFLICT (id) DO NOTHING
       `, [
-        id, user.institutionId, admissionNo, newStudent.student_id, rollNo, firstName, lastName,
+        id, user.institutionId, admissionNo, newStudent.student_id, rollNo, firstName, newStudent.middle_name, lastName,
         newStudent.father_name, newStudent.father_phone, newStudent.mother_name, newStudent.mother_phone,
         newStudent.emergency_contact, classGrade, section, gender, dob, bloodGroup, parentName,
-        parentPhone, parentEmail, address, commuteType, status, photoUrl,
-        biometricEnrolled, biometricTemplateId, feeBalance, 1
+        parentPhone, parentEmail, address, newStudent.city, newStudent.state, newStudent.pincode,
+        newStudent.bus_route, newStudent.bus_route_no, newStudent.bus_stop, newStudent.medical_alerts,
+        commuteType, status, photoUrl, biometricEnrolled, biometricTemplateId, feeBalance, 1
       ]);
 
       // Create/reuse one guardian profile per school and link it to this student.
@@ -1072,8 +1082,16 @@ router.put('/students/:id', authenticateToken, requirePermission('students', 'ed
           father_phone = CASE WHEN $4 THEN NULLIF($5, '') ELSE father_phone END,
           mother_name = CASE WHEN $6 THEN NULLIF($7, '') ELSE mother_name END,
           mother_phone = CASE WHEN $8 THEN NULLIF($9, '') ELSE mother_phone END,
-          emergency_contact = CASE WHEN $10 THEN NULLIF($11, '') ELSE emergency_contact END
-        WHERE id = $12 AND institution_id = $13
+          emergency_contact = CASE WHEN $10 THEN NULLIF($11, '') ELSE emergency_contact END,
+          middle_name = CASE WHEN $12 THEN NULLIF($13, '') ELSE middle_name END,
+          city = CASE WHEN $14 THEN NULLIF($15, '') ELSE city END,
+          state = CASE WHEN $16 THEN NULLIF($17, '') ELSE state END,
+          pincode = CASE WHEN $18 THEN NULLIF($19, '') ELSE pincode END,
+          bus_route = CASE WHEN $20 THEN NULLIF($21, '') ELSE bus_route END,
+          bus_route_no = CASE WHEN $22 THEN NULLIF($23, '') ELSE bus_route_no END,
+          bus_stop = CASE WHEN $24 THEN NULLIF($25, '') ELSE bus_stop END,
+          medical_alerts = CASE WHEN $26 THEN NULLIF($27, '') ELSE medical_alerts END
+        WHERE id = $28 AND institution_id = $29
       `, [
         updateData.studentId ?? updateData.student_id ?? null,
         Object.prototype.hasOwnProperty.call(updateData, 'fatherName') || Object.prototype.hasOwnProperty.call(updateData, 'father_name'),
@@ -1086,6 +1104,14 @@ router.put('/students/:id', authenticateToken, requirePermission('students', 'ed
         updateData.motherPhone ?? updateData.mother_phone ?? '',
         Object.prototype.hasOwnProperty.call(updateData, 'emergencyContact') || Object.prototype.hasOwnProperty.call(updateData, 'emergency_contact'),
         updateData.emergencyContact ?? updateData.emergency_contact ?? '',
+        has('middleName', 'middle_name'), updateData.middleName ?? updateData.middle_name ?? '',
+        has('city', 'city'), updateData.city ?? '',
+        has('state', 'state'), updateData.state ?? '',
+        has('pincode', 'pincode'), updateData.pincode ?? '',
+        has('busRoute', 'bus_route'), updateData.busRoute ?? updateData.bus_route ?? '',
+        has('busRouteNo', 'bus_route_no'), updateData.busRouteNo ?? updateData.bus_route_no ?? '',
+        has('busStop', 'bus_stop'), updateData.busStop ?? updateData.bus_stop ?? '',
+        has('medicalAlerts', 'medical_alerts'), updateData.medicalAlerts ?? updateData.medical_alerts ?? '',
         id,
         user.institutionId
       ]);
