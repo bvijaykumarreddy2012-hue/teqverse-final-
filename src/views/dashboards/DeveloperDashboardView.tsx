@@ -573,13 +573,25 @@ const DeveloperClientDiagnosticsWorkspace: React.FC<DeveloperClientDiagnosticsWo
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
   const [updatedAt,setUpdatedAt]=useState('');
+  const [applicationErrors,setApplicationErrors]=useState<any[]>([]);
+  const [errorSummary,setErrorSummary]=useState<any>({});
   const load=useCallback(async(silent=false)=>{
     if(!silent)setLoading(true);
     setError('');
     try{
-      const response=await apiClient.get<any>(`/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/diagnostics`,45000);
+      const [response,errorResponse]=await Promise.all([
+        apiClient.get<any>(`/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/diagnostics`,45000),
+        apiClient.get<any>(`/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/application-errors?limit=50`,45000)
+      ]);
       if(response.status!==200||!response.data?.success)throw new Error(response.error||'Client diagnostics could not be loaded.');
       setData(response.data);
+      if(errorResponse.status===200&&errorResponse.data?.success){
+        setApplicationErrors(Array.isArray(errorResponse.data.errors)?errorResponse.data.errors:[]);
+        setErrorSummary(errorResponse.data.summary||{});
+      }else{
+        setApplicationErrors([]);
+        setErrorSummary({});
+      }
       setUpdatedAt(response.data.generatedAt||new Date().toISOString());
     }catch(err:any){setError(err?.message||'Client diagnostics could not be loaded.');}
     finally{if(!silent)setLoading(false);}
@@ -613,6 +625,14 @@ const DeveloperClientDiagnosticsWorkspace: React.FC<DeveloperClientDiagnosticsWo
     <section className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
       <div className="flex flex-wrap items-start justify-between gap-2"><div><h4 className="text-xs font-bold text-white">Sync activity & failure trend · last 24 hours</h4><p className="mt-1 text-[10px] text-slate-500">Hourly counts from the selected institution's sync log</p></div><div className="flex gap-3 text-[9px] text-slate-400"><span className="flex items-center gap-1.5"><i className="h-2 w-2 rounded-full bg-sky-400"/>Operations</span><span className="flex items-center gap-1.5"><i className="h-2 w-2 rounded-full bg-rose-400"/>Failures</span></div></div>
       {trend.length?<div className="mt-4"><svg viewBox="0 0 100 100" role="img" aria-label="Hourly sync operations and failures over the last 24 hours" className="h-44 w-full overflow-visible"><path d="M0 18H100 M0 50H100 M0 82H100" stroke="currentColor" opacity=".14" strokeDasharray="1 2" fill="none"/><polyline points={points} fill="none" stroke="#38bdf8" strokeWidth="1.8" vectorEffect="non-scaling-stroke"/><polyline points={failurePoints} fill="none" stroke="#fb7185" strokeWidth="1.8" vectorEffect="non-scaling-stroke"/></svg><div className="flex justify-between text-[9px] text-slate-500"><span>{formatTime(trend[0]?.bucket)}</span><span>{formatTime(trend[trend.length-1]?.bucket)}</span></div></div>:<p className="mt-5 rounded-lg border border-dashed border-slate-800 p-6 text-center text-xs text-slate-500">No sync activity recorded in the last 24 hours.</p>}
+    </section>
+    <section className="overflow-hidden rounded-xl border border-rose-500/20 bg-slate-950/70">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-4 py-3">
+        <div><h4 className="text-xs font-bold text-white">Application errors · frontend & API</h4><p className="mt-1 text-[10px] text-slate-500">Authenticated browser crash reports, unhandled promise rejections and HTTP/network failures</p></div>
+        <div className="flex gap-3 text-[10px]"><span className="text-slate-400">Total: <b className="text-white">{errorSummary.total??0}</b></span><span className="text-rose-300">Unresolved: <b>{errorSummary.unresolved??0}</b></span><span className="text-amber-300">24h: <b>{errorSummary.last_24h??0}</b></span></div>
+      </div>
+      <div className="overflow-x-auto"><table className="w-full min-w-[780px] text-left text-xs"><thead className="bg-slate-900 text-[9px] uppercase tracking-wider text-slate-500"><tr>{['Time','Severity','Source','Error','Route','HTTP'].map(label=><th key={label} className="px-3 py-3">{label}</th>)}</tr></thead><tbody className="divide-y divide-slate-800">{applicationErrors.map((item:any)=><tr key={item.id} className="text-slate-300"><td className="px-3 py-3 text-slate-400">{formatTime(item.created_at)}</td><td className="px-3 py-3"><span className={item.severity==='fatal'?'text-rose-300':item.severity==='warning'?'text-amber-300':'text-orange-300'}>{String(item.severity||'error').toUpperCase()}</span></td><td className="px-3 py-3">{item.source}</td><td className="max-w-sm px-3 py-3"><p className="font-semibold text-slate-200">{item.error_code||'APPLICATION_ERROR'}</p><p className="mt-1 whitespace-normal text-[10px] text-slate-400">{item.message}</p></td><td className="max-w-xs truncate px-3 py-3 font-mono text-[10px] text-slate-400">{item.method||''} {item.route||'—'}</td><td className="px-3 py-3">{item.status_code??'—'}</td></tr>)}{!applicationErrors.length&&<tr><td colSpan={6} className="px-3 py-8 text-center text-slate-500">No frontend or API errors have been reported for this school.</td></tr>}</tbody></table></div>
+      <p className="border-t border-slate-800 px-4 py-3 text-[10px] text-slate-500">Only authenticated, tenant-scoped, sanitized diagnostics are shown. Error reports do not include request payloads or student records.</p>
     </section>
     <section className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950/70">
       <div className="border-b border-slate-800 px-4 py-3"><h4 className="text-xs font-bold text-white">Recent technical failures</h4><p className="mt-1 text-[10px] text-slate-500">Recorded sync failures only; raw request payloads are never displayed</p></div>
