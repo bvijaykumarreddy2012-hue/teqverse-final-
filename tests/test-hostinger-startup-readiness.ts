@@ -83,14 +83,18 @@ assert(
 
 assert(
   serverSource.includes("import developerCrmRoutes, { runDueDeveloperBackups }") &&
-    serverSource.includes('void runDeveloperBackupCycle()') &&
-    serverSource.includes('5 * 60 * 1000') &&
-    serverSource.includes('developerBackupCyclePromise') &&
-    serverSource.includes('Previous cycle is still running') &&
-    serverSource.includes('developerBackupSchedulerStopping') &&
-    serverSource.includes('Waiting for the active tenant backup') &&
-    !serverSource.includes('automatic backups are disabled'),
-  'automatic tenant backups must run after database readiness, prevent overlapping cycles, and stop safely before database shutdown'
+    serverSource.includes("TEQVERSE_ENABLE_INLINE_BACKUP_SCHEDULER === 'true'") &&
+    serverSource.includes('Inline mode disabled; use the dedicated backup worker') &&
+    serverSource.includes('Waiting for the active tenant backup'),
+  'Hostinger web startup must not launch long-running backup cycles unless inline scheduling is explicitly enabled'
+);
+const backupWorkerSource = fs.readFileSync(path.join(root, 'scripts/run-developer-backups.ts'), 'utf8');
+assert(
+  backupWorkerSource.includes('pg_try_advisory_xact_lock(hashtext($1))') &&
+    backupWorkerSource.includes('runDueDeveloperBackups()') &&
+    backupWorkerSource.includes('await db.close()') &&
+    backupWorkerSource.includes("db.engine !== 'PostgreSQL'"),
+  'the one-shot backup worker must require PostgreSQL, serialize runs with a transaction advisory lock, and close its pool'
 );
 
 assert(
