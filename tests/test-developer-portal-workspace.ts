@@ -12,7 +12,7 @@ assert.ok(dashboard.includes('permissions.includes(item.permission)'), 'Navigati
 assert.ok(dashboard.includes("!granted.includes('client.view')"), 'Client workspace entry must require the server-returned client.view capability');
 assert.ok(dashboard.includes('Recheck access'), 'Portal must expose an access recheck');
 assert.ok(routes.includes("router.get('/me/clients/:institutionId/workspace', requireRole('Developer')"), 'Workspace endpoint must be Developer-role guarded');
-assert.ok(routes.includes('WHERE i.id = $1 AND i.id <> \'teqverse-platform\''), 'Workspace endpoint must bind the requested institution to the active Developer client directory');
+assert.ok(routes.includes('WHERE i.id=$1 AND i.id<>\'teqverse-platform\''), 'Workspace endpoint must bind the requested institution to the active Developer client directory');
 assert.ok(routes.includes('requireActiveDeveloper(req.user!.id)'), 'Workspace endpoint must revalidate the active Developer identity');
 assert.ok(routes.includes('d.expires_at IS NULL OR d.expires_at > CURRENT_TIMESTAMP'), 'Developer access must reject expired Developer accounts');
 assert.ok(routes.includes('d.expires_at IS NULL OR d.expires_at > CURRENT_TIMESTAMP'), 'Workspace endpoint must reject expired Developer access');
