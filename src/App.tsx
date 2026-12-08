@@ -2433,7 +2433,8 @@ function AppContent() {
       />
       )}
 
-      {/* Floating Voice Navigation & Dictation Widget */}
+      {/* Load the voice widget only after authentication; it is not needed on the public login screen. */}
+      {isAuthenticated && (
       <FloatingVoiceControlWidget
         isListening={voice.isListening}
         transcript={voice.transcript}
@@ -2454,6 +2455,7 @@ function AppContent() {
         store={store}
         onUpdateStore={handleUpdateStore}
       />
+      )}
 
       {/* Full Voice Assistant & Natural Speech Reference Modal */}
       {isVoiceModalOpen && (
