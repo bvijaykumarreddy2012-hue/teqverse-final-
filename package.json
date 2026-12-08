@@ -35,7 +35,8 @@
     "test:platform-data-protection": "tsx tests/test-platform-data-protection.ts",
     "build:hostinger": "node scripts/build-hostinger.cjs",
     "start:hostinger": "node dist-server/server.js",
-    "build:security-ci": "vite build && node scripts/verify-dist.cjs"
+    "build:security-ci": "vite build && node scripts/verify-dist.cjs",
+    "test:platform-data-protection-postgres": "tsx tests/test-platform-data-protection-postgres.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1156.0",
