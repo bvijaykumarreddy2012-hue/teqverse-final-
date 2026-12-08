@@ -45,13 +45,11 @@ export const AttendanceDefaultersAlertWidget: React.FC<AttendanceDefaultersAlert
   const isDark = theme === 'dark';
 
   const [defaulters, setDefaulters] = useState<DefaulterScholar[]>([]);
-  const [loading, setLoading] = useState(true);
   const [isExpanded, setIsExpanded] = useState(true);
   const [reEvaluating, setReEvaluating] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   const fetchDefaulters = async () => {
-    setLoading(true);
     try {
       const res = await apiClient.get<{ success: boolean; defaulters: DefaulterScholar[] }>('/api/attendance/defaulters');
       if (res.data?.defaulters && Array.isArray(res.data.defaulters)) {
@@ -62,7 +60,7 @@ export const AttendanceDefaultersAlertWidget: React.FC<AttendanceDefaultersAlert
     } catch {
       computeOfflineDefaulters();
     } finally {
-      setLoading(false);
+      // Empty results stay hidden; only confirmed defaulters render the banner.
     }
   };
 
