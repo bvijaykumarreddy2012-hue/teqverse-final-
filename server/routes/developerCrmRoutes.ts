@@ -2068,11 +2068,27 @@ router.get('/me/clients/:institutionId/diagnostics', requireRole('Developer'), a
     res.status(400).json({ success:false, error:'A client institution ID is required.', code:'CLIENT_ID_REQUIRED' });
     return;
   }
+  const fromRaw = String(req.query.from || '').trim();
+  const toRaw = String(req.query.to || '').trim();
+  const fromDate = fromRaw ? new Date(fromRaw) : new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const toDate = toRaw ? new Date(toRaw) : new Date();
+  if (!Number.isFinite(fromDate.getTime()) || !Number.isFinite(toDate.getTime()) ||
+      fromDate >= toDate || toDate.getTime() - fromDate.getTime() > 90 * 24 * 60 * 60 * 1000) {
+    res.status(400).json({ success:false, error:'Choose a valid date range of no more than 90 days.', code:'INVALID_DIAGNOSTICS_DATE_RANGE' });
+    return;
+  }
   await requireClientGrant(req, res, async () => {
     try {
+      const rangeStart = fromDate.toISOString();
+      const rangeEnd = toDate.toISOString();
       const [summaryRows, trendRows, failures, conflicts, conflictSummaryRows, reports] = await Promise.all([
         db.queryWithTenantContext(institutionId, `
           SELECT
+            COUNT(*) FILTER (WHERE processed_at >= $2::timestamptz AND processed_at < $3::timestamptz)::int AS operations_in_range,
+            COUNT(*) FILTER (WHERE processed_at >= $2::timestamptz AND processed_at < $3::timestamptz
+              AND LOWER(COALESCE(status,'')) IN ('failed','error','rejected','dead_letter'))::int AS failures_in_range,
+            COUNT(*) FILTER (WHERE processed_at >= $2::timestamptz AND processed_at < $3::timestamptz
+              AND LOWER(COALESCE(status,'')) IN ('success','succeeded','completed','processed','synced','done'))::int AS successes_in_range,
             COUNT(*) FILTER (WHERE processed_at >= CURRENT_TIMESTAMP-INTERVAL '24 hours')::int AS operations_24h,
             COUNT(*) FILTER (WHERE processed_at >= CURRENT_TIMESTAMP-INTERVAL '24 hours'
               AND LOWER(COALESCE(status,'')) IN ('failed','error','rejected','dead_letter'))::int AS failures_24h,
@@ -2080,16 +2096,30 @@ router.get('/me/clients/:institutionId/diagnostics', requireRole('Developer'), a
               AND LOWER(COALESCE(status,'')) IN ('failed','error','rejected','dead_letter'))::int AS failures_7d,
             MAX(processed_at) AS last_operation_at
           FROM sync_operations_log WHERE institution_id=$1
-        `, [institutionId]),
+        `, [institutionId, rangeStart, rangeEnd]),
         db.queryWithTenantContext(institutionId, `
-          SELECT date_trunc('hour', processed_at) AS bucket,
-                 COUNT(*)::int AS operations,
-                 COUNT(*) FILTER (WHERE LOWER(COALESCE(status,'')) IN ('failed','error','rejected','dead_letter'))::int AS failures
-            FROM sync_operations_log
-           WHERE institution_id=$1 AND processed_at >= CURRENT_TIMESTAMP-INTERVAL '24 hours'
-           GROUP BY date_trunc('hour', processed_at)
+          SELECT COALESCE(s.bucket,c.bucket) AS bucket,
+                 COALESCE(s.operations,0)::int AS operations,
+                 COALESCE(s.successes,0)::int AS successes,
+                 COALESCE(s.failures,0)::int AS failures,
+                 COALESCE(c.conflicts,0)::int AS conflicts
+            FROM (
+              SELECT date_trunc('hour', processed_at) AS bucket,
+                     COUNT(*)::int AS operations,
+                     COUNT(*) FILTER (WHERE LOWER(COALESCE(status,'')) IN ('success','succeeded','completed','processed','synced','done'))::int AS successes,
+                     COUNT(*) FILTER (WHERE LOWER(COALESCE(status,'')) IN ('failed','error','rejected','dead_letter'))::int AS failures
+                FROM sync_operations_log
+               WHERE institution_id=$1 AND processed_at >= $2::timestamptz AND processed_at < $3::timestamptz
+               GROUP BY date_trunc('hour', processed_at)
+            ) s
+            FULL OUTER JOIN (
+              SELECT date_trunc('hour', created_at) AS bucket, COUNT(*)::int AS conflicts
+                FROM sync_conflicts
+               WHERE institution_id=$1 AND created_at >= $2::timestamptz AND created_at < $3::timestamptz
+               GROUP BY date_trunc('hour', created_at)
+            ) c ON c.bucket=s.bucket
            ORDER BY bucket ASC
-        `, [institutionId]),
+        `, [institutionId, rangeStart, rangeEnd]),
         db.queryWithTenantContext(institutionId, `
           SELECT operation_id, entity_type, record_id, action, actor_id, processed_at,
                  client_version, server_version, status
@@ -2102,8 +2132,9 @@ router.get('/me/clients/:institutionId/diagnostics', requireRole('Developer'), a
           SELECT id, operation_id, entity_type, record_id, conflict_reason,
                  resolution_status, created_at, resolved_at
             FROM sync_conflicts WHERE institution_id=$1
+              AND created_at >= $2::timestamptz AND created_at < $3::timestamptz
            ORDER BY created_at DESC NULLS LAST LIMIT 50
-        `, [institutionId]),
+        `, [institutionId, rangeStart, rangeEnd]),
         db.queryWithTenantContext(institutionId, `
           SELECT COUNT(*)::int AS total_conflicts,
                  COUNT(*) FILTER (WHERE UPPER(COALESCE(resolution_status,'PENDING'))='PENDING')::int AS pending_conflicts
@@ -2126,12 +2157,12 @@ router.get('/me/clients/:institutionId/diagnostics', requireRole('Developer'), a
         failureCount: failures.length, conflictCount: conflicts.length, reportCount: reports.length
       });
       res.json({
-        success:true, generatedAt:new Date().toISOString(), summary,
+        success:true, generatedAt:new Date().toISOString(), institutionId, dateRange:{ from:rangeStart, to:rangeEnd }, summary,
         hourlyTrend:trendRows, failures, conflicts, reports,
         definitions:{
           failures:'Sync operations whose recorded status is failed, error, rejected, or dead_letter.',
           reports:'School service requests and complaints; report descriptions and attachments are intentionally excluded.',
-          trend:'Hourly sync operation totals and recorded failures for the last 24 hours.'
+          trend:'Hourly sync operation totals, explicitly recognized successful statuses, recorded failures, and sync conflicts for the selected date range. Unknown statuses are not counted as success or failure.'
         }
       });
     } catch (error:any) {
