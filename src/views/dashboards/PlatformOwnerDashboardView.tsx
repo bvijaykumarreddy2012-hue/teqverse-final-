@@ -97,6 +97,8 @@ export const PlatformOwnerDashboardView: React.FC<Props> = ({ fullName, email, o
   const [grantBusy, setGrantBusy] = useState(false);
   const [bulkGrantBusy, setBulkGrantBusy] = useState(false);
   const [grantMessage, setGrantMessage] = useState('');
+  const [securityAlerts, setSecurityAlerts] = useState<Array<{id:string;institution_id?:string|null;institution_name?:string|null;institution_code?:string|null;attempted_identifier:string;reason:string;request_path:string;ip_address?:string|null;created_at:string}>>([]);
+  const [securityAlertsError, setSecurityAlertsError] = useState('');
   const [monitorClientId, setMonitorClientId] = useState('');
   const [monitorData, setMonitorData] = useState<any>(null);
   const [monitorLoading, setMonitorLoading] = useState(false);
@@ -148,6 +150,15 @@ export const PlatformOwnerDashboardView: React.FC<Props> = ({ fullName, email, o
     catch { setDeveloperError('Client directory could not be loaded.'); }
   }, []);
 
+
+  const loadSecurityAlerts = useCallback(async () => {
+    setSecurityAlertsError('');
+    try {
+      const response = await apiClient.get<{success:boolean;alerts:typeof securityAlerts}>('/api/developer-crm/owner/security-alerts');
+      if (response.status !== 200 || !response.data?.success) { setSecurityAlertsError(response.error || 'Security alerts unavailable.'); return; }
+      setSecurityAlerts(Array.isArray(response.data.alerts) ? response.data.alerts : []);
+    } catch (err:any) { setSecurityAlertsError(err?.message || 'Unable to load login security alerts.'); }
+  }, []);
 
   const loadOwnerTasks = useCallback(async () => {
     setTasksLoading(true);
@@ -332,6 +343,7 @@ export const PlatformOwnerDashboardView: React.FC<Props> = ({ fullName, email, o
 
   useEffect(() => { void load(); void loadDevelopers(); void loadClients(); }, [load, loadDevelopers, loadClients]);
   useEffect(() => { void loadOwnerTasks(); }, [loadOwnerTasks]);
+  useEffect(() => { void loadSecurityAlerts(); const timer=window.setInterval(()=>void loadSecurityAlerts(),30000); return ()=>window.clearInterval(timer); }, [loadSecurityAlerts]);
 
   const visibleOwnerTasks = ownerTasks.filter(task => {
     const query = taskSearch.trim().toLowerCase();
@@ -415,6 +427,23 @@ export const PlatformOwnerDashboardView: React.FC<Props> = ({ fullName, email, o
 
         {loading ? <div className="rounded-xl border border-slate-800 bg-slate-900 p-8 text-center text-sm text-slate-400">Loading platform data…</div> : (
           <>
+            <section className="rounded-xl border border-rose-500/20 bg-slate-900 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div><h2 className="text-sm font-bold">Login security alerts</h2><p className="mt-1 text-[11px] text-slate-400">Wrong username/password attempts with the attempted school code, request path and source IP. Refreshes every 30 seconds.</p></div>
+                <button onClick={()=>void loadSecurityAlerts()} className="rounded-lg border border-slate-700 px-3 py-2 text-[11px] hover:bg-slate-800">Refresh alerts</button>
+              </div>
+              {securityAlertsError && <p role="alert" className="mt-3 text-xs text-rose-300">{securityAlertsError}</p>}
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full min-w-[760px] text-left text-[11px]">
+                  <thead className="text-slate-500"><tr><th className="py-2 pr-3">School / path</th><th className="py-2 pr-3">Attempted username</th><th className="py-2 pr-3">Reason</th><th className="py-2 pr-3">IP</th><th className="py-2">Time</th></tr></thead>
+                  <tbody className="divide-y divide-slate-800">
+                    {securityAlerts.map(alert=><tr key={alert.id} className="text-slate-300"><td className="py-2 pr-3"><p className="font-semibold text-white">{alert.institution_name || 'School not identified'}</p><p className="mt-1 font-mono text-[10px] text-slate-500">{alert.institution_code || alert.institution_id || 'No school code'} · {alert.request_path}</p></td><td className="py-2 pr-3">{alert.attempted_identifier}</td><td className="py-2 pr-3"><span className="rounded bg-rose-500/10 px-2 py-1 text-rose-300">{alert.reason}</span></td><td className="py-2 pr-3">{alert.ip_address || '—'}</td><td className="py-2">{new Date(alert.created_at).toLocaleString()}</td></tr>)}
+                    {!securityAlerts.length && <tr><td colSpan={5} className="py-6 text-center text-slate-500">No failed login attempts recorded.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
             <section className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
               <article className="rounded-xl border border-slate-800 bg-slate-900 p-5">
                 <div className="flex items-center justify-between gap-3">
