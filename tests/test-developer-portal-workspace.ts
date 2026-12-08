@@ -416,6 +416,9 @@ assert.ok(developerDashboard.includes('Apply date range'), 'Developer reports mu
 assert.ok(developerDashboard.includes('Maximum 90 days'), 'Developer reports must disclose the 90-day range limit');
 assert.ok(developerDashboard.includes('Recognized successes'), 'Developer reports must show explicitly recognized successful sync operations');
 assert.ok(developerDashboard.includes('Sync outcomes & conflict trend'), 'Developer reports must show sync outcome and conflict trends');
+assert.ok(developerDashboard.includes('Sync activity & failure trend · last 24 hours'), 'Developer reports must retain the recognizable diagnostics trend heading');
+assert.ok(developerDashboard.includes('appliedRange'), 'Date edits must not fetch reports until Apply date range is selected');
+assert.ok(developerDashboard.includes('setInterval(()=>void load(true),60000)'), 'Diagnostics must continue refreshing the selected range every 60 seconds');
 assert.ok(developerDashboard.includes('Export CSV'), 'Developer reports must provide CSV export');
 assert.ok(developerDashboard.includes("['Bucket','Operations','Successes','Failures','Conflicts']"), 'CSV export must include all hourly outcome series');
 assert.ok(operationsRoutes.includes("AND processed_at >= $2::timestamptz AND processed_at < $3::timestamptz"), 'Diagnostic failure details must respect the selected date range');
