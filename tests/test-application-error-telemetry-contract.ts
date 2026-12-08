@@ -28,7 +28,7 @@ assert.ok(routes.includes('DEVELOPER_APPLICATION_ERROR_RESOLVED'), 'Application 
 assert.ok(routes.includes('resolutionNote'), 'Application error resolution must require and persist a resolution note');
 assert.ok(dashboard.includes('Mark resolved'), 'Developer diagnostics must provide an application error resolution action');
 assert.ok(dashboard.includes('resolution_note'), 'Developer diagnostics must display the recorded resolution note');
-assert.ok(reporter.includes(String.raw`replace(/Bearer\\s+`), 'Browser telemetry must redact bearer tokens using a whitespace matcher');
-assert.ok(reporter.includes(String.raw`replace(/eyJ[A-Za-z0-9_-]{10,}\\.`), 'Browser telemetry must redact JWT-shaped secrets');
+assert.ok(reporter.includes(String.raw`replace(/Bearer\s+`), 'Browser telemetry must redact bearer tokens using a whitespace matcher');
+assert.ok(reporter.includes(String.raw`replace(/eyJ[A-Za-z0-9_-]{10,}\.`), 'Browser telemetry must redact JWT-shaped secrets');
 
 console.log('Application error telemetry contract: 22 assertions passed');
