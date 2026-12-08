@@ -32,6 +32,7 @@ const fieldClass = "w-full rounded-lg border border-slate-300 dark:border-slate-
 const labelClass = "block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1";
 
 export const StudentBehaviourCounsellingSection: React.FC<Props> = ({ studentId, currentRole }) => {
+  const canViewBehaviour = ['Super Admin', 'School Admin', 'Principal', 'Vice Principal', 'Teacher', 'Class Teacher'].includes(currentRole);
   const canViewCounselling = ['Super Admin', 'School Admin', 'Principal', 'Vice Principal', 'Counsellor', 'Counselor', 'School Counsellor'].includes(currentRole);
   const [behaviour, setBehaviour] = useState<BehaviourRecord[]>([]);
   const [counselling, setCounselling] = useState<CounsellingRecord[]>([]);
@@ -156,6 +157,8 @@ export const StudentBehaviourCounsellingSection: React.FC<Props> = ({ studentId,
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to archive counselling record.'); }
     finally { setSaving(false); }
   };
+
+  if (!canViewBehaviour) return <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Behaviour and counselling records are restricted to authorized school staff. Contact your school administrator if access is required.</div>;
 
   if (loading) return <div className="py-12 text-center text-sm text-slate-500">Loading student behaviour and counselling records from PostgreSQL…</div>;
 
