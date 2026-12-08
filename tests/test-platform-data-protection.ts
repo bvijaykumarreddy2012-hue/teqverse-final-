@@ -91,8 +91,6 @@ const schoolDashboard = read('src/views/DashboardView.tsx');
 const todayDashboard = read('src/views/TodayDashboardView.tsx');
 const quickStats = read('src/components/QuickStatsCardWidget.tsx');
 const attendanceTrend = read('src/components/AttendanceRatioTrendCard.tsx');
-const ownerDashboard = read('src/views/dashboards/PlatformOwnerDashboardView.tsx');
-const developerDashboard = read('src/views/dashboards/DeveloperDashboardView.tsx');
 const authRoutes = read('server/routes/authRoutes.ts');
 
 assert.match(schoolDashboard, /store\.attendanceRecords/);
