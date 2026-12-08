@@ -219,7 +219,7 @@ assert.ok(dashboard.includes('rounded-3xl border border-sky-400/20'), 'Developer
 assert.ok(dashboard.includes('Assigned schools'), 'Developer home must summarize owner-granted schools');
 assert.ok(dashboard.includes('Granted capabilities'), 'Developer home must summarize granted capabilities');
 assert.ok(dashboard.includes('No assigned client workspaces'), 'Developer home must explain when no owner-granted clients are available');
-assert.ok(dashboard.includes('Self-registered schools do not appear here until the owner grants access'), 'Developer home must distinguish self-registration from explicit Developer grants');
+assert.ok(dashboard.includes('Use Global client registrations above to review verified school applications'), 'Developer home must direct unassigned Developers to the global onboarding queue');
 assert.ok(dashboard.includes('GRANTED') && dashboard.includes('EXPIRING') && dashboard.includes('EXPIRED'), 'Client cards must distinguish grant validity states');
 assert.ok(dashboard.includes('Search school name, client code or location'), 'Client directory must provide searchable school identification');
 assert.ok(routes.includes('CREATE TABLE IF NOT EXISTS developer_client_codes'), 'Client codes must be stored in a dedicated table, separate from the institution code');
