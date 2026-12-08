@@ -25,6 +25,9 @@ interface DeveloperClient {
   country?: string | null;
   permissions: string[] | string;
   grant_expires_at?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  is_active?: boolean;
 }
 interface WorkspaceDetails {
   success: boolean;
@@ -43,7 +46,7 @@ interface RegistrationRow {
 }
 interface Props { fullName?: string; email?: string; onLogout: () => void; }
 interface ApiHealth { status: 'healthy' | 'degraded'; environment?: string; database?: { status: 'healthy' | 'degraded' | 'offline'; engine: 'PostgreSQL' | 'LocalPersistence'; latencyMs?: number; error?: string }; }
-interface CommandCenterClient extends DeveloperClient { student_count:number; staff_count:number; account_count:number; recently_active_accounts:number; active_sessions:number; created_at?:string|null; last_sync_at?:string|null; connectivity_status:'ONLINE'|'OFFLINE'|'NEVER_SYNCED'; }
+interface CommandCenterClient extends DeveloperClient { is_active?:boolean; student_count:number; staff_count:number; account_count:number; recently_active_accounts:number; active_sessions:number; created_at?:string|null; last_sync_at?:string|null; connectivity_status:'ONLINE'|'OFFLINE'|'NEVER_SYNCED'; }
 interface CommandCenterData { summary:{totalSchools:number;totalStudents:number;totalStaff:number;totalAccounts:number;recentlyActiveAccounts:number;activeSessions:number;syncEvents5m:number}; clients:CommandCenterClient[]; pagination:{page:number;limit:number;total:number;pages:number}; presenceDefinition:string; }
 type Section = 'overview' | 'diagnostics' | 'licenses' | 'support' | 'tasks' | 'mail' | 'health' | 'monitoring' | 'logs' | 'releases' | 'access' | 'data' | 'roles' | 'finance' | 'backups' | 'administration' | 'security';
 
@@ -111,6 +114,10 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
   const [connectivityFilter,setConnectivityFilter]=useState<'ALL'|'ONLINE'|'OFFLINE'|'NEVER_SYNCED'>('ALL');
   const [directorySort,setDirectorySort]=useState<'NAME'|'STUDENTS'|'STAFF'|'LAST_ACTIVITY'>('NAME');
   const [expandedClientId,setExpandedClientId]=useState<string|null>(null);
+  const [clientEditId,setClientEditId]=useState<string|null>(null);
+  const [clientEditForm,setClientEditForm]=useState({name:'',email:'',phone:'',city:'',state:'',country:''});
+  const [clientActionBusy,setClientActionBusy]=useState<string|null>(null);
+  const [clientActionMessage,setClientActionMessage]=useState('');
   const [activeClient, setActiveClient] = useState<WorkspaceDetails | null>(null);
   const activeClientRef = useRef<WorkspaceDetails | null>(null);
   useEffect(() => { activeClientRef.current = activeClient; }, [activeClient]);
@@ -251,6 +258,48 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
 
   useEffect(() => { void loadRegistrations(); }, [loadRegistrations]);
 
+
+  const beginClientEdit = (client:CommandCenterClient) => {
+    setClientEditId(client.id);
+    setClientEditForm({name:client.name||'',email:client.email||'',phone:client.phone||'',city:client.city||'',state:client.state||'',country:client.country||''});
+    setClientActionMessage('');
+    setExpandedClientId(client.id);
+  };
+  const saveClientEdit = async (clientId:string) => {
+    setClientActionBusy(clientId);setClientActionMessage('');
+    try {
+      const response=await apiClient.put<{success:boolean}>(`/api/developer-crm/me/clients/${encodeURIComponent(clientId)}`,clientEditForm);
+      if(response.status!==200||!response.data?.success) throw new Error(response.error||'Client details could not be updated.');
+      setClientEditId(null);setClientActionMessage('Institution details updated successfully.');
+      await loadClients(true);await loadCommandCenter(directoryPage,search,connectivityFilter);
+    } catch(error:any){setClientActionMessage(error?.message||'Client details could not be updated.');}
+    finally{setClientActionBusy(null);}
+  };
+  const setClientActive = async (clientId:string,isActive:boolean) => {
+    setClientActionBusy(clientId);setClientActionMessage('');
+    try {
+      const response=await apiClient.patch<{success:boolean}>(`/api/developer-crm/me/clients/${encodeURIComponent(clientId)}/status`,{isActive});
+      if(response.status!==200||!response.data?.success) throw new Error(response.error||'Client status could not be changed.');
+      if(activeClientRef.current?.client.id===clientId&&!isActive){setActiveClient(null);setActiveSection('overview');}
+      setClientActionMessage(isActive?'Client access activated.':'Client access deactivated.');
+      await loadClients(true);await loadCommandCenter(directoryPage,search,connectivityFilter);
+    } catch(error:any){setClientActionMessage(error?.message||'Client status could not be changed.');}
+    finally{setClientActionBusy(null);}
+  };
+  const removeClientGrant = async (clientId:string) => {
+    if(!window.confirm('Remove this institution from your Developer client list? School data and school accounts will be preserved.'))return;
+    setClientActionBusy(clientId);setClientActionMessage('');
+    try {
+      const response=await apiClient.request<{success:boolean;institutionDataPreserved?:boolean}>(`/api/developer-crm/me/clients/${encodeURIComponent(clientId)}`,{method:'DELETE'});
+      if(response.status!==200||!response.data?.success) throw new Error(response.error||'Client access could not be removed.');
+      if(activeClientRef.current?.client.id===clientId){setActiveClient(null);setActiveSection('overview');}
+      setExpandedClientId(null);setClientEditId(null);
+      setClientActionMessage('Client access removed. Institution data was preserved.');
+      await loadClients(true);await loadCommandCenter(directoryPage,search,connectivityFilter);
+    } catch(error:any){setClientActionMessage(error?.message||'Client access could not be removed.');}
+    finally{setClientActionBusy(null);}
+  };
+
   const openWorkspace = async (client: DeveloperClient) => {
     setWorkspaceLoading(true);
     setWorkspaceError('');
@@ -286,6 +335,13 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
   const directoryTotal = commandCenter?.pagination.total ?? clients.length;
   const directoryPages = commandCenter?.pagination.pages ?? 1;
   const directoryCurrentPage = commandCenter?.pagination.page ?? 1;
+  const connectivitySummary = {
+    online: visibleClients.filter(client=>client.connectivity_status==='ONLINE').length,
+    offline: visibleClients.filter(client=>client.connectivity_status==='OFFLINE').length,
+    neverSynced: visibleClients.filter(client=>client.connectivity_status==='NEVER_SYNCED').length
+  };
+  const topInstitutionCounts = [...visibleClients].sort((a,b)=>b.student_count-a.student_count).slice(0,5);
+  const maxInstitutionStudents = Math.max(1,...topInstitutionCounts.map(client=>client.student_count));
   const sortedClients = [...visibleClients].sort((a,b) => {
     if (directorySort === 'STUDENTS') return b.student_count - a.student_count || a.name.localeCompare(b.name);
     if (directorySort === 'STAFF') return b.staff_count - a.staff_count || a.name.localeCompare(b.name);
@@ -449,6 +505,20 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
                   {label:'Recently active',value:commandCenter?.summary.recentlyActiveAccounts??null,icon:Activity}
                 ].map(metric=>{const MetricIcon=metric.icon;return <div key={metric.label} className="rounded-xl border border-slate-800 bg-slate-900/70 p-3"><div className="flex items-center justify-between gap-2"><span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{metric.label}</span><MetricIcon className="h-4 w-4 text-sky-300"/></div><p className="mt-2 text-xl font-bold tabular-nums text-white">{metric.value===null?'—':Number(metric.value).toLocaleString()}</p></div>;})}
               </div>
+              <div className="grid gap-3 xl:grid-cols-2">
+                <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
+                  <div className="flex items-center justify-between"><h3 className="text-xs font-bold text-white">Institution connectivity</h3><span className="text-[10px] text-slate-500">Current result page</span></div>
+                  <div className="mt-4 space-y-3">
+                    {[{label:'Online',value:connectivitySummary.online,color:'bg-emerald-400'},{label:'Offline',value:connectivitySummary.offline,color:'bg-rose-400'},{label:'Never synced',value:connectivitySummary.neverSynced,color:'bg-slate-500'}].map(item=><div key={item.label}><div className="mb-1 flex justify-between text-[10px]"><span className="text-slate-400">{item.label}</span><span className="font-semibold tabular-nums text-slate-200">{item.value}</span></div><div className="h-2 overflow-hidden rounded-full bg-slate-800"><div className={`h-full rounded-full ${item.color}`} style={{width:`${visibleClients.length?item.value/visibleClients.length*100:0}%`}}/></div></div>)}
+                  </div>
+                </section>
+                <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
+                  <div className="flex items-center justify-between"><h3 className="text-xs font-bold text-white">Institution-wise student comparison</h3><span className="text-[10px] text-slate-500">Top 5 · current page</span></div>
+                  <div className="mt-4 space-y-3">
+                    {topInstitutionCounts.length?topInstitutionCounts.map(client=><div key={client.id}><div className="mb-1 flex justify-between gap-3 text-[10px]"><span className="truncate text-slate-400">{client.name}</span><span className="font-semibold tabular-nums text-slate-200">{client.student_count.toLocaleString()}</span></div><div className="h-2 overflow-hidden rounded-full bg-slate-800"><div className="h-full rounded-full bg-sky-400" style={{width:`${client.student_count/maxInstitutionStudents*100}%`}}/></div></div>):<p className="text-[10px] text-slate-500">No institution data available for this page.</p>}
+                  </div>
+                </section>
+              </div>
               <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-3">
                 <div className="relative min-w-[240px] flex-1"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" /><input aria-label="Search assigned client institutions" value={search} onChange={event => {setSearch(event.target.value);setDirectoryPage(1);setExpandedClientId(null);}} placeholder="Search institution, client code, city or state…" className="w-full rounded-lg border border-slate-700 bg-slate-950 py-2.5 pl-10 pr-3 text-xs text-white outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/10" /></div>
                 <select aria-label="Filter institution connectivity" value={connectivityFilter} onChange={event=>{setConnectivityFilter(event.target.value as typeof connectivityFilter);setDirectoryPage(1);setExpandedClientId(null);}} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs text-white"><option value="ALL">All connectivity</option><option value="ONLINE">Online</option><option value="OFFLINE">Offline</option><option value="NEVER_SYNCED">Never synced</option></select>
@@ -457,10 +527,10 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
               </div>
               {commandCenterError&&<div role="status" className="rounded-lg border border-amber-500/20 bg-amber-500/10 p-3 text-xs text-amber-200">Live metrics unavailable: {commandCenterError} The assigned client list remains available; live metrics are not fabricated.</div>}
               {loading ? <div className="rounded-xl border border-slate-800 bg-slate-900 p-10 text-center text-xs text-slate-400"><RefreshCw className="mx-auto mb-3 h-5 w-5 animate-spin text-sky-300"/>Loading assigned institutions…</div>
-              : clients.length === 0 ? <div className="rounded-xl border border-dashed border-slate-700 bg-slate-900/70 p-10 text-center"><Building2 className="mx-auto h-8 w-8 text-slate-500"/><h3 className="mt-3 text-sm font-bold text-white">No assigned institutions</h3><p className="mx-auto mt-2 max-w-lg text-xs leading-5 text-slate-400">Approved schools with active Developer access will appear here.</p></div>
+              : visibleClients.length === 0 ? <div className="rounded-xl border border-dashed border-slate-700 bg-slate-900/70 p-10 text-center"><Building2 className="mx-auto h-8 w-8 text-slate-500"/><h3 className="mt-3 text-sm font-bold text-white">No assigned institutions</h3><p className="mx-auto mt-2 max-w-lg text-xs leading-5 text-slate-400">Approved schools with active Developer access will appear here.</p></div>
               : sortedClients.length === 0 ? <div className="rounded-xl border border-slate-800 bg-slate-900 p-8 text-center text-xs text-slate-400">No institutions match these search and connectivity filters.</div>
               : <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3"><div><h3 className="text-xs font-bold text-white">Institution operations register</h3><p className="mt-1 text-[10px] text-slate-500">One institution per row. Expand a row for its contact, access and lifecycle timeline.</p></div><span className="text-[10px] text-slate-500">Page {directoryCurrentPage} of {Math.max(1,directoryPages)}</span></div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3"><div><h3 className="text-xs font-bold text-white">Institution operations register</h3><p className="mt-1 text-[10px] text-slate-500">One institution per row. Use Edit, Activate/Deactivate and Remove in Actions; expand a row for contact details and lifecycle timeline.</p></div><span className="text-[10px] text-slate-500">Page {directoryCurrentPage} of {Math.max(1,directoryPages)}</span></div>
                   <div className="overflow-x-auto">
                     <table className="w-full min-w-[1260px] text-left text-xs">
                       <thead className="bg-slate-950/80 text-[9px] uppercase tracking-wider text-slate-500"><tr><th className="px-4 py-3">Institution</th><th className="px-3 py-3">Location</th><th className="px-3 py-3 text-right">Students</th><th className="px-3 py-3 text-right">Staff</th><th className="px-3 py-3 text-right">Accounts</th><th className="px-3 py-3">Connectivity</th><th className="px-3 py-3">Institution timeline</th><th className="px-3 py-3">Developer access</th><th className="px-4 py-3 text-right">Actions</th></tr></thead>
@@ -483,11 +553,11 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
                               <td className="px-3 py-3 text-right font-semibold tabular-nums text-white">{client.staff_count.toLocaleString()}</td>
                               <td className="px-3 py-3 text-right font-semibold tabular-nums text-white">{client.account_count.toLocaleString()}</td>
                               <td className="px-3 py-3"><span className={`inline-flex rounded-full border px-2 py-1 text-[9px] font-semibold ${connectivityClass}`}>{connectivityLabel}</span><p className="mt-1 whitespace-nowrap text-[10px] text-slate-500">{client.recently_active_accounts.toLocaleString()} active · {client.active_sessions.toLocaleString()} sessions</p></td>
-                              <td className="px-3 py-3"><div className="relative space-y-2 border-l border-slate-700 pl-3 text-[10px]"><div className="relative"><span className="absolute -left-[16px] top-1 h-1.5 w-1.5 rounded-full bg-sky-400"/><p className="text-slate-500">Institution created</p><p className="font-medium text-slate-300">{displayDate(client.created_at)}</p></div><div className="relative"><span className={`absolute -left-[16px] top-1 h-1.5 w-1.5 rounded-full ${client.last_sync_at?'bg-emerald-400':'bg-slate-600'}`}/><p className="text-slate-500">Last device heartbeat</p><p className="font-medium text-slate-300">{displayDate(client.last_sync_at)}</p></div><div className="relative"><span className={`absolute -left-[16px] top-1 h-1.5 w-1.5 rounded-full ${expired?'bg-rose-400':expiringSoon?'bg-amber-400':'bg-violet-400'}`}/><p className="text-slate-500">Grant expiry</p><p className={`font-medium ${expired?'text-rose-300':expiringSoon?'text-amber-300':'text-slate-300'}`}>{expiry?displayDate(expiry.toISOString()):'No expiry set'}</p></div></div></td>
-                              <td className="px-3 py-3"><p className={`text-[10px] font-semibold ${expired?'text-rose-300':expiringSoon?'text-amber-300':'text-emerald-300'}`}>{expired?'Expired':expiringSoon?'Expiring within 30 days':'Active grant'}</p><p className="mt-1 whitespace-nowrap text-[10px] text-slate-500">{granted.length} capabilities</p></td>
-                              <td className="px-4 py-3"><div className="flex justify-end gap-2"><button type="button" onClick={()=>setExpandedClientId(expanded?null:client.id)} className="rounded-lg border border-slate-700 px-2.5 py-2 text-[10px] font-semibold text-slate-300 hover:bg-slate-800">{expanded?'Hide details':'Details'}</button><button type="button" onClick={()=>void openWorkspace(client)} disabled={workspaceLoading||!granted.includes('client.view')||expired} className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-sky-600 px-3 py-2 text-[10px] font-bold text-white transition hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-40">{workspaceLoading?'Opening…':'Open client workspace'}<ArrowRight className="h-3.5 w-3.5"/></button></div></td>
+                              <td className="px-3 py-3"><div className="relative space-y-2 border-l border-slate-700 pl-3 text-[10px]"><div className="relative"><span className="absolute -left-[16px] top-1 h-1.5 w-1.5 rounded-full bg-sky-400"/><p className="text-slate-500">Institution created</p><p className="font-medium text-slate-300">{displayDate(client.created_at)}</p></div><div className="relative"><span className={`absolute -left-[16px] top-1 h-1.5 w-1.5 rounded-full ${client.last_sync_at?'bg-emerald-400':'bg-slate-600'}`}/><p className="text-slate-500">Last device heartbeat</p><p className="font-medium text-slate-300">{displayDate(client.last_sync_at)}</p></div><div className="relative"><span className={`absolute -left-[16px] top-1 h-1.5 w-1.5 rounded-full ${expired?'bg-rose-400':expiringSoon?'bg-amber-400':'bg-violet-400'}`}/><p className="text-slate-500">Grant expiry</p><p className={`font-medium ${expired?'text-rose-300':expiringSoon?'text-amber-300':'text-slate-300'}`}>{expiry?displayDate(expiry.toISOString()):'No expiry set'}</p>{expiry&&<p className={`mt-0.5 font-semibold ${expired?'text-rose-300':expiringSoon?'text-amber-300':'text-slate-500'}`}>{expired?'Expired':Math.ceil((expiry.getTime()-Date.now())/86400000)===0?'Expires today':`${Math.ceil((expiry.getTime()-Date.now())/86400000)} days remaining`}</p>}</div></div></td>
+                              <td className="px-3 py-3"><p className={`text-[10px] font-semibold ${client.is_active===false?'text-slate-400':expired?'text-rose-300':expiringSoon?'text-amber-300':'text-emerald-300'}`}>{client.is_active===false?'Deactivated':expired?'Expired':expiringSoon?'Expiring within 30 days':'Active grant'}</p><p className="mt-1 whitespace-nowrap text-[10px] text-slate-500">{granted.length} capabilities</p></td>
+                              <td className="px-4 py-3"><div className="flex justify-end gap-2"><button type="button" onClick={()=>beginClientEdit(client)} className="rounded-lg border border-slate-700 px-2.5 py-2 text-[10px] font-semibold text-slate-300 hover:bg-slate-800">Edit</button><button type="button" onClick={()=>void setClientActive(client.id,client.is_active===false)} disabled={clientActionBusy===client.id} className={`rounded-lg border px-2.5 py-2 text-[10px] font-semibold disabled:opacity-40 ${client.is_active===false?'border-emerald-500/30 text-emerald-200':'border-amber-500/30 text-amber-200'}`}>{client.is_active===false?'Activate':'Deactivate'}</button><button type="button" onClick={()=>void removeClientGrant(client.id)} disabled={clientActionBusy===client.id} className="rounded-lg border border-rose-500/30 px-2.5 py-2 text-[10px] font-semibold text-rose-200 hover:bg-rose-500/10 disabled:opacity-40">Remove</button><button type="button" onClick={()=>setExpandedClientId(expanded?null:client.id)} className="rounded-lg border border-slate-700 px-2.5 py-2 text-[10px] font-semibold text-slate-300 hover:bg-slate-800">{expanded?'Hide details':'Details'}</button><button type="button" onClick={()=>void openWorkspace(client)} disabled={workspaceLoading||!granted.includes('client.view')||expired} className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-sky-600 px-3 py-2 text-[10px] font-bold text-white transition hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-40">{workspaceLoading?'Opening…':'Open client workspace'}<ArrowRight className="h-3.5 w-3.5"/></button></div></td>
                             </tr>
-                            {expanded&&<tr className="bg-slate-950/70"><td colSpan={9} className="px-5 py-4"><div className="grid gap-4 md:grid-cols-3">
+                            {expanded&&<tr className="bg-slate-950/70"><td colSpan={9} className="px-5 py-4"><div className="mb-4 rounded-xl border border-slate-700 bg-slate-900 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs font-bold text-white">Edit institution details</p><span className="text-[10px] text-slate-400">{client.is_active===false?'Access deactivated':'Access active'}</span></div>{clientEditId===client.id&&<><div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{([{key:'name',label:'Institution name'},{key:'email',label:'Email'},{key:'phone',label:'Phone'},{key:'city',label:'City'},{key:'state',label:'State'},{key:'country',label:'Country'}] as const).map(field=><label key={field.key} className="text-[10px] text-slate-400">{field.label}<input value={clientEditForm[field.key]} onChange={event=>setClientEditForm(current=>({...current,[field.key]:event.target.value}))} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-500"/></label>)}</div><div className="mt-3 flex gap-2"><button type="button" onClick={()=>void saveClientEdit(client.id)} disabled={clientActionBusy===client.id||!clientEditForm.name.trim()} className="rounded-lg bg-sky-600 px-3 py-2 text-[10px] font-bold text-white disabled:opacity-40">{clientActionBusy===client.id?'Saving…':'Save changes'}</button><button type="button" onClick={()=>setClientEditId(null)} className="rounded-lg border border-slate-700 px-3 py-2 text-[10px] text-slate-300">Cancel</button></div></>}</div>{clientActionMessage&&<p role="status" className="mb-3 text-[10px] text-sky-200">{clientActionMessage}</p>}<div className="grid gap-4 md:grid-cols-3">
                               <div><p className="text-[9px] font-bold uppercase tracking-wider text-slate-500">Institution profile</p><p className="mt-2 text-xs text-slate-200">{client.name}</p><p className="mt-1 text-[10px] text-slate-400">Client code: {client.code}</p><p className="mt-1 text-[10px] text-slate-400">Institution ID: {client.id}</p><p className="mt-1 text-[10px] text-slate-400">Location: {location}</p></div>
                               <div><p className="text-[9px] font-bold uppercase tracking-wider text-slate-500">Usage and activity</p><p className="mt-2 text-[10px] text-slate-300">{client.student_count} students · {client.staff_count} staff · {client.account_count} accounts</p><p className="mt-1 text-[10px] text-slate-400">{client.recently_active_accounts} recently active accounts · {client.active_sessions} active sessions</p><p className="mt-1 text-[10px] text-slate-400">Last authenticated heartbeat: {displayDate(client.last_sync_at)}</p></div>
                               <div><p className="text-[9px] font-bold uppercase tracking-wider text-slate-500">Granted capabilities</p><div className="mt-2 flex flex-wrap gap-1.5">{granted.map(permission=><span key={permission} className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[9px] text-slate-300">{PERMISSION_LABELS[permission]||permission}</span>)}</div></div>

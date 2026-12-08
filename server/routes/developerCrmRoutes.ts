@@ -865,6 +865,71 @@ router.get('/me/clients', requireRole('Developer'), async (req: AuthenticatedReq
 });
 
 
+/**
+ * Developer client administration. These operations change only this
+ * Developer's grant; institution data and school administrator accounts are
+ * never deleted by removing a client from the Developer workspace.
+ */
+router.put('/me/clients/:institutionId', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
+  const institutionId=String(req.params.institutionId||'').trim();
+  const name=String(req.body?.name||'').trim();
+  const email=String(req.body?.email||'').trim().toLowerCase();
+  const phone=String(req.body?.phone||'').trim();
+  const city=String(req.body?.city||'').trim();
+  const state=String(req.body?.state||'').trim();
+  const country=String(req.body?.country||'').trim();
+  if(!institutionId||!name||name.length>180||email.length>254||phone.length>40||city.length>120||state.length>120||country.length>120|| (email&&!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))){
+    res.status(400).json({success:false,error:'Provide a valid institution name and valid contact/location fields.',code:'INVALID_CLIENT_DETAILS'});return;
+  }
+  try{
+    if(!(await requireActiveDeveloper(req.user!.id))){res.status(403).json({success:false,error:'Active Developer access required.',code:'DEVELOPER_ACCESS_DENIED'});return;}
+    await ensureControlCentreSchema();
+    const grant=await db.query(`SELECT g.id FROM developer_client_grants g JOIN platform_developers d ON d.id=g.developer_id
+      WHERE g.institution_id=$1 AND d.user_id=$2 AND d.status='ACTIVE'
+        AND (d.expires_at IS NULL OR d.expires_at>CURRENT_TIMESTAMP) LIMIT 1`,[institutionId,req.user!.id]);
+    if(!grant.length){res.status(404).json({success:false,error:'Assigned client grant was not found.',code:'CLIENT_GRANT_NOT_FOUND'});return;}
+    const rows=await db.query(`UPDATE institutions SET name=$1,email=NULLIF($2,''),phone=NULLIF($3,''),city=NULLIF($4,''),state=NULLIF($5,''),country=NULLIF($6,'')
+      WHERE id=$7 AND id NOT IN ('teqverse-platform','inst-teqverse-main') RETURNING id,name,email,phone,city,state,country`,
+      [name,email,phone,city,state,country,institutionId]);
+    if(!rows.length){res.status(404).json({success:false,error:'Institution was not found.',code:'CLIENT_NOT_FOUND'});return;}
+    await audit(req.user!.id,'DEVELOPER_CLIENT_DETAILS_UPDATED','institution',institutionId,{fields:['name','email','phone','city','state','country']});
+    res.json({success:true,client:rows[0]});
+  }catch(error:any){console.error('[Developer Client Update]',error?.message||error);res.status(503).json({success:false,error:'Client details could not be updated.',code:'CLIENT_UPDATE_FAILED'});}
+});
+
+router.patch('/me/clients/:institutionId/status', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
+  const institutionId=String(req.params.institutionId||'').trim();
+  const isActive=req.body?.isActive;
+  if(!institutionId||typeof isActive!=='boolean'){res.status(400).json({success:false,error:'A valid client ID and boolean isActive value are required.',code:'INVALID_CLIENT_STATUS'});return;}
+  try{
+    if(!(await requireActiveDeveloper(req.user!.id))){res.status(403).json({success:false,error:'Active Developer access required.',code:'DEVELOPER_ACCESS_DENIED'});return;}
+    await ensureControlCentreSchema();
+    const rows=await db.query(`UPDATE developer_client_grants g SET is_active=$1
+      FROM platform_developers d WHERE g.institution_id=$2 AND d.id=g.developer_id AND d.user_id=$3
+      AND d.status='ACTIVE' AND (d.expires_at IS NULL OR d.expires_at>CURRENT_TIMESTAMP)
+      RETURNING g.institution_id,g.is_active,g.expires_at`,[isActive,institutionId,req.user!.id]);
+    if(!rows.length){res.status(404).json({success:false,error:'Assigned client grant was not found.',code:'CLIENT_GRANT_NOT_FOUND'});return;}
+    await audit(req.user!.id,isActive?'DEVELOPER_CLIENT_ACTIVATED':'DEVELOPER_CLIENT_DEACTIVATED','institution',institutionId,{is_active:isActive});
+    res.json({success:true,institutionId,isActive:rows[0].is_active,grant_expires_at:rows[0].expires_at});
+  }catch(error:any){console.error('[Developer Client Status]',error?.message||error);res.status(503).json({success:false,error:'Client status could not be changed.',code:'CLIENT_STATUS_UPDATE_FAILED'});}
+});
+
+router.delete('/me/clients/:institutionId', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
+  const institutionId=String(req.params.institutionId||'').trim();
+  if(!institutionId||['teqverse-platform','inst-teqverse-main'].includes(institutionId)){res.status(400).json({success:false,error:'This institution cannot be removed from client management.',code:'INVALID_CLIENT_ID'});return;}
+  try{
+    if(!(await requireActiveDeveloper(req.user!.id))){res.status(403).json({success:false,error:'Active Developer access required.',code:'DEVELOPER_ACCESS_DENIED'});return;}
+    await ensureControlCentreSchema();
+    const rows=await db.query(`UPDATE developer_client_grants g SET is_active=FALSE
+      FROM platform_developers d WHERE g.institution_id=$1 AND d.id=g.developer_id AND d.user_id=$2
+      RETURNING g.institution_id`,[institutionId,req.user!.id]);
+    if(!rows.length){res.status(404).json({success:false,error:'Assigned client grant was not found.',code:'CLIENT_GRANT_NOT_FOUND'});return;}
+    await audit(req.user!.id,'DEVELOPER_CLIENT_REMOVED','institution',institutionId,{scope:'developer_grant_only',institution_data_preserved:true});
+    res.json({success:true,removed:true,institutionDataPreserved:true,message:'Client access removed. School data and accounts were preserved.'});
+  }catch(error:any){console.error('[Developer Client Remove]',error?.message||error);res.status(503).json({success:false,error:'Client access could not be removed.',code:'CLIENT_REMOVE_FAILED'});}
+});
+
+
 
 
 /**
@@ -906,12 +971,11 @@ router.get('/me/command-center', requireRole('Developer'), async (req: Authentic
     const summaryRows = await db.query(`
       WITH assigned AS (
         SELECT i.id FROM institutions i
-        JOIN developer_client_grants g ON g.institution_id=i.id AND g.is_active=TRUE
+        JOIN developer_client_grants g ON g.institution_id=i.id
         JOIN platform_developers d ON d.id=g.developer_id AND d.user_id=$1
         WHERE i.id NOT IN ('teqverse-platform','inst-teqverse-main')
           AND UPPER(COALESCE(i.code,'')) NOT IN ('TEQVERSE-PLATFORM','TEQVERSE-01')
           AND d.status='ACTIVE' AND (d.expires_at IS NULL OR d.expires_at>CURRENT_TIMESTAMP)
-          AND (g.expires_at IS NULL OR g.expires_at>CURRENT_TIMESTAMP)
       )
       SELECT COUNT(*)::int AS total_schools,
         COALESCE(SUM((SELECT COUNT(*) FROM students s WHERE s.institution_id=a.id AND COALESCE(s.is_deleted,FALSE)=FALSE)),0)::int AS total_students,
@@ -924,7 +988,7 @@ router.get('/me/command-center', requireRole('Developer'), async (req: Authentic
     `, [req.user!.id]);
     const rows = await db.query(`
       WITH assigned AS (
-        SELECT i.id,i.code,i.name,i.city,i.state,i.country,i.created_at,c.client_code,g.permissions,g.expires_at,
+        SELECT i.id,i.code,i.name,i.city,i.state,i.country,i.created_at,c.client_code,g.permissions,g.expires_at,g.is_active,
           (SELECT COUNT(*)::int FROM students s WHERE s.institution_id=i.id AND COALESCE(s.is_deleted,FALSE)=FALSE) AS student_count,
           (SELECT COUNT(*)::int FROM staff st WHERE st.institution_id=i.id) AS staff_count,
           (SELECT COUNT(*)::int FROM users u WHERE u.institution_id=i.id) AS account_count,
@@ -933,12 +997,11 @@ router.get('/me/command-center', requireRole('Developer'), async (req: Authentic
           (SELECT MAX(p.last_seen_at) FROM user_presence_heartbeats p JOIN user_sessions us ON us.institution_id=p.institution_id AND us.user_id=p.user_id AND us.id=p.session_id AND COALESCE(us.is_revoked,FALSE)=FALSE AND us.expires_at>CURRENT_TIMESTAMP WHERE p.institution_id=i.id) AS last_sync_at
         FROM institutions i
         JOIN developer_client_codes c ON c.institution_id=i.id
-        JOIN developer_client_grants g ON g.institution_id=i.id AND g.is_active=TRUE
+        JOIN developer_client_grants g ON g.institution_id=i.id
         JOIN platform_developers d ON d.id=g.developer_id AND d.user_id=$1
         WHERE i.id NOT IN ('teqverse-platform','inst-teqverse-main')
           AND UPPER(COALESCE(i.code,'')) NOT IN ('TEQVERSE-PLATFORM','TEQVERSE-01')
           AND d.status='ACTIVE' AND (d.expires_at IS NULL OR d.expires_at>CURRENT_TIMESTAMP)
-          AND (g.expires_at IS NULL OR g.expires_at>CURRENT_TIMESTAMP)
       )
       SELECT *,CASE WHEN last_sync_at>=CURRENT_TIMESTAMP-INTERVAL '2 minutes' THEN 'ONLINE'
         WHEN last_sync_at IS NULL THEN 'NEVER_SYNCED' ELSE 'OFFLINE' END AS connectivity_status
@@ -952,7 +1015,7 @@ router.get('/me/command-center', requireRole('Developer'), async (req: Authentic
     const countRows = await db.query(`
       SELECT COUNT(*)::int AS total FROM institutions i
       JOIN developer_client_codes c ON c.institution_id=i.id
-      JOIN developer_client_grants g ON g.institution_id=i.id AND g.is_active=TRUE
+      JOIN developer_client_grants g ON g.institution_id=i.id
       JOIN platform_developers d ON d.id=g.developer_id AND d.user_id=$1
       WHERE i.id NOT IN ('teqverse-platform','inst-teqverse-main')
         AND UPPER(COALESCE(i.code,'')) NOT IN ('TEQVERSE-PLATFORM','TEQVERSE-01')
@@ -973,7 +1036,7 @@ router.get('/me/command-center', requireRole('Developer'), async (req: Authentic
       recentlyActiveAccounts:Number(summary.recently_active_accounts||0),activeSessions:Number(summary.active_sessions||0),
       syncEvents5m:Number(summary.sync_events_5m||0)
     },clients:rows.map((row:any)=>({id:row.id,code:row.client_code||row.code,name:row.name,city:row.city,state:row.state,country:row.country,
-      permissions:row.permissions,grant_expires_at:row.expires_at,created_at:row.created_at,student_count:Number(row.student_count||0),staff_count:Number(row.staff_count||0),
+      permissions:row.permissions,grant_expires_at:row.expires_at,created_at:row.created_at,is_active:row.is_active===true,student_count:Number(row.student_count||0),staff_count:Number(row.staff_count||0),
       account_count:Number(row.account_count||0),recently_active_accounts:Number(row.recently_active_accounts||0),
       active_sessions:Number(row.active_sessions||0),last_sync_at:row.last_sync_at,connectivity_status:row.connectivity_status})),
       pagination:{page,limit,total,pages:Math.ceil(total/limit)},
@@ -1307,7 +1370,7 @@ router.get('/me/clients/:institutionId/workspace', requireRole('Developer'), asy
     const rows = await db.query(
       `SELECT i.id,c.client_code AS code,i.name,i.email,i.phone,i.city,i.state,i.country,g.permissions,g.expires_at AS grant_expires_at
          FROM institutions i JOIN developer_client_codes c ON c.institution_id=i.id
-         JOIN developer_client_grants g ON g.institution_id=i.id AND g.is_active=TRUE
+         JOIN developer_client_grants g ON g.institution_id=i.id
          JOIN platform_developers d ON d.id=g.developer_id AND d.user_id=$2
         WHERE i.id=$1 AND i.id<>'teqverse-platform' AND d.status='ACTIVE'
           AND (d.expires_at IS NULL OR d.expires_at>CURRENT_TIMESTAMP)
