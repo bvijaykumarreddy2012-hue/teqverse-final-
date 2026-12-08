@@ -943,29 +943,99 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
   }
 
   if (policy.auto_provision_parents !== false && studentData.provisionParentAccount !== false) {
-    const parentProvisioning = await provisionOrLinkParentAccount({
-      institutionId: user.institutionId,
-      studentId: id,
-      studentName: `${firstName} ${lastName}`.trim(),
-      parentName,
-      parentPhone,
-      parentEmail,
-      requireActivation: true,
-      expiryHours: Number(policy.activation_token_expiry_hours || 48),
-      actorId: user.id,
-      actorName: user.fullName,
-      actorRole: user.role,
-      ipAddress: getClientIp(req)
-    });
-    parentAccount = parentProvisioning?.userId ? parentProvisioning : {
-      userId: '',
-      username: '',
-      linkedStudentIds: [id],
-      createdNew: false,
-      existingAccountLinked: false,
-      invitationSent: false,
-      invitationStatus: 'PARENT_EMAIL_REQUIRED'
-    };;
+    try {
+      const parentProvisioning = await provisionOrLinkParentAccount({
+        institutionId: user.institutionId,
+        studentId: id,
+        studentName: `${firstName} ${lastName}`.trim(),
+        parentName,
+        parentPhone,
+        parentEmail,
+        requireActivation: true,
+        expiryHours: Number(policy.activation_token_expiry_hours || 48),
+        actorId: user.id,
+        actorName: user.fullName,
+        actorRole: user.role,
+        ipAddress: getClientIp(req)
+      });
+      parentAccount = parentProvisioning?.userId ? parentProvisioning : {
+        userId: '',
+        username: '',
+        linkedStudentIds: [id],
+        createdNew: false,
+        existingAccountLinked: false,
+        invitationSent: false,
+        invitationStatus: 'PARENT_EMAIL_REQUIRED'
+      };
+    } catch (parentErr: any) {
+      const isIdentityConflict = String(parentErr?.message || '').includes('PARENT_IDENTITY_CONFLICT');
+      if (!isIdentityConflict) {
+        console.error('[ERP Routes] Parent account provisioning failed after student admission:', parentErr?.message || parentErr);
+        res.status(503).json({
+          error: 'Parent account linking could not be completed. The student admission was not finalized; please retry after resolving the guardian account issue.',
+          code: 'PARENT_PROVISIONING_FAILED',
+          studentId: id,
+          admissionNo
+        });
+        return;
+      }
+
+      // Parent identity conflicts must not leave a committed but unreported admission.
+      // Compensate the already-committed student and its admission-created student account
+      // before returning the conflict. All deletes remain institution-scoped.
+      if (db.engine === 'PostgreSQL') {
+        try {
+          await db.withTransaction(async (client: any) => {
+            await client.query(
+              'DELETE FROM student_guardians WHERE institution_id = $1 AND student_id = $2',
+              [user.institutionId, id]
+            );
+            await client.query(
+              "DELETE FROM users WHERE institution_id = $1 AND role = 'Student' AND linked_entity_type = 'Student' AND linked_entity_id = $2",
+              [user.institutionId, id]
+            );
+            await client.query(
+              'DELETE FROM students WHERE institution_id = $1 AND id = $2',
+              [user.institutionId, id]
+            );
+          }, user.institutionId);
+        } catch (rollbackErr: any) {
+          console.error('[ERP Routes] Failed to compensate conflicted admission:', rollbackErr?.message || rollbackErr);
+          res.status(500).json({
+            error: 'Guardian identity conflict detected, but admission cleanup needs administrator review. Do not retry this admission until it is reviewed.',
+            code: 'ADMISSION_CONFLICT_CLEANUP_REQUIRED',
+            studentId: id,
+            admissionNo
+          });
+          return;
+        }
+      }
+
+      const localState = db.getLocalState();
+      localState.students = (localState.students || []).filter((student: any) =>
+        !(String(student.id) === String(id) &&
+          String(student.institution_id || student.institutionId || '') === String(user.institutionId))
+      );
+      localState.users = (localState.users || []).filter((account: any) =>
+        !(String(account.institution_id || account.institutionId || '') === String(user.institutionId) &&
+          String(account.role || '').toLowerCase() === 'student' &&
+          String(account.linked_entity_type || '') === 'Student' &&
+          String(account.linked_entity_id || '') === String(id))
+      );
+      localState.user_audit_events = (localState.user_audit_events || []).filter((event: any) =>
+        !(String(event.institution_id || event.institutionId || '') === String(user.institutionId) &&
+          String(event.details?.studentId || '') === String(id) &&
+          event.details?.autoProvisionedFromAdmission === true)
+      );
+      db.saveLocalState();
+
+      res.status(409).json({
+        error: 'Guardian phone and email match different parent accounts. No student admission was retained. Review the guardian accounts and submit the admission again.',
+        code: 'PARENT_IDENTITY_CONFLICT',
+        admissionRolledBack: true
+      });
+      return;
+    }
   }
 
   db.saveLocalState();
