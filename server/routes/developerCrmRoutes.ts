@@ -890,6 +890,19 @@ router.get('/me/command-center', requireRole('Developer'), async (req: Authentic
       res.status(403).json({ success:false, error:'Active Developer access required.', code:'DEVELOPER_ACCESS_DENIED' });
       return;
     }
+    // Initialize presence storage before reading it. Heartbeat traffic may not have
+    // occurred yet after a deployment or for a newly registered school.
+    await db.query(`CREATE TABLE IF NOT EXISTS user_presence_heartbeats (
+      institution_id varchar(128) NOT NULL,
+      user_id varchar(128) NOT NULL,
+      session_id varchar(128) NOT NULL,
+      client_type varchar(24) NOT NULL DEFAULT 'web',
+      last_seen_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (institution_id, user_id, session_id)
+    )`);
+    await db.query(`CREATE INDEX IF NOT EXISTS idx_user_presence_tenant_seen
+      ON user_presence_heartbeats(institution_id, last_seen_at DESC)`);
+
     const summaryRows = await db.query(`
       WITH assigned AS (
         SELECT i.id FROM institutions i
