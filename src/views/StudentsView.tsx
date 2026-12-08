@@ -81,8 +81,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   onOpenLicense,
   currentRole = 'Super Admin'
 }) => {
-  const [apiStudents, setApiStudents] = useState<Student[]>([]);
-  const [studentsLoading, setStudentsLoading] = useState(true);
+  // Render the already tenant-scoped local roster immediately; refresh from PostgreSQL in the background.
+  const [apiStudents, setApiStudents] = useState<Student[]>(() => store.students || []);
+  const [studentsLoading, setStudentsLoading] = useState(() => !(store.students || []).length);
   const [studentsLoadError, setStudentsLoadError] = useState<string | null>(null);
 
   const refreshStudentsFromApi = React.useCallback(async () => {
@@ -104,7 +105,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   React.useEffect(() => {
     let active = true;
     const load = async () => {
-      setStudentsLoading(true);
+      if (!(store.students || []).length) setStudentsLoading(true);
       try {
         const response = await apiClient.fetchStudents();
         if (!active) return;
@@ -134,7 +135,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       window.clearInterval(intervalId);
       window.removeEventListener('focus', handleFocus);
     };
-  }, [refreshStudentsFromApi]);
+  }, [refreshStudentsFromApi, store.students]);
 
   const apiStore = React.useMemo(
     () => ({ ...store, students: apiStudents }),
