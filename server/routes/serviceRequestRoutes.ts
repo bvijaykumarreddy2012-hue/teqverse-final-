@@ -484,8 +484,8 @@ router.post('/requests/:id/replies', authenticateToken, async (req: Authenticate
       if (nextStatus && nextStatus !== existingReq.status) {
         transitionStr = `${existingReq.status} -> ${nextStatus}`;
         await db.query(
-          'UPDATE service_requests SET status = $1, updated_at = $2 WHERE id = $3',
-          [nextStatus, now, id]
+          'UPDATE service_requests SET status = $1::varchar, updated_at = $2 WHERE id = $3 AND institution_id = $4',
+          [nextStatus, now, id, user.institutionId]
         );
       }
 
@@ -587,16 +587,16 @@ router.put('/requests/:id/status', authenticateToken, async (req: AuthenticatedR
 
       await db.query(
         `UPDATE service_requests SET
-          status = $1,
+          status = $1::varchar,
           resolution_remarks = COALESCE($2, resolution_remarks),
           rejection_reason = COALESCE($3, rejection_reason),
-          resolved_by = CASE WHEN $1 = 'Resolved' THEN $4 ELSE resolved_by END,
-          resolved_at = CASE WHEN $1 = 'Resolved' THEN $5 ELSE resolved_at END,
+          resolved_by = CASE WHEN $10::text = 'Resolved' THEN $4 ELSE resolved_by END,
+          resolved_at = CASE WHEN $10::text = 'Resolved' THEN $5 ELSE resolved_at END,
           assigned_to_user_id = COALESCE($6, assigned_to_user_id),
           assigned_to_name = COALESCE($7, assigned_to_name),
           assigned_department = COALESCE($8, assigned_department),
           updated_at = $5
-         WHERE id = $9`,
+         WHERE id = $9 AND institution_id = $11`,
         [
           status,
           remarks || null,
@@ -606,7 +606,9 @@ router.put('/requests/:id/status', authenticateToken, async (req: AuthenticatedR
           assignedToUserId || null,
           assignedToName || null,
           assignedDepartment || null,
-          id
+          id,
+          status,
+          user.institutionId
         ]
       );
 

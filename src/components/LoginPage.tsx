@@ -41,7 +41,7 @@ import { loadSchoolStore, saveSchoolStore } from '../services/schoolStore';
 import { apiClient } from '../services/apiClient';
 import { identityService } from '../services/identityService';
 import { SchoolBuildingIllustration } from './common/SchoolBuildingIllustration';
-import { ApkDownloadModal } from './ApkDownloadModal';
+const ApkDownloadModal = React.lazy(() => import('./ApkDownloadModal').then(module => ({ default: module.ApkDownloadModal })));
 import { fetchReleaseManifest, ReleaseManifest } from '../services/appUpdateService';
 import { APP_VERSION } from '../version';
 import { SchoolRegistrationPanel } from './SchoolRegistrationPanel';
@@ -1106,11 +1106,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       </div>
 
         {/* APK Download & Ecosystem Modal */}
-        <ApkDownloadModal
-          isOpen={isApkModalOpen}
-          onClose={() => setIsApkModalOpen(false)}
-          isDark={isDark}
-        />
+        <React.Suspense fallback={null}>
+          <ApkDownloadModal
+            isOpen={isApkModalOpen}
+            onClose={() => setIsApkModalOpen(false)}
+            isDark={isDark}
+          />
+        </React.Suspense>
       </main>
 
       {/* New School Administrator Account Activation */}

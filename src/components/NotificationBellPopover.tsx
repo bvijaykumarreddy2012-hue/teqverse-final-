@@ -18,6 +18,7 @@ import {
 import { SchoolStoreData } from '../types';
 import { useTheme } from '../context/ThemeContext';
 import { NavItemKey } from './Sidebar';
+import { apiClient } from '../services/apiClient';
 
 export interface AlertItem {
   id: string;
@@ -69,7 +70,7 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
         (typeof navigator !== 'undefined' && !navigator.onLine)
       ) return;
 
-      const { apiClient } = await import('../services/apiClient');
+      
       if (!apiClient.getToken()) return;
 
       notificationRequestInFlightRef.current = true;
@@ -208,7 +209,7 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
 
   const handleMarkAllRead = async () => {
     if (serverNotifications.length === 0) return;
-    const { apiClient } = await import('../services/apiClient');
+    
     const response = await apiClient.put('/api/v1/notifications/mark-all-read', {});
     if (response.status && response.status < 300) {
       setServerNotifications(current => current.map(item => ({ ...item, isRead: true })));
@@ -217,7 +218,7 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
   };
   const handleItemAction = async (alert: AlertItem) => {
     if (alert.isServerNotification && !alert.isRead) {
-      const { apiClient } = await import('../services/apiClient');
+      
       const response = await apiClient.put(`/api/v1/notifications/${encodeURIComponent(alert.id)}/read`, {});
       if (response.status && response.status < 300) {
         setServerNotifications(current => current.map(item =>
