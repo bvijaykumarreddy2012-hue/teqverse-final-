@@ -76,7 +76,7 @@ export const DeveloperSystemHealthWorkspace:React.FC<Props>=({clients,apiHealth,
   const resolveError=async(errorId:string)=>{
     if(resolutionNote.trim().length<5){setActionError('Enter a resolution note with at least 5 characters.');return;}
     setActionError('');
-    const result=await apiClient.patch<{success:boolean;error?:string}>('/api/developer-crm/me/clients/'+encodeURIComponent(selected)+'/application-errors/'+encodeURIComponent(errorId)+'/resolve',{resolutionNote:resolutionNote.trim()},45000);
+    const result=await apiClient.patch<{success:boolean;error?:string}>('/api/developer-crm/me/clients/'+encodeURIComponent(selected)+'/application-errors/'+encodeURIComponent(errorId)+'/resolve',{resolutionNote:resolutionNote.trim()});
     if(result.status!==200||!result.data?.success){setActionError(result.error||result.data?.error||'Could not resolve this error.');return;}
     setErrors(current=>current.map(item=>item.id===errorId?{...item,resolved_at:new Date().toISOString()}:item));
     setResolvingId('');setResolutionNote('');
