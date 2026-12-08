@@ -286,6 +286,11 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
   return (
     <div className="fixed inset-0 z-[9990] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto animate-in fade-in duration-150">
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl w-full max-w-5xl my-auto overflow-hidden flex flex-col max-h-[92vh]">
+        {(isLoadingData || lifecycleLoadError) && (
+          <div className={`px-4 py-2 text-xs font-semibold ${lifecycleLoadError ? 'bg-rose-50 text-rose-700' : 'bg-sky-50 text-sky-700'}`} role="status">
+            {lifecycleLoadError || 'Loading student lifecycle records from the school server…'}
+          </div>
+        )}
         
         {/* Header Summary Card */}
         <div className="bg-gradient-to-r from-sky-900 via-indigo-900 to-slate-900 text-white p-5 shrink-0 relative">
