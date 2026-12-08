@@ -1202,6 +1202,26 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     setTimeout(() => setExportBanner(null), 4500);
   };
 
+  const handlePreviewDocument = async (doc: StudentDocument, studentName: string) => {
+    try {
+      const response = await apiClient.get<{ signedUrl?: string }>(
+        `/api/v1/documents/${encodeURIComponent(doc.id)}/signed-url?expiresIn=3600`
+      );
+      const signedUrl = response.data?.signedUrl;
+      if (response.status !== 200 || !signedUrl) {
+        throw new Error(response.error || 'Unable to generate a secure preview link.');
+      }
+      const fullUrl = signedUrl.startsWith('http') ? signedUrl : `${apiClient.getBaseUrl()}${signedUrl}`;
+      setPreviewingDocument({
+        doc: { ...doc, url: fullUrl, downloadUrl: fullUrl },
+        studentName
+      });
+    } catch (error: any) {
+      setExportBanner({ msg: error?.message || 'Unable to open this document. Please retry.', type: 'error' });
+      setTimeout(() => setExportBanner(null), 5000);
+    }
+  };
+
   const handleDeleteDocument = async (studentId: string, docId: string) => {
     if (!window.confirm('Are you sure you want to delete this digitized document?')) return;
     try {
@@ -2352,7 +2372,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                         {/* Thumbnail / Scan Preview snippet */}
                         {(doc.downloadUrl || doc.url) && (
                           <div
-                            onClick={() => setPreviewingDocument({ doc, studentName: `${selectedStudent.firstName} ${selectedStudent.lastName}` })}
+                            onClick={() => void handlePreviewDocument(doc, `${selectedStudent.firstName} ${selectedStudent.lastName}`)}
                             className="h-20 rounded-lg overflow-hidden bg-slate-950/40 relative group cursor-pointer border border-slate-200 dark:border-slate-800 flex items-center justify-center"
                           >
                             {(doc.mimeType || doc.fileType || doc.type || '').startsWith('image/') ? (
