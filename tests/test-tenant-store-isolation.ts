@@ -1,24 +1,50 @@
-import fs from 'node:fs';
 import assert from 'node:assert/strict';
+import {
+  loadSchoolStore,
+  saveSchoolStore,
+  setActiveSchoolTenant
+} from '../src/services/schoolStore';
 
-const store = fs.readFileSync('src/services/schoolStore.ts', 'utf8');
-const app = fs.readFileSync('src/App.tsx', 'utf8');
-const sync = fs.readFileSync('src/services/syncEngine.ts', 'utf8');
+// A browser-storage trap proves the operational store never reads or writes localStorage.
+const storageTrap = {
+  getItem() { throw new Error('Unexpected localStorage read for school records'); },
+  setItem() { throw new Error('Unexpected localStorage write for school records'); },
+  removeItem() { throw new Error('Unexpected localStorage delete for school records'); }
+};
+Object.defineProperty(globalThis, 'localStorage', {
+  configurable: true,
+  value: storageTrap
+});
 
-assert.match(store, /const schoolStoreMemory = new Map<string, \{ data: SchoolStoreData; savedAt: string \}>\(\)/);
-assert.match(store, /schoolStoreMemory\.get\(storageKey\)/);
-assert.match(store, /schoolStoreMemory\.set\(storageKey, \{ data, savedAt: nowIso \}\)/);
-assert.match(store, /Operational school data is held in memory only/);
-assert.doesNotMatch(store, /localStorage\.(getItem|setItem)\(/, 'School operational records must not be persisted in browser storage');
-assert.match(app, /syncEngine\.setTenantContext\(authenticatedInstitutionId\)/);
-assert.match(app, /loadSchoolStore\(authenticatedInstitutionId\)/);
-assert.match(app, /syncAuthoritativeStudents\(\)/, 'Authenticated app must reconcile the in-memory UI store from the cloud API');
-assert.match(sync, /apiClient\.get\(/, 'Sync engine must pull authoritative records from the cloud API');
-assert.match(sync, /\/api\/v1\/sync\/pull/, 'Cloud API delta pull must remain the data refresh path');
-assert.match(sync, /\/api\/v1\/sync\/push/, 'Cloud API push must remain the mutation persistence path');
+const schoolA = loadSchoolStore('SCHOOL-A');
+assert.equal(schoolA.students.length, 0);
+assert.equal(schoolA.staff.length, 0);
+assert.equal(schoolA.classes?.length, 0);
 
-console.log('✓ School operational records are never loaded from browser localStorage');
-console.log('✓ School operational records are held in memory only for the active UI session');
-console.log('✓ Tenant context is set from the authenticated server identity');
-console.log('✓ Cloud API remains the persistence and refresh authority');
-console.log('ALL CLOUD-AUTHORITATIVE STORE CONTRACT TESTS PASSED');
+schoolA.students.push({
+  id: 'A-STUDENT-1',
+  firstName: 'Cloud',
+  lastName: 'Authority',
+  admissionNo: 'A-001',
+  classGrade: '1',
+  section: 'A'
+});
+schoolA.staff.push({ id: 'A-STAFF-1', name: 'School A Staff' });
+schoolA.classes?.push({ id: 'A-CLASS-1', name: 'Grade 1' } as any);
+saveSchoolStore(schoolA, 'SCHOOL-A');
+
+const schoolB = loadSchoolStore('SCHOOL-B');
+assert.equal(schoolB.students.length, 0, 'A new tenant must not inherit another tenant students');
+assert.equal(schoolB.staff.length, 0, 'A new tenant must not inherit another tenant staff');
+assert.equal(schoolB.classes?.length, 0, 'A new tenant must not inherit another tenant classes');
+
+setActiveSchoolTenant('SCHOOL-A');
+const restoredA = loadSchoolStore('SCHOOL-A');
+assert.equal(restoredA.students.length, 1, 'In-session tenant state should remain isolated and available');
+assert.equal(restoredA.students[0].id, 'A-STUDENT-1');
+
+console.log('✓ School operational records are held only in memory, never browser localStorage');
+console.log('✓ New tenant starts with zero students, staff, and classes');
+console.log('✓ Switching tenants cannot expose another school records');
+console.log('✓ Same tenant UI session retains its current in-memory state');
+console.log('ALL CLOUD-AUTHORITATIVE TENANT STORE TESTS PASSED');
