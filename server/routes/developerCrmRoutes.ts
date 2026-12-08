@@ -1762,7 +1762,7 @@ router.get('/me/clients/:institutionId/diagnostics', requireRole('Developer'), a
   }
   await requireClientGrant(req, res, async () => {
     try {
-      const [summaryRows, trendRows, failures, conflicts, reports] = await Promise.all([
+      const [summaryRows, trendRows, failures, conflicts, conflictSummaryRows, reports] = await Promise.all([
         db.queryWithTenantContext(institutionId, `
           SELECT
             COUNT(*) FILTER (WHERE processed_at >= CURRENT_TIMESTAMP-INTERVAL '24 hours')::int AS operations_24h,
@@ -1797,6 +1797,11 @@ router.get('/me/clients/:institutionId/diagnostics', requireRole('Developer'), a
            ORDER BY created_at DESC NULLS LAST LIMIT 50
         `, [institutionId]),
         db.queryWithTenantContext(institutionId, `
+          SELECT COUNT(*)::int AS total_conflicts,
+                 COUNT(*) FILTER (WHERE UPPER(COALESCE(resolution_status,'PENDING'))='PENDING')::int AS pending_conflicts
+            FROM sync_conflicts WHERE institution_id=$1
+        `, [institutionId]),
+        db.queryWithTenantContext(institutionId, `
           SELECT id, request_no, requester_name, requester_role, type, category,
                  subject, priority, status, assigned_to_name, created_at, updated_at
             FROM service_requests WHERE institution_id=$1
@@ -1804,10 +1809,8 @@ router.get('/me/clients/:institutionId/diagnostics', requireRole('Developer'), a
         `, [institutionId])
       ]);
       const summary = summaryRows[0] || {};
-      summary.pending_conflicts = Number(conflicts.filter((item:any) =>
-        String(item.resolution_status || 'PENDING').toUpperCase() === 'PENDING'
-      ).length);
-      summary.total_conflicts = conflicts.length;
+      summary.pending_conflicts = Number(conflictSummaryRows[0]?.pending_conflicts || 0);
+      summary.total_conflicts = Number(conflictSummaryRows[0]?.total_conflicts || 0);
       summary.open_client_reports = reports.filter((item:any) =>
         !['resolved','closed','rejected'].includes(String(item.status || '').toLowerCase())
       ).length;
