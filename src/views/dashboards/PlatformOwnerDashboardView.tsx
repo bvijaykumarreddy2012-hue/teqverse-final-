@@ -66,6 +66,7 @@ const DEVELOPER_ACCESS_PROFILES: Record<string,string[]> = {
   'Support engineer':['client.view','client.support','client.tasks','app.health.view','app.logs.view','release.request'],
   'Role auditor':['client.view','client.roles.view'],
   'Role manager':['client.view','client.roles.view','client.roles.manage'],
+  'License operator':['client.view','client.licenses.manage'],
   'Full client operations':['client.view','client.students.view','client.staff.view','client.data.export','client.data.import','client.roles.view','client.roles.manage','client.support','client.tasks','app.health.view','app.logs.view','release.request']
 };
 interface DeveloperRow { id: string; user_id: string; full_name: string; email: string; username: string; status: string; expires_at?: string | null; active_client_grants: number; }
