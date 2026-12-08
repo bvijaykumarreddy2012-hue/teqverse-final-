@@ -121,6 +121,7 @@ export const FirstRunModal: React.FC<FirstRunModalProps> = ({
           >
             School Profile
           </button>
+          {import.meta.env.DEV && (
           <button
             onClick={() => setActiveTab('clean')}
             className={`pb-2.5 transition-colors cursor-pointer border-b-2 ${
@@ -131,6 +132,8 @@ export const FirstRunModal: React.FC<FirstRunModalProps> = ({
           >
             Start Clean Database (Production)
           </button>
+          )}
+          {import.meta.env.DEV && (
           <button
             onClick={() => setActiveTab('sample')}
             className={`pb-2.5 transition-colors cursor-pointer border-b-2 ${
@@ -141,6 +144,7 @@ export const FirstRunModal: React.FC<FirstRunModalProps> = ({
           >
             Load Sample Evaluation Data
           </button>
+          )}
         </div>
 
         {/* Body content */}
