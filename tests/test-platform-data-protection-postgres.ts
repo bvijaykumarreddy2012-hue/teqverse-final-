@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { db } from '../server/db/connection';
 import { runMigrations } from '../server/db/migrate';
-import { ensureLicenseSchema, ensurePlatformDataProtectionSchema as _unused, hashActivationKey, activateInstitutionLicense, getOrCreateInstitutionTrial } from '../server/services/licenseAuthority';
+import { ensureLicenseSchema, hashActivationKey, activateInstitutionLicense, getOrCreateInstitutionTrial } from '../server/services/licenseAuthority';
 import { ensurePlatformDataProtectionSchema } from '../server/services/platformDataProtection';
 
 async function main() {
