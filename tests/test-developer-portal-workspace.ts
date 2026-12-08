@@ -334,9 +334,9 @@ assert.ok(operationsRoutes.includes('g.is_active') && operationsRoutes.includes(
 assert.ok(developerDashboard.includes('Developer modules'), 'Developer home must expose a clear module sidebar');
 assert.ok(developerDashboard.includes('id="live-presence"'), 'Sidebar must navigate to live people');
 assert.ok(developerDashboard.includes("id:'expiry-renewals'"), 'Sidebar must navigate to expiry and renewal reporting');
-assert.ok(developerDashboard.includes('Institution joining & access expiry'), 'Developer home must show institution joining and expiry dates together');
-assert.ok(developerDashboard.includes('Joined TEQVERSE'), 'Expiry register must show institution joining date');
-assert.ok(developerDashboard.includes('Access expires'), 'Expiry register must show access expiry date');
+assert.ok(developerDashboard.includes('Expiry & renewals'), 'Developer home must expose the expiry and renewals workspace');
+assert.ok(developerDashboard.includes('Joined</th>'), 'Expiry register must show institution joining date');
+assert.ok(developerDashboard.includes('Developer access expiry'), 'Expiry register must show Developer access expiry date');
 assert.ok(developerDashboard.includes('Pending integration'), 'Developer home must disclose pending module integrations');
 assert.ok(developerDashboard.includes('Module implementation status'), 'Developer home must expose pending implementation status');
 assert.ok(operationsRoutes.includes('i.created_at,c.client_code'), 'Command-center API must label institution registration date as joined date');
