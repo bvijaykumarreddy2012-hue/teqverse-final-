@@ -1193,7 +1193,7 @@ router.post('/owner/backups/platform/:snapshotId/restore', requirePlatformOwner,
        GROUP BY t.table_name
       HAVING NOT BOOL_OR(c.column_name='institution_id') OR t.table_name='teqverse_data_change_events'
     `);
-    const tableScope = new Map(catalog.map((item: any) => [String(item.table_name), Boolean(item.has_institution_id)]));
+    const tableScope = new Map<string, boolean>(catalog.map((item: any) => [String(item.table_name), Boolean(item.has_institution_id)] as [string, boolean]));
     const snapshotTables = Object.keys(snapshot.tables).filter((name: string) =>
       tableScope.has(name) && /^[a-zA-Z0-9_]+$/.test(name) && Array.isArray(snapshot.tables[name])
     );
