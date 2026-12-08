@@ -24,7 +24,8 @@ assert.ok(routes.includes("'/me/clients/:institutionId/support/requests'"), 'Sup
 assert.ok(routes.includes("'/me/clients/:institutionId/support/requests/:requestId'"), 'Support detail endpoint must exist');
 assert.ok(routes.includes("'/me/clients/:institutionId/support/requests/:requestId/replies'"), 'Support reply endpoint must exist');
 assert.ok(routes.includes("'/me/clients/:institutionId/support/requests/:requestId/status'"), 'Support status endpoint must exist');
-assert.ok(routes.includes('permissions: [...FULL_DEVELOPER_PERMISSIONS]'), 'Active Developer identity must receive the full named permission catalog for downstream APIs');
+assert.ok(routes.includes('(req as any).developerClientGrant = { developer_id: rows[0].developer_id, institution_id: institutionId, permissions: grantedPermissions }'), 'Scoped Developer grants must preserve the actual permission set for downstream APIs');
+assert.ok(routes.includes('grantedPermissions.includes(permission)'), 'Every Developer API must enforce the actual permission granted for the selected school');
 assert.ok(routes.includes('Active Developer access required.'), 'Support detail and mutation routes must validate active Developer access');
 assert.ok(routes.includes("createInstitutionBackup(institutionId, req.user!.id, 'PRE_CHANGE')"), 'Developer support mutations must create a pre-change backup');
 assert.ok(routes.includes('CLIENT_PERMISSION_DENIED') || routes.includes('DEVELOPER_ACCESS_DENIED'), 'Unauthorized Developer requests must fail closed');
