@@ -360,3 +360,15 @@ assert.ok(developerDashboard.includes('subscription_expires_at'), 'Expiry regist
 assert.ok(licenseWorkspace.includes('saveExpiryDate'), 'School license workspace must allow editing subscription expiry date');
 assert.ok(licenseWorkspace.includes('/subscription'), 'Subscription expiry edits must use the audited subscription API');
 assert.ok(licenseWorkspace.includes('Developer access grant dates remain controlled by the Platform Owner'), 'Subscription expiry editor must distinguish Developer grant expiry');
+
+
+// Client workspace authorization: read-only grants cannot edit profiles or administer access.
+assert.ok(operationsRoutes.includes("hasDeveloperClientPermission(req.user!.id,institutionId,'client.profile.manage')"), 'Institution profile edits must require the explicit profile-management permission');
+assert.ok(operationsRoutes.includes("hasDeveloperClientPermission(req.user!.id,institutionId,'client.grants.manage')"), 'Client grant activation/deactivation must require explicit grant-administration permission');
+assert.ok(operationsRoutes.includes("g.is_active=TRUE"), 'Opening a client workspace must reject inactive grants');
+assert.ok(operationsRoutes.includes("requiredPermission:'client.profile.manage'"), 'Profile permission denial must identify the missing permission');
+assert.ok(operationsRoutes.includes("requiredPermission:'client.grants.manage'"), 'Grant administration denial must identify the missing permission');
+assert.ok(developerDashboard.includes("'client.profile.manage'"), 'Client directory must understand profile-management permission');
+assert.ok(developerDashboard.includes("'client.grants.manage'"), 'Client directory must understand grant-administration permission');
+assert.ok(developerDashboard.includes('canEditProfile&&'), 'Profile edit action must be hidden without profile-management permission');
+assert.ok(developerDashboard.includes('canManageGrant&&'), 'Grant administration actions must be hidden without grant-management permission');
