@@ -890,7 +890,6 @@ class SyncEngine {
       const needsAuthoritativeFetch =
         forceFull ||
         !this.hasCompletedInitialVerification ||
-        this.verifiedRecordCount === 0 ||
         (serverNonDeletedCount !== undefined && this.authoritativeStudentCount !== serverNonDeletedCount);
 
       if (needsAuthoritativeFetch) {
