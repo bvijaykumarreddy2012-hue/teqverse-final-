@@ -23,7 +23,6 @@ import {
 import { CanonicalPlan, LicenseInfo, PlanType, Student, UserRole } from '../types';
 import { LicenseActivation } from '../components/LicenseActivation';
 import {
-  activateLicenseKey,
   calculateAnnualPrice,
   countActiveStudents,
   formatInr,
@@ -47,8 +46,6 @@ export const SubscriptionLicenseView: React.FC<SubscriptionLicenseViewProps> = (
   onUpdateLicense,
   currentRole = 'Super Admin'
 }) => {
-  const [inputKey, setInputKey] = useState('');
-  const [keyResult, setKeyResult] = useState<{ success: boolean; message: string } | null>(null);
   const [adminPlan, setAdminPlan] = useState<CanonicalPlan>('BASIC');
   const [adminDuration, setAdminDuration] = useState('365');
   const [generatedKey, setGeneratedKey] = useState('');
@@ -76,7 +73,7 @@ export const SubscriptionLicenseView: React.FC<SubscriptionLicenseViewProps> = (
   }, [license]);
 
   useEffect(() => {
-    if (currentRole !== 'Super Admin') {
+    if ((currentRole || '').toLowerCase() !== 'platform owner') {
       setIsPlatformLicenseAdmin(false);
       return;
     }
@@ -102,19 +99,6 @@ export const SubscriptionLicenseView: React.FC<SubscriptionLicenseViewProps> = (
     }
   };
 
-  const handleActivate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!inputKey.trim()) return;
-    const res = await activateLicenseKey(inputKey, license.schoolName);
-    setKeyResult({ success: res.success, message: res.message });
-    if (res.success && res.license) {
-      onUpdateLicense(res.license);
-      setInputKey('');
-      setPreviewPlan(null);
-      setActivePlan(normalizePlan(res.license.plan));
-    }
-  };
-
   const handleRefreshLicense = async () => {
     const result = await apiClient.get('/api/license/status');
     if (result.status === 200 && result.data?.license) {
@@ -132,7 +116,7 @@ export const SubscriptionLicenseView: React.FC<SubscriptionLicenseViewProps> = (
     setActivePlan(plan ? plan : normalizePlan(license.plan));
   };
 
-  const isSuperAdmin = (currentRole || '').toLowerCase().includes('admin');
+  const isSuperAdmin = ['super admin','platform owner'].includes((currentRole || '').toLowerCase());
 
   // License quota vs Active vs Billable calculation
   const licenseQuota = license.studentLimit || 50000;
@@ -680,49 +664,16 @@ export const SubscriptionLicenseView: React.FC<SubscriptionLicenseViewProps> = (
         </div>
       </div>
 
-      {/* CENTRAL GLOBAL ACTIVATION */}
+      {/* School roles can view subscription status but cannot issue or change licenses. */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6">
         <h3 className="text-sm font-bold text-white uppercase tracking-wider mb-2 flex items-center gap-2">
-          <KeyRound className="w-4 h-4 text-sky-400" />
-          Secure TEQVERSE Global License Activation
+          <ShieldCheck className="w-4 h-4 text-sky-400" />
+          TEQVERSE license administration
         </h3>
-        <p className="text-xs text-slate-400 mb-4">
-          One global activation key per plan works across Web, Windows EXE and Android APK. Activation is verified by the TEQVERSE cloud authority and linked to this institution, not to a machine.
+        <p className="text-xs leading-5 text-slate-400">
+          License activation, renewal, suspension, reactivation and revocation are restricted to the TEQVERSE Platform Owner and Developers explicitly assigned to this institution. School Admin and Super Admin accounts can view license status but cannot change licensing or issue activation keys. Contact TEQVERSE platform support for license changes.
         </p>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-5">
-          <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
-            <div className="text-[10px] text-slate-500 font-bold">INSTITUTION</div>
-            <div className="text-xs text-white font-mono mt-1 break-all">{license.institutionId || 'Resolved after secure login'}</div>
-          </div>
-          <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
-            <div className="text-[10px] text-slate-500 font-bold">LICENSE STATUS</div>
-            <div className="text-xs text-white font-bold mt-1">{license.status}</div>
-          </div>
-          <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
-            <div className="text-[10px] text-slate-500 font-bold">DAYS REMAINING</div>
-            <div className="text-xs text-white font-bold mt-1">{license.daysRemaining}</div>
-          </div>
-        </div>
-        <form onSubmit={handleActivate} className="flex flex-col sm:flex-row gap-3 mb-3">
-          <input
-            type="password"
-            required
-            autoComplete="off"
-            placeholder="Enter your TEQVERSE global activation key"
-            value={inputKey}
-            onChange={e => setInputKey(e.target.value)}
-            className="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-xs text-white placeholder-slate-500 font-mono focus:border-sky-500 outline-none"
-          />
-          <button type="submit" className="px-6 py-3 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 text-white font-bold text-xs shadow-md cursor-pointer">
-            Activate License
-          </button>
-        </form>
-        {keyResult && (
-          <div className={`mt-3 p-3 rounded-xl text-xs font-semibold flex items-center gap-2 ${keyResult.success ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' : 'bg-rose-500/10 text-rose-400 border border-rose-500/30'}`}>
-            {keyResult.success ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
-            {keyResult.message}
-          </div>
-        )}
+      </div>
         {isPlatformLicenseAdmin && (
           <div className="mt-6 pt-5 border-t border-slate-800">
             <h4 className="text-xs font-black text-emerald-400 uppercase tracking-wider mb-3">TEQVERSE Platform License Admin</h4>
