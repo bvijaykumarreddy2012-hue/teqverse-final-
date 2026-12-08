@@ -112,4 +112,15 @@ assert.match(authRoutes, /teqverse_login_security_alerts/);
 assert.match(authRoutes, /INVALID_USERNAME/);
 assert.match(authRoutes, /INVALID_PASSWORD/);
 
+assert.match(backup, /router\.get\('\/owner\/targets', requirePlatformOwner/);
+assert.match(backup, /router\.put\('\/owner\/targets', requirePlatformOwner/);
+assert.match(backup, /monthly_school_registrations/);
+assert.match(backup, /router\.get\('\/owner\/security-alerts', requirePlatformOwner/);
+assert.match(backup, /\/me\/clients\/\:institutionId\/security-alerts/);
+assert.match(ownerDashboard, /monthly_school_registrations|owner\/targets/);
+assert.match(ownerDashboard, /monthly school registration target/i);
+assert.match(developerDashboard, /Login security alerts/);
+assert.match(authRoutes, /TEQVERSE_ENABLE_DEMO_SEEDING === 'true'/);
+
+
 console.log('Platform-wide data protection contracts verified.');
