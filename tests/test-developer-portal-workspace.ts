@@ -5,6 +5,7 @@ import path from 'node:path';
 const dashboard = fs.readFileSync(path.join(process.cwd(), 'src', 'views', 'dashboards', 'DeveloperDashboardView.tsx'), 'utf8');
 const routes = fs.readFileSync(path.join(process.cwd(), 'server', 'routes', 'developerCrmRoutes.ts'), 'utf8');
 const ownerDashboard = fs.readFileSync(path.join(process.cwd(), 'src', 'views', 'dashboards', 'PlatformOwnerDashboardView.tsx'), 'utf8');
+const developerHealthWorkspace = fs.readFileSync(path.join(process.cwd(), 'src', 'components', 'DeveloperSystemHealthWorkspace.tsx'), 'utf8');
 // Shared aliases used by the consolidated platform-owner/developer acceptance assertions.
 const operationsRoutes = routes;
 const developerDashboard = dashboard;
@@ -380,3 +381,14 @@ assert.ok(developerDashboard.includes("setAdminInitialArea('subscription')"), 'E
 assert.ok(developerDashboard.includes("initialArea={adminInitialArea}"), 'Institution administration must accept the requested initial section');
 assert.ok(developerDashboard.includes("area==='subscription'?'Edit the school subscription expiry date."), 'Subscription editor must clarify which expiry is being changed');
 assert.ok(developerDashboard.includes("expiresAt:subExpires?new Date(subExpires+'T23:59:59').toISOString():null"), 'Subscription editor must submit the selected expiry date');
+
+
+// Developer application log console: searchable filters, time windows, paging, CSV export and audited resolution.
+assert.ok(developerHealthWorkspace.includes('sourceFilter'), 'Application log console must filter by telemetry source');
+assert.ok(developerHealthWorkspace.includes('timeRange'), 'Application log console must filter by time range');
+assert.ok(developerHealthWorkspace.includes('pagedErrors'), 'Application log console must paginate loaded error records');
+assert.ok(developerHealthWorkspace.includes('Export CSV'), 'Application log console must export the currently filtered records');
+assert.ok(developerHealthWorkspace.includes('resolveError'), 'Application log console must support resolving errors');
+assert.ok(developerHealthWorkspace.includes('resolutionNote.trim().length<5'), 'Error resolution must require a meaningful resolution note');
+assert.ok(operationsRoutes.includes("router.patch('/me/clients/:institutionId/application-errors/:errorId/resolve'"), 'Error resolution must use the tenant-scoped audited API');
+assert.ok(developerHealthWorkspace.includes('Last 24 hours') && developerHealthWorkspace.includes('Last 7 days') && developerHealthWorkspace.includes('Last 30 days'), 'Application log console must offer practical time filters');
