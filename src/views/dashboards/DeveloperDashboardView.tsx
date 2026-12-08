@@ -375,16 +375,16 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
           </div>
         </div>
       </header>
-      <div className="mx-auto max-w-[1500px] px-4 py-6 sm:px-6">
-        <div className={activeClient?"":"grid gap-5 lg:grid-cols-[230px_minmax(0,1fr)]"}>
-        {!activeClient&&<aside className="h-fit rounded-2xl border border-slate-800 bg-slate-900/90 p-3 lg:sticky lg:top-24">
+      <div className="w-full max-w-none px-0 py-0">
+        <div className={activeClient?"min-w-0 px-4 py-6 sm:px-6":"grid min-h-[calc(100vh-65px)] w-full gap-0 lg:grid-cols-[264px_minmax(0,1fr)]"}>
+        {!activeClient&&<aside className="h-full min-w-0 border-b border-slate-800 bg-slate-900/95 p-4 shadow-xl lg:sticky lg:top-[65px] lg:h-[calc(100vh-65px)] lg:overflow-y-auto lg:border-b-0 lg:border-r lg:px-4 lg:py-6">
           <div className="mb-3 px-3 pt-2"><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">Developer modules</p><p className="mt-1 text-[10px] leading-4 text-slate-400">Choose a workspace area</p></div>
           <nav aria-label="Developer portal modules" className="grid grid-cols-2 gap-1 lg:grid-cols-1">
             {[{id:'portal-overview',label:'Overview',icon:LayoutDashboard,help:'Platform summary'},{id:'live-presence',label:'Live people',icon:Activity,help:'Online and offline users'},{id:'institutions',label:'Institutions',icon:Building2,help:'Manage client schools'},{id:'registrations',label:'Registrations',icon:FileText,help:'Review new schools'},{id:'expiry-renewals',label:'Expiry & renewals',icon:CalendarClock,help:'Upcoming and expired grants'},{id:'reports',label:'Reports & analytics',icon:FileText,help:'Trends and comparisons'},{id:'system-health',label:'System health',icon:HardDrive,help:'API and database'},{id:'pending-modules',label:'Pending modules',icon:Bell,help:'Integration status'}].map(item=>{const Icon=item.icon;return <button key={item.id} type="button" onClick={()=>document.getElementById(item.id)?.scrollIntoView({behavior:'smooth',block:'start'})} className="flex min-w-0 items-center gap-2 rounded-xl px-3 py-2.5 text-left transition hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500"><Icon className="h-4 w-4 shrink-0 text-sky-300"/><span className="min-w-0"><span className="block truncate text-[11px] font-semibold text-slate-200">{item.label}</span><span className="hidden truncate text-[9px] text-slate-500 lg:block">{item.help}</span></span></button>})}
           </nav>
           <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950/70 p-3"><p className="text-[9px] font-semibold uppercase tracking-wide text-slate-500">Live refresh</p><p className="mt-1 text-xs font-bold text-emerald-300">Every 30 seconds</p><p className="mt-1 text-[9px] leading-4 text-slate-500">Heartbeat-based presence, not just signed-in sessions.</p></div>
         </aside>}
-        <div className={activeClient?"min-w-0":"min-w-0 space-y-6"}>
+        <div className={activeClient?"min-w-0":"min-w-0 space-y-6 px-4 py-6 sm:px-6 xl:px-8 2xl:px-10"}>
         {activeClient ? (
           <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
