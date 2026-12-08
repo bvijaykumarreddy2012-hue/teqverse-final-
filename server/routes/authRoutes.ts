@@ -564,6 +564,16 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
       return;
     }
 
+    // Email ownership and platform approval are separate gates. Verification alone
+    // must never activate a newly registered school administrator account.
+    if (String(targetUser.status || '').toLowerCase() === 'pending developer approval') {
+      res.status(403).json({
+        error: 'Your email is verified. Your school registration is awaiting TEQVERSE Developer approval.',
+        code: 'DEVELOPER_APPROVAL_REQUIRED'
+      });
+      return;
+    }
+
     // Check account status
     if (targetUser.status === 'Pending Activation') {
       // Pending accounts may only become usable through the emailed, single-use
