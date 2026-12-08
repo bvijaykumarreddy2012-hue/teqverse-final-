@@ -108,11 +108,17 @@ export async function ensurePlatformDataProtectionSchema(): Promise<void> {
            AND t.table_name NOT LIKE 'developer_backup_%'
            AND t.table_name NOT LIKE 'developer_platform_backup_%'
       LOOP
-        EXECUTE format('DROP TRIGGER IF EXISTS teqverse_capture_data_change ON public.%I', item.table_name);
-        EXECUTE format(
-          'CREATE TRIGGER teqverse_capture_data_change AFTER INSERT OR UPDATE OR DELETE ON public.%I FOR EACH ROW EXECUTE FUNCTION teqverse_capture_data_change()',
-          item.table_name
-        );
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_trigger
+           WHERE tgname = 'teqverse_capture_data_change'
+             AND tgrelid = format('public.%I', item.table_name)::regclass
+             AND NOT tgisinternal
+        ) THEN
+          EXECUTE format(
+            'CREATE TRIGGER teqverse_capture_data_change AFTER INSERT OR UPDATE OR DELETE ON public.%I FOR EACH ROW EXECUTE FUNCTION teqverse_capture_data_change()',
+            item.table_name
+          );
+        END IF;
       END LOOP;
     END;
     $$
