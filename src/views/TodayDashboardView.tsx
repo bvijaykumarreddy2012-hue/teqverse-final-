@@ -72,17 +72,20 @@ export const TodayDashboardView: React.FC<TodayDashboardViewProps> = ({
 
   // Calculate live daily numbers
   const totalStudents = store.students.length;
-  const presentCount = Math.round(totalStudents * 0.964);
-  const absentCount = totalStudents - presentCount;
+  const todayAttendanceRows = (store.attendanceRecords || []).filter((row: any) => String(row.date || row.attendance_date || row.attendanceDate || '').slice(0, 10) === todayDateStr);
+  const presentCount = todayAttendanceRows.filter((row: any) => ['present','late','half day','half-day'].includes(String(row.status || row.attendance_status || row.attendanceStatus || '').toLowerCase())).length;
+  const absentCount = todayAttendanceRows.filter((row: any) => String(row.status || row.attendance_status || row.attendanceStatus || '').toLowerCase() === 'absent').length;
+  const lateCount = todayAttendanceRows.filter((row: any) => String(row.status || row.attendance_status || row.attendanceStatus || '').toLowerCase() === 'late').length;
 
-  const totalFeeCollected = store.payments.reduce((acc, p) => acc + (p.paidAmount || 0), 0);
-  const totalFeePending = store.payments.reduce((acc, p) => acc + (p.dueAmount || 0), 0);
-  const todayFeeCollection = Math.round(totalFeeCollected * 0.08) || 38500;
+  const payments = store.payments || [];
+  const totalFeePending = payments.reduce((acc, p) => acc + (p.dueAmount || 0), 0);
+  const todayFeeCollection = payments.filter((p: any) => String(p.paymentDate || p.payment_date || p.paidAt || p.createdAt || p.created_at || '').slice(0, 10) === todayDateStr)
+    .reduce((acc, p) => acc + (p.paidAmount || 0), 0);
 
   const todayEvents = (store.events || []).filter(e => e.date >= todayDateStr).slice(0, 3);
   const todayMeetings = (store.meetings || []).filter(m => m.date >= todayDateStr).slice(0, 3);
   const activeExams = (store.exams || []).slice(0, 2);
-  const recentRegistrations = store.students.slice(-4);
+  const recentRegistrations = store.students.filter((student: any) => String(student.createdAt || student.created_at || student.admissionDate || student.admission_date || '').slice(0, 10) === todayDateStr).slice(-4);
 
   const handleGenerateReport = () => {
     setIsGeneratingReport(true);
@@ -217,7 +220,7 @@ export const TodayDashboardView: React.FC<TodayDashboardViewProps> = ({
                 <CalendarCheck className="w-4 h-4 text-sky-400" />
               </div>
               <div className="text-3xl font-black text-sky-400 font-['Outfit']">
-                96.4%
+                {todayAttendanceRows.length ? `${(presentCount / todayAttendanceRows.length * 100).toFixed(1)}%` : '—'}
               </div>
               <div className="flex items-center justify-between text-xs mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-slate-500">
                 <span className="text-emerald-400 font-bold">{presentCount} Present</span>
@@ -284,11 +287,11 @@ export const TodayDashboardView: React.FC<TodayDashboardViewProps> = ({
                 <GraduationCap className="w-4 h-4 text-purple-400" />
               </div>
               <div className="text-3xl font-black text-purple-400 font-['Outfit']">
-                98.2%
+                {(store.staffAttendance || []).filter((row: any) => String(row.date || row.attendance_date || row.attendanceDate || '').slice(0, 10) === todayDateStr).length ? `${(((store.staffAttendance || []).filter((row: any) => String(row.date || row.attendance_date || row.attendanceDate || '').slice(0, 10) === todayDateStr && ['present','late','half day','half-day'].includes(String(row.status || row.attendance_status || row.attendanceStatus || '').toLowerCase())).length / (store.staffAttendance || []).filter((row: any) => String(row.date || row.attendance_date || row.attendanceDate || '').slice(0, 10) === todayDateStr).length) * 100).toFixed(1)}%` : '—'}
               </div>
               <div className="flex items-center justify-between text-xs mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-slate-500">
                 <span className="text-emerald-400 font-bold">{store.staff.length} Present</span>
-                <span className="text-slate-400">1 on Leave</span>
+                <span className="text-slate-400">{(store.staffAttendance || []).filter((row: any) => String(row.date || row.attendance_date || row.attendanceDate || '').slice(0, 10) === todayDateStr && String(row.status || row.attendance_status || '').toLowerCase() === 'leave').length} on Leave</span>
               </div>
             </div>
           </div>
