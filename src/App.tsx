@@ -109,6 +109,8 @@ function AppContent() {
   const [store, setStore] = useState<SchoolStoreData>(() => loadSchoolStore());
   const [license, setLicense] = useState<LicenseInfo>(() => loadLicense());
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  // Keep the login page hidden until the saved server session has been checked.
+  const [isAuthHydrating, setIsAuthHydrating] = useState<boolean>(true);
   const [currentTab, setCurrentTab] = useState<NavItemKey>('dashboard');
   const [currentRole, setCurrentRole] = useState<UserRole>('Super Admin');
   const [loggedInRole, setLoggedInRole] = useState<UserRole>('Super Admin');
@@ -1510,6 +1512,7 @@ function AppContent() {
     setLoggedInRole(role);
     setCurrentRole(role);
     setIsAuthenticated(true);
+    setIsAuthHydrating(false);
     setSessionExpiredMessage(null);
     resetTimer();
 
@@ -1600,9 +1603,9 @@ function AppContent() {
   useEffect(() => {
     let cancelled = false;
     const restoreSession = async () => {
-      const savedToken = apiClient.getToken();
-      if (!savedToken) return;
       try {
+        const savedToken = apiClient.getToken();
+        if (!savedToken) return;
         const response = await apiClient.get('/api/auth/me');
         if (cancelled) return;
         if (response.status === 200 && response.data?.authenticated && response.data?.user) {
@@ -1630,6 +1633,8 @@ function AppContent() {
         if (!cancelled) {
           console.warn('[Auth] Session restoration temporarily unavailable:', error);
         }
+      } finally {
+        if (!cancelled) setIsAuthHydrating(false);
       }
     };
     void restoreSession();
@@ -1692,6 +1697,18 @@ function AppContent() {
           saveLicense(updatedLicense);
         }}
       />
+    );
+  }
+
+  // Do not flash the login page while a persisted token is being validated.
+  if (isAuthHydrating) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-200" role="status" aria-live="polite">
+        <div className="flex flex-col items-center gap-3">
+          <div className="h-9 w-9 rounded-full border-2 border-sky-400/30 border-t-sky-400 animate-spin" />
+          <span className="text-sm font-semibold">Restoring secure session…</span>
+        </div>
+      </div>
     );
   }
 
