@@ -29,6 +29,12 @@ assert.match(backup, /MISSING_ROWS_ONLY/);
 assert.match(backup, /JSON\.stringify\(Buffer\).*bytea|JSON\.stringify\(Buffer\)/);
 assert.match(backup, /value\.type === 'Buffer'.*Array\.isArray\(value\.data\)/);
 assert.match(backup, /return Buffer\.from\(value\.data\)/);
+
+const documentBytes = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0x00, 0xff]);
+const serializedBytea = JSON.parse(JSON.stringify(documentBytes));
+assert.equal(serializedBytea.type, 'Buffer');
+const restoredDocumentBytes = Buffer.from(serializedBytea.data);
+assert.deepEqual(restoredDocumentBytes, documentBytes, 'Backup JSON round-trip must preserve exact document bytes');
 assert.match(backup, /skippedTablesWithoutPrimaryKey/);
 assert.match(backup, /institution_id IS NULL/);
 assert.match(backup, /ensurePlatformDataProtectionSchema\(\)/);
