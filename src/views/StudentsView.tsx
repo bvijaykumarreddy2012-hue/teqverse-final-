@@ -101,7 +101,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   React.useEffect(() => {
     let active = true;
     const load = async () => {
-      if (active) setStudentsLoading(true);
+      setStudentsLoading(true);
       try {
         const response = await apiClient.fetchStudents();
         if (!active) return;
@@ -112,26 +112,23 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         }
         setApiStudents(response.data.students as Student[]);
         setStudentsLoadError(null);
+      } catch (error) {
+        if (!active) return;
+        setApiStudents([]);
+        setStudentsLoadError(error instanceof Error ? error.message : 'Unable to load students from the school server.');
       } finally {
         if (active) setStudentsLoading(false);
       }
     };
     void load();
-    const intervalId = window.setInterval(() => { void refreshStudentsFromApi(); }, 15000);
-    const handleFocus = () => { void refreshStudentsFromApi(); };
+    const intervalId = window.setInterval(() => {
+      if (active) void refreshStudentsFromApi();
+    }, 15000);
+    const handleFocus = () => {
+      if (active) void refreshStudentsFromApi();
+    };
     window.addEventListener('focus', handleFocus);
-    return (
-    <>
-      {(studentsLoading || studentsLoadError) && (
-        <div className={`mx-4 mt-3 rounded-xl border px-4 py-3 text-xs font-semibold ${studentsLoadError ? 'border-rose-300 bg-rose-50 text-rose-700' : 'border-sky-200 bg-sky-50 text-sky-700'}`} role="status">
-          {studentsLoadError ? `Student data unavailable: ${studentsLoadError}` : 'Loading students from the school server…'}
-        </div>
-      )}
-      {!studentsLoading && studentsLoadError && (
-        <div className="mx-4 mt-2 text-xs text-rose-700">The directory is not showing locally cached student records. Check the connection and retry.</div>
-      )}
-      <div className={studentsLoadError ? 'pointer-events-none opacity-50' : ''}>
-) => {
+    return () => {
       active = false;
       window.clearInterval(intervalId);
       window.removeEventListener('focus', handleFocus);
@@ -1336,6 +1333,16 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   }
 
   return (
+    <>
+      {(studentsLoading || studentsLoadError) && (
+        <div className={`mx-4 mt-3 rounded-xl border px-4 py-3 text-xs font-semibold ${studentsLoadError ? 'border-rose-300 bg-rose-50 text-rose-700' : 'border-sky-200 bg-sky-50 text-sky-700'}`} role="status">
+          {studentsLoadError ? `Student data unavailable: ${studentsLoadError}` : 'Loading students from the school server…'}
+        </div>
+      )}
+      {!studentsLoading && studentsLoadError && (
+        <div className="mx-4 mt-2 text-xs text-rose-700">The directory is not showing locally cached student records. Check the connection and retry.</div>
+      )}
+      <div className={studentsLoadError ? 'pointer-events-none opacity-50' : ''}>
     <div className="tv-module-page tv-module-students space-y-5">
       {/* Header & Plan Meter */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 rounded-2xl shadow-xs">
