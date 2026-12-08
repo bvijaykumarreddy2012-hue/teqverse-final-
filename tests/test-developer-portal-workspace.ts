@@ -222,8 +222,8 @@ assert.ok(dashboard.includes('Assigned schools'), 'Developer home must summarize
 assert.ok(dashboard.includes('Granted capabilities'), 'Developer home must summarize granted capabilities');
 assert.ok(dashboard.includes('No assigned institutions'), 'Client directory must explain when no owner-granted institutions are available');
 assert.ok(dashboard.includes('Global client registrations'), 'Developer home must expose the global school onboarding queue');
-assert.ok(dashboard.includes('Granted') && dashboard.includes('Expiring soon') && dashboard.includes('Expired'), 'Client rows must distinguish grant validity states');
-assert.ok(dashboard.includes('Search school name, client code or location'), 'Client directory must provide searchable school identification');
+assert.ok(dashboard.includes('Active grant') && dashboard.includes('Expiring within 30 days') && dashboard.includes('Expired'), 'Institution register must distinguish active, expiring and expired Developer grants');
+assert.ok(dashboard.includes('Search institution, client code, city or state'), 'Client directory must provide searchable institution identification');
 assert.ok(routes.includes('CREATE TABLE IF NOT EXISTS developer_client_codes'), 'Client codes must be stored in a dedicated table, separate from the institution code');
 assert.ok(routes.includes("'TEQ-CL-' || LPAD(nextval('developer_client_code_seq')::text, 6, '0')"), 'Every registered institution must receive a generated permanent client code');
 assert.ok(routes.includes('c.client_code AS code'), 'Client list and workspace APIs must return the permanent client code');
@@ -289,3 +289,19 @@ assert.ok(developerDashboard.includes('Sync activity & failure trend · last 24 
 assert.ok(developerDashboard.includes('Recent technical failures'), 'Diagnostics workspace must show recent sync failures');
 assert.ok(developerDashboard.includes('Sync conflict register'), 'Diagnostics workspace must show sync conflicts');
 assert.ok(developerDashboard.includes('School service requests & client reports'), 'Diagnostics workspace must show client reports');
+
+
+// Developer client directory is an institution operations register, not a card grid.
+assert.ok(developerDashboard.includes('Institution operations register'), 'Developer directory must render the institution operations register');
+assert.ok(developerDashboard.includes('min-w-[1260px]'), 'Institution register must use a readable full-width data table');
+assert.ok(developerDashboard.includes('Institution timeline'), 'Institution register must show a lifecycle timeline column');
+assert.ok(developerDashboard.includes('Institution created'), 'Institution timeline must include the creation event');
+assert.ok(developerDashboard.includes('Last device heartbeat'), 'Institution timeline must show the last authenticated heartbeat');
+assert.ok(developerDashboard.includes('Grant expiry'), 'Institution timeline must show Developer grant expiry');
+assert.ok(operationsRoutes.includes('created_at:row.created_at'), 'Command-center API must return the institution creation timestamp');
+assert.ok(operationsRoutes.includes('i.created_at,c.client_code'), 'Command-center query must select the institution creation timestamp');
+assert.ok(developerDashboard.includes('Sort: Recent activity'), 'Institution register must support sorting by recent activity');
+assert.ok(developerDashboard.includes('Sort: Most students'), 'Institution register must support sorting by student count');
+assert.ok(developerDashboard.includes("setExpandedClientId(expanded?null:client.id)"), 'Institution rows must expand to show additional attributes');
+assert.ok(developerDashboard.includes('Granted capabilities'), 'Expanded institution details must show granted capabilities');
+assert.ok(developerDashboard.includes('Last authenticated heartbeat'), 'Expanded institution details must show its last activity timestamp');

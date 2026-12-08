@@ -22,6 +22,7 @@ interface DeveloperClient {
   name: string;
   city?: string | null;
   state?: string | null;
+  country?: string | null;
   permissions: string[] | string;
   grant_expires_at?: string | null;
 }
@@ -42,7 +43,7 @@ interface RegistrationRow {
 }
 interface Props { fullName?: string; email?: string; onLogout: () => void; }
 interface ApiHealth { status: 'healthy' | 'degraded'; environment?: string; database?: { status: 'healthy' | 'degraded' | 'offline'; engine: 'PostgreSQL' | 'LocalPersistence'; latencyMs?: number; error?: string }; }
-interface CommandCenterClient extends DeveloperClient { student_count:number; staff_count:number; account_count:number; recently_active_accounts:number; active_sessions:number; last_sync_at?:string|null; connectivity_status:'ONLINE'|'OFFLINE'|'NEVER_SYNCED'; }
+interface CommandCenterClient extends DeveloperClient { student_count:number; staff_count:number; account_count:number; recently_active_accounts:number; active_sessions:number; created_at?:string|null; last_sync_at?:string|null; connectivity_status:'ONLINE'|'OFFLINE'|'NEVER_SYNCED'; }
 interface CommandCenterData { summary:{totalSchools:number;totalStudents:number;totalStaff:number;totalAccounts:number;recentlyActiveAccounts:number;activeSessions:number;syncEvents5m:number}; clients:CommandCenterClient[]; pagination:{page:number;limit:number;total:number;pages:number}; presenceDefinition:string; }
 type Section = 'overview' | 'diagnostics' | 'licenses' | 'support' | 'tasks' | 'mail' | 'health' | 'monitoring' | 'logs' | 'releases' | 'access' | 'data' | 'roles' | 'finance' | 'backups' | 'administration' | 'security';
 
@@ -108,6 +109,8 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
   const [commandCenterError,setCommandCenterError]=useState('');
   const [directoryPage,setDirectoryPage]=useState(1);
   const [connectivityFilter,setConnectivityFilter]=useState<'ALL'|'ONLINE'|'OFFLINE'|'NEVER_SYNCED'>('ALL');
+  const [directorySort,setDirectorySort]=useState<'NAME'|'STUDENTS'|'STAFF'|'LAST_ACTIVITY'>('NAME');
+  const [expandedClientId,setExpandedClientId]=useState<string|null>(null);
   const [activeClient, setActiveClient] = useState<WorkspaceDetails | null>(null);
   const activeClientRef = useRef<WorkspaceDetails | null>(null);
   useEffect(() => { activeClientRef.current = activeClient; }, [activeClient]);
@@ -283,6 +286,13 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
   const directoryTotal = commandCenter?.pagination.total ?? clients.length;
   const directoryPages = commandCenter?.pagination.pages ?? 1;
   const directoryCurrentPage = commandCenter?.pagination.page ?? 1;
+  const sortedClients = [...visibleClients].sort((a,b) => {
+    if (directorySort === 'STUDENTS') return b.student_count - a.student_count || a.name.localeCompare(b.name);
+    if (directorySort === 'STAFF') return b.staff_count - a.staff_count || a.name.localeCompare(b.name);
+    if (directorySort === 'LAST_ACTIVITY') return (b.last_sync_at ? new Date(b.last_sync_at).getTime() : 0) - (a.last_sync_at ? new Date(a.last_sync_at).getTime() : 0) || a.name.localeCompare(b.name);
+    return a.name.localeCompare(b.name);
+  });
+  const displayDate = (value?:string|null) => value ? new Date(value).toLocaleString([], {dateStyle:'medium',timeStyle:'short'}) : 'Not recorded';
 
 
   const permissions = activeClient?.permissions || [];
@@ -440,34 +450,56 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
                 ].map(metric=>{const MetricIcon=metric.icon;return <div key={metric.label} className="rounded-xl border border-slate-800 bg-slate-900/70 p-3"><div className="flex items-center justify-between gap-2"><span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{metric.label}</span><MetricIcon className="h-4 w-4 text-sky-300"/></div><p className="mt-2 text-xl font-bold tabular-nums text-white">{metric.value===null?'—':Number(metric.value).toLocaleString()}</p></div>;})}
               </div>
               <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-3">
-                <div className="relative min-w-[240px] flex-1"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" /><input aria-label="Search assigned client institutions" value={search} onChange={event => {setSearch(event.target.value);setDirectoryPage(1);}} placeholder="Search school name, client code or location…" className="w-full rounded-lg border border-slate-700 bg-slate-950 py-2.5 pl-10 pr-3 text-xs text-white outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/10" /></div>
-                <select aria-label="Filter school connectivity" value={connectivityFilter} onChange={event=>{setConnectivityFilter(event.target.value as typeof connectivityFilter);setDirectoryPage(1);}} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs text-white"><option value="ALL">All connectivity</option><option value="ONLINE">Online</option><option value="OFFLINE">Offline</option><option value="NEVER_SYNCED">Never synced</option></select>
-                <span className="text-[10px] font-medium text-slate-400">{visibleClients.length} shown · {directoryTotal} assigned</span>
+                <div className="relative min-w-[240px] flex-1"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" /><input aria-label="Search assigned client institutions" value={search} onChange={event => {setSearch(event.target.value);setDirectoryPage(1);setExpandedClientId(null);}} placeholder="Search institution, client code, city or state…" className="w-full rounded-lg border border-slate-700 bg-slate-950 py-2.5 pl-10 pr-3 text-xs text-white outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/10" /></div>
+                <select aria-label="Filter institution connectivity" value={connectivityFilter} onChange={event=>{setConnectivityFilter(event.target.value as typeof connectivityFilter);setDirectoryPage(1);setExpandedClientId(null);}} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs text-white"><option value="ALL">All connectivity</option><option value="ONLINE">Online</option><option value="OFFLINE">Offline</option><option value="NEVER_SYNCED">Never synced</option></select>
+                <select aria-label="Sort institutions" value={directorySort} onChange={event=>setDirectorySort(event.target.value as typeof directorySort)} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs text-white"><option value="NAME">Sort: Institution name</option><option value="STUDENTS">Sort: Most students</option><option value="STAFF">Sort: Most staff</option><option value="LAST_ACTIVITY">Sort: Recent activity</option></select>
+                <span className="text-[10px] font-medium text-slate-400">{sortedClients.length} shown · {directoryTotal} assigned</span>
               </div>
-              {commandCenterError&&<div role="status" className="rounded-lg border border-amber-500/20 bg-amber-500/10 p-3 text-xs text-amber-200">Live metrics unavailable: {commandCenterError} The assigned client list remains available.</div>}
+              {commandCenterError&&<div role="status" className="rounded-lg border border-amber-500/20 bg-amber-500/10 p-3 text-xs text-amber-200">Live metrics unavailable: {commandCenterError} The assigned client list remains available; live metrics are not fabricated.</div>}
               {loading ? <div className="rounded-xl border border-slate-800 bg-slate-900 p-10 text-center text-xs text-slate-400"><RefreshCw className="mx-auto mb-3 h-5 w-5 animate-spin text-sky-300"/>Loading assigned institutions…</div>
               : clients.length === 0 ? <div className="rounded-xl border border-dashed border-slate-700 bg-slate-900/70 p-10 text-center"><Building2 className="mx-auto h-8 w-8 text-slate-500"/><h3 className="mt-3 text-sm font-bold text-white">No assigned institutions</h3><p className="mx-auto mt-2 max-w-lg text-xs leading-5 text-slate-400">Approved schools with active Developer access will appear here.</p></div>
-              : visibleClients.length === 0 ? <div className="rounded-xl border border-slate-800 bg-slate-900 p-8 text-center text-xs text-slate-400">No institutions match these search and connectivity filters.</div>
+              : sortedClients.length === 0 ? <div className="rounded-xl border border-slate-800 bg-slate-900 p-8 text-center text-xs text-slate-400">No institutions match these search and connectivity filters.</div>
               : <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3"><div><h3 className="text-xs font-bold text-white">Assigned institutions</h3><p className="mt-1 text-[10px] text-slate-500">Select an institution to open its dedicated operations workspace.</p></div><span className="text-[10px] text-slate-500">{directoryTotal.toLocaleString()} institutions</span></div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3"><div><h3 className="text-xs font-bold text-white">Institution operations register</h3><p className="mt-1 text-[10px] text-slate-500">One institution per row. Expand a row for its contact, access and lifecycle timeline.</p></div><span className="text-[10px] text-slate-500">Page {directoryCurrentPage} of {Math.max(1,directoryPages)}</span></div>
                   <div className="overflow-x-auto">
-                    <table className="w-full min-w-[850px] text-left text-xs">
-                      <thead className="bg-slate-950/70 text-[9px] uppercase tracking-wider text-slate-500"><tr><th className="px-4 py-3">Institution</th><th className="px-3 py-3">Students</th><th className="px-3 py-3">Staff</th><th className="px-3 py-3">Activity</th><th className="px-3 py-3">Access</th><th className="px-4 py-3 text-right">Workspace</th></tr></thead>
+                    <table className="w-full min-w-[1260px] text-left text-xs">
+                      <thead className="bg-slate-950/80 text-[9px] uppercase tracking-wider text-slate-500"><tr><th className="px-4 py-3">Institution</th><th className="px-3 py-3">Location</th><th className="px-3 py-3 text-right">Students</th><th className="px-3 py-3 text-right">Staff</th><th className="px-3 py-3 text-right">Accounts</th><th className="px-3 py-3">Connectivity</th><th className="px-3 py-3">Institution timeline</th><th className="px-3 py-3">Developer access</th><th className="px-4 py-3 text-right">Actions</th></tr></thead>
                       <tbody className="divide-y divide-slate-800/80">
-                        {visibleClients.map(client=>{const granted=normalizePermissions(client.permissions);const expiry=client.grant_expires_at?new Date(client.grant_expires_at):null;const expired=Boolean(expiry&&expiry.getTime()<=Date.now());const expiringSoon=Boolean(expiry&&!expired&&expiry.getTime()-Date.now()<=30*24*60*60*1000);const connectivity=client.connectivity_status;const connectivityLabel=connectivity==='ONLINE'?'Online':connectivity==='OFFLINE'?'Offline':'Never synced';const connectivityClass=connectivity==='ONLINE'?'border-emerald-400/20 bg-emerald-400/10 text-emerald-200':connectivity==='OFFLINE'?'border-rose-400/20 bg-rose-400/10 text-rose-200':'border-slate-700 bg-slate-800 text-slate-300';return <tr key={client.id} className="text-slate-300 transition hover:bg-slate-800/40">
-                          <td className="px-4 py-3"><div className="flex min-w-0 items-center gap-3"><div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-sky-400/15 bg-sky-400/10 text-sky-200"><Building2 className="h-4 w-4"/></div><div className="min-w-0"><p className="truncate font-semibold text-white">{client.name}</p><p className="mt-1 truncate font-mono text-[10px] text-sky-300">{client.code}</p><p className="mt-1 truncate text-[10px] text-slate-500">{[client.city,client.state].filter(Boolean).join(', ')||'Location not provided'}</p></div></div></td>
-                          <td className="px-3 py-3 font-semibold tabular-nums text-white">{client.student_count.toLocaleString()}</td>
-                          <td className="px-3 py-3 font-semibold tabular-nums text-white">{client.staff_count.toLocaleString()}</td>
-                          <td className="px-3 py-3"><span className={`inline-flex rounded-full border px-2 py-1 text-[9px] font-semibold ${connectivityClass}`}>{connectivityLabel}</span><p className="mt-1 text-[10px] text-slate-500">{client.recently_active_accounts.toLocaleString()} active accounts</p></td>
-                          <td className="px-3 py-3"><p className={`text-[10px] font-semibold ${expired?'text-rose-300':expiringSoon?'text-amber-300':'text-emerald-300'}`}>{expired?'Expired':expiringSoon?'Expiring soon':'Granted'}</p><p className="mt-1 text-[10px] text-slate-500">{granted.length} capabilities · {expiry?expiry.toLocaleDateString():'No expiry'}</p></td>
-                          <td className="px-4 py-3 text-right"><button type="button" onClick={()=>void openWorkspace(client)} disabled={workspaceLoading||!granted.includes('client.view')||expired} className="inline-flex items-center gap-2 rounded-lg bg-sky-600 px-3 py-2 text-[10px] font-bold text-white transition hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-40">{workspaceLoading?'Opening…':'Open client workspace'}<ArrowRight className="h-3.5 w-3.5"/></button></td>
-                        </tr>;})}
+                        {sortedClients.map(client=>{
+                          const granted=normalizePermissions(client.permissions);
+                          const expiry=client.grant_expires_at?new Date(client.grant_expires_at):null;
+                          const expired=Boolean(expiry&&expiry.getTime()<=Date.now());
+                          const expiringSoon=Boolean(expiry&&!expired&&expiry.getTime()-Date.now()<=30*24*60*60*1000);
+                          const connectivity=client.connectivity_status;
+                          const connectivityLabel=connectivity==='ONLINE'?'Online':connectivity==='OFFLINE'?'Offline':'Never synced';
+                          const connectivityClass=connectivity==='ONLINE'?'border-emerald-400/20 bg-emerald-400/10 text-emerald-200':connectivity==='OFFLINE'?'border-rose-400/20 bg-rose-400/10 text-rose-200':'border-slate-700 bg-slate-800 text-slate-300';
+                          const expanded=expandedClientId===client.id;
+                          const location=[client.city,client.state,client.country].filter(Boolean).join(', ')||'Location not provided';
+                          return <React.Fragment key={client.id}>
+                            <tr className={`text-slate-300 transition hover:bg-slate-800/40 ${expanded?'bg-slate-800/30':''}`}>
+                              <td className="px-4 py-3"><div className="min-w-[210px]"><p className="font-semibold text-white">{client.name}</p><p className="mt-1 font-mono text-[10px] text-sky-300">{client.code}</p><p className="mt-1 text-[10px] text-slate-500">ID: {client.id}</p></div></td>
+                              <td className="px-3 py-3 text-[10px] text-slate-300">{location}</td>
+                              <td className="px-3 py-3 text-right font-semibold tabular-nums text-white">{client.student_count.toLocaleString()}</td>
+                              <td className="px-3 py-3 text-right font-semibold tabular-nums text-white">{client.staff_count.toLocaleString()}</td>
+                              <td className="px-3 py-3 text-right font-semibold tabular-nums text-white">{client.account_count.toLocaleString()}</td>
+                              <td className="px-3 py-3"><span className={`inline-flex rounded-full border px-2 py-1 text-[9px] font-semibold ${connectivityClass}`}>{connectivityLabel}</span><p className="mt-1 whitespace-nowrap text-[10px] text-slate-500">{client.recently_active_accounts.toLocaleString()} active · {client.active_sessions.toLocaleString()} sessions</p></td>
+                              <td className="px-3 py-3"><div className="relative space-y-2 border-l border-slate-700 pl-3 text-[10px]"><div className="relative"><span className="absolute -left-[16px] top-1 h-1.5 w-1.5 rounded-full bg-sky-400"/><p className="text-slate-500">Institution created</p><p className="font-medium text-slate-300">{displayDate(client.created_at)}</p></div><div className="relative"><span className={`absolute -left-[16px] top-1 h-1.5 w-1.5 rounded-full ${client.last_sync_at?'bg-emerald-400':'bg-slate-600'}`}/><p className="text-slate-500">Last device heartbeat</p><p className="font-medium text-slate-300">{displayDate(client.last_sync_at)}</p></div><div className="relative"><span className={`absolute -left-[16px] top-1 h-1.5 w-1.5 rounded-full ${expired?'bg-rose-400':expiringSoon?'bg-amber-400':'bg-violet-400'}`}/><p className="text-slate-500">Grant expiry</p><p className={`font-medium ${expired?'text-rose-300':expiringSoon?'text-amber-300':'text-slate-300'}`}>{expiry?displayDate(expiry.toISOString()):'No expiry set'}</p></div></div></td>
+                              <td className="px-3 py-3"><p className={`text-[10px] font-semibold ${expired?'text-rose-300':expiringSoon?'text-amber-300':'text-emerald-300'}`}>{expired?'Expired':expiringSoon?'Expiring within 30 days':'Active grant'}</p><p className="mt-1 whitespace-nowrap text-[10px] text-slate-500">{granted.length} capabilities</p></td>
+                              <td className="px-4 py-3"><div className="flex justify-end gap-2"><button type="button" onClick={()=>setExpandedClientId(expanded?null:client.id)} className="rounded-lg border border-slate-700 px-2.5 py-2 text-[10px] font-semibold text-slate-300 hover:bg-slate-800">{expanded?'Hide details':'Details'}</button><button type="button" onClick={()=>void openWorkspace(client)} disabled={workspaceLoading||!granted.includes('client.view')||expired} className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-sky-600 px-3 py-2 text-[10px] font-bold text-white transition hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-40">{workspaceLoading?'Opening…':'Open client workspace'}<ArrowRight className="h-3.5 w-3.5"/></button></div></td>
+                            </tr>
+                            {expanded&&<tr className="bg-slate-950/70"><td colSpan={9} className="px-5 py-4"><div className="grid gap-4 md:grid-cols-3">
+                              <div><p className="text-[9px] font-bold uppercase tracking-wider text-slate-500">Institution profile</p><p className="mt-2 text-xs text-slate-200">{client.name}</p><p className="mt-1 text-[10px] text-slate-400">Client code: {client.code}</p><p className="mt-1 text-[10px] text-slate-400">Institution ID: {client.id}</p><p className="mt-1 text-[10px] text-slate-400">Location: {location}</p></div>
+                              <div><p className="text-[9px] font-bold uppercase tracking-wider text-slate-500">Usage and activity</p><p className="mt-2 text-[10px] text-slate-300">{client.student_count} students · {client.staff_count} staff · {client.account_count} accounts</p><p className="mt-1 text-[10px] text-slate-400">{client.recently_active_accounts} recently active accounts · {client.active_sessions} active sessions</p><p className="mt-1 text-[10px] text-slate-400">Last authenticated heartbeat: {displayDate(client.last_sync_at)}</p></div>
+                              <div><p className="text-[9px] font-bold uppercase tracking-wider text-slate-500">Granted capabilities</p><div className="mt-2 flex flex-wrap gap-1.5">{granted.map(permission=><span key={permission} className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[9px] text-slate-300">{PERMISSION_LABELS[permission]||permission}</span>)}</div></div>
+                            </div></td></tr>}
+                          </React.Fragment>;
+                        })}
                       </tbody>
                     </table>
                   </div>
                 </div>}
-              <div className="flex items-center justify-between gap-3 text-xs text-slate-400"><span>Page {directoryCurrentPage} of {Math.max(1,directoryPages)} · {directoryTotal} assigned schools</span><div className="flex gap-2"><button disabled={directoryPage<=1||commandCenterLoading} onClick={()=>setDirectoryPage(value=>Math.max(1,value-1))} className="rounded-lg border border-slate-700 px-3 py-2 disabled:opacity-40">Previous</button><button disabled={directoryPage>=directoryPages||commandCenterLoading} onClick={()=>setDirectoryPage(value=>value+1)} className="rounded-lg border border-slate-700 px-3 py-2 disabled:opacity-40">Next</button></div></div>
-              <p className="text-[10px] leading-5 text-slate-500">Connectivity uses authenticated device heartbeat data. Online indicates activity within the last two minutes; recently active counts reflect currently online accounts.</p>
+              <div className="flex items-center justify-between gap-3 text-xs text-slate-400"><span>Page {directoryCurrentPage} of {Math.max(1,directoryPages)} · {directoryTotal} assigned institutions</span><div className="flex gap-2"><button disabled={directoryPage<=1||commandCenterLoading} onClick={()=>{setExpandedClientId(null);setDirectoryPage(value=>Math.max(1,value-1));}} className="rounded-lg border border-slate-700 px-3 py-2 disabled:opacity-40">Previous</button><button disabled={directoryPage>=directoryPages||commandCenterLoading} onClick={()=>{setExpandedClientId(null);setDirectoryPage(value=>value+1);}} className="rounded-lg border border-slate-700 px-3 py-2 disabled:opacity-40">Next</button></div></div>
+              <p className="text-[10px] leading-5 text-slate-500">Timeline dates come from institution creation, authenticated device heartbeat and Developer grant expiry. A heartbeat is not represented as a data-sync completion.</p>
             </section>
           </div>
         )}
