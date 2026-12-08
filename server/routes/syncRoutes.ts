@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { S3Client, PutObjectCommand, GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { db } from '../db/connection';
-import { authenticateToken, AuthenticatedRequest, requireRole } from '../middleware/auth';
+import { authenticateToken, AuthenticatedRequest, requireRole, hasUserPermission } from '../middleware/auth';
 
 const router = Router();
 function createBackupObjectClient(): S3Client | null {
@@ -315,6 +315,32 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
           version: existingServerVersion
         });
         continue;
+      }
+
+      // DELETE operations must use the same granular permission matrix as REST endpoints.
+      // This check runs before the legacy role allow-list so elevated job titles cannot
+      // bypass an explicitly denied module.delete grant through offline sync.
+      const deletePermissionModule: Record<string, string> = {
+        student: 'students',
+        staff: 'staff',
+        class: 'classes',
+        exam: 'exams',
+        exam_mark: 'exams'
+      };
+      if (op.action === 'DELETE' && deletePermissionModule[op.entityType]) {
+        const moduleKey = deletePermissionModule[op.entityType];
+        const canDelete = await hasUserPermission(user, moduleKey, 'delete');
+        if (!canDelete) {
+          results.rejected.push({
+            operationId: op.operationId,
+            recordId: op.recordId,
+            code: 'FORBIDDEN_ACTION',
+            module: moduleKey,
+            action: 'delete',
+            reason: `Role '${user.role}' lacks the required ${moduleKey}:delete permission for sync deletion.`
+          });
+          continue;
+        }
       }
 
       // Step B: Role-Based Access Control Verification per entity type
