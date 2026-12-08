@@ -90,6 +90,10 @@ const STORAGE_KEY_AUTH_CREDS = 'teqverse_active_auth_creds';
 const STORAGE_KEY_SYNCED_COUNT = 'teqverse_sync_synced_count_v1';
 const STORAGE_KEY_LAST_DAILY_R2_BACKUP = 'teqverse_last_daily_r2_backup_v1';
 
+function tenantSyncStorageKey(key: string, institutionId: string | null): string {
+  return institutionId ? key + ':' + encodeURIComponent(institutionId) : key + ':unassigned';
+}
+
 function extractSanitizedApiHost(baseUrl: string): string {
   try {
     if (baseUrl && baseUrl.startsWith('http')) {
@@ -137,10 +141,32 @@ class SyncEngine {
     this.initRealtimeStream();
   }
 
+  public setTenantContext(institutionId: string | null): void {
+    const nextId = String(institutionId || '').trim() || null;
+    if (this.institutionId === nextId) return;
+    this.institutionId = nextId;
+    this.outbox = [];
+    this.conflicts = [];
+    this.pullCursor = null;
+    this.lastSyncTimestamp = null;
+    this.syncedCount = 0;
+    this.verifiedRecordCount = 0;
+    this.authoritativeStudentCount = null;
+    this.hasCompletedInitialVerification = false;
+    this.loadOutbox();
+    this.notifyListeners();
+  }
+
   private loadOutbox(): void {
     try {
       if (typeof localStorage === 'undefined') return;
-      const raw = localStorage.getItem(STORAGE_KEY_OUTBOX);
+      const outboxKey = tenantSyncStorageKey(STORAGE_KEY_OUTBOX, this.institutionId);
+      const conflictsKey = tenantSyncStorageKey(STORAGE_KEY_CONFLICTS, this.institutionId);
+      const lastPullKey = tenantSyncStorageKey(STORAGE_KEY_LAST_PULL, this.institutionId);
+      const lastVerifiedKey = tenantSyncStorageKey(STORAGE_KEY_LAST_VERIFIED_SYNC, this.institutionId);
+      const backupKey = tenantSyncStorageKey(STORAGE_KEY_LAST_DAILY_R2_BACKUP, this.institutionId);
+      const syncedCountKey = tenantSyncStorageKey(STORAGE_KEY_SYNCED_COUNT, this.institutionId);
+      const raw = localStorage.getItem(outboxKey);
       if (raw) {
         const parsedOutbox: QueuedSyncOperation[] = JSON.parse(raw);
         let healed = false;
@@ -162,17 +188,17 @@ class SyncEngine {
           }
         });
         if (healed) {
-          localStorage.setItem(STORAGE_KEY_OUTBOX, JSON.stringify(this.outbox));
+          localStorage.setItem(outboxKey, JSON.stringify(this.outbox));
         }
       }
-      const rawConf = localStorage.getItem(STORAGE_KEY_CONFLICTS);
+      const rawConf = localStorage.getItem(conflictsKey);
       if (rawConf) {
         this.conflicts = JSON.parse(rawConf);
       }
-      this.pullCursor = localStorage.getItem(STORAGE_KEY_LAST_PULL);
-      this.lastSyncTimestamp = localStorage.getItem(STORAGE_KEY_LAST_VERIFIED_SYNC);
-      this.lastDailyR2BackupTimestamp = localStorage.getItem(STORAGE_KEY_LAST_DAILY_R2_BACKUP);
-      const savedSyncedCount = localStorage.getItem(STORAGE_KEY_SYNCED_COUNT);
+      this.pullCursor = localStorage.getItem(lastPullKey);
+      this.lastSyncTimestamp = localStorage.getItem(lastVerifiedKey);
+      this.lastDailyR2BackupTimestamp = localStorage.getItem(backupKey);
+      const savedSyncedCount = localStorage.getItem(syncedCountKey);
       if (savedSyncedCount) {
         const parsed = parseInt(savedSyncedCount, 10);
         if (!isNaN(parsed) && parsed >= 0) {
@@ -187,9 +213,12 @@ class SyncEngine {
   private saveOutbox(): void {
     try {
       if (typeof localStorage === 'undefined') return;
-      localStorage.setItem(STORAGE_KEY_OUTBOX, JSON.stringify(this.outbox));
-      localStorage.setItem(STORAGE_KEY_CONFLICTS, JSON.stringify(this.conflicts));
-      localStorage.setItem(STORAGE_KEY_SYNCED_COUNT, String(this.syncedCount));
+      const outboxKey = tenantSyncStorageKey(STORAGE_KEY_OUTBOX, this.institutionId);
+      const conflictsKey = tenantSyncStorageKey(STORAGE_KEY_CONFLICTS, this.institutionId);
+      const syncedCountKey = tenantSyncStorageKey(STORAGE_KEY_SYNCED_COUNT, this.institutionId);
+      localStorage.setItem(outboxKey, JSON.stringify(this.outbox));
+      localStorage.setItem(conflictsKey, JSON.stringify(this.conflicts));
+      localStorage.setItem(syncedCountKey, String(this.syncedCount));
       this.notifyListeners();
     } catch (e) {
       console.error('[SyncEngine] Failed to save outbox:', e);
@@ -882,8 +911,8 @@ class SyncEngine {
       this.lastSyncTimestamp = verifiedTimestamp;
 
       if (typeof localStorage !== 'undefined') {
-        localStorage.setItem(STORAGE_KEY_LAST_PULL, verifiedTimestamp);
-        localStorage.setItem(STORAGE_KEY_LAST_VERIFIED_SYNC, verifiedTimestamp);
+        localStorage.setItem(tenantSyncStorageKey(STORAGE_KEY_LAST_PULL, this.institutionId), verifiedTimestamp);
+        localStorage.setItem(tenantSyncStorageKey(STORAGE_KEY_LAST_VERIFIED_SYNC, this.institutionId), verifiedTimestamp);
       }
 
       const enrichedDelta = {
@@ -1049,7 +1078,7 @@ class SyncEngine {
       if (res.status === 200 && res.data?.success) {
         this.lastDailyR2BackupTimestamp = new Date().toISOString();
         if (typeof localStorage !== 'undefined') {
-          localStorage.setItem(STORAGE_KEY_LAST_DAILY_R2_BACKUP, this.lastDailyR2BackupTimestamp);
+          localStorage.setItem(tenantSyncStorageKey(STORAGE_KEY_LAST_DAILY_R2_BACKUP, this.institutionId), this.lastDailyR2BackupTimestamp);
         }
         console.log('[SyncEngine] Daily encrypted R2 database snapshot backup completed successfully:', res.data.snapshotId);
         this.notifyListeners();
