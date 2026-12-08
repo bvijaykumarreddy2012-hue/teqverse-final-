@@ -53,7 +53,16 @@ const linkedIdsFromAccount = (account: any, role: UserRole): string[] => {
   }).filter(Boolean);
 };
 
+const belongsToInstitution = (row: any, student: Student): boolean => {
+  const studentTenant = String((student as any).institutionId || (student as any).institution_id || '').trim();
+  const rowTenant = String(row?.institutionId || row?.institution_id || '').trim();
+  // Missing tenant metadata is not proof of ownership: fail closed rather than
+  // risk matching another school's repeated admission number or class label.
+  return Boolean(studentTenant && rowTenant && studentTenant === rowTenant);
+};
+
 const belongsToStudent = (row: any, student: Student): boolean => {
+  if (!belongsToInstitution(row, student)) return false;
   const ids = [student.id, student.studentId].filter(Boolean).map(String);
   const rowIds = [row?.studentId, row?.student_id, row?.studentID, row?.student?.id]
     .filter(Boolean).map(String);
@@ -117,9 +126,11 @@ export const StudentParentDashboardView: React.FC<Props> = ({
 
   const authorizedStudents = useMemo(() => {
     const ids = linkedIdsFromAccount(account, currentRole);
-    if (!ids.length) return [];
+    const institutionId = String(account?.institutionId || account?.institution_id || '').trim();
+    if (!ids.length || !institutionId) return [];
     return (store.students || []).filter((student: any) =>
       !student.isDeleted &&
+      String(student.institutionId || student.institution_id || '').trim() === institutionId &&
       ids.some(id => [student.id, student.studentId, student.admissionNo]
         .filter(Boolean).map(String).includes(id))
     );
@@ -143,6 +154,7 @@ export const StudentParentDashboardView: React.FC<Props> = ({
   const exams = useMemo(() => {
     if (!activeStudent) return [];
     return (store.examSchedules || store.exams || []).filter((row: any) => {
+      if (!belongsToInstitution(row, activeStudent)) return false;
       if (row.studentId || row.student_id || row.admissionNo || row.admission_no) {
         return belongsToStudent(row, activeStudent);
       }
@@ -160,6 +172,7 @@ export const StudentParentDashboardView: React.FC<Props> = ({
   const timetable = useMemo(() => {
     if (!activeStudent) return [];
     return (store.timetable || store.timetableSlots || []).filter((row: any) =>
+      belongsToInstitution(row, activeStudent) &&
       normal(row.classGrade ?? row.class_grade ?? row.className) === normal(activeStudent.classGrade) &&
       (!row.section || normal(row.section) === normal(activeStudent.section))
     );
@@ -173,6 +186,7 @@ export const StudentParentDashboardView: React.FC<Props> = ({
     if (!feedback.trim() || !activeStudent) return;
     const entry = {
       id: `portal-feedback-${Date.now()}`,
+      institutionId: (account as any).institutionId || (account as any).institution_id,
       studentId: activeStudent.id || activeStudent.studentId,
       studentName: `${activeStudent.firstName} ${activeStudent.lastName}`.trim(),
       admissionNo: activeStudent.admissionNo,
