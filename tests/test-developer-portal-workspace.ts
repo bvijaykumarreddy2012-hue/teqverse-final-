@@ -6,7 +6,7 @@ const dashboard = fs.readFileSync(path.join(process.cwd(), 'src', 'views', 'dash
 const routes = fs.readFileSync(path.join(process.cwd(), 'server', 'routes', 'developerCrmRoutes.ts'), 'utf8');
 const ownerDashboard = fs.readFileSync(path.join(process.cwd(), 'src', 'views', 'dashboards', 'PlatformOwnerDashboardView.tsx'), 'utf8');
 
-assert.ok(dashboard.includes("'/api/developer-crm/me/clients'"), 'Developer portal must load every registered client school');
+assert.ok(dashboard.includes("'/api/developer-crm/me/clients'"), 'Developer portal must load every client school with an active Developer grant');
 assert.ok(dashboard.includes('/api/developer-crm/me/clients/${encodeURIComponent(client.id)}/workspace'), 'Opening a workspace must use the server verification endpoint');
 assert.ok(dashboard.includes('permissions.includes(item.permission)'), 'Navigation must be rendered from the server-returned platform capability set');
 assert.ok(dashboard.includes("!granted.includes('client.view')"), 'Client workspace entry must require the server-returned client.view capability');
@@ -239,3 +239,19 @@ assert.ok(ownerDashboard.includes('reviewRegistration'), 'Platform Owner dashboa
 assert.ok(ownerDashboard.includes('New school registration approvals'), 'Platform Owner dashboard must render a dedicated registration approval panel');
 assert.ok(ownerDashboard.includes('Pending approval'), 'Registration queue must filter pending requests');
 assert.ok(ownerDashboard.includes('Approval activates only the school administrator account'), 'UI must explain that Developer grants are separate from school approval');
+
+
+assert.ok(operationsRoutes.includes("router.get('/me/registrations', requireRole('Developer')"), 'Active Developers must be able to view the global school registration directory');
+assert.ok(operationsRoutes.includes("router.post('/me/registrations/:institutionId/review', requireRole('Developer')"), 'Active Developers must be able to approve or reject verified school registrations');
+assert.ok(operationsRoutes.includes("router.post('/me/registrations/:institutionId/grant-access', requireRole('Developer')"), 'Developers must be able to grant access to already-approved schools');
+assert.ok(operationsRoutes.includes('requireActiveDeveloper(req.user!.id)'), 'Global registration APIs must validate active Developer status server-side');
+assert.ok(operationsRoutes.includes('DEVELOPER_SCHOOL_REGISTRATION_APPROVED') && operationsRoutes.includes('DEVELOPER_SCHOOL_REGISTRATION_REJECTED'), 'Developer registration decisions must be audit logged');
+assert.ok(operationsRoutes.includes('DEVELOPER_FULL_CLIENT_ACCESS_GRANTED'), 'Full client grants must be audit logged');
+assert.ok(operationsRoutes.includes('fullDeveloperGrant:decision===\'approve\''), 'School approval must record that a full Developer grant was created');
+assert.ok(developerDashboard.includes("'/api/developer-crm/me/registrations'"), 'Developer dashboard must load all school registrations');
+assert.ok(developerDashboard.includes('Global client registrations'), 'Developer dashboard must render global school registration management');
+assert.ok(developerDashboard.includes('Approve & grant'), 'Developer must approve a pending school and grant client operations access');
+assert.ok(developerDashboard.includes('Grant full access'), 'Developer must grant access to an already-approved school');
+assert.ok(developerDashboard.includes('Pending review') && developerDashboard.includes('Rejected schools'), 'Global registration panel must distinguish pending, approved and rejected schools');
+assert.ok(developerDashboard.includes('reviewSchoolRegistration'), 'Developer dashboard must submit approval and rejection decisions');
+assert.ok(developerDashboard.includes('grantExistingSchoolAccess'), 'Developer dashboard must support granting an existing approved school');
