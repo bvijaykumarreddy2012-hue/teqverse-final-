@@ -4,7 +4,7 @@ on:
   push:
     branches:
       - main
-      - release/complete-five-role-erp-single-pr
+      - release/complete-five-role-erp-single-pr # Validate the consolidated release branch before its single final PR
       - ci/erp-pull-request-validation
       - feature/database-safety-foundation
       - feature/professional-developer-portal
