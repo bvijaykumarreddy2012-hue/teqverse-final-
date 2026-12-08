@@ -140,7 +140,6 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
   }, []);
 
   useEffect(() => { void loadClients(); }, [loadClients]);
-  useEffect(() => { void loadRegistrations(); }, [loadRegistrations]);
 
   useEffect(() => {
     let mounted = true;
@@ -226,6 +225,8 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
     const matchesSearch = !term || [item.school_name,item.school_code,item.school_email,item.contact_name,item.admin_email,item.phone,item.city,item.state].some(value => String(value || '').toLowerCase().includes(term));
     return matchesStatus && matchesSearch;
   });
+
+  useEffect(() => { void loadRegistrations(); }, [loadRegistrations]);
 
   const openWorkspace = async (client: DeveloperClient) => {
     setWorkspaceLoading(true);
