@@ -316,6 +316,7 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
         return;
       }
       setActiveClient(response.data);
+      setPortalModule('client-workspace');
       setActiveSection('overview');
     } catch (err: any) { setWorkspaceError(err?.message || 'Unable to open this client workspace.'); }
     finally { setWorkspaceLoading(false); }
