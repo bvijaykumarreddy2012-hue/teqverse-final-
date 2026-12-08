@@ -94,9 +94,9 @@ export const StudentMedicalRecordsSection: React.FC<StudentMedicalRecordsSection
 
   React.useEffect(() => {
     void refreshMedicalRecords();
-  }, [refreshMedicalRecords, medicalStudents]);
+  }, [refreshMedicalRecords, store.students]);
 
-  const medicalStudents = useMemo(() => medicalStudents.map(student => {
+  const medicalStudents = useMemo(() => store.students.map(student => {
     const record = medicalRecords[student.id] || {};
     return {
       ...student,
@@ -112,7 +112,7 @@ export const StudentMedicalRecordsSection: React.FC<StudentMedicalRecordsSection
       lastHealthCheckupDate: record.lastHealthCheckupDate || '',
       medicalNotes: record.medicalNotes || ''
     } as Student;
-  }), [medicalStudents, medicalRecords]);
+  }), [store.students, medicalRecords]);
 
   const openMedicalEditor = (student: Student) => {
     setEditingMedicalStudent(student);
