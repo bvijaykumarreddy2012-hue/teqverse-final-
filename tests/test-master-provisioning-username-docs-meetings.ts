@@ -504,7 +504,16 @@ async function runSuite() {
 
     // Note: Student 1, Student 2, and Parent 1 all share parentSharedPhone in instA!
     // Therefore, logging in by `parentSharedPhone` must detect multiple matching accounts and return 409 AMBIGUOUS_IDENTITY!
-    const parentActivationToken = stateNow.users.find((u: any) => u.id === parent1Provisioned.userId)?.activation_token;
+    let parentActivationToken = stateNow.users.find((u: any) => u.id === parent1Provisioned.userId)?.activation_token;
+    // Parent provisioning is PostgreSQL-authoritative; read its activation token
+    // from the same tenant-scoped database rather than the legacy local-state mirror.
+    if (db.engine === 'PostgreSQL') {
+      const parentTokenRows = await db.query(
+        'SELECT activation_token FROM users WHERE id = $1 AND institution_id = $2 LIMIT 1',
+        [parent1Provisioned.userId, instA]
+      );
+      parentActivationToken = parentTokenRows[0]?.activation_token;
+    }
     if (!parentActivationToken) throw new Error('Parent activation token was not persisted by provisioning.');
     const parentTestPassword = `ParentTest@${runId}!`;
     const parentActivation = await apiReq(baseUrl, 'POST', '/api/auth/activate', null, {

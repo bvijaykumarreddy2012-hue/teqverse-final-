@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 
-const DEFAULT_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes in milliseconds
+const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes in milliseconds
 const WARNING_BEFORE_TIMEOUT_MS = 60 * 1000; // Show warning 60 seconds before logout
 
 interface UseIdleTimeoutOptions {

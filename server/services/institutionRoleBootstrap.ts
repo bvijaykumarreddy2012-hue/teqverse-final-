@@ -2,9 +2,15 @@ import crypto from 'crypto';
 import { db } from '../db/connection';
 import { DEFAULT_ROLE_PERMISSIONS } from '../../src/services/permissionService';
 
-const SCHOOL_ROLE_NAMES = Object.keys(DEFAULT_ROLE_PERMISSIONS).filter(role =>
-  !['Platform Owner', 'Developer'].includes(role)
-);
+// Only four school-scoped roles are provisioned. Developer is a separate
+// platform identity and is never inserted into a school's roles table.
+export const CANONICAL_SCHOOL_ROLES = [
+  'School Admin',
+  'Principal',
+  'Teacher',
+  'Parent'
+] as const;
+const SCHOOL_ROLE_NAMES = [...CANONICAL_SCHOOL_ROLES];
 const ACTIONS = ['view', 'create', 'edit', 'delete', 'approve', 'export', 'print'];
 
 /**

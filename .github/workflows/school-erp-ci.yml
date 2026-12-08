@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - release/complete-five-role-erp-single-pr # Validate the consolidated release branch before its single final PR
       - ci/erp-pull-request-validation
       - feature/database-safety-foundation
       - feature/professional-developer-portal
@@ -16,6 +17,7 @@ on:
 permissions:
   contents: write
 
+# The consolidated release branch runs the same full validation before its single final PR.
 # Superseded PR runs are cancelled to avoid spending Actions minutes
 # validating commits that are no longer the PR head. Main/manual runs are preserved.
 concurrency:

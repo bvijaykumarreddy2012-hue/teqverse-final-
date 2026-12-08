@@ -152,7 +152,7 @@ function AppContent() {
     };
   });
 
-  // 15-minute Inactivity Auto-Logout Security System
+  // Five-minute inactivity Auto-Logout Security System
   const handleAutoLogout = React.useCallback(() => {
     // Revoke the server session before clearing the browser token so refresh
     // cannot silently restore a session that was explicitly locked for inactivity.
@@ -168,7 +168,7 @@ function AppContent() {
     setCurrentUserIdentity(null);
     setCurrentTab('dashboard');
     setSessionExpiredMessage(
-      'Security Lockout: Your session was automatically secured and logged out after 15 minutes of inactivity to protect school administrative records.'
+      'Security Lockout: Your session was automatically secured and logged out after 5 minutes of inactivity to protect school administrative records.'
     );
   }, []);
 
@@ -387,7 +387,7 @@ function AppContent() {
 
   const { isWarningVisible, secondsRemaining, resetTimer } = useIdleTimeout({
     onTimeout: handleAutoLogout,
-    timeoutMs: 15 * 60 * 1000, // 15 minutes of inactivity
+    timeoutMs: 5 * 60 * 1000, // 5 minutes of inactivity
     warningMs: 60 * 1000, // Show warning 60 seconds before lockout
     isEnabled: isAuthenticated
   });

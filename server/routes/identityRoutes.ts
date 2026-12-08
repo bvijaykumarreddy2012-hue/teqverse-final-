@@ -100,186 +100,146 @@ export async function provisionOrLinkParentAccount(params: {
   const { institutionId, studentId, parentName, parentPhone, parentEmail, actorId } = params;
   const cleanPhone = normalizeMobileNumber(parentPhone || '');
   const cleanEmail = (parentEmail || '').trim().toLowerCase();
+  const cleanStudentId = String(studentId || '').trim();
 
-  if (!cleanPhone && !cleanEmail && !parentName) {
-    return null;
-  }
+  if (!institutionId || !cleanStudentId || (!cleanPhone && !cleanEmail)) return null;
 
-  const state = db.getLocalState();
-  let existingParent: any = null;
-
-  if (db.engine === 'PostgreSQL') {
-    try {
-      const pRows = await db.query(
-        "SELECT * FROM users WHERE institution_id = $1 AND LOWER(role) = 'parent'",
-        [institutionId]
-      );
-      existingParent = pRows.find((u: any) => {
-        const uPhone = normalizeMobileNumber(u.phone || '');
-        const uEmail = (u.email || '').trim().toLowerCase();
-        const matchesPhone = Boolean(cleanPhone && uPhone === cleanPhone);
-        const matchesEmail = Boolean(cleanEmail && uEmail === cleanEmail);
-        return matchesPhone || matchesEmail;
-      });
-    } catch {
-      // Fallback to local state
-    }
-  }
-
-  if (!existingParent) {
-    existingParent = (state.users || []).find((u: any) => {
-      if ((u.institution_id || u.institutionId) !== institutionId) return false;
-      if ((u.role || '').toLowerCase() !== 'parent') return false;
-      const uPhone = normalizeMobileNumber(u.phone || '');
-      const uEmail = (u.email || '').trim().toLowerCase();
-      const matchesPhone = Boolean(cleanPhone && uPhone === cleanPhone);
-      const matchesEmail = Boolean(cleanEmail && uEmail === cleanEmail);
-      return matchesPhone || matchesEmail;
-    });
-  }
-
-  if (existingParent) {
-    let currentLinked: string[] = [];
-    if (Array.isArray(existingParent.linked_student_ids)) {
-      currentLinked = [...existingParent.linked_student_ids];
-    } else if (typeof existingParent.linked_student_ids === 'string') {
-      try {
-        currentLinked = JSON.parse(existingParent.linked_student_ids || '[]');
-      } catch {
-        currentLinked = [];
-      }
-    }
-    if (existingParent.student_id && !currentLinked.includes(existingParent.student_id)) {
-      currentLinked.push(existingParent.student_id);
-    }
-    if (!currentLinked.includes(studentId)) {
-      currentLinked.push(studentId);
-    }
-
-    if (db.engine === 'PostgreSQL') {
-      try {
-        await db.query(
-          'UPDATE users SET linked_student_ids = $1::jsonb, updated_at = NOW() WHERE id = $2 AND institution_id = $3',
-          [JSON.stringify(currentLinked), existingParent.id, institutionId]
-        );
-      } catch {}
-    }
-
-    const localTarget = (state.users || []).find((u: any) => u.id === existingParent.id);
-    if (localTarget) {
-      localTarget.linked_student_ids = currentLinked;
-      localTarget.updated_at = new Date().toISOString();
-      db.saveLocalState();
-    }
-
-    return {
-      userId: existingParent.id,
-      username: existingParent.username,
-      linkedStudentIds: currentLinked,
-      createdNew: false,
-      existingAccountLinked: true
-    };
-  }
-
-  // A newly created Parent login must have a deliverable activation route.
-  // Do not create an orphan Pending Activation account with no registered email.
-  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-    return null;
-  }
-
-  // Create new Parent account
   const fullName = (parentName || 'Parent Guardian').trim();
+  const expiryHours = Math.max(1, Math.min(168, Number(params.expiryHours || 48)));
+  const now = new Date();
+  const activationToken = `act-${crypto.randomBytes(16).toString('hex')}`;
+  const newUserId = `usr-par-${crypto.randomUUID()}`;
   const username = generateUniqueUsername(institutionId, 'Parent', fullName);
   const tempPassword = generateSecureTempPassword();
   const { salt, hash } = hashPassword(tempPassword);
-  const activationToken = `act-${crypto.randomBytes(16).toString('hex')}`;
-  const newUserId = `usr-par-${crypto.randomUUID()}`;
-  const linkedStudentIds = [studentId];
-  const nowIso = new Date().toISOString();
+  const expiresAt = new Date(now.getTime() + expiryHours * 60 * 60 * 1000).toISOString();
+
+  let account: { userId: string; username: string; linkedStudentIds: string[]; createdNew: boolean } | null = null;
 
   if (db.engine === 'PostgreSQL') {
-    try {
-      await db.query(
+    // Serialize parent identity resolution within a school. This prevents two
+    // simultaneous sibling admissions from creating two accounts for the same guardian.
+    account = await db.withTransaction(async (client: any) => {
+      // Lock both supplied identifiers in deterministic order. A request with
+      // phone+email and a concurrent request with email-only must serialize too.
+      const identityLocks = [cleanPhone && `phone:${cleanPhone}`, cleanEmail && `email:${cleanEmail}`]
+        .filter(Boolean)
+        .map((key: string) => `${institutionId}:parent:${key}`)
+        .sort();
+      for (const identityLock of identityLocks) {
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [identityLock]);
+      }
+
+      // Filter in PostgreSQL before taking row locks. Locking the entire parent
+      // directory makes unrelated admissions serialize as the school grows.
+      // Phone matching canonicalizes common Indian formats (+91, 91, and leading 0).
+      const candidates = await client.query(
+        `SELECT id, username, phone, email, student_id, linked_student_ids
+         FROM users
+         WHERE institution_id = $1
+           AND LOWER(role) = 'parent'
+           AND (
+             ($2 <> '' AND LENGTH(regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g')) BETWEEN 10 AND 12
+               AND RIGHT(regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g'), 10) = $2)
+             OR ($3 <> '' AND LOWER(BTRIM(COALESCE(email, ''))) = $3)
+           )
+         FOR UPDATE`,
+        [institutionId, cleanPhone || '', cleanEmail || '']
+      );
+      const matches = candidates.rows.filter((row: any) => {
+        const rowPhone = normalizeMobileNumber(row.phone || '');
+        const rowEmail = String(row.email || '').trim().toLowerCase();
+        return Boolean((cleanPhone && rowPhone === cleanPhone) || (cleanEmail && rowEmail === cleanEmail));
+      });
+
+      const distinctIds = Array.from(new Set(matches.map((row: any) => String(row.id))));
+      if (distinctIds.length > 1) {
+        throw new Error('PARENT_IDENTITY_CONFLICT: phone and email match different parent accounts. Review and merge manually before linking.');
+      }
+
+      if (matches.length) {
+        const existing = matches[0];
+        let linked: string[] = [];
+        if (Array.isArray(existing.linked_student_ids)) linked = existing.linked_student_ids.map(String);
+        else if (typeof existing.linked_student_ids === 'string') {
+          try { const parsed = JSON.parse(existing.linked_student_ids); if (Array.isArray(parsed)) linked = parsed.map(String); } catch { linked = []; }
+        }
+        if (existing.student_id) linked.push(String(existing.student_id));
+        if (!linked.includes(cleanStudentId)) linked.push(cleanStudentId);
+        linked = Array.from(new Set(linked.filter(Boolean)));
+        await client.query(
+          "UPDATE users SET linked_student_ids = $1::jsonb, student_id = COALESCE(NULLIF(student_id, ''), $2), linked_entity_type = 'Parent', linked_entity_id = COALESCE(NULLIF(linked_entity_id, ''), $2), updated_at = NOW() WHERE id = $3 AND institution_id = $4",
+          [JSON.stringify(linked), cleanStudentId, existing.id, institutionId]
+        );
+        return { userId: String(existing.id), username: String(existing.username), linkedStudentIds: linked, createdNew: false };
+      }
+
+      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) return null;
+
+      await client.query(
         `INSERT INTO users (
           id, institution_id, username, email, phone, password_hash, password_salt,
           full_name, role, designation, status, is_active, student_id, linked_student_ids,
           linked_entity_type, linked_entity_id, activation_token, activation_expires_at, created_by
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'Parent', 'Parent / Guardian', 'Pending Activation', TRUE, $9, $10::jsonb, 'Parent', $9, $11, $12, $13)
-        ON CONFLICT (institution_id, username) DO NOTHING`,
-        [
-          newUserId,
-          institutionId,
-          username,
-          cleanEmail,
-          parentPhone || '',
-          hash,
-          salt,
-          fullName,
-          studentId,
-          JSON.stringify(linkedStudentIds),
-          activationToken,
-          new Date(Date.now() + (Number(params.expiryHours || 48) * 60 * 60 * 1000)).toISOString(),
-          actorId || 'system'
-        ]
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'Parent', 'Parent / Guardian', 'Pending Activation', TRUE, $9, $10::jsonb, 'Parent', $9, $11, $12, $13)`,
+        [newUserId, institutionId, username, cleanEmail, cleanPhone, hash, salt, fullName, cleanStudentId, JSON.stringify([cleanStudentId]), activationToken, expiresAt, actorId || 'system']
       );
-    } catch {}
+      return { userId: newUserId, username, linkedStudentIds: [cleanStudentId], createdNew: true };
+    }, institutionId);
+  } else {
+    const state = db.getLocalState();
+    const matches = (state.users || []).filter((u: any) => {
+      if ((u.institution_id || u.institutionId) !== institutionId || String(u.role || '').toLowerCase() !== 'parent') return false;
+      return Boolean((cleanPhone && normalizeMobileNumber(u.phone || '') === cleanPhone) ||
+        (cleanEmail && String(u.email || '').trim().toLowerCase() === cleanEmail));
+    });
+    if (matches.length > 1) throw new Error('PARENT_IDENTITY_CONFLICT: multiple local parent accounts match this guardian.');
+    if (matches.length === 1) {
+      const existing = matches[0];
+      const linked = Array.isArray(existing.linked_student_ids) ? existing.linked_student_ids.map(String) : [];
+      if (existing.student_id) linked.push(String(existing.student_id));
+      linked.push(cleanStudentId);
+      const uniqueLinked: string[] = [...new Set<string>(linked.map((value: any) => String(value || '')).filter((value: string) => Boolean(value)))];
+      existing.linked_student_ids = uniqueLinked;
+      existing.student_id = existing.student_id || cleanStudentId;
+      existing.linked_entity_type = 'Parent';
+      existing.linked_entity_id = existing.linked_entity_id || cleanStudentId;
+      existing.updated_at = now.toISOString();
+      db.saveLocalState();
+      account = { userId: String(existing.id), username: String(existing.username), linkedStudentIds: uniqueLinked, createdNew: false };
+    } else if (cleanEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      const localAccount: any = {
+        id: newUserId, institution_id: institutionId, username, email: cleanEmail, phone: cleanPhone,
+        password_hash: hash, password_salt: salt, full_name: fullName, role: 'Parent',
+        designation: 'Parent / Guardian', status: 'Pending Activation', is_active: true,
+        student_id: cleanStudentId, linked_student_ids: [cleanStudentId], linked_entity_type: 'Parent',
+        linked_entity_id: cleanStudentId, activation_token: activationToken,
+        activation_expires_at: expiresAt, created_at: now.toISOString(), updated_at: now.toISOString()
+      };
+      state.users.push(localAccount);
+      db.saveLocalState();
+      account = { userId: newUserId, username, linkedStudentIds: [cleanStudentId], createdNew: true };
+    }
   }
 
-  const invitation = cleanEmail
-    ? await sendAccountActivationEmail({
-        email: cleanEmail,
-        fullName,
-        username,
-        role: 'Parent',
-        institutionId,
-        activationToken,
-        expiryHours: params.expiryHours
-      })
-    : { sent: false, reason: 'MISSING_OR_INVALID_EMAIL' };
+  if (!account) return null;
+  if (!account.createdNew) return { ...account, existingAccountLinked: true };
 
-  state.users.push({
-    id: newUserId,
-    institution_id: institutionId,
-    username,
-    email: cleanEmail,
-    phone: parentPhone || '',
-    password_hash: hash,
-    password_salt: salt,
-    full_name: fullName,
-    role: 'Parent',
-    designation: 'Parent / Guardian',
-    status: 'Pending Activation',
-    is_active: true,
-    student_id: studentId,
-    linked_student_ids: linkedStudentIds,
-    linked_entity_type: 'Parent',
-    linked_entity_id: studentId,
-    activation_token: activationToken,
-    activation_expires_at: new Date(Date.now() + (Number(params.expiryHours || 48) * 60 * 60 * 1000)).toISOString(),
-    created_at: nowIso,
-    updated_at: nowIso
+  const invitation = await sendAccountActivationEmail({
+    email: cleanEmail, fullName, username, role: 'Parent', institutionId, activationToken, expiryHours
   });
-  db.saveLocalState();
   await createInAppNotification({
-    institutionId,
-    recipientUserId: newUserId,
-    recipientRole: 'Parent',
+    institutionId, recipientUserId: account.userId, recipientRole: 'Parent',
     title: 'Your parent account invitation is ready',
     body: 'Your parent portal account has been created. Use the activation email to verify your account and set your password.',
-    category: 'INVITATION',
-    priority: 'NORMAL',
-    actionUrl: '/?activate-account=true',
+    category: 'INVITATION', priority: 'NORMAL', actionUrl: '/?activate-account=true',
     sendPush: false,
-    dataPayload: { accountUserId: newUserId, role: 'Parent', username, studentId, invitationSent: invitation.sent }
+    dataPayload: { accountUserId: account.userId, role: 'Parent', username, studentId: cleanStudentId, invitationSent: invitation.sent }
   });
-
   return {
-    userId: newUserId,
-    username,
-    linkedStudentIds,
+    ...account,
     invitationSent: invitation.sent,
     invitationStatus: invitation.sent ? 'SENT' : invitation.reason,
-    createdNew: true,
     existingAccountLinked: false
   };
 }

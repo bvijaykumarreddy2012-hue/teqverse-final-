@@ -1,29 +1,50 @@
-import fs from 'node:fs';
 import assert from 'node:assert/strict';
+import {
+  loadSchoolStore,
+  saveSchoolStore,
+  setActiveSchoolTenant
+} from '../src/services/schoolStore';
 
-const store = fs.readFileSync('src/services/schoolStore.ts', 'utf8');
-const app = fs.readFileSync('src/App.tsx', 'utf8');
-const sync = fs.readFileSync('src/services/syncEngine.ts', 'utf8');
+// A browser-storage trap proves the operational store never reads or writes localStorage.
+const storageTrap = {
+  getItem() { throw new Error('Unexpected localStorage read for school records'); },
+  setItem() { throw new Error('Unexpected localStorage write for school records'); },
+  removeItem() { throw new Error('Unexpected localStorage delete for school records'); }
+};
+Object.defineProperty(globalThis, 'localStorage', {
+  configurable: true,
+  value: storageTrap
+});
 
-assert.match(store, /TENANT_STORAGE_KEY_PREFIX = 'teqverse_school_store_v4:'/);
-assert.match(store, /function getSchoolStoreStorageKey\(institutionId\?: string \| null\)/);
-assert.match(store, /export function setActiveSchoolTenant/);
-assert.match(store, /localStorage\.getItem\(storageKey\)/);
-assert.match(store, /localStorage\.setItem\(getSchoolStoreStorageKey\(institutionId\)/);
-assert.match(store, /Never migrate the old unscoped cache/);
+const schoolA = loadSchoolStore('SCHOOL-A');
+assert.equal(schoolA.students.length, 0);
+assert.equal(schoolA.staff.length, 0);
+assert.equal(schoolA.classes?.length, 0);
 
-assert.match(app, /setActiveSchoolTenant\(authenticatedInstitutionId\)/);
-assert.match(app, /syncEngine\.setTenantContext\(authenticatedInstitutionId\)/);
-assert.match(app, /loadSchoolStore\(authenticatedInstitutionId\)/);
+schoolA.students.push({
+  id: 'A-STUDENT-1',
+  firstName: 'Cloud',
+  lastName: 'Authority',
+  admissionNo: 'A-001',
+  classGrade: '1',
+  section: 'A'
+});
+schoolA.staff.push({ id: 'A-STAFF-1', name: 'School A Staff' });
+schoolA.classes?.push({ id: 'A-CLASS-1', name: 'Grade 1' } as any);
+saveSchoolStore(schoolA, 'SCHOOL-A');
 
-assert.match(sync, /function tenantSyncStorageKey\(key: string, institutionId: string \| null\)/);
-assert.match(sync, /public setTenantContext\(institutionId: string \| null\)/);
-assert.match(sync, /const outboxKey = tenantSyncStorageKey\(STORAGE_KEY_OUTBOX, this\.institutionId\)/);
-assert.match(sync, /tenantSyncStorageKey\(STORAGE_KEY_LAST_PULL, this\.institutionId\)/);
-assert.match(sync, /tenantSyncStorageKey\(STORAGE_KEY_CONFLICTS, this\.institutionId\)/);
+const schoolB = loadSchoolStore('SCHOOL-B');
+assert.equal(schoolB.students.length, 0, 'A new tenant must not inherit another tenant students');
+assert.equal(schoolB.staff.length, 0, 'A new tenant must not inherit another tenant staff');
+assert.equal(schoolB.classes?.length, 0, 'A new tenant must not inherit another tenant classes');
 
-console.log('✓ School local records use institution-specific storage namespaces');
-console.log('✓ Login switches the active school store before showing its dashboard');
-console.log('✓ Sync outbox, conflicts and cursors are isolated per institution');
-console.log('✓ Legacy unscoped cache is not copied into a different tenant');
-console.log('ALL TENANT STORE ISOLATION CONTRACT TESTS PASSED');
+setActiveSchoolTenant('SCHOOL-A');
+const restoredA = loadSchoolStore('SCHOOL-A');
+assert.equal(restoredA.students.length, 1, 'In-session tenant state should remain isolated and available');
+assert.equal(restoredA.students[0].id, 'A-STUDENT-1');
+
+console.log('✓ School operational records are held only in memory, never browser localStorage');
+console.log('✓ New tenant starts with zero students, staff, and classes');
+console.log('✓ Switching tenants cannot expose another school records');
+console.log('✓ Same tenant UI session retains its current in-memory state');
+console.log('ALL CLOUD-AUTHORITATIVE TENANT STORE TESTS PASSED');
