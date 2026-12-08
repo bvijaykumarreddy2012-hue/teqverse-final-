@@ -298,7 +298,7 @@ assert.ok(developerDashboard.includes('Institution timeline'), 'Institution regi
 assert.ok(developerDashboard.includes('Institution created'), 'Institution timeline must include the creation event');
 assert.ok(developerDashboard.includes('Last device heartbeat'), 'Institution timeline must show the last authenticated heartbeat');
 assert.ok(developerDashboard.includes('Grant expiry'), 'Institution timeline must show Developer grant expiry');
-assert.ok(developerDashboard.includes('created_at:row.created_at'), 'Command-center API must return the institution creation timestamp');
+assert.ok(operationsRoutes.includes('created_at:row.created_at'), 'Command-center API must return the institution creation timestamp');
 assert.ok(operationsRoutes.includes('i.created_at,c.client_code'), 'Command-center query must select the institution creation timestamp');
 assert.ok(developerDashboard.includes('Sort: Recent activity'), 'Institution register must support sorting by recent activity');
 assert.ok(developerDashboard.includes('Sort: Most students'), 'Institution register must support sorting by student count');
