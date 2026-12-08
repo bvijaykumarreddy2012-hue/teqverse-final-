@@ -971,7 +971,7 @@ router.get('/me/command-center', requireRole('Developer'), async (req: Authentic
     const summaryRows = await db.query(`
       WITH assigned AS (
         SELECT i.id FROM institutions i
-        JOIN developer_client_grants g ON g.institution_id=i.id
+        JOIN developer_client_grants g ON g.institution_id=i.id AND g.is_active=TRUE
         JOIN platform_developers d ON d.id=g.developer_id AND d.user_id=$1
         WHERE i.id NOT IN ('teqverse-platform','inst-teqverse-main')
           AND UPPER(COALESCE(i.code,'')) NOT IN ('TEQVERSE-PLATFORM','TEQVERSE-01')
