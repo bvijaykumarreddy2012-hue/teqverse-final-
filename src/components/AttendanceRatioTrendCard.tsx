@@ -312,7 +312,7 @@ export const AttendanceRatioTrendCard: React.FC<AttendanceRatioTrendCardProps> =
           </div>
           <div className="flex items-baseline gap-2 mt-1">
             <div className="text-2xl font-black font-['Outfit'] text-purple-400 tracking-tight">
-              1 : {todayEffectiveRatio}
+              1 : {teacherCount > 0 ? (activeStudents / teacherCount).toFixed(1) : '—'}
             </div>
             <span className="text-[10px] text-slate-400 font-bold">
               On-Campus
