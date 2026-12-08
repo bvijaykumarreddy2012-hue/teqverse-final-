@@ -42,7 +42,7 @@ interface RegistrationRow {
 }
 interface Props { fullName?: string; email?: string; onLogout: () => void; }
 interface ApiHealth { status: 'healthy' | 'degraded'; environment?: string; database?: { status: 'healthy' | 'degraded' | 'offline'; engine: 'PostgreSQL' | 'LocalPersistence'; latencyMs?: number; error?: string }; }
-type Section = 'overview' | 'licenses' | 'support' | 'tasks' | 'mail' | 'health' | 'logs' | 'releases' | 'access' | 'data' | 'roles' | 'finance' | 'backups' | 'administration' | 'security';
+type Section = 'overview' | 'licenses' | 'support' | 'tasks' | 'mail' | 'health' | 'monitoring' | 'logs' | 'releases' | 'access' | 'data' | 'roles' | 'finance' | 'backups' | 'administration' | 'security';
 
 const PERMISSION_LABELS: Record<Permission, string> = {
   'client.view': 'View client workspace',
@@ -75,6 +75,7 @@ const NAV: Array<{ id: Section; label: string; description: string; permission?:
   { id: 'tasks', label: 'Tasks', description: 'Assigned support tasks', permission: 'client.tasks', icon: Workflow },
   { id: 'mail', label: 'Communication', description: 'Client email workspace', permission: 'client.mail.read', icon: Mail },
   { id: 'health', label: 'Application health', description: 'Service and sync health', permission: 'app.health.view', icon: Activity },
+  { id: 'monitoring', label: 'Client & staff monitoring', description: 'Online activity, staff presence and account timelines', permission: 'app.health.view', icon: Activity },
   { id: 'logs', label: 'Application logs', description: 'Technical diagnostics', permission: 'app.logs.view', icon: FileText },
   { id: 'releases', label: 'Release requests', description: 'Request application releases', permission: 'release.request', icon: Bell },
   { id: 'data', label: 'Students, staff & data', description: 'Institution records, import and export', permission: 'client.students.view', icon: Database },
@@ -309,7 +310,8 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
                   {activeSection === 'administration' && <DeveloperClientAdministrationWorkspace institutionId={activeClient.client.id} />}
                   {activeSection === 'security' && <DeveloperLoginSecurityWorkspace institutionId={activeClient.client.id} />}
                   {(activeSection === 'health' || activeSection === 'logs') && <DeveloperClientOperationalPanel institutionId={activeClient.client.id} section={activeSection} />}
-                  {activeSection !== 'overview' && activeSection !== 'licenses' && activeSection !== 'access' && activeSection !== 'support' && activeSection !== 'tasks' && activeSection !== 'health' && activeSection !== 'logs' && activeSection !== 'data' && activeSection !== 'roles' && activeSection !== 'finance' && activeSection !== 'backups' && activeSection !== 'administration' && activeSection !== 'security' && <div className="mt-6 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4"><div className="flex items-center gap-2 text-amber-200"><Clock3 className="h-4 w-4" /><p className="text-xs font-bold">Permission available · workflow integration pending</p></div><p className="mt-2 text-xs leading-5 text-slate-400">Your current grant permits this area. The corresponding client-scoped operational API is not yet exposed in this release, so no school records or actions are loaded here. Access will be revalidated by the server when the workflow is connected.</p>{activeSection === 'mail' && <p className="mt-2 text-[11px] text-slate-500">Mail permissions: {mailPermissions.map(item => PERMISSION_LABELS[item]).join(', ') || 'Read access not granted'}</p>}</div>}
+                  {activeSection === 'monitoring' && <DeveloperClientMonitoringWorkspace institutionId={activeClient.client.id} />}
+                  {activeSection !== 'overview' && activeSection !== 'licenses' && activeSection !== 'access' && activeSection !== 'support' && activeSection !== 'tasks' && activeSection !== 'health' && activeSection !== 'monitoring' && activeSection !== 'logs' && activeSection !== 'data' && activeSection !== 'roles' && activeSection !== 'finance' && activeSection !== 'backups' && activeSection !== 'administration' && activeSection !== 'security' && <div className="mt-6 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4"><div className="flex items-center gap-2 text-amber-200"><Clock3 className="h-4 w-4" /><p className="text-xs font-bold">Permission available · workflow integration pending</p></div><p className="mt-2 text-xs leading-5 text-slate-400">Your current grant permits this area. The corresponding client-scoped operational API is not yet exposed in this release, so no school records or actions are loaded here. Access will be revalidated by the server when the workflow is connected.</p>{activeSection === 'mail' && <p className="mt-2 text-[11px] text-slate-500">Mail permissions: {mailPermissions.map(item => PERMISSION_LABELS[item]).join(', ') || 'Read access not granted'}</p>}</div>}
                 </div>
                 <div className="flex items-center justify-between text-[10px] text-slate-500"><span>Client data remains isolated by institution.</span><span>Server-verified grant · No cross-client access</span></div>
               </section>            </div>
@@ -560,6 +562,69 @@ const DeveloperClientOperationalPanel: React.FC<DeveloperClientOperationalPanelP
   }
   const logs = Array.isArray(data) ? data : [];
   return <div className="mt-6 space-y-3"><div className="flex items-center justify-between"><p className="text-xs text-slate-400">Latest {logs.length} sync operations for this institution</p><button onClick={() => void load()} className="rounded-lg border border-slate-700 px-3 py-2 text-xs hover:bg-slate-800">Refresh logs</button></div><div className="overflow-x-auto rounded-xl border border-slate-800"><table className="w-full min-w-[680px] text-left text-xs"><thead className="bg-slate-950 text-slate-400"><tr>{['Processed','Entity','Action','Actor','Status','Versions'].map(label => <th key={label} className="px-3 py-3 font-semibold">{label}</th>)}</tr></thead><tbody>{logs.length ? logs.map((log:any) => <tr key={log.operation_id} className="border-t border-slate-800"><td className="px-3 py-3 text-slate-400">{log.processed_at ? new Date(log.processed_at).toLocaleString() : '—'}</td><td className="px-3 py-3">{log.entity_type} / {log.record_id}</td><td className="px-3 py-3">{log.action}</td><td className="px-3 py-3 font-mono text-slate-400">{log.actor_id}</td><td className="px-3 py-3">{log.status}</td><td className="px-3 py-3">{log.client_version ?? '—'} → {log.server_version ?? '—'}</td></tr>) : <tr><td colSpan={6} className="px-3 py-8 text-center text-slate-500">No sync operations recorded for this institution.</td></tr>}</tbody></table></div><p className="text-[10px] text-slate-500">Payloads and sensitive student information are intentionally excluded from this diagnostics view.</p></div>;
+};
+
+
+interface DeveloperClientMonitoringWorkspaceProps { institutionId: string; }
+const DeveloperClientMonitoringWorkspace: React.FC<DeveloperClientMonitoringWorkspaceProps> = ({ institutionId }) => {
+  const [data,setData]=useState<any>(null);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState('');
+  const [updatedAt,setUpdatedAt]=useState('');
+  const load=useCallback(async(silent=false)=>{
+    if(!silent)setLoading(true);
+    setError('');
+    try{
+      const response=await apiClient.get<any>(`/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/monitoring`,45000);
+      if(response.status!==200||!response.data?.success)throw new Error(response.error||'Client monitoring could not be loaded.');
+      setData(response.data);
+      setUpdatedAt(response.data.generatedAt||new Date().toISOString());
+    }catch(err:any){setError(err?.message||'Client monitoring could not be loaded.');}
+    finally{if(!silent)setLoading(false);}
+  },[institutionId]);
+  useEffect(()=>{void load();const timer=window.setInterval(()=>void load(true),30000);return()=>window.clearInterval(timer);},[load]);
+  const staff=Array.isArray(data?.staff)?data.staff:[];
+  const accounts=Array.isArray(data?.accounts)?data.accounts:[];
+  const activity=Array.isArray(data?.activity)?data.activity:[];
+  const sync=Array.isArray(data?.syncOperations)?data.syncOperations:[];
+  const summary=data?.summary||{};
+  const chart=Array.from({length:12},(_,index)=>{
+    const start=Date.now()-(12-index)*2*60*60*1000;
+    const end=start+2*60*60*1000;
+    const count=sync.filter((item:any)=>{const time=item.processed_at?new Date(item.processed_at).getTime():0;return time>=start&&time<end;}).length;
+    return {label:new Date(start).toLocaleTimeString([], {hour:'numeric'}),count};
+  });
+  const maxCount=Math.max(1,...chart.map(item=>item.count));
+  const presence=(value:string)=>value==='ONLINE'?'border-emerald-400/20 bg-emerald-400/10 text-emerald-200':value==='ACCOUNT_ACTIVE'?'border-amber-400/20 bg-amber-400/10 text-amber-200':'border-slate-700 bg-slate-800 text-slate-400';
+  if(loading&&!data)return <div className="mt-6 rounded-xl border border-slate-800 bg-slate-950/70 p-8 text-center text-xs text-slate-400">Loading client and staff activity from PostgreSQL…</div>;
+  return <div className="mt-6 space-y-5">
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-sm font-bold text-white">Live client operations</h3><p className="mt-1 text-[10px] text-slate-400">Refreshes every 30 seconds · Last updated {updatedAt?new Date(updatedAt).toLocaleTimeString():'—'}</p></div><button onClick={()=>void load()} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-[10px] font-semibold text-slate-200 hover:bg-slate-800 disabled:opacity-50"><RefreshCw className={`h-3.5 w-3.5 ${loading?'animate-spin':''}`}/>Refresh now</button></div>
+    {error&&<p role="alert" className="rounded-lg border border-rose-500/20 bg-rose-500/10 p-3 text-xs text-rose-200">{error}</p>}
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {[{label:'Client connectivity',value:data?.client?.connectivity_status||'UNKNOWN',hint:data?.client?.last_sync_at?new Date(data.client.last_sync_at).toLocaleString():'No successful sync yet',tone:data?.client?.connectivity_status==='ONLINE'?'text-emerald-200':'text-amber-200'},
+        {label:'Staff online',value:summary.onlineStaff??0,hint:`of ${summary.totalStaff??staff.length} staff records`,tone:'text-emerald-200'},
+        {label:'Staff accounts active',value:summary.activeStaffAccounts??0,hint:'Enabled account; no recent sync confirmation',tone:'text-amber-200'},
+        {label:'Offline staff',value:summary.offlineStaff??0,hint:'Inactive or no recent sync',tone:'text-slate-200'},
+        {label:'Active login sessions',value:summary.activeSessions??0,hint:'Non-revoked, unexpired sessions',tone:'text-sky-200'},
+        {label:'Accounts online',value:summary.onlineAccounts??0,hint:`of ${summary.totalAccounts??accounts.length} accounts`,tone:'text-emerald-200'},
+        {label:'Sync operations · 24h',value:summary.syncOperations24h??0,hint:'Successfully processed operations',tone:'text-violet-200'}].map(item=><article key={item.label} className="rounded-xl border border-slate-800 bg-slate-950/70 p-4"><p className="text-[9px] font-semibold uppercase tracking-wider text-slate-500">{item.label}</p><p className={`mt-2 text-2xl font-black tabular-nums ${item.tone}`}>{item.value}</p><p className="mt-1 truncate text-[10px] text-slate-500">{item.hint}</p></article>)}
+    </div>
+    <section className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2"><div><h4 className="text-xs font-bold text-white">Sync activity · last 24 hours</h4><p className="mt-1 text-[10px] text-slate-500">Two-hour buckets from the latest 100 recorded sync operations</p></div><span className="text-[10px] text-slate-400">{sync.length} recent operations loaded</span></div>
+      <div className="mt-5 grid h-36 grid-cols-12 items-end gap-2 border-b border-l border-slate-800 px-2 pb-2 pt-3">
+        {chart.map((item,index)=><div key={index} className="flex h-full min-w-0 flex-col items-center justify-end gap-1"><span className="text-[9px] tabular-nums text-slate-500">{item.count||''}</span><div title={`${item.count} operations`} className="w-full rounded-t bg-sky-500/80" style={{height:`${Math.max(item.count?5:1,item.count/maxCount*82)}%`}}/><span className="mt-1 text-[8px] text-slate-500">{item.label}</span></div>)}
+      </div>
+    </section>
+    <section className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950/70">
+      <div className="border-b border-slate-800 px-4 py-3"><h4 className="text-xs font-bold text-white">Staff directory · live activity</h4><p className="mt-1 text-[10px] text-slate-500">Presence is based on each linked staff account's latest successful sync.</p></div>
+      <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-xs"><thead className="bg-slate-900 text-[9px] uppercase tracking-wider text-slate-500"><tr>{['Staff member','Role / department','Account','Presence','Last login','Last activity','Sessions'].map(label=><th key={label} className="px-3 py-3">{label}</th>)}</tr></thead><tbody className="divide-y divide-slate-800">{staff.map((member:any)=><tr key={member.id} className="text-slate-300"><td className="px-3 py-3"><p className="font-semibold text-white">{member.name}</p><p className="mt-1 text-[10px] text-slate-500">{member.emp_id||member.id}</p></td><td className="px-3 py-3">{member.designation||member.role||'—'}<p className="mt-1 text-[10px] text-slate-500">{member.department||'—'}</p></td><td className="px-3 py-3">{member.username||'No linked login'}<p className="mt-1 text-[10px] text-slate-500">{member.account_status||'No account'}</p></td><td className="px-3 py-3"><span className={`rounded-full border px-2 py-1 text-[9px] font-bold ${presence(member.presence_status)}`}>{member.presence_status==='ACCOUNT_ACTIVE'?'ACTIVE ACCOUNT':member.presence_status||'OFFLINE'}</span></td><td className="px-3 py-3 text-[10px] text-slate-400">{member.last_login_at?new Date(member.last_login_at).toLocaleString():'Never'}</td><td className="px-3 py-3 text-[10px] text-slate-400">{member.last_activity_at?new Date(member.last_activity_at).toLocaleString():'No sync'}</td><td className="px-3 py-3 tabular-nums">{member.active_sessions??0}</td></tr>)}{!staff.length&&<tr><td colSpan={7} className="px-3 py-8 text-center text-slate-500">No staff records found for this client.</td></tr>}</tbody></table></div>
+    </section>
+    <section className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950/70">
+      <div className="border-b border-slate-800 px-4 py-3"><h4 className="text-xs font-bold text-white">Recent user activity timeline</h4><p className="mt-1 text-[10px] text-slate-500">Latest login and account audit events for this institution.</p></div>
+      <div className="divide-y divide-slate-800">{activity.slice(0,40).map((event:any)=><article key={event.id} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3"><div className="min-w-0"><p className="text-xs font-semibold text-slate-200">{event.actor_name||event.user_id||'User'} <span className="font-normal text-slate-500">· {event.event_type}</span></p><p className="mt-1 text-[10px] text-slate-500">{event.actor_role||'Role unavailable'}{event.details?.platform?' · '+event.details.platform:''}</p></div><time className="shrink-0 text-[10px] text-slate-500">{event.timestamp?new Date(event.timestamp).toLocaleString():'—'}</time></article>)}{!activity.length&&<p className="px-4 py-8 text-center text-xs text-slate-500">No audit activity has been recorded yet.</p>}</div>
+    </section>
+    <p className="text-[10px] leading-5 text-slate-500">Online means a successful sync by that account within five minutes. Active account and active session counts are shown separately and are not represented as proof of live presence. Sensitive tokens, passwords, student payloads and biometric data are never displayed.</p>
+  </div>;
 };
 
 
