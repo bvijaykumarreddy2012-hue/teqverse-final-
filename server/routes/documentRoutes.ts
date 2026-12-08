@@ -454,6 +454,36 @@ router.post(['/upload', '/'], authenticateToken, async (req: AuthenticatedReques
     return;
   }
 
+  const normalizedEntityType = String(entityType || '').toLowerCase();
+  const effectiveAccessScope = normalizedEntityType === 'student' ? 'PRIVATE' : accessScope;
+  let linkedStudentRecord: any = null;
+
+  if (normalizedEntityType === 'student') {
+    if (!entityId) {
+      res.status(400).json({ error: 'entityId is required for student documents.', code: 'STUDENT_ID_REQUIRED' });
+      return;
+    }
+    if (db.engine !== 'PostgreSQL') {
+      res.status(503).json({ error: 'Student documents require the authoritative PostgreSQL database.', code: 'DATABASE_NOT_READY' });
+      return;
+    }
+    try {
+      const studentRows = await db.query(
+        'SELECT id, first_name, last_name, class_grade, section FROM students WHERE id = $1 AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE LIMIT 1',
+        [String(entityId), user.institutionId]
+      );
+      if (!studentRows.length) {
+        res.status(404).json({ error: 'Student not found in this institution.', code: 'STUDENT_NOT_FOUND' });
+        return;
+      }
+      linkedStudentRecord = studentRows[0];
+    } catch (error: any) {
+      console.error('[DocumentRoutes] Student ownership lookup failed:', error?.message || error);
+      res.status(503).json({ error: 'Unable to verify the student against the school database. Please retry.', code: 'STUDENT_LOOKUP_FAILED' });
+      return;
+    }
+  }
+
   const fileBuffer = parseUploadBuffer(req.body);
   if (!fileBuffer) {
     res.status(400).json({
@@ -493,33 +523,12 @@ router.post(['/upload', '/'], authenticateToken, async (req: AuthenticatedReques
     let studentName = String(bodyStudentName || req.body.customStudentName || req.body.student_name || '').trim();
     let classSection = String(bodyClassSection || req.body.classGrade || '').trim();
 
-    if (entityId) {
-      const state = db.getLocalState();
-      const st = (state.students || []).find((s: any) => String(s.id) === String(entityId));
-      if (st) {
-        if (!studentName) studentName = st.firstName || st.first_name || st.name || '';
-        if (!classSection) {
-          const grade = (st.classGrade || st.class_grade || '').replace(/[^A-Za-z0-9]/g, '');
-          const sec = (st.section || '').replace(/[^A-Za-z0-9]/g, '');
-          classSection = grade ? (sec ? `${grade}${sec}` : grade) : '';
-        }
-      } else if (db.engine === 'PostgreSQL') {
-        try {
-          const rows = await db.query(
-            'SELECT first_name, name, class_grade, section FROM students WHERE id = $1 AND institution_id = $2 LIMIT 1',
-            [entityId, user.institutionId]
-          );
-          if (rows.length > 0) {
-            if (!studentName) studentName = rows[0].first_name || rows[0].name || '';
-            if (!classSection) {
-              const grade = (rows[0].class_grade || '').replace(/[^A-Za-z0-9]/g, '');
-              const sec = (rows[0].section || '').replace(/[^A-Za-z0-9]/g, '');
-              classSection = grade ? (sec ? `${grade}${sec}` : grade) : '';
-            }
-          }
-        } catch {
-          // Fallback
-        }
+    if (linkedStudentRecord) {
+      if (!studentName) studentName = [linkedStudentRecord.first_name, linkedStudentRecord.last_name].filter(Boolean).join(' ');
+      if (!classSection) {
+        const grade = String(linkedStudentRecord.class_grade || '').replace(/[^A-Za-z0-9]/g, '');
+        const sec = String(linkedStudentRecord.section || '').replace(/[^A-Za-z0-9]/g, '');
+        classSection = grade ? (sec ? `${grade}${sec}` : grade) : '';
       }
     }
 
@@ -613,14 +622,14 @@ router.post(['/upload', '/'], authenticateToken, async (req: AuthenticatedReques
     uploaded_by: user.id,
     uploaded_by_name: user.fullName || user.username,
     uploaded_by_role: user.role,
-    access_scope: accessScope,
+    access_scope: effectiveAccessScope,
     is_deleted: false,
     version: 1,
     owner_type: entityType,
     owner_id: entityId ? String(entityId) : '',
     original_filename: cleanFileName,
     extension: path.extname(cleanFileName || '').toLowerCase(),
-    visibility: accessScope,
+    visibility: effectiveAccessScope,
     is_archived: false,
     file_data_base64: base64Content,
     created_at: nowIso,

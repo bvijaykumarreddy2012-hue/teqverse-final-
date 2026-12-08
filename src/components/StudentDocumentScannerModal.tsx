@@ -6,13 +6,14 @@ import { Student, StudentDocument, SchoolStoreData, DocumentCategory } from '../
 import { PermissionExplanationModal } from './common/PermissionExplanationModal';
 import { androidPermissionService } from '../services/androidPermissionService';
 import { processUniversalDocumentOcr } from '../services/geminiAiService';
+import { apiClient } from '../services/apiClient';
 
 interface StudentDocumentScannerModalProps {
   isOpen: boolean;
   onClose: () => void;
   store: SchoolStoreData;
   initialStudent?: Student | null;
-  onSaveDocument: (studentId: string, document: StudentDocument) => void;
+  onSaveDocument: (studentId: string, document: StudentDocument) => void | Promise<void>;
 }
 
 export const StudentDocumentScannerModal: React.FC<StudentDocumentScannerModalProps> = ({
@@ -166,6 +167,10 @@ export const StudentDocumentScannerModal: React.FC<StudentDocumentScannerModalPr
 
   const handleRunOcr = async () => {
     if (!capturedImage) return;
+    if (!capturedImage.startsWith('data:image/')) {
+      setErrorMessage('OCR is available for image scans only. PDF files can still be uploaded and stored securely.');
+      return;
+    }
     setIsProcessing(true);
     setErrorMessage(null);
     try {
@@ -185,27 +190,83 @@ export const StudentDocumentScannerModal: React.FC<StudentDocumentScannerModalPr
     }
   };
 
-  const handleConfirmSave = () => {
-    if (!capturedImage || !selectedStudentId) return;
+  const handleConfirmSave = async () => {
+    if (!capturedImage || !selectedStudentId || isProcessing) return;
 
     const student = store.students.find(s => s.id === selectedStudentId);
-    const studentName = student ? `${student.firstName} ${student.lastName}`.trim() : 'Student';
-    const className = student ? (student.classGrade || 'General') : 'General';
+    if (!student) {
+      setErrorMessage('Select a valid student before uploading this document.');
+      return;
+    }
+
+    const studentName = `${student.firstName} ${student.lastName}`.trim();
+    const className = student.classGrade || 'General';
     const automaticTitle = `${studentName} ${className} ${docType}`.trim();
+    const dataUrlMatch = capturedImage.match(/^data:([^;,]+);base64,(.+)$/i);
+    if (!dataUrlMatch) {
+      setErrorMessage('The selected file could not be read. Please select or scan it again.');
+      return;
+    }
 
-    const newDoc: StudentDocument = {
-      id: `doc-${Date.now()}`,
-      title: automaticTitle,
-      category: (docType.includes('Aadhaar') || docType.includes('ID')) ? 'Identity' : 'Academic',
-      url: capturedImage,
-      uploadDate: new Date().toISOString().split('T')[0],
-      isVerified: true,
-      notes: ocrResult ? `Auto-extracted via AI OCR (Confidence: ${ocrResult.confidence}%)` : 'Manual scan',
-      documentNo: ocrResult?.extractedFields?.find((f: any) => f.fieldKey === 'aadhaarNo' || f.fieldKey === 'documentNo')?.value
+    const mimeType = dataUrlMatch[1].toLowerCase();
+    const extensionByMime: Record<string, string> = {
+      'image/jpeg': 'jpg',
+      'image/png': 'png',
+      'image/webp': 'webp',
+      'application/pdf': 'pdf'
     };
+    const extension = extensionByMime[mimeType];
+    if (!extension) {
+      setErrorMessage('Unsupported file type. Upload a PDF, JPG, PNG, or WEBP file.');
+      return;
+    }
 
-    onSaveDocument(selectedStudentId, newDoc);
-    onClose();
+    setIsProcessing(true);
+    setErrorMessage(null);
+    try {
+      const category = (docType.includes('Aadhaar') || docType.includes('ID')) ? 'Identity' : 'Academic';
+      const response = await apiClient.post<{ success?: boolean; document?: any }>('/api/v1/documents/upload', {
+        title: automaticTitle,
+        category,
+        entityType: 'student',
+        entityId: selectedStudentId,
+        fileName: `${student.admissionNo || selectedStudentId}_${docType.replace(/[^A-Za-z0-9]+/g, '_')}.${extension}`,
+        mimeType,
+        accessScope: 'PRIVATE',
+        contentBase64: capturedImage,
+        studentName,
+        classSection: `${student.classGrade || ''}${student.section || ''}`
+      });
+
+      const stored = response.data?.document;
+      if (response.status < 200 || response.status >= 300 || !stored?.id || !stored?.downloadUrl) {
+        throw new Error(response.error || 'The server did not confirm persistent document storage.');
+      }
+
+      const newDoc: StudentDocument = {
+        id: String(stored.id),
+        title: String(stored.title || automaticTitle),
+        category: stored.category || category,
+        type: mimeType,
+        fileType: mimeType,
+        mimeType,
+        fileName: stored.file_name || stored.fileName || stored.original_filename,
+        fileSizeBytes: Number(stored.size_bytes || stored.sizeBytes || 0),
+        url: stored.downloadUrl,
+        downloadUrl: stored.downloadUrl,
+        uploadedAt: stored.created_at || new Date().toISOString(),
+        uploadDate: new Date().toISOString().split('T')[0],
+        isVerified: false,
+        notes: 'Stored in the institution document vault. Verification has not been performed.'
+      };
+
+      await onSaveDocument(selectedStudentId, newDoc);
+      onClose();
+    } catch (error: any) {
+      setErrorMessage(error?.message || 'Document upload failed. Your scan has not been marked as saved.');
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   if (!isOpen) return null;

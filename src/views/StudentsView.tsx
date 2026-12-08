@@ -146,6 +146,43 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     [store, apiStudents]
   );
 
+
+  const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
+  React.useEffect(() => {
+    const studentId = selectedStudent?.id;
+    if (!studentId) return;
+    let active = true;
+    const loadStudentDocuments = async () => {
+      try {
+        const response = await apiClient.get<{ documents?: any[] }>(
+          `/api/v1/documents?entityType=student&entityId=${encodeURIComponent(studentId)}`
+        );
+        if (!active || response.status !== 200 || !Array.isArray(response.data?.documents)) return;
+        const documents: StudentDocument[] = response.data.documents.map((item: any) => ({
+          id: String(item.id),
+          title: String(item.title || item.file_name || 'Student document'),
+          category: item.category || 'Other',
+          type: item.mime_type || item.mimeType || 'application/octet-stream',
+          fileType: item.mime_type || item.mimeType || 'application/octet-stream',
+          mimeType: item.mime_type || item.mimeType || 'application/octet-stream',
+          fileName: item.file_name || item.original_filename || 'document',
+          fileSizeBytes: Number(item.size_bytes || 0),
+          url: item.downloadUrl,
+          downloadUrl: item.downloadUrl,
+          uploadedAt: item.created_at || item.uploaded_at || '',
+          uploadDate: item.created_at ? new Date(item.created_at).toISOString().slice(0, 10) : '',
+          isVerified: false
+        }));
+        setSelectedStudent(current => current?.id === studentId ? { ...current, documents } : current);
+        setApiStudents(current => current.map(student => student.id === studentId ? { ...student, documents } : student));
+      } catch (error) {
+        console.warn('[StudentsView] Unable to load student documents from the document vault:', error);
+      }
+    };
+    void loadStudentDocuments();
+    return () => { active = false; };
+  }, [selectedStudent?.id]);
+
   const [searchTerm, setSearchTerm] = useState('');
   const [classFilter, setClassFilter] = useState('All');
   const [sectionFilter, setSectionFilter] = useState('All');
@@ -157,7 +194,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isBulkWizardOpen, setIsBulkWizardOpen] = useState(false);
   const [isBiometricModalOpen, setIsBiometricModalOpen] = useState(false);
-  const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
   const [printableStudent, setPrintableStudent] = useState<Student | null>(null);
   const [idCardStudent, setIdCardStudent] = useState<Student | null>(null);
@@ -1142,58 +1178,76 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     window.print();
   };
 
-  const handleSaveDocument = (studentId: string, doc: StudentDocument) => {
+  const handleSaveDocument = async (studentId: string, doc: StudentDocument) => {
+    // The scanner calls this only after the document API confirms the durable upload.
     onUpdateStore(prev => ({
       ...prev,
-      students: prev.students.map(s => {
-        if (s.id !== studentId) return s;
-        const existingDocs = s.documents || [];
-        const updatedDocs = [doc, ...existingDocs];
-        return { ...s, documents: updatedDocs };
+      students: prev.students.map(s => s.id !== studentId ? s : {
+        ...s,
+        documents: [doc, ...(s.documents || []).filter(existing => existing.id !== doc.id)]
       })
     }));
 
-    if (selectedStudent && selectedStudent.id === studentId) {
-      setSelectedStudent(prev =>
-        prev
-          ? {
-              ...prev,
-              documents: [doc, ...(prev.documents || [])]
-            }
-          : null
-      );
-    }
+    setApiStudents(prev => prev.map(s => s.id !== studentId ? s : {
+      ...s,
+      documents: [doc, ...(s.documents || []).filter(existing => existing.id !== doc.id)]
+    }));
+    setSelectedStudent(prev => prev?.id === studentId
+      ? { ...prev, documents: [doc, ...(prev.documents || []).filter(existing => existing.id !== doc.id)] }
+      : prev);
 
     setExportBanner({
-      msg: `Document "${doc.title}" (${doc.category}) successfully digitized and attached to scholar dossier.`,
+      msg: `Document "${doc.title}" (${doc.category}) uploaded to the secure student document vault.`,
       type: 'success'
     });
     setTimeout(() => setExportBanner(null), 4500);
   };
 
-  const handleDeleteDocument = (studentId: string, docId: string) => {
-    if (!window.confirm('Are you sure you want to delete this digitized document?')) return;
+  const handlePreviewDocument = async (doc: StudentDocument, studentName: string) => {
+    try {
+      const response = await apiClient.get<{ signedUrl?: string }>(
+        `/api/v1/documents/${encodeURIComponent(doc.id)}/signed-url?expiresIn=3600`
+      );
+      const signedUrl = response.data?.signedUrl;
+      if (response.status !== 200 || !signedUrl) {
+        throw new Error(response.error || 'Unable to generate a secure preview link.');
+      }
+      const fullUrl = signedUrl.startsWith('http') ? signedUrl : `${apiClient.getBaseUrl()}${signedUrl}`;
+      setPreviewingDocument({
+        doc: { ...doc, url: fullUrl, downloadUrl: fullUrl },
+        studentName
+      });
+    } catch (error: any) {
+      setExportBanner({ msg: error?.message || 'Unable to open this document. Please retry.', type: 'error' });
+      setTimeout(() => setExportBanner(null), 5000);
+    }
+  };
 
-    onUpdateStore(prev => ({
-      ...prev,
-      students: prev.students.map(s => {
-        if (s.id !== studentId) return s;
-        return {
+  const handleDeleteDocument = async (studentId: string, docId: string) => {
+    if (!window.confirm('Are you sure you want to delete this digitized document?')) return;
+    try {
+      const response = await apiClient.delete(`/api/v1/documents/${encodeURIComponent(docId)}`);
+      if (response.status < 200 || response.status >= 300) {
+        throw new Error(response.error || 'The server did not confirm document deletion.');
+      }
+
+      onUpdateStore(prev => ({
+        ...prev,
+        students: prev.students.map(s => s.id !== studentId ? s : {
           ...s,
           documents: (s.documents || []).filter(d => d.id !== docId)
-        };
-      })
-    }));
-
-    if (selectedStudent && selectedStudent.id === studentId) {
-      setSelectedStudent(prev =>
-        prev
-          ? {
-              ...prev,
-              documents: (prev.documents || []).filter(d => d.id !== docId)
-            }
-          : null
-      );
+        })
+      }));
+      setApiStudents(prev => prev.map(s => s.id !== studentId ? s : {
+        ...s,
+        documents: (s.documents || []).filter(d => d.id !== docId)
+      }));
+      setSelectedStudent(prev => prev?.id === studentId
+        ? { ...prev, documents: (prev.documents || []).filter(d => d.id !== docId) }
+        : prev);
+    } catch (error: any) {
+      setExportBanner({ msg: error?.message || 'Document deletion failed. The document was not removed.', type: 'error' });
+      setTimeout(() => setExportBanner(null), 5000);
     }
   };
 
@@ -2317,14 +2371,21 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                         </div>
 
                         {/* Thumbnail / Scan Preview snippet */}
-                        {doc.dataUrl && (
+                        {(doc.downloadUrl || doc.url) && (
                           <div
-                            onClick={() => setPreviewingDocument({ doc, studentName: `${selectedStudent.firstName} ${selectedStudent.lastName}` })}
+                            onClick={() => void handlePreviewDocument(doc, `${selectedStudent.firstName} ${selectedStudent.lastName}`)}
                             className="h-20 rounded-lg overflow-hidden bg-slate-950/40 relative group cursor-pointer border border-slate-200 dark:border-slate-800 flex items-center justify-center"
                           >
-                            <img src={doc.dataUrl} alt={doc.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                            {(doc.mimeType || doc.fileType || doc.type || '').startsWith('image/') ? (
+                              <img src={doc.downloadUrl || doc.url} alt={doc.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                            ) : (
+                              <div className="flex flex-col items-center gap-1 text-slate-400">
+                                <FileText className="w-7 h-7" />
+                                <span className="text-[9px] uppercase">{(doc.mimeType || doc.fileType || doc.type || 'document').split('/').pop()}</span>
+                              </div>
+                            )}
                             <div className="absolute inset-0 bg-slate-950/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-[11px] font-bold gap-1 transition-opacity">
-                              <ZoomIn className="w-4 h-4" /> Inspect Scan
+                              <ZoomIn className="w-4 h-4" /> Inspect Document
                             </div>
                           </div>
                         )}
@@ -2592,9 +2653,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               </div>
 
               <div className="flex items-center gap-2">
-                {previewingDocument.doc.dataUrl && (
+                {(previewingDocument.doc.downloadUrl || previewingDocument.doc.url) && (
                   <a
-                    href={previewingDocument.doc.dataUrl}
+                    href={previewingDocument.doc.downloadUrl || previewingDocument.doc.url}
                     download={`DOC_${previewingDocument.doc.category.replace(/[^a-zA-Z0-9]/g, '_')}_${previewingDocument.studentName.replace(/[^a-zA-Z0-9]/g, '_')}.jpg`}
                     className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer flex items-center gap-1.5 text-xs font-bold"
                     title="Download Scanned Document Image"
@@ -2613,14 +2674,24 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             </div>
 
             <div className="flex-1 overflow-auto p-4 bg-slate-950/90 flex items-center justify-center min-h-[360px]">
-              {previewingDocument.doc.dataUrl ? (
-                <img
-                  src={previewingDocument.doc.dataUrl}
-                  alt={previewingDocument.doc.title}
-                  className="max-h-[70vh] max-w-full object-contain rounded-xl shadow-2xl border border-slate-800"
-                />
+              {(previewingDocument.doc.downloadUrl || previewingDocument.doc.url) ? (
+                (previewingDocument.doc.mimeType || previewingDocument.doc.fileType || previewingDocument.doc.type || '').startsWith('image/') ? (
+                  <img
+                    src={previewingDocument.doc.downloadUrl || previewingDocument.doc.url}
+                    alt={previewingDocument.doc.title}
+                    className="max-h-[70vh] max-w-full object-contain rounded-xl shadow-2xl border border-slate-800"
+                  />
+                ) : (previewingDocument.doc.mimeType || previewingDocument.doc.fileType || previewingDocument.doc.type) === 'application/pdf' ? (
+                  <iframe
+                    title={previewingDocument.doc.title || 'Student document'}
+                    src={previewingDocument.doc.downloadUrl || previewingDocument.doc.url}
+                    className="w-full h-[70vh] bg-white rounded-xl"
+                  />
+                ) : (
+                  <div className="text-slate-400 text-xs">Preview is not available for this file type. Use Download to open it.</div>
+                )
               ) : (
-                <div className="text-slate-400 text-xs">No scan image data attached to this record.</div>
+                <div className="text-slate-400 text-xs">No stored document URL is available.</div>
               )}
             </div>
 
