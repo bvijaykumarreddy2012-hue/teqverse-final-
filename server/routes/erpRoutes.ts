@@ -4009,7 +4009,7 @@ router.put('/students/:id/medical-record', authenticateToken, requirePermission(
     res.status(400).json({ error: 'Invalid vaccination status.', code: 'INVALID_VACCINATION_STATUS' });
     return;
   }
-  if (checkupDate && !/^\\d{4}-\\d{2}-\\d{2}$/.test(checkupDate)) {
+  if (checkupDate && !/^\d{4}-\d{2}-\d{2}$/.test(checkupDate)) {
     res.status(400).json({ error: 'Checkup date must use YYYY-MM-DD format.', code: 'INVALID_CHECKUP_DATE' });
     return;
   }
