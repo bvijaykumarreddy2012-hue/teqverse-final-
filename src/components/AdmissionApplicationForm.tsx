@@ -479,6 +479,22 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
       return;
     }
 
+    const dobText = String(formData.dob || '').trim();
+    const parsedDob = new Date(`${dobText}T00:00:00.000Z`);
+    const todayUtc = new Date().toISOString().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dobText) ||
+        Number.isNaN(parsedDob.getTime()) ||
+        parsedDob.toISOString().slice(0, 10) !== dobText) {
+      setSubmissionError('Enter a valid date of birth in YYYY-MM-DD format.');
+      setActiveSection('personal');
+      return;
+    }
+    if (dobText > todayUtc) {
+      setSubmissionError('Date of birth cannot be in the future. Please correct the date.');
+      setActiveSection('personal');
+      return;
+    }
+
     const newStudentId = initialStudent?.studentId || `STU${store.students.length + 1001}`;
     const newAdmissionNo =
       formData.scholarRollNo ||
@@ -785,6 +801,7 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
                     <input
                       type="date"
                       required
+                      max={new Date().toISOString().slice(0, 10)}
                       value={formData.dob}
                       onChange={e => setFormData({ ...formData, dob: e.target.value })}
                       className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-slate-100 focus:border-sky-500 outline-none font-medium font-mono"

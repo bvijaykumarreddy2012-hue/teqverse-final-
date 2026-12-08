@@ -559,6 +559,11 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
       res.status(400).json({ error: 'Date of birth is not a valid calendar date', code: 'INVALID_STUDENT_DOB' });
       return;
     }
+    const todayUtc = new Date().toISOString().slice(0, 10);
+    if (dobText > todayUtc) {
+      res.status(400).json({ error: 'Date of birth cannot be in the future.', code: 'FUTURE_STUDENT_DOB' });
+      return;
+    }
   }
   if (!Number.isFinite(feeBalance) || feeBalance < 0) {
     res.status(400).json({ error: 'Fee balance must be a valid non-negative amount', code: 'INVALID_FEE_BALANCE' });
@@ -720,8 +725,9 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
 
       for (const guardian of guardianCandidates) {
         await query(
-          `INSERT INTO guardian_profiles (id, institution_id, full_name, phone)
-           SELECT $1::VARCHAR(64), $2::VARCHAR(64), $3::VARCHAR(256), $4::VARCHAR(64)
+          `INSERT INTO guardian_profiles (id, public_id, institution_id, full_name, phone)
+           SELECT $1::VARCHAR(64), teqverse_next_public_id($2::VARCHAR(64), 'GUARDIAN'),
+                  $2::VARCHAR(64), $3::VARCHAR(256), $4::VARCHAR(64)
            WHERE NOT EXISTS (
              SELECT 1 FROM guardian_profiles
              WHERE institution_id = $2::VARCHAR(64)
@@ -767,8 +773,18 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
         });
         return;
       }
-      console.error('[ERP Routes] PostgreSQL student insert error:', pgErr.message);
-      res.status(500).json({ error: 'Database persistence error' });
+      console.error('[ERP Routes] PostgreSQL student admission transaction failed:', {
+        message: pgErr?.message,
+        code: pgErr?.code,
+        constraint: pgErr?.constraint,
+        table: pgErr?.table,
+        column: pgErr?.column,
+        detail: pgErr?.detail
+      });
+      res.status(500).json({
+        error: 'Database persistence error. No student record was committed.',
+        code: 'STUDENT_ADMISSION_PERSISTENCE_FAILED'
+      });
       return;
     }
   }
