@@ -16,11 +16,17 @@ assert.match(protection, /old_row, new_row/i);
 assert.match(protection, /trg_teqverse_block_institution_delete/i);
 assert.match(protection, /trg_teqverse_block_institution_truncate/i);
 assert.match(protection, /Institution hard deletion is disabled/i);
+assert.match(protection, /AS \\$function\\$/i);
+assert.match(protection, /DO \\$do\\$/i);
 
 assert.match(backup, /async function createPlatformBackup/i);
 assert.match(backup, /scope: 'PLATFORM'/);
 assert.match(backup, /teqverse_data_change_events/);
 assert.match(backup, /PLATFORM_BACKUP_READBACK_CHECKSUM_MISMATCH/);
+assert.match(backup, /owner\\/backups\\/platform\\/:snapshotId\\/restore/);
+assert.match(backup, /MISSING_ROWS_ONLY/);
+assert.match(backup, /skippedTablesWithoutPrimaryKey/);
+assert.match(backup, /institution_id IS NULL/);
 assert.match(backup, /ensurePlatformDataProtectionSchema\(\)/);
 assert.doesNotMatch(backup, /DELETE FROM developer_backup_runs/i);
 assert.doesNotMatch(backup, /deleteBackupObject\(storage, item\.key\)/i);
