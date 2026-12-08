@@ -872,6 +872,20 @@ router.get('/me/clients', requireRole('Developer'), async (req: AuthenticatedReq
  * Developer's grant; institution data and school administrator accounts are
  * never deleted by removing a client from the Developer workspace.
  */
+async function hasDeveloperClientPermission(userId:string,institutionId:string,permission:string):Promise<boolean>{
+  const rows=await db.query(`SELECT g.permissions
+    FROM developer_client_grants g
+    JOIN platform_developers d ON d.id=g.developer_id
+    WHERE g.institution_id=$1 AND d.user_id=$2 AND d.status='ACTIVE'
+      AND (d.expires_at IS NULL OR d.expires_at>CURRENT_TIMESTAMP)
+      AND g.is_active=TRUE AND (g.expires_at IS NULL OR g.expires_at>CURRENT_TIMESTAMP)
+    LIMIT 1`,[institutionId,userId]);
+  if(!rows.length)return false;
+  let permissions:unknown=rows[0].permissions;
+  if(typeof permissions==='string'){try{permissions=JSON.parse(permissions);}catch{permissions=[];}}
+  return Array.isArray(permissions)&&permissions.map(String).includes(permission);
+}
+
 router.put('/me/clients/:institutionId', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
   const institutionId=String(req.params.institutionId||'').trim();
   const name=String(req.body?.name||'').trim();
@@ -886,10 +900,9 @@ router.put('/me/clients/:institutionId', requireRole('Developer'), async (req: A
   try{
     if(!(await requireActiveDeveloper(req.user!.id))){res.status(403).json({success:false,error:'Active Developer access required.',code:'DEVELOPER_ACCESS_DENIED'});return;}
     await ensureControlCentreSchema();
-    const grant=await db.query(`SELECT g.id FROM developer_client_grants g JOIN platform_developers d ON d.id=g.developer_id
-      WHERE g.institution_id=$1 AND d.user_id=$2 AND d.status='ACTIVE'
-        AND (d.expires_at IS NULL OR d.expires_at>CURRENT_TIMESTAMP) LIMIT 1`,[institutionId,req.user!.id]);
-    if(!grant.length){res.status(404).json({success:false,error:'Assigned client grant was not found.',code:'CLIENT_GRANT_NOT_FOUND'});return;}
+    if(!(await hasDeveloperClientPermission(req.user!.id,institutionId,'client.profile.manage'))){
+      res.status(403).json({success:false,error:'Your active client grant does not include institution profile management.',code:'CLIENT_PERMISSION_DENIED',requiredPermission:'client.profile.manage'});return;
+    }
     const rows=await db.query(`UPDATE institutions SET name=$1,email=NULLIF($2,''),phone=NULLIF($3,''),city=NULLIF($4,''),state=NULLIF($5,''),country=NULLIF($6,'')
       WHERE id=$7 AND id NOT IN ('teqverse-platform','inst-teqverse-main') RETURNING id,name,email,phone,city,state,country`,
       [name,email,phone,city,state,country,institutionId]);
@@ -906,6 +919,9 @@ router.patch('/me/clients/:institutionId/status', requireRole('Developer'), asyn
   try{
     if(!(await requireActiveDeveloper(req.user!.id))){res.status(403).json({success:false,error:'Active Developer access required.',code:'DEVELOPER_ACCESS_DENIED'});return;}
     await ensureControlCentreSchema();
+    if(!(await hasDeveloperClientPermission(req.user!.id,institutionId,'client.grants.manage'))){
+      res.status(403).json({success:false,error:'Your active client grant does not include grant administration.',code:'CLIENT_PERMISSION_DENIED',requiredPermission:'client.grants.manage'});return;
+    }
     const rows=await db.query(`UPDATE developer_client_grants g SET is_active=$1
       FROM platform_developers d WHERE g.institution_id=$2 AND d.id=g.developer_id AND d.user_id=$3
       AND d.status='ACTIVE' AND (d.expires_at IS NULL OR d.expires_at>CURRENT_TIMESTAMP)
@@ -922,6 +938,9 @@ router.delete('/me/clients/:institutionId', requireRole('Developer'), async (req
   try{
     if(!(await requireActiveDeveloper(req.user!.id))){res.status(403).json({success:false,error:'Active Developer access required.',code:'DEVELOPER_ACCESS_DENIED'});return;}
     await ensureControlCentreSchema();
+    if(!(await hasDeveloperClientPermission(req.user!.id,institutionId,'client.grants.manage'))){
+      res.status(403).json({success:false,error:'Your active client grant does not include grant administration.',code:'CLIENT_PERMISSION_DENIED',requiredPermission:'client.grants.manage'});return;
+    }
     const rows=await db.query(`UPDATE developer_client_grants g SET is_active=FALSE
       FROM platform_developers d WHERE g.institution_id=$1 AND d.id=g.developer_id AND d.user_id=$2
       RETURNING g.institution_id`,[institutionId,req.user!.id]);
@@ -1422,6 +1441,7 @@ router.get('/me/clients/:institutionId/workspace', requireRole('Developer'), asy
          JOIN platform_developers d ON d.id=g.developer_id AND d.user_id=$2
         WHERE i.id=$1 AND i.id<>'teqverse-platform' AND d.status='ACTIVE'
           AND (d.expires_at IS NULL OR d.expires_at>CURRENT_TIMESTAMP)
+          AND g.is_active=TRUE
           AND (g.expires_at IS NULL OR g.expires_at>CURRENT_TIMESTAMP) LIMIT 1`,
       [institutionId,req.user!.id]
     );
