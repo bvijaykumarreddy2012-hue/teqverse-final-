@@ -437,6 +437,29 @@ export function requirePermission(moduleKey: string, action: 'view' | 'create' |
   };
 }
 
+/**
+ * Evaluate the same authoritative permission matrix used by HTTP route guards.
+ * Sync batches use this helper to enforce per-operation permissions without
+ * terminating the entire batch when one operation is denied.
+ */
+export async function hasUserPermission(
+  user: AuthenticatedUser,
+  moduleKey: string,
+  action: 'view' | 'create' | 'edit' | 'delete' | 'approve' | 'export' | 'print'
+): Promise<boolean> {
+  let allowed = false;
+  const request = { user } as AuthenticatedRequest;
+  const response = {
+    status() { return this; },
+    json() { return this; }
+  } as unknown as Response;
+
+  await requirePermission(moduleKey, action)(request, response, () => {
+    allowed = true;
+  });
+  return allowed;
+}
+
 // 6. Tenant Isolation Check: verify entity belongs to user's institution
 export function enforceTenantIsolation(institutionIdParamKey = 'institutionId') {
   return (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
