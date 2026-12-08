@@ -1774,6 +1774,7 @@ async function verifyRequiredSchema(query: MigrationQuery): Promise<void> {
       to_regclass('public.identity_counters') AS identity_counters_tbl,
       to_regclass('public.guardian_profiles') AS guardian_profiles_tbl,
       to_regclass('public.student_guardians') AS student_guardians_tbl,
+      to_regclass('public.student_medical_records') AS student_medical_records_tbl,
       to_regclass('public.schema_migrations') AS schema_migrations_tbl,
       to_regclass('public.fee_invoices') AS fee_invoices_tbl,
       to_regclass('public.fee_invoice_items') AS fee_invoice_items_tbl,
@@ -1793,6 +1794,7 @@ async function verifyRequiredSchema(query: MigrationQuery): Promise<void> {
   if (!rows[0]?.identity_counters_tbl) missingTables.push('identity_counters');
   if (!rows[0]?.guardian_profiles_tbl) missingTables.push('guardian_profiles');
   if (!rows[0]?.student_guardians_tbl) missingTables.push('student_guardians');
+  if (!rows[0]?.student_medical_records_tbl) missingTables.push('student_medical_records');
   if (!rows[0]?.schema_migrations_tbl) missingTables.push('schema_migrations');
   if (!rows[0]?.fee_invoices_tbl) missingTables.push('fee_invoices');
   if (!rows[0]?.fee_invoice_items_tbl) missingTables.push('fee_invoice_items');
