@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { FloatingVoiceControlWidget } from './components/FloatingVoiceControlWidget';
+const FloatingVoiceControlWidget = React.lazy(() => import('./components/FloatingVoiceControlWidget').then(module => ({ default: module.FloatingVoiceControlWidget })));
 import { InAppUpdateChecker } from './components/InAppUpdateChecker';
 import { LoginPage } from './components/LoginPage';
 const DeveloperDashboardView = React.lazy(() => import('./views/dashboards/DeveloperDashboardView').then(module => ({ default: module.DeveloperDashboardView })));
@@ -35,7 +35,6 @@ const TransportView = React.lazy(() => import('./views/TransportView').then(modu
 const InventoryView = React.lazy(() => import('./views/InventoryView').then(module => ({ default: module.InventoryView })));
 const StaffHrView = React.lazy(() => import('./views/StaffHrView').then(module => ({ default: module.StaffHrView })));
 const PayrollManagementView = React.lazy(() => import('./views/PayrollManagementView').then(module => ({ default: module.PayrollManagementView })));
-import { AdmissionApplicationForm } from './components/AdmissionApplicationForm';
 const LanOfflineView = React.lazy(() => import('./views/LanOfflineView').then(module => ({ default: module.LanOfflineView })));
 const BackupDataView = React.lazy(() => import('./views/BackupDataView').then(module => ({ default: module.BackupDataView })));
 const SubscriptionLicenseView = React.lazy(() => import('./views/SubscriptionLicenseView').then(module => ({ default: module.SubscriptionLicenseView })));
