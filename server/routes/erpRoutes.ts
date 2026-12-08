@@ -4261,9 +4261,20 @@ router.put('/students/:id/medical-record', authenticateToken, requirePermission(
     res.status(400).json({ error: 'Invalid vaccination status.', code: 'INVALID_VACCINATION_STATUS' });
     return;
   }
-  if (checkupDate && !/^\d{4}-\d{2}-\d{2}$/.test(checkupDate)) {
-    res.status(400).json({ error: 'Checkup date must use YYYY-MM-DD format.', code: 'INVALID_CHECKUP_DATE' });
-    return;
+  if (checkupDate) {
+    const match = checkupDate.match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+    if (!match) {
+      res.status(400).json({ error: 'Checkup date must use YYYY-MM-DD format.', code: 'INVALID_CHECKUP_DATE' });
+      return;
+    }
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const parsed = new Date(Date.UTC(year, month - 1, day));
+    if (parsed.getUTCFullYear() !== year || parsed.getUTCMonth() !== month - 1 || parsed.getUTCDate() !== day) {
+      res.status(400).json({ error: 'Checkup date is not a valid calendar date.', code: 'INVALID_CHECKUP_DATE' });
+      return;
+    }
   }
 
   const record = {
@@ -4281,33 +4292,42 @@ router.put('/students/:id/medical-record', authenticateToken, requirePermission(
   };
 
   try {
-    const students = await db.query(
-      'SELECT id FROM students WHERE id = $1 AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE',
-      [studentId, user.institutionId]
-    );
-    if (!students.length) {
-      res.status(404).json({ error: 'Student not found in this institution.', code: 'STUDENT_NOT_FOUND' });
+    // Parent and student accounts may only update records for students linked to them.
+    const allowedStudentIds = await getAllowedStudentIdsForCaller(user);
+    if (allowedStudentIds !== null && !allowedStudentIds.has(studentId)) {
+      res.status(403).json({ error: 'You are not allowed to update this student medical record.', code: 'STUDENT_MEDICAL_RECORD_FORBIDDEN' });
       return;
     }
 
-    const saved = await db.query(
-      `INSERT INTO student_medical_records
-         (id, institution_id, student_id, record, created_by, updated_by)
-       VALUES ($1, $2, $3, $4::jsonb, $5, $5)
-       ON CONFLICT (institution_id, student_id)
-       DO UPDATE SET record = EXCLUDED.record, updated_by = EXCLUDED.updated_by, updated_at = NOW()
-       RETURNING record, updated_at`,
-      [`med-${crypto.randomUUID()}`, user.institutionId, studentId, JSON.stringify(record), user.id]
-    );
-    if (bloodGroup) {
-      await db.query(
+    // Keep the student blood group, medical JSON, and audit event in one tenant-scoped
+    // transaction so a partial write cannot leave the profile and medical record inconsistent.
+    const saved = await db.withTransaction(async (client) => {
+      const students = await client.query(
+        'SELECT id FROM students WHERE id = $1 AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE FOR UPDATE',
+        [studentId, user.institutionId]
+      );
+      if (!students.rows.length) {
+        const notFound: any = new Error('Student not found in this institution.');
+        notFound.code = 'STUDENT_NOT_FOUND';
+        throw notFound;
+      }
+
+      const result = await client.query(
+        `INSERT INTO student_medical_records
+           (id, institution_id, student_id, record, created_by, updated_by)
+         VALUES ($1, $2, $3, $4::jsonb, $5, $5)
+         ON CONFLICT (institution_id, student_id)
+         DO UPDATE SET record = EXCLUDED.record, updated_by = EXCLUDED.updated_by, updated_at = NOW()
+         RETURNING record, updated_at`,
+        [`med-${crypto.randomUUID()}`, user.institutionId, studentId, JSON.stringify(record), user.id]
+      );
+
+      await client.query(
         'UPDATE students SET blood_group = $1, version = version + 1, updated_at = NOW() WHERE id = $2 AND institution_id = $3',
         [bloodGroup, studentId, user.institutionId]
       );
-    }
 
-    try {
-      await db.query(
+      await client.query(
         `INSERT INTO user_audit_events
            (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
          VALUES ($1, $2, $3, 'STUDENT_MEDICAL_RECORD_UPDATED', $3, $4, $5, $6::jsonb, $7)`,
@@ -4321,12 +4341,16 @@ router.put('/students/:id/medical-record', authenticateToken, requirePermission(
           req.ip || null
         ]
       );
-    } catch (auditError: any) {
-      console.error('[ERP Routes] Medical record audit event failed:', auditError.message);
-    }
 
-    res.json({ success: true, studentId, record: saved[0]?.record || record, updatedAt: saved[0]?.updated_at || null });
+      return { record: result.rows[0]?.record || record, updatedAt: result.rows[0]?.updated_at || null };
+    }, user.institutionId);
+
+    res.json({ success: true, studentId, record: saved.record, updatedAt: saved.updatedAt });
   } catch (err: any) {
+    if (err?.code === 'STUDENT_NOT_FOUND') {
+      res.status(404).json({ error: 'Student not found in this institution.', code: 'STUDENT_NOT_FOUND' });
+      return;
+    }
     console.error('[ERP Routes] Student medical record save failed:', err.message);
     res.status(500).json({ error: 'Failed to save student medical record.' });
   }
