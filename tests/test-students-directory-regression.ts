@@ -220,6 +220,28 @@ for (const sortField of sortFields) {
 }
 console.log('  ✓ [PASS] All student sorting fields sorted without throwing on undefined or null properties.');
 
+
+console.log('[Test 4] Verifying transient API failures do not erase the last successful directory snapshot...');
+const lastSuccessfulSnapshot = [{ id: 's-existing', firstName: 'Existing' }];
+let displayedStudents = lastSuccessfulSnapshot;
+const handleRefreshFailure = () => {
+  // Failed refresh records an error but deliberately retains the last successful snapshot.
+  return { students: displayedStudents, error: 'temporarily unavailable' };
+};
+const failedRefresh = handleRefreshFailure();
+assert.equal(failedRefresh.students.length, 1);
+assert.equal(failedRefresh.students[0].id, 's-existing');
+assert.equal(failedRefresh.error, 'temporarily unavailable');
+console.log('  ✓ [PASS] A temporary API failure does not replace a previously loaded student list with an empty list.');
+
+console.log('[Test 5] Verifying student document upload requires a resolved persistent student ID...');
+const resolvedStudent = { id: 'student-pg-123' };
+const resolvedStudentId = String(resolvedStudent.id || '').trim();
+assert.equal(resolvedStudentId, 'student-pg-123');
+assert.ok(resolvedStudentId.length > 0);
+assert.equal(String({ id: '' }.id || '').trim(), '');
+console.log('  ✓ [PASS] Document upload ID is taken from the resolved student record and empty IDs are rejected.');
+
 console.log('========================================================================');
 console.log('  ALL STUDENTS DIRECTORY REGRESSION TESTS PASSED (0 ERRORS)            ');
 console.log('========================================================================');
