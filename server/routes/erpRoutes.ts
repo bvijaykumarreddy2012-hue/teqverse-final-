@@ -4262,7 +4262,7 @@ router.put('/students/:id/medical-record', authenticateToken, requirePermission(
     return;
   }
   if (checkupDate) {
-    const match = checkupDate.match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+    const match = checkupDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
     if (!match) {
       res.status(400).json({ error: 'Checkup date must use YYYY-MM-DD format.', code: 'INVALID_CHECKUP_DATE' });
       return;
