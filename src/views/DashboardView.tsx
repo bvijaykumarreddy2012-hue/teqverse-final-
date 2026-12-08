@@ -271,6 +271,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const totalFeesCollected = (store.payments || []).reduce((acc, p) => acc + (p.paidAmount || 0), 0);
   const totalFeesPending = (store.payments || []).reduce((acc, p) => acc + (p.dueAmount || 0), 0);
+  const dashboardToday = new Date().toISOString().slice(0, 10);
+  const todayAttendanceRows = (store.attendanceRecords || []).filter((row: any) => String(row.date || row.attendance_date || row.attendanceDate || '').slice(0, 10) === dashboardToday);
+  const todayAttendance = {
+    total: todayAttendanceRows.length,
+    present: todayAttendanceRows.filter((row: any) => ['present','late','half day','half-day'].includes(String(row.status || row.attendance_status || row.attendanceStatus || '').toLowerCase())).length,
+    absent: todayAttendanceRows.filter((row: any) => String(row.status || row.attendance_status || row.attendanceStatus || '').toLowerCase() === 'absent').length,
+    late: todayAttendanceRows.filter((row: any) => String(row.status || row.attendance_status || row.attendanceStatus || '').toLowerCase() === 'late').length,
+    rate: todayAttendanceRows.length ? Number((todayAttendanceRows.filter((row: any) => ['present','late','half day','half-day'].includes(String(row.status || row.attendance_status || row.attendanceStatus || '').toLowerCase())).length / todayAttendanceRows.length * 100).toFixed(1)) : 0
+  };
 
   const activeRoles: string[] =
     store.roles && store.roles.length > 0 ? store.roles.map(r => r.name) : ['Super Admin'];
@@ -391,12 +400,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <CalendarCheck className="w-4 h-4 text-purple-400" />
               </div>
               <div className="text-3xl font-black text-purple-400 font-['Outfit'] tracking-tight">
-                96.4%
+                {todayAttendance.total > 0 ? `${todayAttendance.rate}%` : '—'}
               </div>
               <div className={`flex items-center justify-between text-[11px] font-medium mt-1.5 pt-1 border-t ${isDark ? 'text-slate-300 border-slate-800' : 'text-slate-600 border-slate-100'}`}>
-                <span className="text-emerald-400 font-semibold">Present: 96%</span>
-                <span className="text-rose-400 font-semibold">Absent: 3%</span>
-                <span className="text-amber-400 font-semibold">Late: 1%</span>
+                <span className="text-emerald-400 font-semibold">Present: {todayAttendance.present}</span>
+                <span className="text-rose-400 font-semibold">Absent: {todayAttendance.absent}</span>
+                <span className="text-amber-400 font-semibold">Late: {todayAttendance.late}</span>
               </div>
             </div>
 
