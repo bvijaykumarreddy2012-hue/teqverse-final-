@@ -85,3 +85,34 @@ This migration is intentionally staged. Do not remove existing local data paths 
 - No automatic merging of device-local records into production.
 - No change to production credentials/secrets or Hostinger deployment without explicit approval.
 - No claim of API-only completion until all modules and acceptance tests above pass.
+
+
+
+## Follow-up implementation audit (2026-12-08)
+
+A focused read of the current client implementation confirms the API-only cutover is not yet safe to enable:
+
+- `src/App.tsx` initializes the entire `SchoolStoreData` synchronously from `loadSchoolStore()` and `handleUpdateStore` calls `saveSchoolStore(next)` before it enqueues remote sync operations. The UI therefore treats local state as the immediate source of truth.
+- `src/services/schoolStore.ts` reads and writes the complete school business-data object under `teqverse_school_store_v3` in localStorage. Its default/clean-school paths also write a complete local snapshot.
+- `src/services/syncEngine.ts` loads and saves a durable local outbox, conflict records, pull cursor, and sync counters. Its periodic timer retries queued writes, and the API flow explicitly pushes the outbox to `/api/v1/sync/push` before pulling deltas. This is the opposite of the requested direct-API-only write model.
+- The same sync engine contains a legacy `teqverse_active_auth_creds` localStorage lookup and can replay a stored username/password to `/api/auth/login` when its JWT is unavailable. This is a separate credential-security issue and must be removed or redesigned as part of auth hardening; it must not be confused with business-data caching.
+- `src/services/apiClient.ts` also stores the bearer token and custom API origin in localStorage. These are session/configuration values, not school business records; the final policy should explicitly decide whether to retain session persistence or move it to a safer platform-specific mechanism.
+
+### Cutover blockers — do not disable the store yet
+
+1. The UI's updater API is synchronous (`(prev) => next`) and used widely across views/hooks. Replacing it with direct network writes requires migrating mutation call sites to await server responses, handle validation/permission failures, and update state only after server confirmation.
+2. Several business domains are not yet proven to have complete CRUD/read APIs with PostgreSQL persistence and institution scoping. A route's existence is not evidence that all fields and workflows are covered.
+3. The existing sync push/pull route family is not an acceptable substitute for direct domain APIs under the requested design.
+4. Existing local snapshots/outbox data may contain unsent records. They must not be silently imported, discarded, or left to replay after cutover. A controlled one-time audit/export and explicit disposition is required before removing legacy storage.
+5. Production serverless runtime cannot rely on the in-memory SSE registry. Cross-device freshness must use a supported polling/change-feed design or a durable event provider.
+
+### Required implementation order
+
+- Build and test a complete domain contract inventory (client field -> endpoint/method -> PostgreSQL table/columns -> tenant predicate -> permission -> pagination/change freshness).
+- Implement missing PostgreSQL-backed endpoints and tenant/role negative tests before changing the UI.
+- Migrate each module's reads and writes to awaited API operations; reject saves when the API is unavailable and never enqueue business data locally.
+- Switch app bootstrap to authenticated server data and render a loading/error state until the server response is confirmed.
+- Remove the business-data snapshot and sync outbox only after every consumer has migrated and legacy pending data has been reconciled.
+- Verify two separate institutions and multiple devices end-to-end before any production rollout.
+
+No production data, database schema, object storage, secrets, or hosting configuration were changed during this audit.
