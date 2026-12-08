@@ -1618,6 +1618,115 @@ router.get('/me/clients/:institutionId/health', requireRole('Developer'), async 
   }, 'app.health.view');
 });
 
+// Developer client monitoring: all reads are tenant-scoped and revalidate the
+// Developer grant on every request. Sync recency is the only reliable online signal;
+// a non-revoked login session alone does not prove that a person is currently online.
+router.get('/me/clients/:institutionId/monitoring', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
+  const institutionId = String(req.params.institutionId || '').trim();
+  if (!institutionId) {
+    res.status(400).json({ success: false, error: 'A client institution ID is required.', code: 'CLIENT_ID_REQUIRED' });
+    return;
+  }
+  await requireClientGrant(req, res, async () => {
+    try {
+      const [clientRows, staffRows, accountRows, activityRows, syncRows] = await Promise.all([
+        db.queryWithTenantContext(institutionId, `
+          SELECT i.id, i.code, i.name, i.city, i.state, i.country,
+                 (SELECT COUNT(*)::int FROM students s WHERE s.institution_id=i.id AND COALESCE(s.is_deleted,FALSE)=FALSE) AS student_count,
+                 (SELECT COUNT(*)::int FROM staff st WHERE st.institution_id=i.id) AS staff_count,
+                 (SELECT COUNT(*)::int FROM users u WHERE u.institution_id=i.id) AS account_count,
+                 (SELECT COUNT(*)::int FROM user_sessions us WHERE us.institution_id=i.id AND COALESCE(us.is_revoked,FALSE)=FALSE AND us.expires_at>CURRENT_TIMESTAMP) AS active_sessions,
+                 (SELECT MAX(sol.processed_at) FROM sync_operations_log sol WHERE sol.institution_id=i.id) AS last_sync_at,
+                 (SELECT COUNT(*)::int FROM sync_operations_log sol WHERE sol.institution_id=i.id AND sol.processed_at>=CURRENT_TIMESTAMP-INTERVAL '24 hours') AS sync_operations_24h
+            FROM institutions i WHERE i.id=$1 LIMIT 1
+        `, [institutionId]),
+        db.queryWithTenantContext(institutionId, `
+          SELECT st.id, st.emp_id, st.name, st.role, st.designation, st.department,
+                 st.phone, st.email, st.status, u.id AS account_id, u.username,
+                 u.full_name, u.email AS account_email, u.role AS account_role,
+                 u.status AS account_status, u.is_active AS account_is_active,
+                 u.last_login_at,
+                 (SELECT MAX(sol.processed_at) FROM sync_operations_log sol
+                   WHERE sol.institution_id=st.institution_id AND sol.actor_id=u.id) AS last_activity_at,
+                 (SELECT COUNT(*)::int FROM user_sessions us WHERE us.institution_id=st.institution_id
+                   AND us.user_id=u.id AND COALESCE(us.is_revoked,FALSE)=FALSE AND us.expires_at>CURRENT_TIMESTAMP) AS active_sessions
+            FROM staff st
+            LEFT JOIN users u ON u.institution_id=st.institution_id AND u.linked_entity_id=st.id
+           WHERE st.institution_id=$1 ORDER BY st.name LIMIT 5000
+        `, [institutionId]),
+        db.queryWithTenantContext(institutionId, `
+          SELECT u.id, u.username, u.full_name, u.email, u.phone, u.role, u.designation,
+                 u.status, u.is_active, u.last_login_at, u.created_at,
+                 (SELECT MAX(sol.processed_at) FROM sync_operations_log sol
+                   WHERE sol.institution_id=u.institution_id AND sol.actor_id=u.id) AS last_activity_at,
+                 (SELECT COUNT(*)::int FROM user_sessions us WHERE us.institution_id=u.institution_id
+                   AND us.user_id=u.id AND COALESCE(us.is_revoked,FALSE)=FALSE AND us.expires_at>CURRENT_TIMESTAMP) AS active_sessions
+            FROM users u WHERE u.institution_id=$1
+           ORDER BY u.role,u.full_name LIMIT 10000
+        `, [institutionId]),
+        db.queryWithTenantContext(institutionId, `
+          SELECT id,user_id,actor_name,actor_role,event_type,details,timestamp
+            FROM user_audit_events WHERE institution_id=$1
+           ORDER BY timestamp DESC LIMIT 100
+        `, [institutionId]),
+        db.queryWithTenantContext(institutionId, `
+          SELECT operation_id,entity_type,record_id,action,actor_id,processed_at,
+                 client_version,server_version,status
+            FROM sync_operations_log WHERE institution_id=$1
+           ORDER BY processed_at DESC NULLS LAST LIMIT 100
+        `, [institutionId])
+      ]);
+      if (!clientRows.length) {
+        res.status(404).json({ success:false, error:'Client institution not found.', code:'CLIENT_NOT_FOUND' });
+        return;
+      }
+      const now = Date.now();
+      const isRecentlyActive = (value: unknown) => {
+        const timestamp = value ? new Date(String(value)).getTime() : 0;
+        return timestamp > 0 && now - timestamp >= 0 && now - timestamp <= 5 * 60 * 1000;
+      };
+      const staff = staffRows.map((member: any) => ({
+        ...member,
+        presence_status: isRecentlyActive(member.last_activity_at) ? 'ONLINE'
+          : (member.account_id && member.account_is_active && String(member.account_status || '').toLowerCase() === 'active' ? 'ACCOUNT_ACTIVE' : 'OFFLINE')
+      }));
+      const accounts = accountRows.map((account: any) => ({
+        ...account,
+        presence_status: isRecentlyActive(account.last_activity_at) ? 'ONLINE'
+          : (account.is_active && String(account.status || '').toLowerCase() === 'active' ? 'ACCOUNT_ACTIVE' : 'OFFLINE')
+      }));
+      const client = clientRows[0];
+      client.connectivity_status = isRecentlyActive(client.last_sync_at)
+        ? 'ONLINE' : (client.last_sync_at ? 'OFFLINE' : 'NEVER_SYNCED');
+      const summary = {
+        totalStaff: staff.length,
+        onlineStaff: staff.filter((item: any) => item.presence_status === 'ONLINE').length,
+        activeStaffAccounts: staff.filter((item: any) => item.presence_status === 'ACCOUNT_ACTIVE').length,
+        offlineStaff: staff.filter((item: any) => item.presence_status === 'OFFLINE').length,
+        totalAccounts: accounts.length,
+        onlineAccounts: accounts.filter((item: any) => item.presence_status === 'ONLINE').length,
+        activeSessions: Number(client.active_sessions || 0),
+        syncOperations24h: Number(client.sync_operations_24h || 0)
+      };
+      await audit(req.user!.id, 'DEVELOPER_CLIENT_MONITORING_VIEWED', 'institution', institutionId, { staffCount:staff.length, activityCount:activityRows.length });
+      res.json({
+        success:true, generatedAt:new Date().toISOString(), client, summary,
+        staff, accounts, activity:activityRows, syncOperations:syncRows,
+        definitions:{
+          online:'A successful sync operation by this account was processed within the last five minutes.',
+          accountActive:'The account is enabled, but no successful sync was recorded in the last five minutes. This does not prove the person is online.',
+          offline:'The account is inactive or has no recent successful sync.',
+          clientOnline:'At least one successful sync operation was processed for this institution within the last five minutes.',
+          activeSessions:'Non-revoked sessions that have not expired. A session count is not a live-presence signal.'
+        }
+      });
+    } catch (error:any) {
+      console.error('[Developer Client Monitoring]', error?.message || error);
+      res.status(503).json({ success:false, error:'Client monitoring data is temporarily unavailable.', code:'CLIENT_MONITORING_UNAVAILABLE' });
+    }
+  }, 'app.health.view');
+});
+
 router.get('/me/clients/:institutionId/logs', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
   await requireClientGrant(req, res, async () => {
     const institutionId = String(req.params.institutionId);
