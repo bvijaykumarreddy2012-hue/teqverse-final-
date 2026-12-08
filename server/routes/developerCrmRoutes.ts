@@ -988,7 +988,7 @@ router.get('/me/command-center', requireRole('Developer'), async (req: Authentic
     `, [req.user!.id]);
     const rows = await db.query(`
       WITH assigned AS (
-        SELECT i.id,i.code,i.name,i.city,i.state,i.country,i.created_at,c.client_code,g.permissions,g.expires_at,g.is_active,
+        SELECT i.id,i.code,i.name,i.city,i.state,i.country,i.created_at AS joined_at,c.client_code,g.permissions,g.expires_at,g.is_active,
           (SELECT COUNT(*)::int FROM students s WHERE s.institution_id=i.id AND COALESCE(s.is_deleted,FALSE)=FALSE) AS student_count,
           (SELECT COUNT(*)::int FROM staff st WHERE st.institution_id=i.id) AS staff_count,
           (SELECT COUNT(*)::int FROM users u WHERE u.institution_id=i.id) AS account_count,
@@ -1082,7 +1082,7 @@ router.get('/me/command-center', requireRole('Developer'), async (req: Authentic
       offlinePeople:offlinePeopleRows.map((row:any)=>({...row,is_online:false})),
       syncTrend:syncTrendRows.map((row:any)=>({hour:row.hour,operations:Number(row.operations||0)})),
       clients:rows.map((row:any)=>({id:row.id,code:row.client_code||row.code,name:row.name,city:row.city,state:row.state,country:row.country,
-      permissions:row.permissions,grant_expires_at:row.expires_at,created_at:row.created_at,is_active:row.is_active===true,student_count:Number(row.student_count||0),staff_count:Number(row.staff_count||0),
+      permissions:row.permissions,grant_expires_at:row.expires_at,created_at:row.joined_at,is_active:row.is_active===true,student_count:Number(row.student_count||0),staff_count:Number(row.staff_count||0),
       account_count:Number(row.account_count||0),recently_active_accounts:Number(row.recently_active_accounts||0),
       active_sessions:Number(row.active_sessions||0),last_sync_at:row.last_sync_at,connectivity_status:row.connectivity_status})),
       pagination:{page,limit,total,pages:Math.ceil(total/limit)},
