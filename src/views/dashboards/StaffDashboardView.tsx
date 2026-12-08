@@ -32,10 +32,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
   const isDark = theme === 'dark';
 
   const todayStr = new Date().toISOString().split('T')[0];
-  const supportTickets = (store as any).supportTickets || [
-    { id: '1', subject: 'Classroom Projector Maintenance', status: 'In Progress', date: todayStr },
-    { id: '2', subject: 'Stationery & Register Requisition', status: 'Approved', date: todayStr }
-  ];
+  const supportTickets = Array.isArray((store as any).supportTickets) ? (store as any).supportTickets : [];
 
   return (
     <div className="space-y-6 pb-12 animate-in fade-in duration-300">
@@ -57,7 +54,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
               Staff Self-Service Portal 💼
             </h1>
             <p className="text-xs md:text-sm opacity-90 max-w-xl">
-              Track your daily biometric punch status, view monthly payslips, file service maintenance requests, and review school events.
+              View attendance and payroll information available to your account, submit service requests, and review school events.
             </p>
           </div>
 
@@ -91,10 +88,8 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
               <CheckCircle2 className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400">PUNCHED IN</div>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-1">
-            08:45 AM • Main Gate Biometric Hub
-          </p>
+          <div className="text-lg font-black text-slate-500 dark:text-slate-400">Not loaded</div>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-1">Attendance status is shown when a verified record is available</p>
         </div>
 
         <div className={`p-4 rounded-2xl border transition-all ${
@@ -106,10 +101,8 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
               <CreditCard className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-black">AVAILABLE</div>
-          <p className="text-[11px] text-purple-600 dark:text-purple-400 font-medium mt-1">
-            Current Month Generated
-          </p>
+          <div className="text-lg font-black text-slate-500 dark:text-slate-400">Not loaded</div>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-1">Payroll records are shown when available to your account</p>
         </div>
 
         <div className={`p-4 rounded-2xl border transition-all ${
@@ -136,7 +129,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
               <Calendar className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-black">2</div>
+          <div className="text-2xl font-black">—</div>
           <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium mt-1">
             Institutional Meetings
           </p>
@@ -241,6 +234,9 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
               </span>
             </div>
           ))}
+          {supportTickets.length === 0 && (
+            <p className="text-xs text-slate-500 dark:text-slate-400 py-3">No service requests are currently available for this account.</p>
+          )}
         </div>
       </div>
     </div>
