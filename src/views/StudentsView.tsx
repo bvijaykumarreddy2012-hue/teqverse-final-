@@ -1758,7 +1758,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       {activeTab === 'medical' ? (
         <StudentMedicalRecordsSection
           store={apiStore}
-          onUpdateStore={onUpdateStore}
           onSelectStudent={setSelectedStudent}
         />
       ) : activeTab === 'behavior' ? (
