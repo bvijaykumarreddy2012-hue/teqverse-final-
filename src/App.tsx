@@ -1436,10 +1436,10 @@ function AppContent() {
     };
   }, [normalizeCloudStudent, normalizeCloudStaff]);
 
-  // Execute full bidirectional cloud sync (pushes pending outbox first, then pulls authoritative cloud records)
+  // Start a tenant-scoped delta sync in the background after login; a persisted verified cursor avoids a full roster download.
   const syncAuthoritativeStudents = React.useCallback(async () => {
     try {
-      await syncEngine.triggerSync(true);
+      await syncEngine.triggerSync(false);
     } catch (e) {
       console.warn('[App] Authoritative cloud sync notice:', e);
     }
@@ -1450,7 +1450,7 @@ function AppContent() {
       syncAuthoritativeStudents();
     }
     const handleForceSync = () => {
-      syncAuthoritativeStudents();
+      void syncEngine.triggerSync(true).catch((e) => console.warn('[App] Forced full sync notice:', e));
     };
     window.addEventListener('teqverse_force_cloud_sync', handleForceSync);
     return () => {
