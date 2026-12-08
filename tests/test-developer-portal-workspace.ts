@@ -398,3 +398,13 @@ assert.ok(developerHealthWorkspace.includes('resolveError'), 'Application log co
 assert.ok(developerHealthWorkspace.includes('resolutionNote.trim().length<5'), 'Error resolution must require a meaningful resolution note');
 assert.ok(operationsRoutes.includes("router.patch('/me/clients/:institutionId/application-errors/:errorId/resolve'"), 'Error resolution must use the tenant-scoped audited API');
 assert.ok(developerHealthWorkspace.includes('Last 24 hours') && developerHealthWorkspace.includes('Last 7 days') && developerHealthWorkspace.includes('Last 30 days'), 'Application log console must offer practical time filters');
+
+
+// Date-filtered sync analytics must distinguish recognized outcomes and tenant-scoped conflicts.
+assert.ok(operationsRoutes.includes('INVALID_DIAGNOSTICS_DATE_RANGE'), 'Diagnostics must reject invalid or excessive date ranges');
+assert.ok(operationsRoutes.includes("'success','succeeded','completed','processed','synced','done'"), 'Diagnostics must count only explicitly recognized successful sync statuses');
+assert.ok(operationsRoutes.includes('AS successes'), 'Diagnostics trend must expose successful operation counts');
+assert.ok(operationsRoutes.includes('AS failures'), 'Diagnostics trend must expose failed operation counts');
+assert.ok(operationsRoutes.includes('AS conflicts'), 'Diagnostics trend must expose conflict counts');
+assert.ok(operationsRoutes.includes('dateRange:{ from:rangeStart, to:rangeEnd }'), 'Diagnostics response must return the applied date range');
+assert.ok(operationsRoutes.includes('created_at >= $2::timestamptz AND created_at < $3::timestamptz'), 'Conflict analytics must use the selected date range');
