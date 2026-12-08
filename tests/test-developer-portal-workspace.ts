@@ -342,8 +342,8 @@ assert.ok(developerDashboard.includes('Module implementation status'), 'Develope
 assert.ok(operationsRoutes.includes('i.created_at,c.client_code'), 'Command-center API must label institution registration date as joined date');
 
 // Platform health diagnostics, client visibility and renewal date management.
-const systemHealthWorkspace = readFileSync('src/components/DeveloperSystemHealthWorkspace.tsx','utf8');
-const licenseWorkspace = readFileSync('src/components/DeveloperLicenseWorkspace.tsx','utf8');
+const systemHealthWorkspace = fs.readFileSync('src/components/DeveloperSystemHealthWorkspace.tsx','utf8');
+const licenseWorkspace = fs.readFileSync('src/components/DeveloperLicenseWorkspace.tsx','utf8');
 assert.ok(developerDashboard.includes('DeveloperSystemHealthWorkspace'), 'Developer System Health module must mount the diagnostics workspace');
 assert.ok(systemHealthWorkspace.includes('/platform-health'), 'System Health must load live selected-client platform health');
 assert.ok(systemHealthWorkspace.includes('/application-errors?limit=100'), 'System Health must show frontend/backend application telemetry');
