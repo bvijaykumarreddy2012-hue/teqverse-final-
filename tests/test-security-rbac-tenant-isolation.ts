@@ -408,7 +408,41 @@ async function main() {
       }
     });
 
-    await runTest('2.7 Unauthorized roles are blocked server-side across protected ERP endpoints (HTTP 403)', async () => {
+    await runTest('2.7 Every offline sync write is checked against the tenant role permission matrix', async () => {
+      const cases = [
+        { role: 'Teacher', entityType: 'fee_payment', action: 'CREATE', payload: { studentId: 'disp-student' } },
+        { role: 'Accountant', entityType: 'exam', action: 'CREATE', payload: {} },
+        { role: 'Cashier', entityType: 'staff', action: 'CREATE', payload: {} },
+        { role: 'Librarian', entityType: 'student', action: 'UPDATE', payload: {} },
+        { role: 'Student', entityType: 'student', action: 'UPDATE', payload: {} },
+        { role: 'Parent', entityType: 'fee_payment', action: 'CREATE', payload: { studentId: 'disp-student' } },
+        { role: 'Parent', entityType: 'support_ticket', action: 'CREATE', payload: { studentId: 'not-linked-to-parent' } }
+      ];
+      for (const item of cases) {
+        const token = makeToken(item.role, 'INST-ALPHA');
+        const suffix = crypto.randomUUID();
+        const response = await apiReq('POST', '/api/v1/sync/push', token, {
+          operations: [{
+            operationId: `disp-rbac-${suffix}`,
+            idempotencyKey: `disp-rbac-key-${suffix}`,
+            entityType: item.entityType,
+            action: item.action,
+            recordId: `disp-rbac-record-${suffix}`,
+            clientTimestamp: new Date().toISOString(),
+            payload: item.payload
+          }]
+        });
+        assert.strictEqual(response.status, 200, `${item.role} sync batch should return a per-operation decision`);
+        assert.strictEqual(response.data.results.committed.length, 0, `${item.role} must not commit ${item.entityType}:${item.action}`);
+        assert.strictEqual(response.data.results.rejected.length, 1, `${item.role} write must be rejected`);
+        assert.ok(
+          ['FORBIDDEN_ACTION', 'PORTAL_WRITE_RESTRICTED', 'PORTAL_STUDENT_LINK_REQUIRED'].includes(response.data.results.rejected[0].code),
+          `Unexpected rejection code for ${item.role}: ${response.data.results.rejected[0].code}`
+        );
+      }
+    });
+
+    await runTest('2.8 Unauthorized roles are blocked server-side across protected ERP endpoints (HTTP 403)', async () => {
       // Teacher cannot collect fees
       const teacherToken = makeToken('Teacher', 'INST-ALPHA');
       const feeRes = await apiReq('POST', '/api/v1/fees/collect', teacherToken, {
