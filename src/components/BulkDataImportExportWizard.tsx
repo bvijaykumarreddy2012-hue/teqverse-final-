@@ -33,7 +33,6 @@ import {
   UserRole
 } from '../types';
 import { useTheme } from '../context/ThemeContext';
-import { recordAuditLog } from '../services/auditService';
 import { apiClient } from '../services/apiClient';
 
 export type WizardEntity = 'students' | 'staff';
@@ -445,26 +444,37 @@ export const BulkDataImportExportWizard: React.FC<BulkDataImportExportWizardProp
   ): ValidatedRow[] => {
     const seenIdsInFile = new Set<string>();
 
-    const existingDbIds = new Set(
-      entityType === 'students'
-        ? store.students.map(s => s.admissionNo.toLowerCase())
-        : store.staff.map(s => s.empId.toLowerCase())
-    );
-
-    const existingClassNames = new Set(store.classes.map(c => c.name.toLowerCase()));
-
     return rows.map((rawRow, idx) => {
       const data: Record<string, any> = {};
       const errors: Record<string, string> = {};
       const warnings: Record<string, string> = {};
 
-      // Transform raw row by mapping
+      // Transform raw row by mapping. Excel commonly stores dates as serial numbers;
+      // normalize them to YYYY-MM-DD before API validation and persistence.
       targetColumns.forEach(col => {
         const mappedHeader = mapping[col.key];
         const rawVal = mappedHeader ? rawRow[mappedHeader] : undefined;
         let valStr = rawVal !== undefined && rawVal !== null ? String(rawVal).trim() : '';
 
-        // Normalize data types
+        if (col.key === 'dob' && valStr) {
+          if (typeof rawVal === 'number' && Number.isFinite(rawVal)) {
+            const excelEpoch = Date.UTC(1899, 11, 30);
+            const parsed = new Date(excelEpoch + Math.round(rawVal) * 86400000);
+            valStr = Number.isNaN(parsed.getTime()) ? valStr : parsed.toISOString().slice(0, 10);
+          } else {
+            const dmy = valStr.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
+            if (dmy) {
+              const day = Number(dmy[1]);
+              const month = Number(dmy[2]);
+              const year = Number(dmy[3]);
+              const parsed = new Date(Date.UTC(year, month - 1, day));
+              if (parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day) {
+                valStr = parsed.toISOString().slice(0, 10);
+              }
+            }
+          }
+        }
+
         if (col.type === 'number') {
           const num = Number(valStr.replace(/[^0-9.-]/g, ''));
           data[col.key] = isNaN(num) ? 0 : num;
@@ -493,9 +503,6 @@ export const BulkDataImportExportWizard: React.FC<BulkDataImportExportWizardProp
             seenIdsInFile.add(admNo);
           }
 
-          if (existingDbIds.has(admNo)) {
-            warnings.admissionNo = `Admission No '${data.admissionNo}' already exists in database (will be updated if Upsert is active).`;
-          }
         }
 
         // Phone check
@@ -505,10 +512,6 @@ export const BulkDataImportExportWizard: React.FC<BulkDataImportExportWizardProp
         }
 
         // Class validation
-        const classGrade = String(data.classGrade || '').trim().toLowerCase();
-        if (classGrade && !existingClassNames.has(classGrade)) {
-          warnings.classGrade = `Class '${data.classGrade}' does not exist in school yet (will be auto-created).`;
-        }
       } else {
         const empId = String(data.empId || '').trim().toLowerCase();
         if (empId) {
@@ -518,9 +521,6 @@ export const BulkDataImportExportWizard: React.FC<BulkDataImportExportWizardProp
             seenIdsInFile.add(empId);
           }
 
-          if (existingDbIds.has(empId)) {
-            warnings.empId = `Emp ID '${data.empId}' already exists in database (will be updated if Upsert is active).`;
-          }
         }
 
         // Phone check
@@ -540,9 +540,9 @@ export const BulkDataImportExportWizard: React.FC<BulkDataImportExportWizardProp
       // 4. Date format check
       if (data.dob) {
         const dobStr = String(data.dob).trim();
-        const dateParsed = new Date(dobStr);
-        if (isNaN(dateParsed.getTime())) {
-          errors.dob = `Invalid Date of Birth format. Please use YYYY-MM-DD or DD/MM/YYYY.`;
+        const dateParsed = /^\d{4}-\d{2}-\d{2}$/.test(dobStr) ? new Date(`${dobStr}T00:00:00.000Z`) : new Date('invalid');
+        if (Number.isNaN(dateParsed.getTime()) || dateParsed.toISOString().slice(0, 10) !== dobStr) {
+          errors.dob = `Invalid Date of Birth. Use YYYY-MM-DD, DD/MM/YYYY, or a valid Excel date cell.`;
         }
       }
 
@@ -776,7 +776,6 @@ export const BulkDataImportExportWizard: React.FC<BulkDataImportExportWizardProp
     let updatedCount = 0;
     let skippedCount = 0;
     let failedCount = 0;
-    const savedItems: any[] = [];
     const failures: string[] = [];
 
     for (const item of validItems) {
@@ -836,8 +835,8 @@ export const BulkDataImportExportWizard: React.FC<BulkDataImportExportWizardProp
             payload
           );
 
-      const expectedStatus = existing ? 200 : 201;
-      if (response.status !== expectedStatus) {
+      const requestSucceeded = response.status >= 200 && response.status < 300;
+      if (!requestSucceeded) {
         failedCount++;
         failures.push(`${key || '(missing identifier)'}: ${response.error || `HTTP ${response.status}`}`);
         continue;
@@ -845,28 +844,12 @@ export const BulkDataImportExportWizard: React.FC<BulkDataImportExportWizardProp
 
       if (existing) updatedCount++;
       else importedCount++;
-      savedItems.push(item);
     }
 
-    if (importedCount + updatedCount > 0) {
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('teqverse_force_cloud_sync'));
-      }
-
-      recordAuditLog(
-        store,
-        onUpdateStore,
-        'usr-admin',
-        'Super Admin',
-        'Super Admin',
-        'CREATE',
-        entity,
-        `batch-${Date.now()}`,
-        `Bulk Data Import Wizard (${entity})`,
-        null,
-        { imported: importedCount, updated: updatedCount, skipped: skippedCount, failed: failedCount },
-        false
-      );
+    if (importedCount + updatedCount > 0 && typeof window !== 'undefined') {
+      // Each successful API mutation is authoritative and audited server-side.
+      // Trigger the normal refresh without writing a fabricated local admin audit event.
+      window.dispatchEvent(new CustomEvent('teqverse_force_cloud_sync'));
     }
 
     setExecutionStats({ imported: importedCount, updated: updatedCount, skipped: skippedCount, failed: failedCount });
