@@ -1048,6 +1048,37 @@ router.get('/me/clients/:institutionId/workspace', requireRole('Developer'), asy
  * Owner platform overview. Counts are read from the authoritative PostgreSQL
  * database; school rows are tenant-level aggregates, never client-supplied.
  */
+router.get('/owner/targets', requirePlatformOwner, async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    await db.query(`CREATE TABLE IF NOT EXISTS developer_platform_targets (
+      target_key varchar(80) PRIMARY KEY, target_value integer NOT NULL CHECK(target_value >= 0),
+      updated_by_user_id varchar(128), updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`);
+    const rows=await db.query('SELECT target_key,target_value,updated_at FROM developer_platform_targets WHERE target_key=$1 LIMIT 1',['monthly_school_registrations']);
+    res.json({success:true,target:rows[0]||null});
+  } catch {
+    res.status(503).json({success:false,error:'Platform targets are unavailable.',code:'PLATFORM_TARGETS_UNAVAILABLE'});
+  }
+});
+router.put('/owner/targets', requirePlatformOwner, async (req: AuthenticatedRequest, res: Response) => {
+  const value=Number(req.body?.monthlySchoolRegistrations);
+  if(!Number.isInteger(value)||value<0||value>1000000){res.status(400).json({success:false,error:'Monthly school registration target must be a whole number from 0 to 1,000,000.',code:'INVALID_TARGET'});return;}
+  try {
+    await db.query(`CREATE TABLE IF NOT EXISTS developer_platform_targets (
+      target_key varchar(80) PRIMARY KEY, target_value integer NOT NULL CHECK(target_value >= 0),
+      updated_by_user_id varchar(128), updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`);
+    const rows=await db.query(`INSERT INTO developer_platform_targets(target_key,target_value,updated_by_user_id)
+      VALUES('monthly_school_registrations',$1,$2)
+      ON CONFLICT(target_key) DO UPDATE SET target_value=EXCLUDED.target_value,updated_by_user_id=EXCLUDED.updated_by_user_id,updated_at=CURRENT_TIMESTAMP
+      RETURNING target_key,target_value,updated_at`,[value,req.user!.id]);
+    await audit(req.user!.id,'PLATFORM_TARGET_UPDATED','platform_target','monthly_school_registrations',{value});
+    res.json({success:true,target:rows[0]});
+  } catch {
+    res.status(503).json({success:false,error:'Platform target could not be saved.',code:'PLATFORM_TARGET_SAVE_FAILED'});
+  }
+});
+
 router.get('/owner/security-alerts', requirePlatformOwner, async (_req: AuthenticatedRequest, res: Response) => {
   try {
     await db.query(`CREATE TABLE IF NOT EXISTS teqverse_login_security_alerts (
