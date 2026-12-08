@@ -289,3 +289,19 @@ assert.ok(developerDashboard.includes('Sync activity & failure trend · last 24 
 assert.ok(developerDashboard.includes('Recent technical failures'), 'Diagnostics workspace must show recent sync failures');
 assert.ok(developerDashboard.includes('Sync conflict register'), 'Diagnostics workspace must show sync conflicts');
 assert.ok(developerDashboard.includes('School service requests & client reports'), 'Diagnostics workspace must show client reports');
+
+
+// Developer client directory is an institution operations register, not a card grid.
+assert.ok(developerDashboard.includes('Institution operations register'), 'Developer directory must render the institution operations register');
+assert.ok(developerDashboard.includes('min-w-[1260px]'), 'Institution register must use a readable full-width data table');
+assert.ok(developerDashboard.includes('Institution timeline'), 'Institution register must show a lifecycle timeline column');
+assert.ok(developerDashboard.includes('Institution created'), 'Institution timeline must include the creation event');
+assert.ok(developerDashboard.includes('Last device heartbeat'), 'Institution timeline must show the last authenticated heartbeat');
+assert.ok(developerDashboard.includes('Grant expiry'), 'Institution timeline must show Developer grant expiry');
+assert.ok(developerDashboard.includes('created_at:row.created_at'), 'Command-center API must return the institution creation timestamp');
+assert.ok(operationsRoutes.includes('i.created_at,c.client_code'), 'Command-center query must select the institution creation timestamp');
+assert.ok(developerDashboard.includes('Sort: Recent activity'), 'Institution register must support sorting by recent activity');
+assert.ok(developerDashboard.includes('Sort: Most students'), 'Institution register must support sorting by student count');
+assert.ok(developerDashboard.includes("setExpandedClientId(expanded?null:client.id)"), 'Institution rows must expand to show additional attributes');
+assert.ok(developerDashboard.includes('Granted capabilities'), 'Expanded institution details must show granted capabilities');
+assert.ok(developerDashboard.includes('Last authenticated heartbeat'), 'Expanded institution details must show its last activity timestamp');
