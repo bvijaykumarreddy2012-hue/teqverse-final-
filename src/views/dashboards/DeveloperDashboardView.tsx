@@ -5,6 +5,7 @@ import {
   Mail, RefreshCw, Search, ShieldCheck, Workflow, Wallet, Receipt, HardDrive, CalendarClock
 } from 'lucide-react';
 import { apiClient } from '../../services/apiClient';
+import { TeqverseLogo } from '../../components/TeqverseLogo';
 import { jsPDF } from 'jspdf';
 import { DeveloperLicenseWorkspace } from '../../components/DeveloperLicenseWorkspace';
 
@@ -172,7 +173,7 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
         <div className="mx-auto flex max-w-[1500px] items-center justify-between gap-4 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-sky-400/20 bg-sky-400/10 text-sky-300"><Code2 className="h-5 w-5" /></div>
-            <div><p className="text-sm font-black tracking-wide">TEQVERSE</p><p className="text-[11px] text-slate-400">Developer Portal</p></div>
+            <div className="flex flex-col items-start"><TeqverseLogo variant="white" size="md" showTagline={false} /><p className="text-[11px] text-slate-400">Developer Portal</p></div>
           </div>
           <div className="flex items-center gap-3">
             <div className="hidden text-right sm:block"><p className="text-xs font-semibold">{fullName || 'Developer'}</p><p className="text-[10px] text-slate-500">{email || 'Developer account'}</p></div>
