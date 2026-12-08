@@ -1770,7 +1770,9 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
       homeworkAssignments: 'learning-hub', supportTickets: 'requests'
     };
     const permittedModules: Record<string, boolean> = {};
-    const requiredModules = new Set<string>();
+    // Student visibility also controls the aggregate student counters, even when
+    // this delta contains no changed student rows.
+    const requiredModules = new Set<string>(['students']);
     for (const [field, module] of Object.entries(moduleByField)) {
       if (Array.isArray(source[field]) && source[field].length > 0) requiredModules.add(module);
     }
