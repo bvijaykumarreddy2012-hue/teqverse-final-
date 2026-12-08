@@ -15,6 +15,28 @@ import { parseLoginIdentifier, normalizeMobileNumber } from '../../src/utils/use
 
 const router = Router();
 
+async function recordLoginSecurityAlert(req: Request, attemptedIdentifier: string, institutionId: string | null, reason: string): Promise<void> {
+  if (db.engine !== 'PostgreSQL') return;
+  try {
+    await db.query(`CREATE TABLE IF NOT EXISTS teqverse_login_security_alerts (
+      id varchar(64) PRIMARY KEY,
+      institution_id varchar(128),
+      attempted_identifier varchar(320) NOT NULL,
+      reason varchar(64) NOT NULL,
+      request_path varchar(512) NOT NULL,
+      ip_address varchar(128),
+      user_agent text,
+      created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`);
+    await db.query(`INSERT INTO teqverse_login_security_alerts
+      (id,institution_id,attempted_identifier,reason,request_path,ip_address,user_agent)
+      VALUES($1,$2,$3,$4,$5,$6,$7)`,
+      [crypto.randomUUID(),institutionId,attemptedIdentifier.slice(0,320),reason,String(req.originalUrl || '/api/auth/login').slice(0,512),getClientIp(req),String(req.headers['user-agent'] || '').slice(0,1000)]);
+  } catch (error: any) {
+    console.error('[Login Security Alert Persistence]', error?.message || error);
+  }
+}
+
 // Rate limit login endpoint: 10 attempts per minute per IP
 const loginLimiter = rateLimiter({
   windowMs: 60 * 1000,
@@ -519,6 +541,14 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
     }
 
     if (!targetUser) {
+      let attemptedInstitutionId: string | null = null;
+      if (rawInstCode && db.engine === 'PostgreSQL') {
+        try {
+          const institutionRows = await db.query('SELECT id FROM institutions WHERE LOWER(id)=LOWER($1) OR LOWER(code)=LOWER($1) LIMIT 1',[rawInstCode]);
+          attemptedInstitutionId = institutionRows[0]?.id || null;
+        } catch {}
+      }
+      await recordLoginSecurityAlert(req, rawIdentifier, attemptedInstitutionId, 'INVALID_USERNAME');
       res.status(401).json({ error: 'Invalid username, email, or password', code: 'INVALID_CREDENTIALS' });
       return;
     }
@@ -573,6 +603,7 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
     // Verify Password
     const isValid = verifyPassword(password, targetUser.password_salt, targetUser.password_hash);
     if (!isValid) {
+      await recordLoginSecurityAlert(req, rawIdentifier, targetUser.institution_id || null, 'INVALID_PASSWORD');
       targetUser.failed_attempts = (targetUser.failed_attempts || 0) + 1;
       if (targetUser.failed_attempts >= 5 && !isRootRecoveryAdmin) {
         targetUser.is_locked = true;
