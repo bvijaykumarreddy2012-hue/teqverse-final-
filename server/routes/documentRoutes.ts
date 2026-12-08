@@ -469,7 +469,7 @@ router.post(['/upload', '/'], authenticateToken, async (req: AuthenticatedReques
     }
     try {
       const studentRows = await db.query(
-        'SELECT id, first_name, name, class_grade, section FROM students WHERE id = $1 AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE LIMIT 1',
+        'SELECT id, first_name, last_name, class_grade, section FROM students WHERE id = $1 AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE LIMIT 1',
         [String(entityId), user.institutionId]
       );
       if (!studentRows.length) {
@@ -524,7 +524,7 @@ router.post(['/upload', '/'], authenticateToken, async (req: AuthenticatedReques
     let classSection = String(bodyClassSection || req.body.classGrade || '').trim();
 
     if (linkedStudentRecord) {
-      if (!studentName) studentName = linkedStudentRecord.first_name || linkedStudentRecord.name || '';
+      if (!studentName) studentName = [linkedStudentRecord.first_name, linkedStudentRecord.last_name].filter(Boolean).join(' ');
       if (!classSection) {
         const grade = String(linkedStudentRecord.class_grade || '').replace(/[^A-Za-z0-9]/g, '');
         const sec = String(linkedStudentRecord.section || '').replace(/[^A-Za-z0-9]/g, '');
