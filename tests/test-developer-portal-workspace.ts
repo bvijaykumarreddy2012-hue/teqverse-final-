@@ -208,7 +208,7 @@ const workspaceRouteStart = operationsRoutes.indexOf("router.get('/me/clients/:i
 const workspaceRouteEnd = operationsRoutes.indexOf("router.get('/owner/overview'", workspaceRouteStart);
 const workspaceRoute = operationsRoutes.slice(workspaceRouteStart, workspaceRouteEnd);
 assert.ok(workspaceRoute.includes('c.client_code AS code'), 'Workspace response must return the permanent client code');
-assert.ok(workspaceRoute.includes('JOIN developer_client_codes c ON c.institution_id = i.id'), 'Workspace query must join the client-code table before selecting c.client_code');
+assert.ok(workspaceRoute.includes('JOIN developer_client_codes c ON c.institution_id=i.id'), 'Workspace query must join the client-code table before selecting c.client_code');
 
 console.log('Developer Portal administration, finance, backup, tenant-isolation and audit contract tests passed');
 
