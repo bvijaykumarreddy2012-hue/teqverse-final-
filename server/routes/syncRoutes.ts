@@ -1756,6 +1756,77 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
   const user = req.user!;
   const normalizedRole = String(user.role || '').trim().toLowerCase();
 
+  // Apply the same least-privilege permission matrix to sync downloads as to REST
+  // endpoints. A tenant match alone does not authorize a role to download every module.
+  const scopeDeltaForRole = async (source: any): Promise<any> => {
+    const moduleByField: Record<string, string> = {
+      students: 'students', staff: 'staff', attendance: 'attendance', feePayments: 'fees',
+      classes: 'classes', exams: 'exams', examMarks: 'exams', documents: 'documents',
+      virtualMeetings: 'meetings', serviceRequests: 'requests', documentRequests: 'documents',
+      payrollRecords: 'payroll', libraryBooks: 'library', libraryCirculations: 'library',
+      transportVehicles: 'transport', hostelAllocations: 'hostel', hostelLeaves: 'hostel',
+      schoolEvents: 'events', campusVouchers: 'accounts', inventoryAssets: 'inventory',
+      timetables: 'timetable', permissionSettings: 'roles', admissionEnquiries: 'admissions',
+      homeworkAssignments: 'learning-hub', supportTickets: 'requests'
+    };
+    const permitted: Record<string, boolean> = {};
+    await Promise.all(Object.entries(moduleByField).map(async ([field, module]) => {
+      permitted[field] = await hasUserPermission(user, module, 'view');
+    }));
+    const scoped = { ...source };
+    for (const field of Object.keys(moduleByField)) {
+      if (!permitted[field]) scoped[field] = [];
+    }
+    const deleted = { ...(source.deletedIds || {}) };
+    if (!permitted.students) deleted.students = [];
+    if (!permitted.staff) deleted.staff = [];
+    if (!permitted.classes) deleted.classes = [];
+    if (!permitted.exams) deleted.exams = [];
+    scoped.deletedIds = deleted;
+
+    // Teachers and Class Teachers are restricted to their assigned class. If the
+    // authenticated identity has no class assignment, fail closed with no roster.
+    if (normalizedRole === 'teacher' || normalizedRole === 'class teacher') {
+      const grade = String(user.classGrade || '').trim().toLowerCase();
+      let assignedStudents: any[] = [];
+      if (grade && db.engine === 'PostgreSQL') {
+        assignedStudents = await db.query(
+          'SELECT id FROM students WHERE institution_id = $1 AND LOWER(TRIM(class_grade)) = $2 AND COALESCE(is_deleted, FALSE) = FALSE',
+          [user.institutionId, grade]
+        );
+      } else if (grade) {
+        assignedStudents = (db.getLocalState().students || []).filter((row: any) =>
+          String(row.institution_id || row.institutionId || '') === user.institutionId &&
+          String(row.class_grade || row.classGrade || '').trim().toLowerCase() === grade &&
+          !row.is_deleted && !row.isDeleted
+        );
+      }
+      const studentIds = new Set(assignedStudents.map((row: any) => String(row.id)));
+      const belongs = (row: any) => studentIds.has(String(row.student_id || row.studentId || ''));
+      scoped.students = (scoped.students || []).filter((row: any) =>
+        String(row.class_grade || row.classGrade || '').trim().toLowerCase() === grade && Boolean(grade));
+      scoped.attendance = (scoped.attendance || []).filter(belongs);
+      scoped.feePayments = [];
+      scoped.examMarks = (scoped.examMarks || []).filter(belongs);
+      scoped.exams = (scoped.exams || []).filter((row: any) => {
+        const classes = row.applicable_classes || row.applicableClasses || [];
+        return Array.isArray(classes) && classes.some((value: any) => String(value).trim().toLowerCase() === grade);
+      });
+      scoped.classes = (scoped.classes || []).filter((row: any) =>
+        String(row.name || row.class_name || '').trim().toLowerCase() === grade);
+      scoped.timetables = (scoped.timetables || []).filter((row: any) =>
+        String(row.class_name || row.className || '').trim().toLowerCase() === grade);
+      scoped.authoritativeCounts = {
+        totalStudents: assignedStudents.length,
+        nonDeletedStudents: assignedStudents.length,
+        activeStudents: assignedStudents.length
+      };
+    } else if (!permitted.students) {
+      scoped.authoritativeCounts = { totalStudents: 0, nonDeletedStudents: 0, activeStudents: 0 };
+    }
+    return scoped;
+  };
+
   // Parent and Student accounts must never receive the school-wide sync snapshot.
   // Resolve their linked student IDs from the authenticated database identity, then
   // return only those students and their own attendance, fee, marks and class schedule.
@@ -1995,13 +2066,14 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
         authoritativeCounts
       };
 
+      const roleScopedDelta = await scopeDeltaForRole(deltaPayload);
       res.json({
         success: true,
         serverTimestamp: new Date().toISOString(),
         institutionId: user.institutionId,
-        authoritativeCounts,
-        delta: deltaPayload,
-        changes: deltaPayload
+        authoritativeCounts: roleScopedDelta.authoritativeCounts,
+        delta: roleScopedDelta,
+        changes: roleScopedDelta
       });
       return;
     } catch (pullErr: any) {
@@ -2070,13 +2142,18 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
     authoritativeCounts: localAuthoritativeCounts
   };
 
-  res.json({
-    success: true,
-    serverTimestamp: new Date().toISOString(),
-    institutionId: user.institutionId,
-    authoritativeCounts: localAuthoritativeCounts,
-    delta: localDelta,
-    changes: localDelta
+  scopeDeltaForRole(localDelta).then(roleScopedDelta => {
+    res.json({
+      success: true,
+      serverTimestamp: new Date().toISOString(),
+      institutionId: user.institutionId,
+      authoritativeCounts: roleScopedDelta.authoritativeCounts,
+      delta: roleScopedDelta,
+      changes: roleScopedDelta
+    });
+  }).catch((scopeError: any) => {
+    console.error('[Sync Pull] Role-scoped local sync query failed:', scopeError?.message || scopeError);
+    res.status(503).json({ error: 'Role-scoped sync data is temporarily unavailable.', code: 'SYNC_PERMISSION_SCOPE_FAILED' });
   });
 });
 
