@@ -492,6 +492,11 @@ async function createPlatformBackup(actorId: string, backupType: 'FULL'|'INCREME
       rows = backupType === 'INCREMENTAL' && watermark
         ? await db.query(`SELECT * FROM "${tableName}" WHERE institution_id IS NULL AND created_at >= $1 ORDER BY event_id`, [watermark])
         : await db.query(`SELECT * FROM "${tableName}" WHERE institution_id IS NULL ORDER BY event_id`);
+    } else if (table.has_institution_id) {
+      // Include platform/global rows stored in tenant-capable tables with a NULL institution_id.
+      rows = backupType === 'INCREMENTAL' && watermark && hasTimestamp
+        ? await db.query(`SELECT * FROM "${tableName}" WHERE institution_id IS NULL AND "${timestampColumn}" >= $1`, [watermark])
+        : await db.query(`SELECT * FROM "${tableName}" WHERE institution_id IS NULL`);
     } else if (backupType === 'INCREMENTAL' && watermark && hasTimestamp) {
       rows = await db.query(`SELECT * FROM "${tableName}" WHERE "${timestampColumn}" >= $1`, [watermark]);
     } else {
