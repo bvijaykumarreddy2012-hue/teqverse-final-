@@ -12,7 +12,7 @@ assert.ok(dashboard.includes('permissions.includes(item.permission)'), 'Navigati
 assert.ok(dashboard.includes("!granted.includes('client.view')"), 'Client workspace entry must require the server-returned client.view capability');
 assert.ok(dashboard.includes('Recheck access'), 'Portal must expose an access recheck');
 assert.ok(routes.includes("router.get('/me/clients/:institutionId/workspace', requireRole('Developer')"), 'Workspace endpoint must be Developer-role guarded');
-assert.ok(routes.includes('WHERE i.id = $1 AND i.id <> \'teqverse-platform\''), 'Workspace endpoint must bind the requested institution to the active Developer client directory');
+assert.ok(routes.includes('WHERE i.id=$1 AND i.id<>\'teqverse-platform\''), 'Workspace endpoint must bind the requested institution to the active Developer client directory');
 assert.ok(routes.includes('requireActiveDeveloper(req.user!.id)'), 'Workspace endpoint must revalidate the active Developer identity');
 assert.ok(routes.includes('d.expires_at IS NULL OR d.expires_at > CURRENT_TIMESTAMP'), 'Developer access must reject expired Developer accounts');
 assert.ok(routes.includes('d.expires_at IS NULL OR d.expires_at > CURRENT_TIMESTAMP'), 'Workspace endpoint must reject expired Developer access');
@@ -24,7 +24,8 @@ assert.ok(routes.includes("'/me/clients/:institutionId/support/requests'"), 'Sup
 assert.ok(routes.includes("'/me/clients/:institutionId/support/requests/:requestId'"), 'Support detail endpoint must exist');
 assert.ok(routes.includes("'/me/clients/:institutionId/support/requests/:requestId/replies'"), 'Support reply endpoint must exist');
 assert.ok(routes.includes("'/me/clients/:institutionId/support/requests/:requestId/status'"), 'Support status endpoint must exist');
-assert.ok(routes.includes('permissions: [...FULL_DEVELOPER_PERMISSIONS]'), 'Active Developer identity must receive the full named permission catalog for downstream APIs');
+assert.ok(routes.includes('(req as any).developerClientGrant = { developer_id: rows[0].developer_id, institution_id: institutionId, permissions: grantedPermissions }'), 'Scoped Developer grants must preserve the actual permission set for downstream APIs');
+assert.ok(routes.includes('grantedPermissions.includes(permission)'), 'Every Developer API must enforce the actual permission granted for the selected school');
 assert.ok(routes.includes('Active Developer access required.'), 'Support detail and mutation routes must validate active Developer access');
 assert.ok(routes.includes("createInstitutionBackup(institutionId, req.user!.id, 'PRE_CHANGE')"), 'Developer support mutations must create a pre-change backup');
 assert.ok(routes.includes('CLIENT_PERMISSION_DENIED') || routes.includes('DEVELOPER_ACCESS_DENIED'), 'Unauthorized Developer requests must fail closed');
@@ -207,7 +208,7 @@ const workspaceRouteStart = operationsRoutes.indexOf("router.get('/me/clients/:i
 const workspaceRouteEnd = operationsRoutes.indexOf("router.get('/owner/overview'", workspaceRouteStart);
 const workspaceRoute = operationsRoutes.slice(workspaceRouteStart, workspaceRouteEnd);
 assert.ok(workspaceRoute.includes('c.client_code AS code'), 'Workspace response must return the permanent client code');
-assert.ok(workspaceRoute.includes('JOIN developer_client_codes c ON c.institution_id = i.id'), 'Workspace query must join the client-code table before selecting c.client_code');
+assert.ok(workspaceRoute.includes('JOIN developer_client_codes c ON c.institution_id=i.id'), 'Workspace query must join the client-code table before selecting c.client_code');
 
 console.log('Developer Portal administration, finance, backup, tenant-isolation and audit contract tests passed');
 

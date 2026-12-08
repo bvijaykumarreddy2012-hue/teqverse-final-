@@ -8,7 +8,6 @@ import {
   ensureLicenseSchema,
   getOrCreateInstitutionTrial,
   hashActivationKey,
-  isLicensePlatformAdmin,
   serializeInstitutionLicense
 } from '../services/licenseAuthority';
 
@@ -19,17 +18,24 @@ const activationLimiter = rateLimiter({
   message: 'Too many activation attempts. Please wait 15 minutes.'
 });
 
-function requireLicenseAdmin(req: AuthenticatedRequest, res: Response): boolean {
-  if (!req.user || !isLicensePlatformAdmin(req.user)) {
-    res.status(403).json({
-      error: 'Only the authorized TEQVERSE platform Super Admin can manage global licenses.',
-      code: 'LICENSE_ADMIN_REQUIRED'
-    });
+async function requireLicenseAdmin(req: AuthenticatedRequest, res: Response): Promise<boolean> {
+  const ownerId=String(process.env.TEQVERSE_PLATFORM_OWNER_USER_ID||'').trim();
+  const ownerInstitutionId=String(process.env.TEQVERSE_PLATFORM_OWNER_INSTITUTION_ID||'inst-teqverse-main').trim();
+  if(!req.user||!ownerId||req.user.id!==ownerId||req.user.institutionId!==ownerInstitutionId||String(req.user.role||'').toLowerCase()!=='platform owner'){
+    res.status(403).json({error:'Only the configured TEQVERSE Platform Owner can manage global licenses.',code:'PLATFORM_OWNER_REQUIRED'});
     return false;
   }
-  return true;
+  try{
+    const rows=await db.query(`SELECT u.id FROM users u JOIN institutions i ON i.id=u.institution_id
+      WHERE u.id=$1 AND u.institution_id=$2 AND COALESCE(u.is_active,FALSE)=TRUE AND LOWER(COALESCE(u.status,''))='active'
+        AND (i.id='inst-teqverse-main' OR LOWER(COALESCE(i.code,''))='teqverse-01') LIMIT 1`,[ownerId,ownerInstitutionId]);
+    if(!rows.length){res.status(403).json({error:'Configured Platform Owner account is not active.',code:'PLATFORM_OWNER_REQUIRED'});return false;}
+    return true;
+  }catch{
+    res.status(503).json({error:'Platform Owner verification is unavailable.',code:'PLATFORM_OWNER_AUTH_UNAVAILABLE'});
+    return false;
+  }
 }
-
 router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const row = await getOrCreateInstitutionTrial(req.user!.institutionId);
@@ -40,10 +46,7 @@ router.get('/status', authenticateToken, async (req: AuthenticatedRequest, res: 
 });
 
 router.post('/activate', authenticateToken, activationLimiter, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  if (!req.user || !['Super Admin', 'School Admin', 'Admin', 'Principal'].includes(req.user.role)) {
-    res.status(403).json({ error: 'Only institution administrators can activate a TEQVERSE license.', code: 'INSTITUTION_LICENSE_ADMIN_REQUIRED' });
-    return;
-  }
+  if (!(await requireLicenseAdmin(req, res))) return;
   try {
     const activationKey = String(req.body?.activationKey || req.body?.key || '');
     const row = await activateInstitutionLicense(req.user!.institutionId, activationKey);
@@ -63,7 +66,7 @@ router.post('/activate', authenticateToken, activationLimiter, async (req: Authe
 });
 
 router.get('/admin/keys', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  if (!requireLicenseAdmin(req, res)) return;
+  if (!(await requireLicenseAdmin(req, res))) return;
   try {
     await ensureLicenseSchema();
     const rows = await db.query(

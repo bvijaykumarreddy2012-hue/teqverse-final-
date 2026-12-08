@@ -147,6 +147,11 @@ export function serializeInstitutionLicense(row: any): any {
   };
 }
 
+/**
+ * Convert an existing trial/expired institution to a paid license in place.
+ * The institution row and all tenant-owned records remain untouched; the
+ * institution_id primary key on the license row is the stable tenant identity.
+ */
 export async function activateInstitutionLicense(institutionId: string, activationKey: string): Promise<any> {
   await ensureLicenseSchema();
   const clean = String(activationKey || '').trim();

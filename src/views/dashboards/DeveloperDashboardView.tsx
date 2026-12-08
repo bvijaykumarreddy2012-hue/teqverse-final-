@@ -5,14 +5,16 @@ import {
   Mail, RefreshCw, Search, ShieldCheck, Workflow, Wallet, Receipt, HardDrive, CalendarClock
 } from 'lucide-react';
 import { apiClient } from '../../services/apiClient';
+import { TeqverseLogo } from '../../components/TeqverseLogo';
 import { jsPDF } from 'jspdf';
+import { DeveloperLicenseWorkspace } from '../../components/DeveloperLicenseWorkspace';
 
 type Permission =
   | 'client.view' | 'client.support' | 'client.tasks'
   | 'client.mail.read' | 'client.mail.reply' | 'client.mail.send'
   | 'app.health.view' | 'app.logs.view' | 'release.request'
   | 'client.students.view' | 'client.staff.view' | 'client.data.export' | 'client.data.import'
-  | 'client.roles.view' | 'client.roles.manage' | 'client.finance.view' | 'client.quotations.manage' | 'client.payments.view' | 'client.backups.manage' | 'client.audit.view' | 'client.documents.manage';
+  | 'client.roles.view' | 'client.roles.manage' | 'client.licenses.manage' | 'client.finance.view' | 'client.quotations.manage' | 'client.payments.view' | 'client.backups.manage' | 'client.audit.view' | 'client.documents.manage';
 
 interface DeveloperClient {
   id: string;
@@ -31,7 +33,7 @@ interface WorkspaceDetails {
 }
 interface Props { fullName?: string; email?: string; onLogout: () => void; }
 interface ApiHealth { status: 'healthy' | 'degraded'; environment?: string; database?: { status: 'healthy' | 'degraded' | 'offline'; engine: 'PostgreSQL' | 'LocalPersistence'; latencyMs?: number; error?: string }; }
-type Section = 'overview' | 'support' | 'tasks' | 'mail' | 'health' | 'logs' | 'releases' | 'access' | 'data' | 'roles' | 'finance' | 'backups' | 'administration';
+type Section = 'overview' | 'licenses' | 'support' | 'tasks' | 'mail' | 'health' | 'logs' | 'releases' | 'access' | 'data' | 'roles' | 'finance' | 'backups' | 'administration' | 'security';
 
 const PERMISSION_LABELS: Record<Permission, string> = {
   'client.view': 'View client workspace',
@@ -49,6 +51,7 @@ const PERMISSION_LABELS: Record<Permission, string> = {
   'client.data.import': 'Import student and staff CSV data',
   'client.roles.view': 'View school roles and permissions',
   'client.roles.manage': 'Manage school role permissions',
+  'client.licenses.manage': 'Manage license for this assigned school',
   'client.finance.view': 'View client finance',
   'client.quotations.manage': 'Create and manage quotations',
   'client.payments.view': 'View and record payment details',
@@ -58,6 +61,7 @@ const PERMISSION_LABELS: Record<Permission, string> = {
 };
 const NAV: Array<{ id: Section; label: string; description: string; permission?: Permission; icon: React.ElementType }> = [
   { id: 'overview', label: 'Overview', description: 'Client workspace summary', permission: 'client.view', icon: LayoutDashboard },
+  { id: 'licenses', label: 'License management', description: 'Activate, renew, suspend and revoke this assigned school license', permission: 'client.licenses.manage', icon: ShieldCheck },
   { id: 'support', label: 'Support centre', description: 'Client support workspace', permission: 'client.support', icon: Headphones },
   { id: 'tasks', label: 'Tasks', description: 'Assigned support tasks', permission: 'client.tasks', icon: Workflow },
   { id: 'mail', label: 'Communication', description: 'Client email workspace', permission: 'client.mail.read', icon: Mail },
@@ -69,6 +73,7 @@ const NAV: Array<{ id: Section; label: string; description: string; permission?:
   { id: 'finance', label: 'Quotations & payments', description: 'Client quotations, invoices and payment records', permission: 'client.finance.view', icon: Wallet },
   { id: 'backups', label: 'Backup & restore', description: 'Pre-change, scheduled backups and recovery', permission: 'client.backups.manage', icon: HardDrive },
   { id: 'administration', label: 'Institution administration', description: 'School profile, academics, attendance, fees, documents, transport, meetings, subscriptions and audit', permission: 'client.view', icon: Building2 },
+  { id: 'security', label: 'Login security alerts', description: 'Failed login attempts for this assigned school', permission: 'client.audit.view', icon: Bell },
   { id: 'access', label: 'Access & permissions', description: 'Your current client grant', icon: ShieldCheck }
 ];
 const normalizePermissions = (value: DeveloperClient['permissions']): Permission[] => {
@@ -169,7 +174,7 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
         <div className="mx-auto flex max-w-[1500px] items-center justify-between gap-4 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-sky-400/20 bg-sky-400/10 text-sky-300"><Code2 className="h-5 w-5" /></div>
-            <div><p className="text-sm font-black tracking-wide">TEQVERSE</p><p className="text-[11px] text-slate-400">Developer Portal</p></div>
+            <div className="flex flex-col items-start"><TeqverseLogo variant="white" size="md" showTagline={false} /><p className="text-[11px] text-slate-400">Developer Portal</p></div>
           </div>
           <div className="flex items-center gap-3">
             <div className="hidden text-right sm:block"><p className="text-xs font-semibold">{fullName || 'Developer'}</p><p className="text-[10px] text-slate-500">{email || 'Developer account'}</p></div>
@@ -203,9 +208,10 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
                     <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4"><p className="text-[10px] text-slate-500">Platform capabilities</p><p className="mt-1 text-sm font-bold">{permissions.length} enabled</p></div>
                     <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4"><p className="text-[10px] text-slate-500">Client contact</p><p className="mt-1 text-sm font-semibold">{activeClient.client.email || 'Not provided'}</p><p className="mt-1 text-xs text-slate-400">{activeClient.client.phone || 'No phone number'}</p></div>
                     <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4"><p className="text-[10px] text-slate-500">Grant validity</p><p className="mt-1 text-sm font-bold">{formatDate(activeClient.grant_expires_at)}</p></div>
-                    <div className="sm:col-span-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4"><div className="flex items-center gap-2 text-emerald-300"><CheckCircle2 className="h-4 w-4" /><p className="text-xs font-bold">Workspace access verified</p></div><p className="mt-1 text-xs leading-5 text-slate-400">This workspace is available under your active client grant. All client administration capabilities are available to the active platform Developer identity and are audited.</p></div>
+                    <div className="sm:col-span-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4"><div className="flex items-center gap-2 text-emerald-300"><CheckCircle2 className="h-4 w-4" /><p className="text-xs font-bold">Workspace access verified</p></div><p className="mt-1 text-xs leading-5 text-slate-400">This workspace is available only under the active school-specific permissions assigned by the Platform Owner. Every permitted action is audited.</p></div>
                   </div>}
                   {activeSection === 'access' && <div className="mt-6 grid gap-2 sm:grid-cols-2">{permissions.map(permission => <div key={permission} className="flex items-center gap-3 rounded-xl border border-slate-800 bg-slate-950/70 p-3"><CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" /><div><p className="text-xs font-semibold">{PERMISSION_LABELS[permission]}</p><p className="mt-0.5 font-mono text-[10px] text-slate-500">{permission}</p></div></div>)}</div>}
+                  {activeSection === 'licenses' && <DeveloperLicenseWorkspace institutionId={activeClient.client.id} />}
                   {activeSection === 'support' && <DeveloperSupportWorkspace institutionId={activeClient.client.id} permissions={permissions} />}
                   {activeSection === 'tasks' && <DeveloperTaskWorkspace institutionId={activeClient.client.id} />}
                   {activeSection === 'data' && <DeveloperClientDataWorkspace institutionId={activeClient.client.id} permissions={permissions} />}
@@ -213,8 +219,9 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
                   {activeSection === 'finance' && <DeveloperClientFinanceWorkspace institutionId={activeClient.client.id} />}
                   {activeSection === 'backups' && <DeveloperClientBackupWorkspace institutionId={activeClient.client.id} />}
                   {activeSection === 'administration' && <DeveloperClientAdministrationWorkspace institutionId={activeClient.client.id} />}
+                  {activeSection === 'security' && <DeveloperLoginSecurityWorkspace institutionId={activeClient.client.id} />}
                   {(activeSection === 'health' || activeSection === 'logs') && <DeveloperClientOperationalPanel institutionId={activeClient.client.id} section={activeSection} />}
-                  {activeSection !== 'overview' && activeSection !== 'access' && activeSection !== 'support' && activeSection !== 'tasks' && activeSection !== 'health' && activeSection !== 'logs' && activeSection !== 'data' && activeSection !== 'roles' && activeSection !== 'finance' && activeSection !== 'backups' && activeSection !== 'administration' && <div className="mt-6 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4"><div className="flex items-center gap-2 text-amber-200"><Clock3 className="h-4 w-4" /><p className="text-xs font-bold">Permission available · workflow integration pending</p></div><p className="mt-2 text-xs leading-5 text-slate-400">Your current grant permits this area. The corresponding client-scoped operational API is not yet exposed in this release, so no school records or actions are loaded here. Access will be revalidated by the server when the workflow is connected.</p>{activeSection === 'mail' && <p className="mt-2 text-[11px] text-slate-500">Mail permissions: {mailPermissions.map(item => PERMISSION_LABELS[item]).join(', ') || 'Read access not granted'}</p>}</div>}
+                  {activeSection !== 'overview' && activeSection !== 'licenses' && activeSection !== 'access' && activeSection !== 'support' && activeSection !== 'tasks' && activeSection !== 'health' && activeSection !== 'logs' && activeSection !== 'data' && activeSection !== 'roles' && activeSection !== 'finance' && activeSection !== 'backups' && activeSection !== 'administration' && activeSection !== 'security' && <div className="mt-6 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4"><div className="flex items-center gap-2 text-amber-200"><Clock3 className="h-4 w-4" /><p className="text-xs font-bold">Permission available · workflow integration pending</p></div><p className="mt-2 text-xs leading-5 text-slate-400">Your current grant permits this area. The corresponding client-scoped operational API is not yet exposed in this release, so no school records or actions are loaded here. Access will be revalidated by the server when the workflow is connected.</p>{activeSection === 'mail' && <p className="mt-2 text-[11px] text-slate-500">Mail permissions: {mailPermissions.map(item => PERMISSION_LABELS[item]).join(', ') || 'Read access not granted'}</p>}</div>}
                 </div>
                 <div className="flex items-center justify-between text-[10px] text-slate-500"><span>Client data remains isolated by institution.</span><span>Server-verified grant · No cross-client access</span></div>
               </section>            </div>
@@ -222,7 +229,7 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
         ) : (
           <div className="space-y-6">
             <section className="rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900 to-slate-950 p-6 sm:p-8">
-              <div className="flex flex-wrap items-start justify-between gap-4"><div><p className="text-[10px] font-bold uppercase tracking-[0.2em] text-sky-300">Platform operations</p><h1 className="mt-2 text-2xl font-black sm:text-3xl">Welcome, {fullName || 'Developer'}</h1><p className="mt-2 text-sm text-slate-400">{email || 'Authenticated Developer account'}</p><p className="mt-4 max-w-2xl text-xs leading-5 text-slate-400">Manage every registered client institution, school administration, permissions, finance, quotations, payments and backups under your active Developer identity.</p></div><div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-4"><ShieldCheck className="h-6 w-6 text-emerald-300" /><p className="mt-2 text-xs font-bold text-emerald-200">Verified Developer</p><p className="mt-1 text-[10px] text-slate-500">Platform-wide administration</p></div></div>
+              <div className="flex flex-wrap items-start justify-between gap-4"><div><p className="text-[10px] font-bold uppercase tracking-[0.2em] text-sky-300">Platform operations</p><h1 className="mt-2 text-2xl font-black sm:text-3xl">Welcome, {fullName || 'Developer'}</h1><p className="mt-2 text-sm text-slate-400">{email || 'Authenticated Developer account'}</p><p className="mt-4 max-w-2xl text-xs leading-5 text-slate-400">Manage only the client institutions and capabilities explicitly assigned by the TEQVERSE Platform Owner.</p></div><div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-4"><ShieldCheck className="h-6 w-6 text-emerald-300" /><p className="mt-2 text-xs font-bold text-emerald-200">Verified Developer</p><p className="mt-1 text-[10px] text-slate-500">Owner-granted school access</p></div></div>
             </section>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <div className="rounded-xl border border-slate-800 bg-slate-900 p-4"><p className="text-xs text-slate-500">Client schools</p><p className="mt-2 text-2xl font-black tabular-nums">{clients.length}</p></div>
@@ -234,7 +241,7 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
             {error && <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200">{error}</div>}
             {workspaceError && <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200">{workspaceError}</div>}
             <div className="relative max-w-md"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search client name, code or location" className="w-full rounded-xl border border-slate-800 bg-slate-900 py-2.5 pl-10 pr-3 text-xs text-white outline-none focus:border-sky-500" /></div>
-{loading ? <div className="rounded-2xl border border-slate-800 bg-slate-900 p-10 text-center text-xs text-slate-400">Loading registered client schools…</div> : clients.length === 0 ? <div className="rounded-2xl border border-dashed border-slate-700 bg-slate-900/70 p-10 text-center"><Building2 className="mx-auto h-8 w-8 text-slate-500" /><h3 className="mt-3 text-sm font-bold">No client schools found</h3><p className="mx-auto mt-2 max-w-lg text-xs leading-5 text-slate-400">No client institutions are currently registered in the authoritative platform database.</p></div> : visibleClients.length === 0 ? <p className="rounded-xl border border-slate-800 bg-slate-900 p-6 text-center text-xs text-slate-500">No clients match your search.</p> : <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900"><div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3"><div><p className="text-sm font-bold">Institution directory</p><p className="mt-1 text-[10px] text-slate-500">Select a client to open its dedicated administration workspace</p></div><span className="rounded-full bg-slate-800 px-3 py-1 text-[10px] font-semibold text-slate-300">{visibleClients.length} shown · {clients.length} total</span></div><div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left"><thead className="bg-slate-950/70 text-[10px] uppercase tracking-wider text-slate-500"><tr><th className="px-4 py-3 font-semibold">Institution</th><th className="px-4 py-3 font-semibold">Unique client code</th><th className="px-4 py-3 font-semibold">Location</th><th className="px-4 py-3 font-semibold">Access</th><th className="px-4 py-3 text-right font-semibold">Workspace</th></tr></thead><tbody>{visibleClients.map(client => { const granted = normalizePermissions(client.permissions); return <tr key={client.id} className="border-t border-slate-800/80 transition hover:bg-slate-800/40"><td className="px-4 py-3"><p className="text-xs font-semibold text-slate-100">{client.name}</p><p className="mt-1 font-mono text-[10px] text-slate-500">{client.id}</p></td><td className="px-4 py-3"><span className="inline-flex rounded-md border border-sky-500/25 bg-sky-500/10 px-2.5 py-1.5 font-mono text-[11px] font-bold tracking-wide text-sky-200">{client.code}</span></td><td className="px-4 py-3 text-xs text-slate-400">{[client.city,client.state].filter(Boolean).join(', ') || '—'}</td><td className="px-4 py-3"><span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/5 px-2.5 py-1 text-[10px] font-semibold text-emerald-300"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400"/>Managed</span><p className="mt-1 text-[10px] text-slate-500">{granted.length} capabilities{client.grant_expires_at ? ` · Expires ${new Date(client.grant_expires_at).toLocaleDateString()}` : ' · No expiry'}</p></td><td className="px-4 py-3 text-right"><button onClick={() => void openWorkspace(client)} disabled={workspaceLoading || !granted.includes('client.view')} className="inline-flex items-center gap-2 rounded-lg bg-sky-600 px-3 py-2 text-[11px] font-bold text-white transition hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-40">{workspaceLoading ? 'Opening…' : 'Select client'}<ArrowRight className="h-3.5 w-3.5"/></button></td></tr>;})}</tbody></table></div></div>}
+{loading ? <div className="rounded-2xl border border-slate-800 bg-slate-900 p-10 text-center text-xs text-slate-400">Loading registered client schools…</div> : clients.length === 0 ? <div className="rounded-2xl border border-dashed border-slate-700 bg-slate-900/70 p-10 text-center"><Building2 className="mx-auto h-8 w-8 text-slate-500" /><h3 className="mt-3 text-sm font-bold">No client schools found</h3><p className="mx-auto mt-2 max-w-lg text-xs leading-5 text-slate-400">No client institutions are currently registered in the authoritative platform database.</p></div> : visibleClients.length === 0 ? <p className="rounded-xl border border-slate-800 bg-slate-900 p-6 text-center text-xs text-slate-500">No clients match your search.</p> : <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900"><div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3"><div><p className="text-sm font-bold">Institution directory</p><p className="mt-1 text-[10px] text-slate-500">Select an assigned client to open its dedicated administration workspace</p></div><span className="rounded-full bg-slate-800 px-3 py-1 text-[10px] font-semibold text-slate-300">{visibleClients.length} shown · {clients.length} total</span></div><div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left"><thead className="bg-slate-950/70 text-[10px] uppercase tracking-wider text-slate-500"><tr><th className="px-4 py-3 font-semibold">Institution</th><th className="px-4 py-3 font-semibold">Unique client code</th><th className="px-4 py-3 font-semibold">Location</th><th className="px-4 py-3 font-semibold">Access</th><th className="px-4 py-3 text-right font-semibold">Workspace</th></tr></thead><tbody>{visibleClients.map(client => { const granted = normalizePermissions(client.permissions); return <tr key={client.id} className="border-t border-slate-800/80 transition hover:bg-slate-800/40"><td className="px-4 py-3"><p className="text-xs font-semibold text-slate-100">{client.name}</p><p className="mt-1 font-mono text-[10px] text-slate-500">{client.id}</p></td><td className="px-4 py-3"><span className="inline-flex rounded-md border border-sky-500/25 bg-sky-500/10 px-2.5 py-1.5 font-mono text-[11px] font-bold tracking-wide text-sky-200">{client.code}</span></td><td className="px-4 py-3 text-xs text-slate-400">{[client.city,client.state].filter(Boolean).join(', ') || '—'}</td><td className="px-4 py-3"><span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/5 px-2.5 py-1 text-[10px] font-semibold text-emerald-300"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400"/>Managed</span><p className="mt-1 text-[10px] text-slate-500">{granted.length} capabilities{client.grant_expires_at ? ` · Expires ${new Date(client.grant_expires_at).toLocaleDateString()}` : ' · No expiry'}</p></td><td className="px-4 py-3 text-right"><button onClick={() => void openWorkspace(client)} disabled={workspaceLoading || !granted.includes('client.view')} className="inline-flex items-center gap-2 rounded-lg bg-sky-600 px-3 py-2 text-[11px] font-bold text-white transition hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-40">{workspaceLoading ? 'Opening…' : 'Select client'}<ArrowRight className="h-3.5 w-3.5"/></button></td></tr>;})}</tbody></table></div></div>}
           </div>
         )}
       </div>
@@ -242,6 +249,27 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
   );
 };
 
+
+const DeveloperLoginSecurityWorkspace: React.FC<{institutionId:string}> = ({institutionId}) => {
+  const [alerts,setAlerts]=useState<Array<{id:string;attempted_identifier:string;reason:string;request_path:string;ip_address?:string|null;created_at:string}>>([]);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState('');
+  const load=useCallback(async()=>{
+    setLoading(true);setError('');
+    try{
+      const response=await apiClient.get<{success:boolean;alerts:typeof alerts}>(`/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/security-alerts`);
+      if(response.status!==200||!response.data?.success){setError(response.error||'Security alerts unavailable.');setAlerts([]);}
+      else setAlerts(Array.isArray(response.data.alerts)?response.data.alerts:[]);
+    }catch(err:any){setError(err?.message||'Unable to load security alerts.');setAlerts([]);}
+    finally{setLoading(false);}
+  },[institutionId]);
+  useEffect(()=>{void load();const timer=window.setInterval(()=>void load(),30000);return()=>window.clearInterval(timer);},[load]);
+  return <div className="mt-6 space-y-4">
+    <div className="flex items-center justify-between gap-3"><div><h3 className="text-sm font-bold">School login security alerts</h3><p className="mt-1 text-xs text-slate-400">Only failed attempts for this assigned institution. Includes attempted username, source IP and login path.</p></div><button onClick={()=>void load()} disabled={loading} className="rounded-lg border border-slate-700 px-3 py-2 text-xs">Refresh</button></div>
+    {error&&<p role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">{error}</p>}
+    <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/70"><table className="w-full min-w-[620px] text-left text-xs"><thead className="text-slate-500"><tr><th className="p-3">Attempted username</th><th className="p-3">Reason</th><th className="p-3">Request path</th><th className="p-3">IP address</th><th className="p-3">Time</th></tr></thead><tbody className="divide-y divide-slate-800">{alerts.map(alert=><tr key={alert.id} className="text-slate-300"><td className="p-3">{alert.attempted_identifier}</td><td className="p-3 text-rose-300">{alert.reason}</td><td className="p-3 font-mono text-[10px]">{alert.request_path}</td><td className="p-3">{alert.ip_address||'—'}</td><td className="p-3">{new Date(alert.created_at).toLocaleString()}</td></tr>)}{!loading&&!alerts.length&&<tr><td colSpan={5} className="p-6 text-center text-slate-500">No failed login attempts recorded for this school.</td></tr>}</tbody></table>{loading&&<p className="p-4 text-center text-xs text-slate-500">Loading login attempts…</p>}</div>
+  </div>;
+};
 
 interface DeveloperSupportRequest {
   id: string; request_no: string; requester_name: string; requester_role: string;

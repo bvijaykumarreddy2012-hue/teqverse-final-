@@ -30,6 +30,7 @@ import licenseVerifier from './middleware/licenseVerifier';
 import developerCrmRoutes, { runDueDeveloperBackups } from './routes/developerCrmRoutes';
 import { ensureLicenseSchema } from './services/licenseAuthority';
 import { ensureInstitutionRoles } from './services/institutionRoleBootstrap';
+import { ensurePlatformDataProtectionSchema } from './services/platformDataProtection';
 
 dotenv.config();
 
@@ -467,6 +468,7 @@ async function startServer() {
         const roleBootstrap = await ensureInstitutionRoles();
         console.log(`[Role Bootstrap] Ensured tenant roles for ${roleBootstrap.institutions} institution(s); created ${roleBootstrap.rolesCreated} role(s).`);
         await ensureLicenseSchema();
+        await ensurePlatformDataProtectionSchema();
       })
       .then(() => {
         startupStatus = 'ready';

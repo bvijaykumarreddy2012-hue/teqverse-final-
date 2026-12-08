@@ -28,13 +28,15 @@
     "test": "tsc --noEmit",
     "test:apk-integrity": "tsx tests/test-apk-downloader-integrity.ts",
     "test:stability": "tsx tests/test-stability-regression-gate.ts",
-    "test:integrity": "tsx tests/test-class-structure-validation.ts && tsx tests/test-hostinger-startup-readiness.ts && npm run test:sync-date-normalization && tsx tests/test-developer-portal-workspace.ts && tsx tests/test-platform-master-dual-role.ts && tsx tests/test-client-monitoring-export-contract.ts && tsx tests/test-tenant-database-context.ts && tsx tests/test-master-schema-and-backup-restore.ts && tsx tests/test-student-deletion-and-conflicts.ts && tsx tests/test-stability-regression-gate.ts && tsx tests/test-security-rbac-tenant-isolation.ts && tsx tests/test-null-safety-regression.ts && tsx tests/test-students-directory-regression.ts && npm run test:db-fail-closed",
+    "test:integrity": "tsx tests/test-class-structure-validation.ts && tsx tests/test-hostinger-startup-readiness.ts && npm run test:sync-date-normalization && tsx tests/test-developer-portal-workspace.ts && tsx tests/test-platform-master-dual-role.ts && tsx tests/test-client-monitoring-export-contract.ts && tsx tests/test-tenant-database-context.ts && tsx tests/test-master-schema-and-backup-restore.ts && tsx tests/test-student-deletion-and-conflicts.ts && tsx tests/test-stability-regression-gate.ts && npm run test:platform-data-protection && tsx tests/test-security-rbac-tenant-isolation.ts && tsx tests/test-null-safety-regression.ts && tsx tests/test-students-directory-regression.ts && npm run test:db-fail-closed",
     "lint": "tsc --noEmit",
     "build:apk:local": "vite build && node scripts/verify-dist.cjs && node scripts/package-android-apk.cjs",
     "test:db-fail-closed": "tsx tests/test-production-db-fail-closed.ts",
+    "test:platform-data-protection": "tsx tests/test-platform-data-protection.ts",
     "build:hostinger": "node scripts/build-hostinger.cjs",
     "start:hostinger": "node dist-server/server.js",
-    "build:security-ci": "vite build && node scripts/verify-dist.cjs"
+    "build:security-ci": "vite build && node scripts/verify-dist.cjs",
+    "test:platform-data-protection-postgres": "tsx tests/test-platform-data-protection-postgres.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1156.0",

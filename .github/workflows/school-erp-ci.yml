@@ -135,6 +135,15 @@ jobs:
           TEQVERSE_SKIP_ANDROID_ARTIFACT_GATE: 'true'
           TEQVERSE_DATABASE_ONLY_CI: ${{ github.head_ref == 'feature/database-safety-foundation' || github.ref_name == 'feature/database-safety-foundation' || github.head_ref == 'feature/tenant-context-rollout' || github.ref_name == 'feature/tenant-context-rollout' || github.head_ref == 'feature/platform-client-monitoring-vault' || github.ref_name == 'feature/platform-client-monitoring-vault' || github.head_ref == 'feature/platform-owner-developer-dual-role' || github.ref_name == 'feature/platform-owner-developer-dual-role' || github.head_ref == 'feature/professional-developer-portal' || github.ref_name == 'feature/professional-developer-portal' }}
 
+      - name: PostgreSQL platform data-protection E2E (disposable CI database)
+        run: npm run test:platform-data-protection-postgres
+        env:
+          NODE_ENV: test
+          IS_TEST: "true"
+          CI: "true"
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+          JWT_SECRET: ci-only-not-a-real-secret-value-00000000000000000000
+
       - name: Cross-module acceptance (provisioning, Learning Hub, Live Classes, documents)
         run: npx tsx tests/test-master-provisioning-username-docs-meetings.ts
         env:

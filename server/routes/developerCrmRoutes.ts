@@ -8,6 +8,7 @@ import { db } from '../db/connection';
 import { authenticateToken, AuthenticatedRequest, requireRole } from '../middleware/auth';
 import { ensureLicenseSchema } from '../services/licenseAuthority';
 import { DEFAULT_ROLE_PERMISSIONS } from '../../src/services/permissionService';
+import { ensurePlatformDataProtectionSchema } from '../services/platformDataProtection';
 
 const router = Router();
 
@@ -49,8 +50,7 @@ async function requirePlatformOwner(req: AuthenticatedRequest, res: Response, ne
     res.status(503).json({ error: 'Platform Owner authorization is temporarily unavailable.', code: 'PLATFORM_OWNER_AUTH_UNAVAILABLE' });
   }
 }
-const ALLOWED_CLIENT_PERMISSIONS = new Set(['client.view', 'client.support', 'client.tasks', 'client.mail.read', 'client.mail.reply', 'client.mail.send', 'app.health.view', 'app.logs.view', 'release.request', 'client.students.view', 'client.staff.view', 'client.data.export', 'client.data.import', 'client.roles.view', 'client.roles.manage', 'client.finance.view', 'client.quotations.manage', 'client.payments.view', 'client.backups.manage', 'client.audit.view', 'client.documents.manage']);
-const FULL_DEVELOPER_PERMISSIONS = ['client.view','client.support','client.tasks','client.mail.read','client.mail.reply','client.mail.send','app.health.view','app.logs.view','release.request','client.students.view','client.staff.view','client.data.export','client.data.import','client.roles.view','client.roles.manage','client.finance.view','client.quotations.manage','client.payments.view','client.backups.manage','client.audit.view','client.documents.manage'];
+const ALLOWED_CLIENT_PERMISSIONS = new Set(['client.licenses.manage','client.view', 'client.support', 'client.tasks', 'client.mail.read', 'client.mail.reply', 'client.mail.send', 'app.health.view', 'app.logs.view', 'release.request', 'client.students.view', 'client.staff.view', 'client.data.export', 'client.data.import', 'client.roles.view', 'client.roles.manage', 'client.finance.view', 'client.quotations.manage', 'client.payments.view', 'client.backups.manage', 'client.audit.view', 'client.documents.manage']);
 
 function audit(actorId: string, action: string, targetType: string, targetId: string, details: Record<string, unknown> = {}) {
   return db.query(
@@ -105,6 +105,19 @@ async function ensureControlCentreSchema(): Promise<void> {
       status varchar(24) NOT NULL DEFAULT 'COMPLETED', created_by varchar(128),
       created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP, verified_at timestamptz, error text)`);
     await db.query(`CREATE INDEX IF NOT EXISTS idx_dev_backup_runs_institution ON developer_backup_runs(institution_id, created_at DESC)`);
+    await db.query(`CREATE TABLE IF NOT EXISTS developer_platform_backup_schedules (
+      id varchar(16) PRIMARY KEY CHECK (id = 'platform'), enabled boolean NOT NULL DEFAULT true,
+      full_interval_hours integer NOT NULL DEFAULT 24, incremental_interval_minutes integer NOT NULL DEFAULT 60,
+      retention_days integer NOT NULL DEFAULT 36500, last_full_at timestamptz, last_incremental_at timestamptz,
+      updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP)`);
+    await db.query(`INSERT INTO developer_platform_backup_schedules(id) VALUES('platform') ON CONFLICT(id) DO NOTHING`);
+    await db.query(`CREATE TABLE IF NOT EXISTS developer_platform_backup_runs (
+      id varchar(64) PRIMARY KEY, snapshot_id varchar(180) NOT NULL UNIQUE, backup_type varchar(24) NOT NULL,
+      storage_key text NOT NULL, sha256 varchar(64) NOT NULL, size_bytes bigint NOT NULL,
+      table_count integer NOT NULL DEFAULT 0, record_count bigint NOT NULL DEFAULT 0,
+      status varchar(24) NOT NULL DEFAULT 'COMPLETED', created_by varchar(128),
+      created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP, verified_at timestamptz, error text)`);
+    await db.query('CREATE INDEX IF NOT EXISTS idx_dev_platform_backup_runs_created ON developer_platform_backup_runs(created_at DESC)');
     await db.query(`CREATE SEQUENCE IF NOT EXISTS developer_client_code_seq START WITH 1 INCREMENT BY 1`);
     await db.query(`CREATE TABLE IF NOT EXISTS developer_client_codes (
       institution_id varchar(128) PRIMARY KEY REFERENCES institutions(id) ON DELETE CASCADE,
@@ -440,19 +453,56 @@ async function createInstitutionBackup(institutionId: string, actorId: string, b
     VALUES($1,CURRENT_TIMESTAMP,NULL) ON CONFLICT(institution_id) DO UPDATE SET last_full_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP`, [institutionId]);
   if (backupType === 'INCREMENTAL') await db.query(`INSERT INTO developer_backup_schedules(institution_id,last_incremental_at)
     VALUES($1,CURRENT_TIMESTAMP) ON CONFLICT(institution_id) DO UPDATE SET last_incremental_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP`, [institutionId]);
-  const retention = await db.query('SELECT retention_days FROM developer_backup_schedules WHERE institution_id=$1 LIMIT 1',[institutionId]);
-  const retentionDays = Math.max(7, Math.min(365, Number(retention[0]?.retention_days || 30)));
-  const cutoff = Date.now() - retentionDays * 86400000;
-  const stored = await listBackupObjects(storage, `backups/${institutionId}/`);
-  for (const item of stored) {
-    if (item.key !== storageKey && item.lastModified.getTime() < cutoff) {
-      await deleteBackupObject(storage, item.key);
-      await db.query('DELETE FROM developer_backup_runs WHERE storage_key=$1',[item.key]);
-    }
-  }
+  // Never silently delete historical recovery points. Archival is a separate approved operation.
   return { snapshotId, storageKey, sha256: checksum, sizeBytes: payload.length, tableCount: Object.keys(data).length, recordCount, backupType };
   });
 }
+async function createPlatformBackup(actorId: string, backupType: 'FULL'|'INCREMENTAL'): Promise<any> {
+  await ensureControlCentreSchema();
+  const key = backupEncryptionKey();
+  const storage = backupStorageConfig();
+  if (storage.provider !== 'hostinger') await verifyBackupStorageTls(storage);
+  const scheduleRows = await db.query("SELECT last_incremental_at FROM developer_platform_backup_schedules WHERE id='platform' LIMIT 1");
+  const watermark = backupType === 'INCREMENTAL' ? scheduleRows[0]?.last_incremental_at : null;
+  const catalog = await db.query(`
+    SELECT t.table_name, BOOL_OR(c.column_name='institution_id') AS has_institution_id,
+           BOOL_OR(c.column_name='updated_at') AS has_updated_at, BOOL_OR(c.column_name='created_at') AS has_created_at
+      FROM information_schema.tables t JOIN information_schema.columns c ON c.table_schema=t.table_schema AND c.table_name=t.table_name
+     WHERE t.table_schema='public' AND t.table_type='BASE TABLE'
+       AND t.table_name NOT LIKE 'developer_backup_%' AND t.table_name NOT LIKE 'developer_platform_backup_%'
+     GROUP BY t.table_name HAVING NOT BOOL_OR(c.column_name='institution_id') OR t.table_name='teqverse_data_change_events'
+     ORDER BY t.table_name`);
+  const tables: Record<string, any[]> = {}; let recordCount=0;
+  for (const item of catalog) {
+    const name=String(item.table_name); if (!/^[a-zA-Z0-9_]+$/.test(name)) continue;
+    const hasTime=Boolean(item.has_updated_at||item.has_created_at), timeCol=item.has_updated_at?'updated_at':'created_at';
+    let rows:any[];
+    if(name==='teqverse_data_change_events') rows=backupType==='INCREMENTAL'&&watermark
+      ? await db.query(`SELECT * FROM "${name}" WHERE institution_id IS NULL AND created_at >= $1 ORDER BY event_id`,[watermark])
+      : await db.query(`SELECT * FROM "${name}" WHERE institution_id IS NULL ORDER BY event_id`);
+    else if(item.has_institution_id) rows=backupType==='INCREMENTAL'&&watermark&&hasTime
+      ? await db.query(`SELECT * FROM "${name}" WHERE institution_id IS NULL AND "${timeCol}" >= $1`,[watermark])
+      : await db.query(`SELECT * FROM "${name}" WHERE institution_id IS NULL`);
+    else if(backupType==='INCREMENTAL'&&watermark&&hasTime) rows=await db.query(`SELECT * FROM "${name}" WHERE "${timeCol}" >= $1`,[watermark]);
+    else rows=await db.query(`SELECT * FROM "${name}"`);
+    if(rows.length){tables[name]=rows;recordCount+=rows.length;}
+  }
+  const snapshot={formatVersion:1,scope:'PLATFORM',institutionId:null,backupType,createdAt:new Date().toISOString(),tables};
+  const plain=Buffer.from(JSON.stringify(snapshot)),iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',key,iv);
+  const encrypted=Buffer.concat([cipher.update(plain),cipher.final()]),payload=Buffer.concat([Buffer.from('TVB1'),iv,cipher.getAuthTag(),encrypted]);
+  const checksum=crypto.createHash('sha256').update(payload).digest('hex');
+  const snapshotId=`tvp-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`,storageKey=`backups/platform/${snapshotId}.enc`;
+  await writeBackupObject(storage,storageKey,payload);
+  const readback=await readBackupObject(storage,storageKey);
+  if(crypto.createHash('sha256').update(readback).digest('hex')!==checksum) throw Object.assign(new Error('Platform backup read-after-write checksum mismatch.'),{code:'PLATFORM_BACKUP_READBACK_CHECKSUM_MISMATCH'});
+  await db.query(`INSERT INTO developer_platform_backup_runs
+    (id,snapshot_id,backup_type,storage_key,sha256,size_bytes,table_count,record_count,status,created_by,verified_at)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,'COMPLETED',$9,CURRENT_TIMESTAMP)`,
+    [crypto.randomUUID(),snapshotId,backupType,storageKey,checksum,payload.length,Object.keys(tables).length,recordCount,actorId]);
+  await db.query("UPDATE developer_platform_backup_schedules SET last_full_at=CASE WHEN $1='FULL' THEN CURRENT_TIMESTAMP ELSE last_full_at END,last_incremental_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id='platform'",[backupType]);
+  return {snapshotId,storageKey,sha256:checksum,sizeBytes:payload.length,tableCount:Object.keys(tables).length,recordCount,backupType,scope:'PLATFORM'};
+}
+
 async function requireActiveDeveloper(userId: string): Promise<boolean> {
   const rows = await db.query(`SELECT id FROM platform_developers WHERE user_id=$1 AND status='ACTIVE'
     AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP) LIMIT 1`, [userId]);
@@ -769,14 +819,15 @@ router.get('/me/clients', requireRole('Developer'), async (req: AuthenticatedReq
   try {
     await ensureControlCentreSchema();
     const rows = await db.query(
-      `SELECT i.id, c.client_code AS code, i.name, i.city, i.state, i.email, i.phone,
-              '["client.view","client.support","client.tasks","client.mail.read","client.mail.reply","client.mail.send","app.health.view","app.logs.view","release.request","client.students.view","client.staff.view","client.data.export","client.data.import","client.roles.view","client.roles.manage","client.finance.view","client.quotations.manage","client.payments.view","client.backups.manage","client.audit.view","client.documents.manage"]'::jsonb AS permissions,
-              NULL::timestamptz AS grant_expires_at
-       FROM institutions i
-       JOIN developer_client_codes c ON c.institution_id = i.id
-       WHERE i.id <> 'teqverse-platform' AND UPPER(COALESCE(i.code,'')) <> 'TEQVERSE-PLATFORM'
-       ORDER BY i.name`,
-      []
+      `SELECT i.id,c.client_code AS code,i.name,i.city,i.state,i.email,i.phone,g.permissions,g.expires_at AS grant_expires_at
+         FROM institutions i JOIN developer_client_codes c ON c.institution_id=i.id
+         JOIN developer_client_grants g ON g.institution_id=i.id AND g.is_active=TRUE
+         JOIN platform_developers d ON d.id=g.developer_id AND d.user_id=$1
+        WHERE i.id<>'teqverse-platform' AND UPPER(COALESCE(i.code,''))<>'TEQVERSE-PLATFORM'
+          AND d.status='ACTIVE' AND (d.expires_at IS NULL OR d.expires_at>CURRENT_TIMESTAMP)
+          AND (g.expires_at IS NULL OR g.expires_at>CURRENT_TIMESTAMP)
+        ORDER BY i.name`,
+      [req.user!.id]
     );
     const status = await db.query(
       `SELECT status, expires_at FROM platform_developers WHERE user_id = $1 LIMIT 1`,
@@ -807,15 +858,16 @@ async function requireClientGrant(req: AuthenticatedRequest, res: Response, next
   }
   try {
     const rows = await db.query(
-      `SELECT d.id AS developer_id FROM platform_developers d
-        WHERE d.user_id = $1 AND d.status = 'ACTIVE'
-          AND (d.expires_at IS NULL OR d.expires_at > CURRENT_TIMESTAMP) LIMIT 1`,
-      [req.user!.id]
+      `SELECT d.id AS developer_id,g.permissions FROM platform_developers d
+         JOIN developer_client_grants g ON g.developer_id=d.id
+        WHERE d.user_id=$1 AND d.status='ACTIVE' AND (d.expires_at IS NULL OR d.expires_at>CURRENT_TIMESTAMP)
+          AND g.institution_id=$2 AND g.is_active=TRUE AND (g.expires_at IS NULL OR g.expires_at>CURRENT_TIMESTAMP)
+        LIMIT 1`,
+      [req.user!.id,institutionId]
     );
-    if (!rows.length) {
-      res.status(403).json({ success: false, error: 'Active Developer platform access is required.', code: 'DEVELOPER_ACCESS_DENIED' });
-      return;
-    }
+    if(!rows.length){res.status(403).json({success:false,error:'An active grant for this school is required.',code:'DEVELOPER_ACCESS_DENIED'});return;}
+    const grantedPermissions=Array.isArray(rows[0].permissions)?rows[0].permissions.map(String):[];
+    if(!grantedPermissions.includes(permission)){res.status(403).json({success:false,error:'Your school grant does not include this permission.',code:'CLIENT_PERMISSION_DENIED',requiredPermission:permission});return;}
     // Every Developer-initiated write to client data must have a durable pre-change snapshot.
     if (['POST','PUT','PATCH','DELETE'].includes(req.method.toUpperCase())) {
       try {
@@ -827,7 +879,7 @@ async function requireClientGrant(req: AuthenticatedRequest, res: Response, next
         return;
       }
     }
-    (req as any).developerClientGrant = { developer_id: rows[0].id, institution_id: institutionId, permissions: [...FULL_DEVELOPER_PERMISSIONS] };
+    (req as any).developerClientGrant = { developer_id: rows[0].developer_id, institution_id: institutionId, permissions: grantedPermissions };
     db.runWithTenantContext(institutionId, () => next());
   } catch (error: any) {
     console.error('[Developer Client Grant Check]', error?.message || error);
@@ -937,6 +989,23 @@ router.put('/me/clients/:institutionId/support/requests/:requestId/status', requ
 });
 
 // Developer view: open any registered client workspace after revalidating the active platform Developer identity.
+router.get('/me/clients/:institutionId/security-alerts', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
+  await requireClientGrant(req,res,async()=>{
+    try {
+      await db.query(`CREATE TABLE IF NOT EXISTS teqverse_login_security_alerts (
+        id varchar(64) PRIMARY KEY, institution_id varchar(128), attempted_identifier varchar(320) NOT NULL,
+        reason varchar(64) NOT NULL, request_path varchar(512) NOT NULL, ip_address varchar(128),
+        user_agent text, created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )`);
+      const rows=await db.query(`SELECT id,institution_id,attempted_identifier,reason,request_path,ip_address,user_agent,created_at
+        FROM teqverse_login_security_alerts WHERE institution_id=$1 ORDER BY created_at DESC LIMIT 100`,[req.params.institutionId]);
+      res.json({success:true,alerts:rows});
+    } catch {
+      res.status(503).json({success:false,error:'School login security alerts are unavailable.',code:'SECURITY_ALERTS_UNAVAILABLE'});
+    }
+  },'client.audit.view');
+});
+
 router.get('/me/clients/:institutionId/workspace', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
   const institutionId = String(req.params.institutionId || '').trim();
   if (!institutionId) {
@@ -948,14 +1017,14 @@ router.get('/me/clients/:institutionId/workspace', requireRole('Developer'), asy
     if (!active) { res.status(403).json({ success: false, error: 'Developer access is not active.', code: 'DEVELOPER_ACCESS_DENIED' }); return; }
     await ensureControlCentreSchema();
     const rows = await db.query(
-      `SELECT i.id, c.client_code AS code, i.name, i.email, i.phone, i.city, i.state, i.country,
-              '["client.view","client.support","client.tasks","client.mail.read","client.mail.reply","client.mail.send","app.health.view","app.logs.view","release.request","client.students.view","client.staff.view","client.data.export","client.data.import","client.roles.view","client.roles.manage","client.finance.view","client.quotations.manage","client.payments.view","client.backups.manage","client.audit.view","client.documents.manage"]'::jsonb AS permissions,
-              NULL::timestamptz AS grant_expires_at
-         FROM institutions i
-         JOIN developer_client_codes c ON c.institution_id = i.id
-        WHERE i.id = $1 AND i.id <> 'teqverse-platform'
-        LIMIT 1`,
-      [institutionId]
+      `SELECT i.id,c.client_code AS code,i.name,i.email,i.phone,i.city,i.state,i.country,g.permissions,g.expires_at AS grant_expires_at
+         FROM institutions i JOIN developer_client_codes c ON c.institution_id=i.id
+         JOIN developer_client_grants g ON g.institution_id=i.id AND g.is_active=TRUE
+         JOIN platform_developers d ON d.id=g.developer_id AND d.user_id=$2
+        WHERE i.id=$1 AND i.id<>'teqverse-platform' AND d.status='ACTIVE'
+          AND (d.expires_at IS NULL OR d.expires_at>CURRENT_TIMESTAMP)
+          AND (g.expires_at IS NULL OR g.expires_at>CURRENT_TIMESTAMP) LIMIT 1`,
+      [institutionId,req.user!.id]
     );
     if (!rows.length) {
       res.status(403).json({ success: false, error: 'You do not have active client workspace access.', code: 'CLIENT_GRANT_ACCESS_DENIED' });
@@ -979,6 +1048,54 @@ router.get('/me/clients/:institutionId/workspace', requireRole('Developer'), asy
  * Owner platform overview. Counts are read from the authoritative PostgreSQL
  * database; school rows are tenant-level aggregates, never client-supplied.
  */
+router.get('/owner/targets', requirePlatformOwner, async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    await db.query(`CREATE TABLE IF NOT EXISTS developer_platform_targets (
+      target_key varchar(80) PRIMARY KEY, target_value integer NOT NULL CHECK(target_value >= 0),
+      updated_by_user_id varchar(128), updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`);
+    const rows=await db.query('SELECT target_key,target_value,updated_at FROM developer_platform_targets WHERE target_key=$1 LIMIT 1',['monthly_school_registrations']);
+    res.json({success:true,target:rows[0]||null});
+  } catch {
+    res.status(503).json({success:false,error:'Platform targets are unavailable.',code:'PLATFORM_TARGETS_UNAVAILABLE'});
+  }
+});
+router.put('/owner/targets', requirePlatformOwner, async (req: AuthenticatedRequest, res: Response) => {
+  const value=Number(req.body?.monthlySchoolRegistrations);
+  if(!Number.isInteger(value)||value<0||value>1000000){res.status(400).json({success:false,error:'Monthly school registration target must be a whole number from 0 to 1,000,000.',code:'INVALID_TARGET'});return;}
+  try {
+    await db.query(`CREATE TABLE IF NOT EXISTS developer_platform_targets (
+      target_key varchar(80) PRIMARY KEY, target_value integer NOT NULL CHECK(target_value >= 0),
+      updated_by_user_id varchar(128), updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`);
+    const rows=await db.query(`INSERT INTO developer_platform_targets(target_key,target_value,updated_by_user_id)
+      VALUES('monthly_school_registrations',$1,$2)
+      ON CONFLICT(target_key) DO UPDATE SET target_value=EXCLUDED.target_value,updated_by_user_id=EXCLUDED.updated_by_user_id,updated_at=CURRENT_TIMESTAMP
+      RETURNING target_key,target_value,updated_at`,[value,req.user!.id]);
+    await audit(req.user!.id,'PLATFORM_TARGET_UPDATED','platform_target','monthly_school_registrations',{value});
+    res.json({success:true,target:rows[0]});
+  } catch {
+    res.status(503).json({success:false,error:'Platform target could not be saved.',code:'PLATFORM_TARGET_SAVE_FAILED'});
+  }
+});
+
+router.get('/owner/security-alerts', requirePlatformOwner, async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    await db.query(`CREATE TABLE IF NOT EXISTS teqverse_login_security_alerts (
+      id varchar(64) PRIMARY KEY, institution_id varchar(128), attempted_identifier varchar(320) NOT NULL,
+      reason varchar(64) NOT NULL, request_path varchar(512) NOT NULL, ip_address varchar(128),
+      user_agent text, created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`);
+    const rows = await db.query(`SELECT a.id,a.institution_id,i.name AS institution_name,i.code AS institution_code,
+      a.attempted_identifier,a.reason,a.request_path,a.ip_address,a.user_agent,a.created_at
+      FROM teqverse_login_security_alerts a LEFT JOIN institutions i ON i.id=a.institution_id
+      ORDER BY a.created_at DESC LIMIT 100`);
+    res.json({success:true,alerts:rows});
+  } catch (error:any) {
+    res.status(503).json({success:false,error:'Login security alerts are unavailable.',code:'SECURITY_ALERTS_UNAVAILABLE'});
+  }
+});
+
 router.get('/owner/overview', requirePlatformOwner, async (_req: AuthenticatedRequest, res: Response) => {
   try {
     // Ensure the authoritative license tables exist before reading trial/expiry state.
@@ -1895,7 +2012,16 @@ router.post('/me/clients/:institutionId/backups/:snapshotId/restore', requireRol
           if (!record || String(record.institution_id) !== institutionId) continue;
           const keys = Object.keys(record).filter(key=>validCols.has(key) && /^[a-zA-Z0-9_]+$/.test(key));
           if (!keys.length) continue;
-          const values = keys.map(key=>record[key]);
+          // JSON.stringify(Buffer) stores PostgreSQL bytea as { type: 'Buffer', data: [...] }.
+          // Rehydrate binary columns before passing values to pg so restored documents/photos
+          // remain byte-for-byte downloadable even when their external object copy is absent.
+          const values = keys.map(key => {
+            const value = record[key];
+            if (value && typeof value === 'object' && value.type === 'Buffer' && Array.isArray(value.data)) {
+              return Buffer.from(value.data);
+            }
+            return value;
+          });
           const placeholders = keys.map((_key,index)=>String.fromCharCode(36) + String(index + 1));
           const sql = 'INSERT INTO "' + tableName + '" (' + keys.map(key => '"' + key + '"').join(',') + ') VALUES(' + placeholders.join(',') + ') ON CONFLICT DO NOTHING';
           const result = await client.query(sql,values);
@@ -1914,8 +2040,80 @@ router.post('/me/clients/:institutionId/backups/:snapshotId/restore', requireRol
   }
 });
 
+
+// Platform-only recovery points. Restricted to the configured platform owner.
+router.get('/owner/backups/platform', requirePlatformOwner, async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    await ensureControlCentreSchema();
+    const [backups,schedules]=await Promise.all([
+      db.query('SELECT snapshot_id,backup_type,sha256,size_bytes,table_count,record_count,status,created_at,verified_at,error FROM developer_platform_backup_runs ORDER BY created_at DESC LIMIT 100'),
+      db.query("SELECT * FROM developer_platform_backup_schedules WHERE id='platform' LIMIT 1")
+    ]);
+    res.json({success:true,backups,schedule:schedules[0]||null});
+  } catch(error:any) { console.error('[Platform Backup History]',error?.message||error); res.status(503).json({success:false,code:'PLATFORM_BACKUP_HISTORY_UNAVAILABLE'}); }
+});
+router.post('/owner/backups/platform/:snapshotId/restore', requirePlatformOwner, async (req: AuthenticatedRequest,res: Response) => {
+  try {
+    await ensureControlCentreSchema();
+    if(req.body?.confirm!==true){res.status(400).json({success:false,code:'RESTORE_CONFIRMATION_REQUIRED'});return;}
+    const found=await db.query("SELECT * FROM developer_platform_backup_runs WHERE snapshot_id=$1 AND status='COMPLETED' LIMIT 1",[req.params.snapshotId]);
+    if(!found.length){res.status(404).json({success:false,code:'PLATFORM_BACKUP_NOT_FOUND'});return;}
+    if(String(found[0].backup_type).toUpperCase()==='INCREMENTAL'){res.status(409).json({success:false,code:'INCREMENTAL_RESTORE_REQUIRES_BASE'});return;}
+    const storage=backupStorageConfig();if(storage.provider!=='hostinger')await verifyBackupStorageTls(storage,true);
+    const payload=await readBackupObject(storage,String(found[0].storage_key));
+    if(crypto.createHash('sha256').update(payload).digest('hex')!==found[0].sha256){res.status(409).json({success:false,code:'BACKUP_CHECKSUM_MISMATCH'});return;}
+    if(payload.subarray(0,4).toString()!=='TVB1'){res.status(400).json({success:false,code:'BACKUP_FORMAT_INVALID'});return;}
+    const decipher=crypto.createDecipheriv('aes-256-gcm',backupEncryptionKey(),payload.subarray(4,16));decipher.setAuthTag(payload.subarray(16,32));
+    const snapshot=JSON.parse(Buffer.concat([decipher.update(payload.subarray(32)),decipher.final()]).toString('utf8'));
+    if(snapshot.scope!=='PLATFORM'||snapshot.institutionId!==null||!snapshot.tables||typeof snapshot.tables!=='object'){res.status(403).json({success:false,code:'PLATFORM_BACKUP_SCOPE_MISMATCH'});return;}
+    const pre=await createPlatformBackup(req.user!.id,'FULL');
+    const catalog=await db.query(`SELECT t.table_name,BOOL_OR(c.column_name='institution_id') AS has_institution_id
+      FROM information_schema.tables t JOIN information_schema.columns c ON c.table_schema=t.table_schema AND c.table_name=t.table_name
+      WHERE t.table_schema='public' AND t.table_type='BASE TABLE' AND t.table_name NOT LIKE 'developer_backup_%'
+        AND t.table_name NOT LIKE 'developer_platform_backup_%'
+      GROUP BY t.table_name HAVING NOT BOOL_OR(c.column_name='institution_id') OR t.table_name='teqverse_data_change_events'`);
+    const scopes=new Map<string,boolean>(catalog.map((x:any)=>[String(x.table_name),Boolean(x.has_institution_id)] as [string,boolean]));
+    const names=Object.keys(snapshot.tables).filter(n=>scopes.has(n)&&/^[a-zA-Z0-9_]+$/.test(n)&&Array.isArray(snapshot.tables[n]));
+    const pk=await db.query(`SELECT tc.table_name FROM information_schema.table_constraints tc
+      WHERE tc.table_schema='public' AND tc.constraint_type='PRIMARY KEY' AND tc.table_name=ANY($1::text[])`,[names]);
+    const restorable=new Set(pk.map((x:any)=>String(x.table_name))),tables=names.filter(n=>restorable.has(n));
+    const skippedTablesWithoutPrimaryKey=names.length-tables.length;
+    const fks=await db.query(`SELECT child.relname AS child_table,parent.relname AS parent_table FROM pg_constraint fk
+      JOIN pg_class child ON child.oid=fk.conrelid JOIN pg_namespace cn ON cn.oid=child.relnamespace
+      JOIN pg_class parent ON parent.oid=fk.confrelid JOIN pg_namespace pn ON pn.oid=parent.relnamespace
+      WHERE fk.contype='f' AND cn.nspname='public' AND pn.nspname='public'
+        AND child.relname=ANY($1::text[]) AND parent.relname=ANY($1::text[])`,[tables]);
+    const deps=new Map<string,Set<string>>(),children=new Map<string,Set<string>>();
+    for(const n of tables){deps.set(n,new Set());children.set(n,new Set());}
+    for(const fk of fks){const c=String(fk.child_table),p=String(fk.parent_table);if(c!==p&&deps.has(c)&&deps.has(p)){deps.get(c)!.add(p);children.get(p)!.add(c);}}
+    const ready=tables.filter(n=>deps.get(n)!.size===0).sort(),order:string[]=[];
+    while(ready.length){const p=ready.shift()!;order.push(p);for(const c of children.get(p)||[]){deps.get(c)!.delete(p);if(deps.get(c)!.size===0){ready.push(c);ready.sort();}}}
+    const cycles=tables.filter(n=>!order.includes(n));if(cycles.length){res.status(409).json({success:false,code:'PLATFORM_BACKUP_RESTORE_DEPENDENCY_CYCLE',tables:cycles});return;}
+    let restored=0;
+    await db.withTransaction(async(client:any)=>{
+      for(const name of order){
+        const cols=await client.query('SELECT column_name FROM information_schema.columns WHERE table_schema=$1 AND table_name=$2',['public',name]);
+        const allowed=new Set(cols.rows.map((x:any)=>String(x.column_name)));
+        for(const row of snapshot.tables[name]){
+          if(!row||typeof row!=='object')continue;
+          if(scopes.get(name)&&row.institution_id!==null&&row.institution_id!==undefined)continue;
+          const keys=Object.keys(row).filter(k=>allowed.has(k)&&/^[a-zA-Z0-9_]+$/.test(k));if(!keys.length)continue;
+          const values=keys.map(k=>row[k]&&typeof row[k]==='object'&&row[k].type==='Buffer'&&Array.isArray(row[k].data)?Buffer.from(row[k].data):row[k]);
+          const params=keys.map((_k,i)=>'$'+String(i+1));
+          const sql='INSERT INTO public."'+name+'" ('+keys.map(k=>'"'+k+'"').join(',')+') VALUES ('+params.join(',')+') ON CONFLICT DO NOTHING';
+          const result=await client.query(sql,values);restored+=Number(result?.rowCount||0);
+        }
+      }
+    });
+    await db.query("UPDATE developer_platform_backup_runs SET verified_at=CURRENT_TIMESTAMP WHERE snapshot_id=$1",[req.params.snapshotId]);
+    await audit(req.user!.id,'PLATFORM_BACKUP_RESTORED','platform_backup',req.params.snapshotId,{restoredRows:restored,preRestoreSnapshot:pre.snapshotId});
+    res.json({success:true,snapshotId:req.params.snapshotId,restoredRows:restored,skippedTablesWithoutPrimaryKey,restoreMode:'MISSING_ROWS_ONLY',preRestoreSnapshot:pre.snapshotId});
+  }catch(error:any){console.error('[Platform Backup Restore]',error?.message||error);res.status(500).json({success:false,code:error?.code||'PLATFORM_BACKUP_RESTORE_FAILED',error:error?.message||'Platform restore failed'});}
+});
+
 export async function runDueDeveloperBackups(shouldContinue: () => boolean = () => true): Promise<{ full: number; incremental: number; failed: number }> {
   await ensureControlCentreSchema();
+  await ensurePlatformDataProtectionSchema();
   if (!(process.env.TEQVERSE_BACKUP_ENCRYPTION_KEY || process.env.JWT_SECRET)) {
     console.warn('[Developer Backup Scheduler] Skipped: backup encryption configuration is required.');
     return { full: 0, incremental: 0, failed: 0 };
@@ -1937,9 +2135,7 @@ export async function runDueDeveloperBackups(shouldContinue: () => boolean = () 
 
   // Enumerate the global institution directory, then read/write each schedule
   // under that institution's database context so tenant RLS remains enforced.
-  const institutions = await db.query(`SELECT id FROM institutions
-    WHERE id <> 'teqverse-platform' AND UPPER(COALESCE(code,'')) <> 'TEQVERSE-PLATFORM'
-    ORDER BY id`);
+  const institutions = await db.query('SELECT id FROM institutions ORDER BY id');
   let full = 0, incremental = 0, failed = 0;
   for (const institution of institutions) {
     if (!shouldContinue()) break;
@@ -1963,6 +2159,15 @@ export async function runDueDeveloperBackups(shouldContinue: () => boolean = () 
       console.error('[Developer Scheduled Backup]', institutionId, error?.message || error);
     }
   }
+  try {
+    const schedules=await db.query("SELECT * FROM developer_platform_backup_schedules WHERE id='platform' AND enabled=TRUE LIMIT 1");
+    if(schedules.length&&shouldContinue()){
+      const sch=schedules[0],now=Date.now();
+      const fullDue=!sch.last_full_at||new Date(sch.last_full_at).getTime()<=now-Number(sch.full_interval_hours||24)*3600000;
+      const incDue=!sch.last_incremental_at||new Date(sch.last_incremental_at).getTime()<=now-Number(sch.incremental_interval_minutes||60)*60000;
+      if(fullDue||incDue){const b=await createPlatformBackup('system',fullDue?'FULL':'INCREMENTAL');if(b.backupType==='FULL')full++;else incremental++;}
+    }
+  }catch(error:any){failed++;console.error('[Developer Scheduled Platform Backup]',error?.message||error);}
   return { full, incremental, failed };
 }
 
@@ -1973,9 +2178,96 @@ router.get('/me/clients/:institutionId/profile',requireRole('Developer'),async(r
 router.patch('/me/clients/:institutionId/profile',requireRole('Developer'),async(req:AuthenticatedRequest,res:Response)=>{const id=String(req.params.institutionId||'');await requireClientGrant(req,res,async()=>{const allowed:Record<string,number>={name:256,affiliation_no:128,board:64,academic_year:32,email:256,phone:64,address:4000,city:128,state:128,country:128,primary_color:32};const updates=Object.entries(req.body||{}).filter(([k,v])=>Object.prototype.hasOwnProperty.call(allowed,k)&&typeof v==='string'&&v.trim().length<=allowed[k]) as Array<[string,string]>;if(!updates.length){res.status(400).json({success:false,code:'NO_VALID_PROFILE_FIELDS'});return;}const set=updates.map(([k],i)=>'"'+k+'"=$'+(i+1)).join(','),values=updates.map(([,v])=>v.trim());values.push(id);try{const rows=await db.queryWithTenantContext(id,`UPDATE institutions SET ${set},updated_at=CURRENT_TIMESTAMP WHERE id=${values.length} RETURNING id,code,name,affiliation_no,board,academic_year,email,phone,address,city,state,country,logo_url,primary_color,updated_at`,values);if(!rows.length){res.status(404).json({success:false,code:'CLIENT_NOT_FOUND'});return;}await audit(req.user!.id,'DEVELOPER_CLIENT_PROFILE_UPDATED','institution',id,{fields:updates.map(([k])=>k),preChangeBackup:(req as any).preChangeBackup?.snapshotId||null});res.json({success:true,profile:rows[0]});}catch{res.status(503).json({success:false,code:'CLIENT_PROFILE_UPDATE_FAILED'});}},'client.view');});
 router.get('/me/clients/:institutionId/operations/:area',requireRole('Developer'),async(req:AuthenticatedRequest,res:Response)=>{const id=String(req.params.institutionId||''),area=String(req.params.area||''),tables=DEVELOPER_OPERATION_TABLES[area];if(!tables){res.status(404).json({success:false,code:'UNKNOWN_OPERATION_AREA'});return;}await requireClientGrant(req,res,async()=>{try{const data=await listSafeTenantTables(id,tables);const summary=area==='fees'?await db.queryWithTenantContext(id,`SELECT COUNT(*)::int AS payment_records,COALESCE(SUM(amount_paid) FILTER(WHERE COALESCE(is_cancelled,FALSE)=FALSE),0)::numeric AS collected_amount FROM fee_payments WHERE institution_id=$1`,[id]).catch(()=>[]):[];await audit(req.user!.id,'DEVELOPER_CLIENT_OPERATION_DATA_VIEWED','institution',id,{area,rowCount:data.rows.length});res.json({success:true,area,tables:data.tables,rows:data.rows,summary:summary[0]||null,limitPerTable:200});}catch{res.status(503).json({success:false,code:'CLIENT_OPERATION_DATA_UNAVAILABLE'});}},area==='audit'?'client.audit.view':area==='documents'?'client.documents.manage':area==='fees'?'client.finance.view':'client.view');});
 router.get('/me/clients/:institutionId/subscription',requireRole('Developer'),async(req:AuthenticatedRequest,res:Response)=>{const id=String(req.params.institutionId||'');await requireClientGrant(req,res,async()=>{try{await ensureLicenseSchema();const rows=await db.queryWithTenantContext(id,`SELECT institution_id,status,plan,is_evaluation,expires_at FROM teqverse_institution_licenses WHERE institution_id=$1 LIMIT 1`,[id]);await audit(req.user!.id,'DEVELOPER_CLIENT_SUBSCRIPTION_VIEWED','institution',id);res.json({success:true,subscription:rows[0]||null});}catch{res.status(503).json({success:false,code:'CLIENT_SUBSCRIPTION_UNAVAILABLE'});}},'client.view');});
-router.patch('/me/clients/:institutionId/subscription',requireRole('Developer'),async(req:AuthenticatedRequest,res:Response)=>{const id=String(req.params.institutionId||'');await requireClientGrant(req,res,async()=>{const plan=String(req.body?.plan||'').toUpperCase(),status=String(req.body?.status||'').toUpperCase(),expiry=req.body?.expiresAt===null?null:new Date(String(req.body?.expiresAt||''));if(!['BASIC','PRO','PREMIUM','ENTERPRISE'].includes(plan)||!['TRIAL','ACTIVE','EXPIRED','SUSPENDED','REVOKED'].includes(status)||(req.body?.expiresAt!==null&&(!req.body?.expiresAt||!Number.isFinite(expiry!.getTime())))){res.status(400).json({success:false,code:'INVALID_SUBSCRIPTION_UPDATE'});return;}try{await ensureLicenseSchema();const rows=await db.queryWithTenantContext(id,`UPDATE teqverse_institution_licenses SET plan=$1,status=$2,expires_at=$3,is_evaluation=CASE WHEN $2='TRIAL' THEN TRUE ELSE FALSE END,updated_at=CURRENT_TIMESTAMP WHERE institution_id=$4 RETURNING institution_id,license_id,plan,status,expires_at,is_evaluation,updated_at`,[plan,status,expiry?expiry.toISOString():null,id]);if(!rows.length){res.status(404).json({success:false,code:'SUBSCRIPTION_NOT_FOUND'});return;}await audit(req.user!.id,'DEVELOPER_CLIENT_SUBSCRIPTION_UPDATED','institution',id,{plan,status,preChangeBackup:(req as any).preChangeBackup?.snapshotId||null});res.json({success:true,subscription:rows[0]});}catch{res.status(503).json({success:false,code:'CLIENT_SUBSCRIPTION_UPDATE_FAILED'});}},'client.view');});
+router.patch('/me/clients/:institutionId/subscription',requireRole('Developer'),async(req:AuthenticatedRequest,res:Response)=>{const id=String(req.params.institutionId||'');await requireClientGrant(req,res,async()=>{const plan=String(req.body?.plan||'').toUpperCase(),status=String(req.body?.status||'').toUpperCase(),expiry=req.body?.expiresAt===null?null:new Date(String(req.body?.expiresAt||''));if(!['BASIC','PRO','PREMIUM','ENTERPRISE'].includes(plan)||!['TRIAL','ACTIVE','EXPIRED','SUSPENDED','REVOKED'].includes(status)||(req.body?.expiresAt!==null&&(!req.body?.expiresAt||!Number.isFinite(expiry!.getTime())))){res.status(400).json({success:false,code:'INVALID_SUBSCRIPTION_UPDATE'});return;}try{await ensureLicenseSchema();const rows=await db.queryWithTenantContext(id,`UPDATE teqverse_institution_licenses SET plan=$1,status=$2,expires_at=$3,is_evaluation=CASE WHEN $2='TRIAL' THEN TRUE ELSE FALSE END,updated_at=CURRENT_TIMESTAMP WHERE institution_id=$4 RETURNING institution_id,license_id,plan,status,expires_at,is_evaluation,updated_at`,[plan,status,expiry?expiry.toISOString():null,id]);if(!rows.length){res.status(404).json({success:false,code:'SUBSCRIPTION_NOT_FOUND'});return;}await audit(req.user!.id,'DEVELOPER_CLIENT_SUBSCRIPTION_UPDATED','institution',id,{plan,status,preChangeBackup:(req as any).preChangeBackup?.snapshotId||null});res.json({success:true,subscription:rows[0]});}catch{res.status(503).json({success:false,code:'CLIENT_SUBSCRIPTION_UPDATE_FAILED'});}},'client.licenses.manage');});
 router.post('/me/clients/:institutionId/classes',requireRole('Developer'),async(req:AuthenticatedRequest,res:Response)=>{const id=String(req.params.institutionId||'');await requireClientGrant(req,res,async()=>{const name=String(req.body?.name||'').trim(),grade=Number(req.body?.gradeLevel),room=String(req.body?.roomNumber||'').trim().slice(0,64),sections=Array.isArray(req.body?.sections)?req.body.sections.map((v:any)=>String(v).trim()).filter(Boolean).slice(0,30):['A'];if(!name||name.length>128||!Number.isInteger(grade)||grade<0||grade>20||!sections.length||sections.some((v:string)=>v.length>32)){res.status(400).json({success:false,code:'INVALID_CLASS_INPUT'});return;}try{const rows=await db.queryWithTenantContext(id,`INSERT INTO classes(id,institution_id,name,grade_level,room_number,sections) VALUES($1,$2,$3,$4,$5,$6::jsonb) RETURNING id,name,grade_level,room_number,sections,class_teacher_id,created_at,updated_at`,[crypto.randomUUID(),id,name,grade,room,JSON.stringify(sections)]);await audit(req.user!.id,'DEVELOPER_CLASS_CREATED','class',rows[0].id,{institutionId:id,preChangeBackup:(req as any).preChangeBackup?.snapshotId||null});res.status(201).json({success:true,class:rows[0]});}catch(e:any){res.status(e?.code==='23505'?409:503).json({success:false,code:'CLASS_CREATE_FAILED'});}},'client.view');});
 router.patch('/me/clients/:institutionId/classes/:classId',requireRole('Developer'),async(req:AuthenticatedRequest,res:Response)=>{const id=String(req.params.institutionId||'');await requireClientGrant(req,res,async()=>{const allowed:Record<string,string>={name:'name',gradeLevel:'grade_level',roomNumber:'room_number',sections:'sections'};const updates=Object.entries(req.body||{}).filter(([k,v])=>allowed[k]&&(k==='sections'?Array.isArray(v)&&v.length>0&&v.length<=30:k==='gradeLevel'?Number.isInteger(Number(v))&&Number(v)>=0&&Number(v)<=20:typeof v==='string'&&v.length<=128));if(!updates.length){res.status(400).json({success:false,code:'NO_VALID_CLASS_FIELDS'});return;}try{const sets=updates.map(([k],i)=>'"'+allowed[k]+'"=$'+(i+1)+(k==='sections'?'::jsonb':'')),values=updates.map(([k,v])=>k==='sections'?JSON.stringify(v):k==='gradeLevel'?Number(v):String(v).trim());values.push(req.params.classId,id);const rows=await db.queryWithTenantContext(id,`UPDATE classes SET ${sets.join(',')},updated_at=CURRENT_TIMESTAMP WHERE id=${values.length-1} AND institution_id=${values.length} RETURNING id,name,grade_level,room_number,sections,class_teacher_id,updated_at`,values);if(!rows.length){res.status(404).json({success:false,code:'CLASS_NOT_FOUND'});return;}await audit(req.user!.id,'DEVELOPER_CLASS_UPDATED','class',req.params.classId,{institutionId:id,preChangeBackup:(req as any).preChangeBackup?.snapshotId||null});res.json({success:true,class:rows[0]});}catch{res.status(503).json({success:false,code:'CLASS_UPDATE_FAILED'});}},'client.view');});
 router.patch('/me/clients/:institutionId/attendance/:attendanceId',requireRole('Developer'),async(req:AuthenticatedRequest,res:Response)=>{const id=String(req.params.institutionId||'');await requireClientGrant(req,res,async()=>{const status=String(req.body?.status||'').trim().toUpperCase(),remarks=String(req.body?.remarks||'').trim().slice(0,1000);if(!new Set(['PRESENT','ABSENT','LATE','HALF DAY','EXCUSED','LEAVE']).has(status)){res.status(400).json({success:false,code:'INVALID_ATTENDANCE_STATUS'});return;}try{const rows=await db.queryWithTenantContext(id,`UPDATE student_attendance SET status=$1,remarks=$2,updated_at=CURRENT_TIMESTAMP,version=COALESCE(version,0)+1 WHERE id=$3 AND institution_id=$4 RETURNING id,date,student_id,student_name,class_grade,section,status,remarks,updated_at`,[status,remarks,req.params.attendanceId,id]);if(!rows.length){res.status(404).json({success:false,code:'ATTENDANCE_RECORD_NOT_FOUND'});return;}await audit(req.user!.id,'DEVELOPER_ATTENDANCE_UPDATED','student_attendance',req.params.attendanceId,{institutionId:id,status,preChangeBackup:(req as any).preChangeBackup?.snapshotId||null});res.json({success:true,attendance:rows[0]});}catch{res.status(503).json({success:false,code:'ATTENDANCE_UPDATE_FAILED'});}},'client.view');});
+
+
+/** Owner-global and Developer-grant-scoped license administration. */
+async function issueManagedInstitutionLicense(institutionId:string,plan:string,durationMonths:number,actorId:string){
+  await ensureLicenseSchema();
+  if(!['BASIC','PRO','PREMIUM','ENTERPRISE'].includes(plan))throw new Error('Choose BASIC, PRO, PREMIUM, or ENTERPRISE.');
+  if(![3,6,12].includes(durationMonths))throw new Error('License duration must be 3, 6, or 12 months.');
+  return db.withTransaction(async(client:any)=>{
+    const schools=await client.query("SELECT id,name FROM institutions WHERE id=$1 AND id NOT IN ('teqverse-platform','inst-teqverse-main') AND UPPER(COALESCE(code,''))<>'TEQVERSE-PLATFORM' FOR UPDATE",[institutionId]);
+    if(!schools.length)throw new Error('School institution not found or not eligible for licensing.');
+    const licenseId='TV-LIC-'+crypto.randomUUID();
+    const rows=await client.query(
+      `INSERT INTO teqverse_institution_licenses(institution_id,license_id,plan,status,issued_at,expires_at,is_evaluation,source_key_id,updated_at)
+       VALUES($1,$2,$3,'ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP+($4*INTERVAL '1 month'),FALSE,NULL,CURRENT_TIMESTAMP)
+       ON CONFLICT(institution_id) DO UPDATE SET license_id=EXCLUDED.license_id,plan=EXCLUDED.plan,status='ACTIVE',issued_at=CURRENT_TIMESTAMP,
+       expires_at=CASE WHEN teqverse_institution_licenses.status IN ('ACTIVE','TRIAL') AND teqverse_institution_licenses.expires_at>CURRENT_TIMESTAMP
+         THEN teqverse_institution_licenses.expires_at ELSE CURRENT_TIMESTAMP END+($4*INTERVAL '1 month'),
+       is_evaluation=FALSE,source_key_id=NULL,updated_at=CURRENT_TIMESTAMP
+       RETURNING institution_id,license_id,plan,status,issued_at,expires_at,is_evaluation,updated_at`,
+      [institutionId,licenseId,plan,durationMonths]);
+    await client.query(`INSERT INTO developer_audit_events(id,actor_user_id,action,target_type,target_id,details)
+      VALUES($1,$2,'INSTITUTION_LICENSE_ACTIVATED','institution_license',$3,$4::jsonb)`,
+      [crypto.randomUUID(),actorId,institutionId,JSON.stringify({plan,durationMonths,expiresAt:rows[0].expires_at})]);
+    return {...rows[0],institution_name:schools[0].name};
+  });
+}
+async function updateManagedInstitutionLicense(institutionId:string,action:string,actorId:string){
+  await ensureLicenseSchema();
+  if(!['suspend','revoke','reactivate'].includes(action))throw new Error('Supported actions are suspend, revoke, and reactivate.');
+  return db.withTransaction(async(client:any)=>{
+    const schools=await client.query("SELECT id FROM institutions WHERE id=$1 AND id NOT IN ('teqverse-platform','inst-teqverse-main') AND UPPER(COALESCE(code,''))<>'TEQVERSE-PLATFORM' FOR UPDATE",[institutionId]);
+    if(!schools.length)throw new Error('School institution not found or not eligible for licensing.');
+    const status=action==='suspend'?'SUSPENDED':action==='revoke'?'REVOKED':'ACTIVE';
+    const condition=action==='reactivate'?"AND status='SUSPENDED' AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP)":'';
+    const rows=await client.query(`UPDATE teqverse_institution_licenses SET status=$1,updated_at=CURRENT_TIMESTAMP WHERE institution_id=$2 ${condition}
+      RETURNING institution_id,license_id,plan,status,issued_at,expires_at,is_evaluation,updated_at`,[status,institutionId]);
+    if(!rows.length)throw new Error(action==='reactivate'?'Only a suspended, unexpired license can be reactivated. Issue a new license to renew an expired or revoked school.':'School license not found.');
+    let revokedSessions=0;
+    if(action==='suspend'||action==='revoke'){
+      const sessions=await client.query('UPDATE user_sessions SET is_revoked=TRUE WHERE institution_id=$1 AND is_revoked=FALSE RETURNING id',[institutionId]);
+      revokedSessions=sessions.length;
+    }
+    await client.query(`INSERT INTO developer_audit_events(id,actor_user_id,action,target_type,target_id,details)
+      VALUES($1,$2,$3,'institution_license',$4,$5::jsonb)`,
+      [crypto.randomUUID(),actorId,'INSTITUTION_LICENSE_'+action.toUpperCase(),institutionId,JSON.stringify({action,revokedSessions})]);
+    return rows[0];
+  });
+}
+router.get('/owner/licenses',requirePlatformOwner,async(_req:AuthenticatedRequest,res:Response)=>{
+  try{await ensureLicenseSchema();const licenses=await db.query(
+    `SELECT i.id AS institution_id,i.code AS institution_code,i.name AS institution_name,i.email,i.phone,l.license_id,l.plan,l.status,l.issued_at,l.expires_at,l.is_evaluation,l.updated_at,
+      CASE WHEN l.expires_at IS NULL THEN NULL ELSE GREATEST(0,CEIL(EXTRACT(EPOCH FROM(l.expires_at-CURRENT_TIMESTAMP))/86400))::int END AS days_remaining
+     FROM institutions i LEFT JOIN teqverse_institution_licenses l ON l.institution_id=i.id
+     WHERE i.id NOT IN ('teqverse-platform','inst-teqverse-main') AND UPPER(COALESCE(i.code,''))<>'TEQVERSE-PLATFORM' ORDER BY i.name`);
+    res.json({success:true,licenses});
+  }catch(error:any){res.status(503).json({success:false,error:error?.message||'License directory unavailable.',code:'LICENSE_DIRECTORY_UNAVAILABLE'});}
+});
+router.post('/owner/licenses/:institutionId/activate',requirePlatformOwner,async(req:AuthenticatedRequest,res:Response)=>{
+  try{const license=await issueManagedInstitutionLicense(String(req.params.institutionId),String(req.body?.plan||'').toUpperCase(),Number(req.body?.durationMonths),req.user!.id);res.json({success:true,license});}
+  catch(error:any){const message=String(error?.message||'License activation failed.');res.status(/not found|not eligible/i.test(message)?404:400).json({success:false,error:message,code:'LICENSE_ACTIVATION_FAILED'});}
+});
+router.patch('/owner/licenses/:institutionId/:action',requirePlatformOwner,async(req:AuthenticatedRequest,res:Response)=>{
+  try{const license=await updateManagedInstitutionLicense(String(req.params.institutionId),String(req.params.action).toLowerCase(),req.user!.id);res.json({success:true,license});}
+  catch(error:any){const message=String(error?.message||'License update failed.');res.status(/not found/i.test(message)?404:400).json({success:false,error:message,code:'LICENSE_STATUS_UPDATE_FAILED'});}
+});
+router.get('/me/clients/:institutionId/license',requireRole('Developer'),async(req:AuthenticatedRequest,res:Response)=>{
+  await requireClientGrant(req,res,async()=>{
+    try{await ensureLicenseSchema();const rows=await db.queryWithTenantContext(String(req.params.institutionId),
+      `SELECT l.institution_id,l.license_id,l.plan,l.status,l.issued_at,l.expires_at,l.is_evaluation,l.updated_at,i.name AS institution_name
+         FROM teqverse_institution_licenses l JOIN institutions i ON i.id=l.institution_id
+        WHERE l.institution_id=$1 LIMIT 1`,[req.params.institutionId]);
+      res.json({success:true,license:rows[0]||null});
+    }catch(error:any){res.status(503).json({success:false,error:error?.message||'License details unavailable.',code:'LICENSE_DETAILS_UNAVAILABLE'});}
+  },'client.licenses.manage');
+});
+router.post('/me/clients/:institutionId/license/activate',requireRole('Developer'),async(req:AuthenticatedRequest,res:Response)=>{
+  await requireClientGrant(req,res,async()=>{
+    try{const license=await issueManagedInstitutionLicense(String(req.params.institutionId),String(req.body?.plan||'').toUpperCase(),Number(req.body?.durationMonths),req.user!.id);await audit(req.user!.id,'DEVELOPER_CLIENT_LICENSE_ACTIVATED','institution',req.params.institutionId,{plan:license.plan,durationMonths:Number(req.body?.durationMonths)});res.json({success:true,license});}
+    catch(error:any){const message=String(error?.message||'License activation failed.');res.status(/not found|not eligible/i.test(message)?404:400).json({success:false,error:message,code:'LICENSE_ACTIVATION_FAILED'});}
+  },'client.licenses.manage');
+});
+router.patch('/me/clients/:institutionId/license/:action',requireRole('Developer'),async(req:AuthenticatedRequest,res:Response)=>{
+  await requireClientGrant(req,res,async()=>{
+    try{const license=await updateManagedInstitutionLicense(String(req.params.institutionId),String(req.params.action).toLowerCase(),req.user!.id);await audit(req.user!.id,'DEVELOPER_CLIENT_LICENSE_'+String(req.params.action).toUpperCase(),'institution',req.params.institutionId);res.json({success:true,license});}
+    catch(error:any){const message=String(error?.message||'License update failed.');res.status(/not found/i.test(message)?404:400).json({success:false,error:message,code:'LICENSE_STATUS_UPDATE_FAILED'});}
+  },'client.licenses.manage');
+});
 
 export default router;
