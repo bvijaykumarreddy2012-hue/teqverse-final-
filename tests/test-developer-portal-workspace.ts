@@ -321,3 +321,12 @@ assert.ok(developerDashboard.includes('setClientActive'), 'Developer directory m
 assert.ok(developerDashboard.includes('removeClientGrant'), 'Developer directory must support removing a client grant');
 assert.ok(developerDashboard.includes("client.is_active===false?'Activate':'Deactivate'"), 'Inactive client rows must expose an Activate action');
 assert.ok(developerDashboard.includes('Institution data was preserved'), 'Client removal must clearly communicate that institution data is preserved');
+
+// Client management and platform analytics must be visible in the institution register.
+assert.ok(developerDashboard.includes("onClick={()=>beginClientEdit(client)}"), 'Each client row must expose Edit');
+assert.ok(developerDashboard.includes("client.is_active===false?'Activate':'Deactivate'"), 'Each client row must expose activate/deactivate');
+assert.ok(developerDashboard.includes('removeClientGrant(client.id)'), 'Each client row must expose safe removal');
+assert.ok(developerDashboard.includes('days remaining'), 'Grant expiry must include a days-remaining countdown');
+assert.ok(developerDashboard.includes('Institution connectivity'), 'Directory must graph online/offline/never-synced institutions');
+assert.ok(developerDashboard.includes('Institution-wise student comparison'), 'Directory must graph institution-wise student totals');
+assert.ok(operationsRoutes.includes('g.is_active') && operationsRoutes.includes('is_active:row.is_active===true'), 'Inactive grants must remain visible for reactivation');
