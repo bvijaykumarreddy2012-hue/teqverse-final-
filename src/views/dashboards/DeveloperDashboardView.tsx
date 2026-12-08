@@ -28,6 +28,7 @@ interface DeveloperClient {
   email?: string | null;
   phone?: string | null;
   is_active?: boolean;
+  created_at?: string | null;
 }
 interface WorkspaceDetails {
   success: boolean;
