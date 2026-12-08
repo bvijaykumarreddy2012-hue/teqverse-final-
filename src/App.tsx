@@ -1455,14 +1455,26 @@ function AppContent() {
     saveLicense(newLic);
   };
 
-  const handleSaveProfile = (profile: SchoolProfile) => {
-    const setupTenantKey = String(profile.schoolId || profile.code || store.profile.schoolId || store.profile.code || 'default').trim().toLowerCase();
-    // Browser storage can be unavailable in private/restricted contexts. Never let
-    // that storage failure crash the setup modal or prevent the profile update.
-    try {
-      localStorage.setItem(`teqverse_school_setup_done:${setupTenantKey}`, 'true');
-    } catch (setupStorageError) {
-      console.warn('[School Setup] Could not persist the local completion hint:', setupStorageError);
+  const handleSaveProfile = async (profile: SchoolProfile) => {
+    // PostgreSQL is authoritative for onboarding completion. A browser-local flag
+    // is deliberately not used because it does not follow the school to another device.
+    if (apiClient.getToken()) {
+      const response = await apiClient.put('/api/v1/institution', {
+        name: profile.name,
+        affiliationNo: profile.affiliationNo,
+        board: profile.board,
+        academicYear: profile.academicYear,
+        email: profile.email,
+        phone: profile.phone,
+        address: profile.address,
+        city: profile.city,
+        state: profile.state,
+        logoUrl: profile.logoUrl,
+        settings: { schoolSetupCompleted: true }
+      });
+      if (response.status !== 200 || !response.data?.success) {
+        throw new Error(response.data?.error || response.error || 'School profile could not be saved to the server.');
+      }
     }
     handleUpdateStore(prev => ({ ...prev, profile }));
   };
@@ -1546,16 +1558,22 @@ function AppContent() {
     }
     setCurrentTab(targetTab);
 
-    // New school administrators must complete their school profile before
-    // continuing with daily ERP operations. Keep this flag device-local so
-    // existing staff/parent logins are not interrupted.
-    try {
-      const tenantSetupKey = String(institutionId || institutionData?.code || institutionData?.name || 'default').trim().toLowerCase();
-      if (role === 'School Admin' && localStorage.getItem(`teqverse_school_setup_done:${tenantSetupKey}`) !== 'true') {
-        setIsFirstRunOpen(true);
-      }
-    } catch (setupStorageError) {
-      console.warn('[School Setup] Unable to read first-run state:', setupStorageError);
+    // Read the onboarding flag from the authenticated institution record.
+    // Only newly-created schools carry an explicit false value; legacy schools with
+    // no flag are treated as already onboarded and never see a surprise wizard.
+    if (role === 'School Admin' && apiClient.getToken()) {
+      apiClient.get('/api/v1/institution').then(response => {
+        if (response.status !== 200) return;
+        const settings = response.data?.institution?.settings;
+        const setupCompleted = settings && typeof settings === 'object'
+          ? settings.schoolSetupCompleted
+          : undefined;
+        setIsFirstRunOpen(setupCompleted === false);
+      }).catch(error => {
+        console.warn('[School Setup] Could not read server onboarding state:', error);
+      });
+    } else {
+      setIsFirstRunOpen(false);
     }
   };
 
