@@ -4061,6 +4061,8 @@ router.delete('/students/:id/behaviour-records/:recordId', authenticateToken, re
   try {
     const studentId = String(req.params.id || '').trim();
     const recordId = String(req.params.recordId || '').trim();
+    const allowed = await getAllowedStudentIdsForCaller(user);
+    if (allowed !== null && !allowed.has(studentId)) { res.status(404).json({ error: 'Student not found.' }); return; }
     const deleted = await db.query(
       `UPDATE student_behaviour_records SET deleted_at=NOW(), updated_by=$1, updated_at=NOW()
        WHERE id=$2 AND student_id=$3 AND institution_id=$4 AND deleted_at IS NULL RETURNING id`,
