@@ -36,6 +36,26 @@ assert(
   'the public health endpoint must report startup readiness'
 );
 
+const registrationSource = fs.readFileSync(path.join(root, 'server/routes/publicRegistrationRoutes.ts'), 'utf8');
+assert(
+  serverSource.includes("res.setHeader('Retry-After', '5')") &&
+    serverSource.includes("req.path === '/auth/verify-email'") &&
+    serverSource.includes('Your verification link is safe. This page will retry automatically'),
+  'email verification requests during cold start must receive a safe retry page and Retry-After header'
+);
+assert(
+  registrationSource.includes("router.get('/verify-email'") &&
+    registrationSource.includes("router.post('/verify-email'") &&
+    registrationSource.includes('Confirm email and activate account'),
+  'GET verification links must display a confirmation step and only an explicit POST may activate the account'
+);
+assert(
+  registrationSource.includes("WHERE activation_token=$1") &&
+    registrationSource.includes('activation_expires_at > CURRENT_TIMESTAMP') &&
+    registrationSource.includes('activation_token=NULL'),
+  'email activation must remain token-bound, expiry-bound, and single-use'
+);
+
 assert(
   migrationSource.indexOf("pg_advisory_xact_lock(hashtext($1))") <
     migrationSource.indexOf("CREATE TABLE IF NOT EXISTS schema_migrations"),
