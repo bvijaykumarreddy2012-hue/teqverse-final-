@@ -1510,9 +1510,11 @@ function AppContent() {
 
     // Switch to the authenticated school's isolated browser store before rendering
     // any operational dashboard. Never carry records from the previous tenant.
-    if (institutionId && role !== 'Developer') {
-      setActiveSchoolTenant(institutionId);
-      const tenantStore = loadSchoolStore(institutionId);
+    const authenticatedInstitutionId = institutionId || identity?.institutionId || identity?.institution_id || null;
+    if (authenticatedInstitutionId && role !== 'Developer') {
+      setActiveSchoolTenant(authenticatedInstitutionId);
+      syncEngine.setTenantContext(authenticatedInstitutionId);
+      const tenantStore = loadSchoolStore(authenticatedInstitutionId);
       setStore({
         ...tenantStore,
         profile: {
@@ -1520,11 +1522,12 @@ function AppContent() {
           name: institutionData?.name || tenantStore.profile.name,
           code: institutionData?.code || tenantStore.profile.code,
           academicYear: institutionData?.academicYear || tenantStore.profile.academicYear,
-          schoolId: institutionId
+          schoolId: authenticatedInstitutionId
         }
       });
     } else if (role === 'Developer') {
       setActiveSchoolTenant(null);
+      syncEngine.setTenantContext(null);
     }
 
     // Cloud API and live meetings work over standard HTTPS without requiring a VPN.
