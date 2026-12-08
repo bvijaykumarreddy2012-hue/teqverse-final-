@@ -222,7 +222,7 @@ assert.ok(dashboard.includes('Assigned schools'), 'Developer home must summarize
 assert.ok(dashboard.includes('Granted capabilities'), 'Developer home must summarize granted capabilities');
 assert.ok(dashboard.includes('No assigned institutions'), 'Client directory must explain when no owner-granted institutions are available');
 assert.ok(dashboard.includes('Global client registrations'), 'Developer home must expose the global school onboarding queue');
-assert.ok(dashboard.includes('Granted') && dashboard.includes('Expiring soon') && dashboard.includes('Expired'), 'Client rows must distinguish grant validity states');
+assert.ok(dashboard.includes('Active grant') && dashboard.includes('Expiring within 30 days') && dashboard.includes('Expired'), 'Institution register must distinguish active, expiring and expired Developer grants');
 assert.ok(dashboard.includes('Search institution, client code, city or state'), 'Client directory must provide searchable institution identification');
 assert.ok(routes.includes('CREATE TABLE IF NOT EXISTS developer_client_codes'), 'Client codes must be stored in a dedicated table, separate from the institution code');
 assert.ok(routes.includes("'TEQ-CL-' || LPAD(nextval('developer_client_code_seq')::text, 6, '0')"), 'Every registered institution must receive a generated permanent client code');
