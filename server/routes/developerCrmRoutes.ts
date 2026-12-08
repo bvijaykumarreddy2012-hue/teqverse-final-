@@ -2270,4 +2270,99 @@ router.patch('/me/clients/:institutionId/license/:action',requireRole('Developer
   },'client.licenses.manage');
 });
 
+
+/**
+ * School registration review queue. Email verification is not approval:
+ * only the configured Platform Owner can approve or reject a registration.
+ * Review does not create developer_client_grants; workspace access remains
+ * independently least-privilege.
+ */
+router.get('/owner/registrations', requirePlatformOwner, async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    const rows = await db.query(
+      `SELECT i.id AS institution_id, i.code AS school_code, i.name AS school_name,
+              i.email AS school_email, i.phone, i.address, i.city, i.state, i.country,
+              i.created_at AS registered_at,
+              u.id AS admin_user_id, u.full_name AS contact_name, u.username,
+              u.email AS admin_email, u.status AS approval_status, u.is_active,
+              u.updated_at AS status_updated_at
+         FROM institutions i
+         JOIN users u ON u.institution_id = i.id
+        WHERE LOWER(COALESCE(u.role,'')) = 'school admin'
+          AND i.id NOT IN ('teqverse-platform','inst-teqverse-main')
+          AND UPPER(COALESCE(i.code,'')) NOT IN ('TEQVERSE-PLATFORM','TEQVERSE-01')
+        ORDER BY CASE WHEN LOWER(COALESCE(u.status,'')) = 'pending developer approval' THEN 0 ELSE 1 END,
+                 i.created_at DESC`
+    );
+    res.json({
+      success: true,
+      registrations: rows,
+      summary: {
+        total: rows.length,
+        pending: rows.filter((row: any) => String(row.approval_status || '').toLowerCase() === 'pending developer approval').length,
+        approved: rows.filter((row: any) => String(row.approval_status || '').toLowerCase() === 'active' && row.is_active === true).length,
+        rejected: rows.filter((row: any) => String(row.approval_status || '').toLowerCase() === 'rejected').length
+      }
+    });
+  } catch (error: any) {
+    console.error('[Developer Registration Queue]', error?.message || error);
+    res.status(503).json({ success: false, error: 'School registration queue is temporarily unavailable.', code: 'REGISTRATION_QUEUE_UNAVAILABLE' });
+  }
+});
+
+router.post('/owner/registrations/:institutionId/review', requirePlatformOwner, async (req: AuthenticatedRequest, res: Response) => {
+  const institutionId = String(req.params.institutionId || '').trim();
+  const decision = String(req.body?.decision || '').trim().toLowerCase();
+  const reason = String(req.body?.reason || '').trim().slice(0, 2000);
+  if (!institutionId || !['approve', 'reject'].includes(decision) || (decision === 'reject' && reason.length < 5)) {
+    res.status(400).json({ success: false, error: 'Choose approve or reject; a rejection requires a reason of at least 5 characters.', code: 'INVALID_REGISTRATION_REVIEW' });
+    return;
+  }
+  try {
+    const result = await db.withTransaction(async (client: any) => {
+      const found = await client.query(
+        `SELECT u.id, u.status, u.is_active, i.name
+           FROM users u JOIN institutions i ON i.id=u.institution_id
+          WHERE u.institution_id=$1 AND LOWER(COALESCE(u.role,''))='school admin'
+            AND i.id NOT IN ('teqverse-platform','inst-teqverse-main')
+          ORDER BY u.created_at ASC LIMIT 1 FOR UPDATE OF u`,
+        [institutionId]
+      );
+      if (!found.length) return null;
+      const current = String(found[0].status || '').toLowerCase();
+      if (current === 'pending email verification' || current === 'email delivery failed') {
+        throw Object.assign(new Error('The school must verify its email before Developer review.'), { code: 'EMAIL_NOT_VERIFIED' });
+      }
+      if (current === 'suspended' || current === 'deactivated') {
+        throw Object.assign(new Error('Suspended or deactivated registrations cannot be reviewed.'), { code: 'REGISTRATION_BLOCKED' });
+      }
+      const status = decision === 'approve' ? 'Active' : 'Rejected';
+      const updated = await client.query(
+        `UPDATE users SET status=$1, is_active=$2, updated_at=CURRENT_TIMESTAMP
+          WHERE id=$3 RETURNING id, username, email, status, is_active`,
+        [status, decision === 'approve', found[0].id]
+      );
+      await client.query(
+        `INSERT INTO developer_audit_events (id, actor_user_id, action, target_type, target_id, details)
+         VALUES ($1,$2,$3,'institution',$4,$5::jsonb)`,
+        [crypto.randomUUID(), req.user!.id, decision === 'approve' ? 'SCHOOL_REGISTRATION_APPROVED' : 'SCHOOL_REGISTRATION_REJECTED',
+         institutionId, JSON.stringify({ schoolName: found[0].name, reason: reason || null, adminUserId: found[0].id })]
+      );
+      return updated[0];
+    });
+    if (!result) {
+      res.status(404).json({ success: false, error: 'School registration was not found.', code: 'REGISTRATION_NOT_FOUND' });
+      return;
+    }
+    res.json({ success: true, decision, registration: result, developerGrantCreated: false });
+  } catch (error: any) {
+    if (error?.code === 'EMAIL_NOT_VERIFIED' || error?.code === 'REGISTRATION_BLOCKED') {
+      res.status(409).json({ success: false, error: error.message, code: error.code });
+      return;
+    }
+    console.error('[Developer Registration Review]', error?.message || error);
+    res.status(503).json({ success: false, error: 'Registration review could not be saved.', code: 'REGISTRATION_REVIEW_FAILED' });
+  }
+});
+
 export default router;
