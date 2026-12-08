@@ -5,25 +5,20 @@ const store = fs.readFileSync('src/services/schoolStore.ts', 'utf8');
 const app = fs.readFileSync('src/App.tsx', 'utf8');
 const sync = fs.readFileSync('src/services/syncEngine.ts', 'utf8');
 
-assert.match(store, /TENANT_STORAGE_KEY_PREFIX = 'teqverse_school_store_v4:'/);
-assert.match(store, /function getSchoolStoreStorageKey\(institutionId\?: string \| null\)/);
-assert.match(store, /export function setActiveSchoolTenant/);
-assert.match(store, /localStorage\.getItem\(storageKey\)/);
-assert.match(store, /localStorage\.setItem\(getSchoolStoreStorageKey\(institutionId\)/);
-assert.match(store, /Never migrate the old unscoped cache/);
-
-assert.match(app, /setActiveSchoolTenant\(authenticatedInstitutionId\)/);
+assert.match(store, /const schoolStoreMemory = new Map<string, \{ data: SchoolStoreData; savedAt: string \}>\(\)/);
+assert.match(store, /schoolStoreMemory\.get\(storageKey\)/);
+assert.match(store, /schoolStoreMemory\.set\(storageKey, \{ data, savedAt: nowIso \}\)/);
+assert.match(store, /Operational school data is held in memory only/);
+assert.doesNotMatch(store, /localStorage\.(getItem|setItem)\(/, 'School operational records must not be persisted in browser storage');
 assert.match(app, /syncEngine\.setTenantContext\(authenticatedInstitutionId\)/);
 assert.match(app, /loadSchoolStore\(authenticatedInstitutionId\)/);
+assert.match(app, /syncAuthoritativeStudents\(\)/, 'Authenticated app must reconcile the in-memory UI store from the cloud API');
+assert.match(sync, /apiClient\.get\(/, 'Sync engine must pull authoritative records from the cloud API');
+assert.match(sync, /\/api\/v1\/sync\/pull/, 'Cloud API delta pull must remain the data refresh path');
+assert.match(sync, /\/api\/v1\/sync\/push/, 'Cloud API push must remain the mutation persistence path');
 
-assert.match(sync, /function tenantSyncStorageKey\(key: string, institutionId: string \| null\)/);
-assert.match(sync, /public setTenantContext\(institutionId: string \| null\)/);
-assert.match(sync, /const outboxKey = tenantSyncStorageKey\(STORAGE_KEY_OUTBOX, this\.institutionId\)/);
-assert.match(sync, /tenantSyncStorageKey\(STORAGE_KEY_LAST_PULL, this\.institutionId\)/);
-assert.match(sync, /tenantSyncStorageKey\(STORAGE_KEY_CONFLICTS, this\.institutionId\)/);
-
-console.log('✓ School local records use institution-specific storage namespaces');
-console.log('✓ Login switches the active school store before showing its dashboard');
-console.log('✓ Sync outbox, conflicts and cursors are isolated per institution');
-console.log('✓ Legacy unscoped cache is not copied into a different tenant');
-console.log('ALL TENANT STORE ISOLATION CONTRACT TESTS PASSED');
+console.log('✓ School operational records are never loaded from browser localStorage');
+console.log('✓ School operational records are held in memory only for the active UI session');
+console.log('✓ Tenant context is set from the authenticated server identity');
+console.log('✓ Cloud API remains the persistence and refresh authority');
+console.log('ALL CLOUD-AUTHORITATIVE STORE CONTRACT TESTS PASSED');
