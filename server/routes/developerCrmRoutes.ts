@@ -75,6 +75,27 @@ function certificateName(value: string | string[] | undefined): string | undefin
 let controlCentreSchemaReady: Promise<void> | null = null;
 async function ensureControlCentreSchema(): Promise<void> {
   if (!controlCentreSchemaReady) controlCentreSchemaReady = (async () => {
+    await db.query(`CREATE TABLE IF NOT EXISTS developer_application_errors (
+      id varchar(64) PRIMARY KEY,
+      institution_id varchar(128) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+      actor_user_id varchar(128),
+      source varchar(32) NOT NULL DEFAULT 'frontend',
+      severity varchar(16) NOT NULL DEFAULT 'error',
+      error_code varchar(128),
+      message text NOT NULL,
+      stack text,
+      route varchar(512),
+      method varchar(12),
+      status_code integer,
+      app_version varchar(64),
+      user_agent varchar(512),
+      created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      resolved_at timestamptz,
+      resolved_by varchar(128),
+      resolution_note text
+    )`);
+    await db.query(`CREATE INDEX IF NOT EXISTS idx_developer_application_errors_tenant_time
+      ON developer_application_errors(institution_id, created_at DESC)`);
     await db.query(`CREATE TABLE IF NOT EXISTS developer_client_quotations (
       id varchar(64) PRIMARY KEY, institution_id varchar(128) NOT NULL REFERENCES institutions(id),
       quotation_no varchar(64) NOT NULL UNIQUE, title varchar(256) NOT NULL, items jsonb NOT NULL DEFAULT '[]'::jsonb,
@@ -845,6 +866,162 @@ router.get('/me/clients', requireRole('Developer'), async (req: AuthenticatedReq
 
 
 
+
+/**
+ * Developer-wide client onboarding. The Developer role is the platform's
+ * operational owner for school onboarding: verified self-registrations are
+ * visible globally, and approval grants the active Developer full client
+ * operations capabilities. School records remain tenant-scoped in workspace APIs.
+ */
+router.get('/me/registrations', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    if (!(await requireActiveDeveloper(req.user!.id))) {
+      res.status(403).json({ success: false, error: 'Active Developer access required.', code: 'DEVELOPER_ACCESS_DENIED' });
+      return;
+    }
+    const rows = await db.query(
+      `SELECT i.id AS institution_id, c.client_code AS school_code, i.name AS school_name,
+              i.email AS school_email, i.phone, i.address, i.city, i.state, i.country,
+              i.created_at AS registered_at, u.id AS admin_user_id,
+              u.full_name AS contact_name, u.username, u.email AS admin_email,
+              u.status AS approval_status, u.is_active, u.updated_at AS status_updated_at,
+              COALESCE(g.is_active,FALSE) AND (g.expires_at IS NULL OR g.expires_at>CURRENT_TIMESTAMP) AS developer_grant_active,
+              COALESCE(jsonb_array_length(g.permissions),0) AS granted_capabilities
+         FROM institutions i
+         JOIN users u ON u.institution_id=i.id AND LOWER(COALESCE(u.role,''))='school admin'
+         LEFT JOIN developer_client_codes c ON c.institution_id=i.id
+         LEFT JOIN platform_developers d ON d.user_id=$1
+         LEFT JOIN developer_client_grants g ON g.institution_id=i.id AND g.developer_id=d.id
+        WHERE i.id NOT IN ('teqverse-platform','inst-teqverse-main')
+          AND UPPER(COALESCE(i.code,'')) NOT IN ('TEQVERSE-PLATFORM','TEQVERSE-01')
+        ORDER BY CASE WHEN LOWER(COALESCE(u.status,''))='pending developer approval' THEN 0
+                      WHEN LOWER(COALESCE(u.status,''))='active' AND COALESCE(u.is_active,FALSE)=TRUE THEN 1
+                      ELSE 2 END, i.created_at DESC`,
+      [req.user!.id]
+    );
+    const summary = {
+      total: rows.length,
+      pending: rows.filter((row: any) => String(row.approval_status || '').toLowerCase() === 'pending developer approval').length,
+      approved: rows.filter((row: any) => String(row.approval_status || '').toLowerCase() === 'active' && row.is_active === true).length,
+      rejected: rows.filter((row: any) => String(row.approval_status || '').toLowerCase() === 'rejected').length,
+      assigned: rows.filter((row: any) => row.developer_grant_active === true).length
+    };
+    res.json({ success: true, registrations: rows, summary });
+  } catch (error: any) {
+    console.error('[Developer Global Client Directory]', error?.message || error);
+    res.status(503).json({ success: false, error: 'Global client registration directory is temporarily unavailable.', code: 'DEVELOPER_REGISTRATION_DIRECTORY_UNAVAILABLE' });
+  }
+});
+
+router.post('/me/registrations/:institutionId/review', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
+  const institutionId = String(req.params.institutionId || '').trim();
+  const decision = String(req.body?.decision || '').trim().toLowerCase();
+  const reason = String(req.body?.reason || '').trim().slice(0, 2000);
+  if (!institutionId || !['approve','reject'].includes(decision) || (decision === 'reject' && reason.length < 5)) {
+    res.status(400).json({ success: false, error: 'Choose approve or reject; rejection requires a reason of at least 5 characters.', code: 'INVALID_REGISTRATION_REVIEW' });
+    return;
+  }
+  try {
+    if (!(await requireActiveDeveloper(req.user!.id))) {
+      res.status(403).json({ success: false, error: 'Active Developer access required.', code: 'DEVELOPER_ACCESS_DENIED' });
+      return;
+    }
+    const result = await db.withTransaction(async (client: any) => {
+      const found = await client.query(
+        `SELECT u.id,u.status,u.is_active,i.name
+           FROM users u JOIN institutions i ON i.id=u.institution_id
+          WHERE u.institution_id=$1 AND LOWER(COALESCE(u.role,''))='school admin'
+            AND i.id NOT IN ('teqverse-platform','inst-teqverse-main')
+          ORDER BY u.created_at ASC LIMIT 1 FOR UPDATE OF u`,
+        [institutionId]
+      );
+      if (!found.length) return null;
+      const current = String(found[0].status || '').toLowerCase();
+      if (current !== 'pending developer approval') {
+        throw Object.assign(new Error('Only email-verified registrations awaiting Developer approval can be reviewed.'), { code: 'REGISTRATION_NOT_PENDING' });
+      }
+      const status = decision === 'approve' ? 'Active' : 'Rejected';
+      const updated = await client.query(
+        'UPDATE users SET status=$1,is_active=$2,updated_at=CURRENT_TIMESTAMP WHERE id=$3 RETURNING id,username,email,status,is_active',
+        [status, decision === 'approve', found[0].id]
+      );
+      let grant = null;
+      if (decision === 'approve') {
+        const developer = await client.query(
+          "SELECT id FROM platform_developers WHERE user_id=$1 AND status='ACTIVE' AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP) LIMIT 1",
+          [req.user!.id]
+        );
+        if (!developer.length) throw Object.assign(new Error('Active Developer record was not found.'), { code: 'DEVELOPER_ACCESS_DENIED' });
+        const permissions = [...ALLOWED_CLIENT_PERMISSIONS];
+        const grants = await client.query(
+          `INSERT INTO developer_client_grants
+            (id,developer_id,institution_id,permissions,expires_at,granted_by_user_id,is_active)
+           VALUES ($1,$2,$3,$4::jsonb,NULL,$5,TRUE)
+           ON CONFLICT (developer_id,institution_id) DO UPDATE SET
+             permissions=EXCLUDED.permissions,expires_at=NULL,granted_by_user_id=EXCLUDED.granted_by_user_id,
+             is_active=TRUE,updated_at=CURRENT_TIMESTAMP
+           RETURNING id,permissions,is_active`,
+          [crypto.randomUUID(),developer[0].id,institutionId,JSON.stringify(permissions),req.user!.id]
+        );
+        grant = grants[0];
+      }
+      await client.query(
+        `INSERT INTO developer_audit_events(id,actor_user_id,action,target_type,target_id,details)
+         VALUES($1,$2,$3,'institution',$4,$5::jsonb)`,
+        [crypto.randomUUID(),req.user!.id,decision==='approve'?'DEVELOPER_SCHOOL_REGISTRATION_APPROVED':'DEVELOPER_SCHOOL_REGISTRATION_REJECTED',
+         institutionId,JSON.stringify({schoolName:found[0].name,reason:reason||null,adminUserId:found[0].id,fullDeveloperGrant:decision==='approve'})]
+      );
+      return { registration: updated[0], grant };
+    });
+    if (!result) { res.status(404).json({ success:false,error:'School registration was not found.',code:'REGISTRATION_NOT_FOUND' }); return; }
+    res.json({ success:true,decision,registration:result.registration,grant:result.grant,developerGrantCreated:Boolean(result.grant) });
+  } catch (error: any) {
+    if (error?.code === 'REGISTRATION_NOT_PENDING' || error?.code === 'DEVELOPER_ACCESS_DENIED') {
+      res.status(error.code === 'DEVELOPER_ACCESS_DENIED' ? 403 : 409).json({ success:false,error:error.message,code:error.code });
+      return;
+    }
+    console.error('[Developer Registration Review]',error?.message||error);
+    res.status(503).json({ success:false,error:'Registration review could not be saved.',code:'REGISTRATION_REVIEW_FAILED' });
+  }
+});
+
+router.post('/me/registrations/:institutionId/grant-access', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
+  const institutionId = String(req.params.institutionId || '').trim();
+  try {
+    if (!(await requireActiveDeveloper(req.user!.id))) {
+      res.status(403).json({ success:false,error:'Active Developer access required.',code:'DEVELOPER_ACCESS_DENIED' });
+      return;
+    }
+    const school = await db.query(
+      `SELECT i.id FROM institutions i JOIN users u ON u.institution_id=i.id
+        WHERE i.id=$1 AND LOWER(COALESCE(u.role,''))='school admin'
+          AND LOWER(COALESCE(u.status,''))='active' AND COALESCE(u.is_active,FALSE)=TRUE
+        LIMIT 1`,
+      [institutionId]
+    );
+    if (!school.length) { res.status(409).json({ success:false,error:'Only an approved and active school can receive Developer workspace access.',code:'SCHOOL_NOT_APPROVED' }); return; }
+    const developer = await db.query(
+      "SELECT id FROM platform_developers WHERE user_id=$1 AND status='ACTIVE' AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP) LIMIT 1",
+      [req.user!.id]
+    );
+    if (!developer.length) { res.status(403).json({ success:false,error:'Active Developer access required.',code:'DEVELOPER_ACCESS_DENIED' }); return; }
+    const permissions = [...ALLOWED_CLIENT_PERMISSIONS];
+    const grants = await db.query(
+      `INSERT INTO developer_client_grants(id,developer_id,institution_id,permissions,expires_at,granted_by_user_id,is_active)
+       VALUES($1,$2,$3,$4::jsonb,NULL,$5,TRUE)
+       ON CONFLICT(developer_id,institution_id) DO UPDATE SET permissions=EXCLUDED.permissions,expires_at=NULL,
+         granted_by_user_id=EXCLUDED.granted_by_user_id,is_active=TRUE,updated_at=CURRENT_TIMESTAMP
+       RETURNING id,permissions,is_active`,
+      [crypto.randomUUID(),developer[0].id,institutionId,JSON.stringify(permissions),req.user!.id]
+    );
+    await audit(req.user!.id,'DEVELOPER_FULL_CLIENT_ACCESS_GRANTED','developer_client_grant',grants[0].id,{institutionId,permissions});
+    res.json({success:true,grant:grants[0]});
+  } catch (error:any) {
+    console.error('[Developer Grant Client Access]',error?.message||error);
+    res.status(503).json({success:false,error:'Developer client access could not be granted.',code:'DEVELOPER_GRANT_FAILED'});
+  }
+});
+
 /**
  * Client-scoped support APIs. Each handler revalidates the developer identity,
  * active grant, expiry and exact permission in PostgreSQL. The institution ID
@@ -1462,6 +1639,115 @@ router.get('/me/clients/:institutionId/health', requireRole('Developer'), async 
   }, 'app.health.view');
 });
 
+// Developer client monitoring: all reads are tenant-scoped and revalidate the
+// Developer grant on every request. Sync recency is the only reliable online signal;
+// a non-revoked login session alone does not prove that a person is currently online.
+router.get('/me/clients/:institutionId/monitoring', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
+  const institutionId = String(req.params.institutionId || '').trim();
+  if (!institutionId) {
+    res.status(400).json({ success: false, error: 'A client institution ID is required.', code: 'CLIENT_ID_REQUIRED' });
+    return;
+  }
+  await requireClientGrant(req, res, async () => {
+    try {
+      const [clientRows, staffRows, accountRows, activityRows, syncRows] = await Promise.all([
+        db.queryWithTenantContext(institutionId, `
+          SELECT i.id, i.code, i.name, i.city, i.state, i.country,
+                 (SELECT COUNT(*)::int FROM students s WHERE s.institution_id=i.id AND COALESCE(s.is_deleted,FALSE)=FALSE) AS student_count,
+                 (SELECT COUNT(*)::int FROM staff st WHERE st.institution_id=i.id) AS staff_count,
+                 (SELECT COUNT(*)::int FROM users u WHERE u.institution_id=i.id) AS account_count,
+                 (SELECT COUNT(*)::int FROM user_sessions us WHERE us.institution_id=i.id AND COALESCE(us.is_revoked,FALSE)=FALSE AND us.expires_at>CURRENT_TIMESTAMP) AS active_sessions,
+                 (SELECT MAX(sol.processed_at) FROM sync_operations_log sol WHERE sol.institution_id=i.id) AS last_sync_at,
+                 (SELECT COUNT(*)::int FROM sync_operations_log sol WHERE sol.institution_id=i.id AND sol.processed_at>=CURRENT_TIMESTAMP-INTERVAL '24 hours') AS sync_operations_24h
+            FROM institutions i WHERE i.id=$1 LIMIT 1
+        `, [institutionId]),
+        db.queryWithTenantContext(institutionId, `
+          SELECT st.id, st.emp_id, st.name, st.role, st.designation, st.department,
+                 st.phone, st.email, st.status, u.id AS account_id, u.username,
+                 u.full_name, u.email AS account_email, u.role AS account_role,
+                 u.status AS account_status, u.is_active AS account_is_active,
+                 u.last_login_at,
+                 (SELECT MAX(sol.processed_at) FROM sync_operations_log sol
+                   WHERE sol.institution_id=st.institution_id AND sol.actor_id=u.id) AS last_activity_at,
+                 (SELECT COUNT(*)::int FROM user_sessions us WHERE us.institution_id=st.institution_id
+                   AND us.user_id=u.id AND COALESCE(us.is_revoked,FALSE)=FALSE AND us.expires_at>CURRENT_TIMESTAMP) AS active_sessions
+            FROM staff st
+            LEFT JOIN users u ON u.institution_id=st.institution_id AND u.linked_entity_id=st.id
+           WHERE st.institution_id=$1 ORDER BY st.name LIMIT 5000
+        `, [institutionId]),
+        db.queryWithTenantContext(institutionId, `
+          SELECT u.id, u.username, u.full_name, u.email, u.phone, u.role, u.designation,
+                 u.status, u.is_active, u.last_login_at, u.created_at,
+                 (SELECT MAX(sol.processed_at) FROM sync_operations_log sol
+                   WHERE sol.institution_id=u.institution_id AND sol.actor_id=u.id) AS last_activity_at,
+                 (SELECT COUNT(*)::int FROM user_sessions us WHERE us.institution_id=u.institution_id
+                   AND us.user_id=u.id AND COALESCE(us.is_revoked,FALSE)=FALSE AND us.expires_at>CURRENT_TIMESTAMP) AS active_sessions
+            FROM users u WHERE u.institution_id=$1
+           ORDER BY u.role,u.full_name LIMIT 10000
+        `, [institutionId]),
+        db.queryWithTenantContext(institutionId, `
+          SELECT id,user_id,actor_name,actor_role,event_type,details,timestamp
+            FROM user_audit_events WHERE institution_id=$1
+           ORDER BY timestamp DESC LIMIT 100
+        `, [institutionId]),
+        db.queryWithTenantContext(institutionId, `
+          SELECT operation_id,entity_type,record_id,action,actor_id,processed_at,
+                 client_version,server_version,status
+            FROM sync_operations_log WHERE institution_id=$1
+           ORDER BY processed_at DESC NULLS LAST LIMIT 100
+        `, [institutionId])
+      ]);
+      if (!clientRows.length) {
+        res.status(404).json({ success:false, error:'Client institution not found.', code:'CLIENT_NOT_FOUND' });
+        return;
+      }
+      const now = Date.now();
+      const isRecentlyActive = (value: unknown) => {
+        const timestamp = value ? new Date(String(value)).getTime() : 0;
+        return timestamp > 0 && now - timestamp >= 0 && now - timestamp <= 5 * 60 * 1000;
+      };
+      const staff = staffRows.map((member: any) => ({
+        ...member,
+        presence_status: isRecentlyActive(member.last_activity_at) ? 'ONLINE'
+          : (member.account_id && member.account_is_active && String(member.account_status || '').toLowerCase() === 'active' ? 'ACCOUNT_ACTIVE' : 'OFFLINE')
+      }));
+      const accounts = accountRows.map((account: any) => ({
+        ...account,
+        presence_status: isRecentlyActive(account.last_activity_at) ? 'ONLINE'
+          : (account.is_active && String(account.status || '').toLowerCase() === 'active' ? 'ACCOUNT_ACTIVE' : 'OFFLINE')
+      }));
+      const client = clientRows[0];
+      client.connectivity_status = isRecentlyActive(client.last_sync_at)
+        ? 'ONLINE' : (client.last_sync_at ? 'OFFLINE' : 'NEVER_SYNCED');
+      const summary = {
+        totalStaff: staff.length,
+        onlineStaff: staff.filter((item: any) => item.presence_status === 'ONLINE').length,
+        activeStaffAccounts: staff.filter((item: any) => item.presence_status === 'ACCOUNT_ACTIVE').length,
+        offlineStaff: staff.filter((item: any) => item.presence_status === 'OFFLINE').length,
+        totalAccounts: accounts.length,
+        onlineAccounts: accounts.filter((item: any) => item.presence_status === 'ONLINE').length,
+        activeSessions: Number(client.active_sessions || 0),
+        syncOperations24h: Number(client.sync_operations_24h || 0)
+      };
+      await audit(req.user!.id, 'DEVELOPER_CLIENT_MONITORING_VIEWED', 'institution', institutionId, { staffCount:staff.length, activityCount:activityRows.length });
+      res.json({
+        success:true, generatedAt:new Date().toISOString(), client, summary,
+        staff, accounts, activity:activityRows, syncOperations:syncRows,
+        definitions:{
+          online:'A successful sync operation by this account was processed within the last five minutes.',
+          accountActive:'The account is enabled, but no successful sync was recorded in the last five minutes. This does not prove the person is online.',
+          offline:'The account is inactive or has no recent successful sync.',
+          clientOnline:'At least one successful sync operation was processed for this institution within the last five minutes.',
+          activeSessions:'Non-revoked sessions that have not expired. A session count is not a live-presence signal.'
+        }
+      });
+    } catch (error:any) {
+      console.error('[Developer Client Monitoring]', error?.message || error);
+      res.status(503).json({ success:false, error:'Client monitoring data is temporarily unavailable.', code:'CLIENT_MONITORING_UNAVAILABLE' });
+    }
+  }, 'app.health.view');
+});
+
 router.get('/me/clients/:institutionId/logs', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
   await requireClientGrant(req, res, async () => {
     const institutionId = String(req.params.institutionId);
@@ -1483,6 +1769,158 @@ router.get('/me/clients/:institutionId/logs', requireRole('Developer'), async (r
   }, 'app.logs.view');
 });
 
+
+
+/**
+ * Developer diagnostics and client reports. The endpoint deliberately returns
+ * operational metadata only: no sync payloads, student details, or report body text.
+ */
+router.get('/me/clients/:institutionId/diagnostics', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
+  const institutionId = String(req.params.institutionId || '').trim();
+  if (!institutionId) {
+    res.status(400).json({ success:false, error:'A client institution ID is required.', code:'CLIENT_ID_REQUIRED' });
+    return;
+  }
+  await requireClientGrant(req, res, async () => {
+    try {
+      const [summaryRows, trendRows, failures, conflicts, conflictSummaryRows, reports] = await Promise.all([
+        db.queryWithTenantContext(institutionId, `
+          SELECT
+            COUNT(*) FILTER (WHERE processed_at >= CURRENT_TIMESTAMP-INTERVAL '24 hours')::int AS operations_24h,
+            COUNT(*) FILTER (WHERE processed_at >= CURRENT_TIMESTAMP-INTERVAL '24 hours'
+              AND LOWER(COALESCE(status,'')) IN ('failed','error','rejected','dead_letter'))::int AS failures_24h,
+            COUNT(*) FILTER (WHERE processed_at >= CURRENT_TIMESTAMP-INTERVAL '7 days'
+              AND LOWER(COALESCE(status,'')) IN ('failed','error','rejected','dead_letter'))::int AS failures_7d,
+            MAX(processed_at) AS last_operation_at
+          FROM sync_operations_log WHERE institution_id=$1
+        `, [institutionId]),
+        db.queryWithTenantContext(institutionId, `
+          SELECT date_trunc('hour', processed_at) AS bucket,
+                 COUNT(*)::int AS operations,
+                 COUNT(*) FILTER (WHERE LOWER(COALESCE(status,'')) IN ('failed','error','rejected','dead_letter'))::int AS failures
+            FROM sync_operations_log
+           WHERE institution_id=$1 AND processed_at >= CURRENT_TIMESTAMP-INTERVAL '24 hours'
+           GROUP BY date_trunc('hour', processed_at)
+           ORDER BY bucket ASC
+        `, [institutionId]),
+        db.queryWithTenantContext(institutionId, `
+          SELECT operation_id, entity_type, record_id, action, actor_id, processed_at,
+                 client_version, server_version, status
+            FROM sync_operations_log
+           WHERE institution_id=$1
+             AND LOWER(COALESCE(status,'')) IN ('failed','error','rejected','dead_letter')
+           ORDER BY processed_at DESC NULLS LAST LIMIT 50
+        `, [institutionId]),
+        db.queryWithTenantContext(institutionId, `
+          SELECT id, operation_id, entity_type, record_id, conflict_reason,
+                 resolution_status, created_at, resolved_at
+            FROM sync_conflicts WHERE institution_id=$1
+           ORDER BY created_at DESC NULLS LAST LIMIT 50
+        `, [institutionId]),
+        db.queryWithTenantContext(institutionId, `
+          SELECT COUNT(*)::int AS total_conflicts,
+                 COUNT(*) FILTER (WHERE UPPER(COALESCE(resolution_status,'PENDING'))='PENDING')::int AS pending_conflicts
+            FROM sync_conflicts WHERE institution_id=$1
+        `, [institutionId]),
+        db.queryWithTenantContext(institutionId, `
+          SELECT id, request_no, requester_name, requester_role, type, category,
+                 subject, priority, status, assigned_to_name, created_at, updated_at
+            FROM service_requests WHERE institution_id=$1
+           ORDER BY updated_at DESC NULLS LAST LIMIT 50
+        `, [institutionId])
+      ]);
+      const summary = summaryRows[0] || {};
+      summary.pending_conflicts = Number(conflictSummaryRows[0]?.pending_conflicts || 0);
+      summary.total_conflicts = Number(conflictSummaryRows[0]?.total_conflicts || 0);
+      summary.open_client_reports = reports.filter((item:any) =>
+        !['resolved','closed','rejected'].includes(String(item.status || '').toLowerCase())
+      ).length;
+      await audit(req.user!.id, 'DEVELOPER_CLIENT_DIAGNOSTICS_VIEWED', 'institution', institutionId, {
+        failureCount: failures.length, conflictCount: conflicts.length, reportCount: reports.length
+      });
+      res.json({
+        success:true, generatedAt:new Date().toISOString(), summary,
+        hourlyTrend:trendRows, failures, conflicts, reports,
+        definitions:{
+          failures:'Sync operations whose recorded status is failed, error, rejected, or dead_letter.',
+          reports:'School service requests and complaints; report descriptions and attachments are intentionally excluded.',
+          trend:'Hourly sync operation totals and recorded failures for the last 24 hours.'
+        }
+      });
+    } catch (error:any) {
+      console.error('[Developer Client Diagnostics]', error?.message || error);
+      res.status(503).json({ success:false, error:'Client diagnostics are temporarily unavailable.', code:'CLIENT_DIAGNOSTICS_UNAVAILABLE' });
+    }
+  }, 'app.logs.view');
+});
+
+// Authenticated clients can report sanitized frontend/API failures. Tenant identity
+// is always taken from the verified session, never from a request-supplied institution ID.
+router.post('/telemetry/errors', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  const institutionId = String(req.user?.institutionId || '').trim();
+  const message = String(req.body?.message || '').trim().slice(0, 1200);
+  const source = ['frontend','api','unhandled_rejection','window_error','error_boundary'].includes(String(req.body?.source))
+    ? String(req.body.source) : 'frontend';
+  const severity = ['error','warning','fatal'].includes(String(req.body?.severity))
+    ? String(req.body.severity) : 'error';
+  if (!institutionId || !message) {
+    res.status(400).json({ success:false, error:'An authenticated institution and error message are required.', code:'INVALID_ERROR_TELEMETRY' });
+    return;
+  }
+  try {
+    const recent = await db.query(
+      `SELECT COUNT(*)::int AS count FROM developer_application_errors
+        WHERE actor_user_id=$1 AND created_at >= CURRENT_TIMESTAMP-INTERVAL '1 minute'`,
+      [req.user!.id]
+    );
+    if (Number(recent[0]?.count || 0) >= 30) {
+      res.status(429).json({ success:false, error:'Error reporting rate limit reached.', code:'ERROR_TELEMETRY_RATE_LIMIT' });
+      return;
+    }
+    const cleanRoute = String(req.body?.route || '').split('?')[0].slice(0, 512);
+    const stack = String(req.body?.stack || '').slice(0, 6000).replace(/(Bearer\s+)[^\s]+/gi, '$1[REDACTED]');
+    const rows = await db.query(
+      `INSERT INTO developer_application_errors
+        (id,institution_id,actor_user_id,source,severity,error_code,message,stack,route,method,status_code,app_version,user_agent)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+       RETURNING id,created_at`,
+      [crypto.randomUUID(), institutionId, req.user!.id, source, severity,
+       String(req.body?.errorCode || '').slice(0,128) || null, message, stack || null,
+       cleanRoute || null, String(req.body?.method || '').toUpperCase().slice(0,12) || null,
+       Number.isInteger(req.body?.statusCode) ? req.body.statusCode : null,
+       String(req.body?.appVersion || '').slice(0,64) || null,
+       String(req.headers['user-agent'] || '').slice(0,512) || null]
+    );
+    res.status(202).json({ success:true, errorId:rows[0].id, recordedAt:rows[0].created_at });
+  } catch (error:any) {
+    console.error('[Application Error Telemetry]', error?.message || error);
+    res.status(503).json({ success:false, error:'Application error could not be recorded.', code:'ERROR_TELEMETRY_UNAVAILABLE' });
+  }
+});
+
+// Developer error history is always scoped to the selected client and a live grant.
+router.get('/me/clients/:institutionId/application-errors', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
+  const institutionId = String(req.params.institutionId || '').trim();
+  const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query.limit || '50'), 10) || 50));
+  await requireClientGrant(req, res, async () => {
+    try {
+      const rows = await db.queryWithTenantContext(institutionId,
+        `SELECT id,source,severity,error_code,message,stack,route,method,status_code,app_version,created_at,resolved_at,resolution_note
+           FROM developer_application_errors WHERE institution_id=$1
+          ORDER BY created_at DESC LIMIT $2`, [institutionId, limit]);
+      const summary = await db.queryWithTenantContext(institutionId,
+        `SELECT COUNT(*)::int AS total,
+                COUNT(*) FILTER (WHERE resolved_at IS NULL)::int AS unresolved,
+                COUNT(*) FILTER (WHERE created_at >= CURRENT_TIMESTAMP-INTERVAL '24 hours')::int AS last_24h
+           FROM developer_application_errors WHERE institution_id=$1`, [institutionId]);
+      await audit(req.user!.id,'DEVELOPER_APPLICATION_ERRORS_VIEWED','institution',institutionId,{returned:rows.length});
+      res.json({success:true,errors:rows,summary:summary[0]||{total:0,unresolved:0,last_24h:0},generatedAt:new Date().toISOString()});
+    } catch (error:any) {
+      console.error('[Developer Application Errors]',error?.message||error);
+      res.status(503).json({success:false,error:'Application error history is temporarily unavailable.',code:'APPLICATION_ERRORS_UNAVAILABLE'});
+    }
+  }, 'app.logs.view');
+});
 
 /**
  * Developer data console: institution-scoped aggregate counts, exports and

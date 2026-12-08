@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Building2, Users, ShieldCheck, Clock3, RefreshCw, LogOut, AlertTriangle, UserPlus, Code2 } from 'lucide-react';
+import { Building2, Users, ShieldCheck, Clock3, RefreshCw, LogOut, AlertTriangle, UserPlus, Code2, ClipboardCheck, CheckCircle2, XCircle, Search } from 'lucide-react';
 import { apiClient } from '../../services/apiClient';
 import { TeqverseLogo } from '../../components/TeqverseLogo';
 
@@ -73,10 +73,25 @@ const DEVELOPER_ACCESS_PROFILES: Record<string,string[]> = {
   'Full client operations':['client.view','client.students.view','client.staff.view','client.data.export','client.data.import','client.roles.view','client.roles.manage','client.audit.view','client.support','client.tasks','app.health.view','app.logs.view','release.request']
 };
 interface DeveloperRow { id: string; user_id: string; full_name: string; email: string; username: string; status: string; expires_at?: string | null; active_client_grants: number; }
+interface RegistrationRow {
+  institution_id: string; school_code?: string | null; school_name: string;
+  school_email?: string | null; phone?: string | null; address?: string | null;
+  city?: string | null; state?: string | null; country?: string | null;
+  registered_at?: string | null; admin_user_id: string; contact_name?: string | null;
+  username?: string | null; admin_email?: string | null; approval_status?: string | null;
+  is_active?: boolean; status_updated_at?: string | null;
+}
 interface Props { fullName?: string; email?: string; onLogout: () => void; }
 
 export const PlatformOwnerDashboardView: React.FC<Props> = ({ fullName, email, onLogout }) => {
   const [data, setData] = useState<OwnerOverview | null>(null);
+  const [registrations, setRegistrations] = useState<RegistrationRow[]>([]);
+  const [registrationLoading, setRegistrationLoading] = useState(false);
+  const [registrationBusy, setRegistrationBusy] = useState('');
+  const [registrationError, setRegistrationError] = useState('');
+  const [registrationMessage, setRegistrationMessage] = useState('');
+  const [registrationSearch, setRegistrationSearch] = useState('');
+  const [registrationFilter, setRegistrationFilter] = useState<'ALL'|'PENDING'|'APPROVED'|'REJECTED'>('PENDING');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
@@ -141,6 +156,58 @@ export const PlatformOwnerDashboardView: React.FC<Props> = ({ fullName, email, o
       setRefreshing(false);
     }
   }, []);
+
+  const loadRegistrations = useCallback(async () => {
+    setRegistrationLoading(true);
+    setRegistrationError('');
+    try {
+      const response = await apiClient.get<{success:boolean;registrations:RegistrationRow[];summary:{total:number;pending:number;approved:number;rejected:number}}>('/api/developer-crm/owner/registrations');
+      if (response.status !== 200 || !response.data?.success) {
+        setRegistrationError(response.error || 'New school registration requests could not be loaded.');
+        setRegistrations([]);
+        return;
+      }
+      setRegistrations(Array.isArray(response.data.registrations) ? response.data.registrations : []);
+    } catch (err:any) {
+      setRegistrationError(err?.message || 'Unable to connect to the registration review queue.');
+      setRegistrations([]);
+    } finally { setRegistrationLoading(false); }
+  }, []);
+
+  const reviewRegistration = async (registration: RegistrationRow, decision: 'approve'|'reject') => {
+    let reason = '';
+    if (decision === 'reject') {
+      const supplied = window.prompt('Enter the reason for rejecting ' + registration.school_name + ' (minimum 5 characters):');
+      if (supplied === null) return;
+      reason = supplied.trim();
+      if (reason.length < 5) { setRegistrationError('A rejection reason of at least 5 characters is required.'); return; }
+    } else if (!window.confirm('Approve ' + registration.school_name + '? This activates the school admin login but does not grant Developer access.')) return;
+    setRegistrationBusy(registration.institution_id);
+    setRegistrationError('');
+    setRegistrationMessage('');
+    try {
+      const response = await apiClient.post<{success:boolean;decision:string;registration:{status:string}}>('/api/developer-crm/owner/registrations/' + encodeURIComponent(registration.institution_id) + '/review', {decision, ...(reason ? {reason} : {})});
+      if (response.status < 200 || response.status >= 300 || !response.data?.success) {
+        setRegistrationError(response.error || 'Registration review could not be saved.');
+        return;
+      }
+      setRegistrationMessage(registration.school_name + ' was ' + decision + 'd successfully. The decision was recorded in the audit log.');
+      await Promise.all([loadRegistrations(), load()]);
+    } catch (err:any) {
+      setRegistrationError(err?.message || 'Registration review failed.');
+    } finally { setRegistrationBusy(''); }
+  };
+
+  const visibleRegistrations = registrations.filter(item => {
+    const status = String(item.approval_status || '').toLowerCase();
+    const matchesStatus = registrationFilter === 'ALL' ||
+      (registrationFilter === 'PENDING' && status === 'pending developer approval') ||
+      (registrationFilter === 'APPROVED' && status === 'active' && item.is_active === true) ||
+      (registrationFilter === 'REJECTED' && status === 'rejected');
+    const term = registrationSearch.trim().toLowerCase();
+    const matchesSearch = !term || [item.school_name,item.school_code,item.school_email,item.contact_name,item.admin_email,item.phone,item.city,item.state].some(value => String(value || '').toLowerCase().includes(term));
+    return matchesStatus && matchesSearch;
+  });
 
   const loadDevelopers = useCallback(async () => {
     setDeveloperError('');
@@ -365,7 +432,7 @@ export const PlatformOwnerDashboardView: React.FC<Props> = ({ fullName, email, o
     finally { setInviteBusy(false); }
   };
 
-  useEffect(() => { void load(); void loadDevelopers(); void loadClients(); }, [load, loadDevelopers, loadClients]);
+  useEffect(() => { void load(); void loadDevelopers(); void loadClients(); void loadRegistrations(); }, [load, loadDevelopers, loadClients, loadRegistrations]);
   useEffect(() => { void loadOwnerTasks(); }, [loadOwnerTasks]);
   useEffect(() => { void loadSecurityAlerts(); const timer=window.setInterval(()=>void loadSecurityAlerts(),30000); return ()=>window.clearInterval(timer); }, [loadSecurityAlerts]);
   useEffect(() => { void loadSchoolTarget(); }, [loadSchoolTarget]);
@@ -452,6 +519,43 @@ export const PlatformOwnerDashboardView: React.FC<Props> = ({ fullName, email, o
 
         {loading ? <div className="rounded-xl border border-slate-800 bg-slate-900 p-8 text-center text-sm text-slate-400">Loading platform data…</div> : (
           <>
+            <section className="overflow-hidden rounded-2xl border border-sky-500/20 bg-gradient-to-br from-slate-900 via-slate-900 to-sky-950/40 shadow-xl shadow-slate-950/40">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 px-5 py-4">
+                <div className="flex items-center gap-3">
+                  <div className="rounded-xl border border-sky-400/20 bg-sky-400/10 p-2.5 text-sky-300"><ClipboardCheck className="h-5 w-5"/></div>
+                  <div><h2 className="text-sm font-bold text-white">New school registration approvals</h2><p className="mt-1 text-[11px] text-slate-400">Self-registered schools appear here after email verification. Only the Platform Owner can approve or reject.</p></div>
+                </div>
+                <button type="button" onClick={()=>void loadRegistrations()} disabled={registrationLoading} className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-950/70 px-3 py-2 text-[11px] font-semibold text-slate-200 hover:border-sky-500/40 disabled:opacity-50"><RefreshCw className={`h-3.5 w-3.5 ${registrationLoading?'animate-spin':''}`}/>Refresh queue</button>
+              </div>
+              <div className="grid gap-3 border-b border-slate-800/80 p-4 sm:grid-cols-3">
+                {[{label:'Total registrations',value:registrations.length,style:'text-white'},{label:'Awaiting approval',value:registrations.filter(x=>String(x.approval_status||'').toLowerCase()==='pending developer approval').length,style:'text-amber-300'},{label:'Approved schools',value:registrations.filter(x=>String(x.approval_status||'').toLowerCase()==='active'&&x.is_active===true).length,style:'text-emerald-300'}].map(item=><article key={item.label} className="rounded-xl border border-slate-800 bg-slate-950/70 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{item.label}</p><p className={`mt-1 text-2xl font-black tabular-nums ${item.style}`}>{item.value}</p></article>)}
+              </div>
+              <div className="grid gap-2 p-4 sm:grid-cols-[minmax(0,1fr)_190px]">
+                <label className="relative"><Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500"/><input aria-label="Search school registrations" value={registrationSearch} onChange={event=>setRegistrationSearch(event.target.value)} placeholder="Search school, code, email, contact or phone…" className="w-full rounded-lg border border-slate-700 bg-slate-950 py-2 pl-9 pr-3 text-xs text-white outline-none focus:border-sky-500"/></label>
+                <select aria-label="Filter registration status" value={registrationFilter} onChange={event=>setRegistrationFilter(event.target.value as typeof registrationFilter)} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"><option value="PENDING">Pending approval</option><option value="APPROVED">Approved</option><option value="REJECTED">Rejected</option><option value="ALL">All registrations</option></select>
+              </div>
+              {registrationError && <p role="alert" className="mx-4 mb-3 rounded-lg border border-rose-500/20 bg-rose-500/10 p-3 text-xs text-rose-200">{registrationError}</p>}
+              {registrationMessage && <p role="status" className="mx-4 mb-3 rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-3 text-xs text-emerald-200">{registrationMessage}</p>}
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[900px] text-left text-xs">
+                  <thead className="bg-slate-950/70 text-[10px] uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-3">School / location</th><th className="px-4 py-3">Applicant</th><th className="px-4 py-3">Contact</th><th className="px-4 py-3">Registered</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Decision</th></tr></thead>
+                  <tbody className="divide-y divide-slate-800/80">
+                    {visibleRegistrations.map(item=>{const pending=String(item.approval_status||'').toLowerCase()==='pending developer approval';const approved=String(item.approval_status||'').toLowerCase()==='active'&&item.is_active===true;return <tr key={item.institution_id} className="text-slate-300 hover:bg-slate-800/30">
+                      <td className="px-4 py-3"><p className="font-semibold text-white">{item.school_name}</p><p className="mt-1 font-mono text-[10px] text-slate-500">{item.school_code||item.institution_id}</p><p className="mt-1 text-[10px] text-slate-500">{[item.city,item.state,item.country].filter(Boolean).join(', ')||item.address||'Location not supplied'}</p></td>
+                      <td className="px-4 py-3"><p className="font-medium text-white">{item.contact_name||'Name not supplied'}</p><p className="mt-1 text-[10px] text-slate-500">{item.username||'No username'}</p></td>
+                      <td className="px-4 py-3"><p>{item.admin_email||item.school_email||'No email'}</p><p className="mt-1 text-[10px] text-slate-500">{item.phone||'No phone'}</p></td>
+                      <td className="px-4 py-3">{item.registered_at?new Date(item.registered_at).toLocaleString():'—'}</td>
+                      <td className="px-4 py-3"><span className={`inline-flex rounded-full border px-2 py-1 text-[10px] font-bold ${approved?'border-emerald-500/30 bg-emerald-500/10 text-emerald-300':pending?'border-amber-500/30 bg-amber-500/10 text-amber-300':'border-slate-700 bg-slate-800 text-slate-300'}`}>{item.approval_status||'Unknown'}</span></td>
+                      <td className="px-4 py-3 text-right">{pending?<div className="inline-flex gap-2"><button type="button" disabled={registrationBusy===item.institution_id} onClick={()=>void reviewRegistration(item,'approve')} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-2 text-[10px] font-bold text-white hover:bg-emerald-500 disabled:opacity-50"><CheckCircle2 className="h-3.5 w-3.5"/>{registrationBusy===item.institution_id?'Saving…':'Approve'}</button><button type="button" disabled={registrationBusy===item.institution_id} onClick={()=>void reviewRegistration(item,'reject')} className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 px-3 py-2 text-[10px] font-bold text-rose-200 hover:bg-rose-500/10 disabled:opacity-50"><XCircle className="h-3.5 w-3.5"/>Reject</button></div>:<span className="text-[10px] text-slate-500">{approved?'Approved — school login enabled':String(item.approval_status||'').toLowerCase()==='rejected'?'Rejected':'No action available'}</span>}</td>
+                    </tr>})}
+                    {!registrationLoading&&!visibleRegistrations.length&&<tr><td colSpan={6} className="px-4 py-8 text-center text-slate-500">{registrations.length?'No registrations match this filter.':'No self-registrations found.'}</td></tr>}
+                    {registrationLoading&&!registrations.length&&<tr><td colSpan={6} className="px-4 py-8 text-center text-slate-500">Loading registration queue…</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+              <p className="border-t border-slate-800/80 px-5 py-3 text-[10px] text-slate-500">Approval activates only the school administrator account. Developer client permissions remain a separate, explicit grant. Every decision is written to the Developer audit log.</p>
+            </section>
+
             <section className="rounded-xl border border-rose-500/20 bg-slate-900 p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div><h2 className="text-sm font-bold">Login security alerts</h2><p className="mt-1 text-[11px] text-slate-400">Wrong username/password attempts with the attempted school code, request path and source IP. Refreshes every 30 seconds.</p></div>

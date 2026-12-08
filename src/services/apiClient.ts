@@ -5,6 +5,7 @@
  */
 
 import { APP_VERSION } from '../version';
+import { reportClientError } from './errorTelemetry';
 
 function isValidBackendOrigin(url: string | undefined | null): boolean {
   if (!url || typeof url !== 'string') return false;
@@ -168,6 +169,9 @@ class ApiClient {
       }
 
       if (!response.ok) {
+        if (response.status >= 500 && !endpoint.includes('/telemetry/errors')) {
+          reportClientError({ source: 'api', severity: response.status >= 500 ? 'error' : 'warning', errorCode: typeof data === 'object' ? data?.code : `HTTP_${response.status}`, message: (typeof data === 'object' && data?.error) ? String(data.error) : `API returned HTTP ${response.status}`, route: endpoint, method: String(options.method || 'GET'), statusCode: response.status });
+        }
         const fallbackStatusMsg =
           response.status >= 500
             ? 'Server temporarily unavailable. Please try again shortly.'
@@ -189,6 +193,9 @@ class ApiClient {
     } catch (err: any) {
       clearTimeout(timeoutId);
       const rawMsg = String(err?.message || err || '');
+      if (!endpoint.includes('/telemetry/errors') && !controller.signal.aborted) {
+        reportClientError({ source: 'api', severity: 'warning', errorCode: err?.name || 'NETWORK_ERROR', message: rawMsg || 'API network request failed', route: endpoint, method: String(options.method || 'GET') });
+      }
       const isAbortOrTimeout =
         didTimeout ||
         controller.signal.aborted ||

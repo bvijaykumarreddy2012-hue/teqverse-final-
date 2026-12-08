@@ -2,8 +2,21 @@ import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import { reportClientError } from './services/errorTelemetry';
 
 if (typeof window !== 'undefined') {
+  window.addEventListener('error', (event) => {
+    reportClientError({ source: 'window_error', severity: 'error', errorCode: event.error?.name || 'WINDOW_ERROR', message: event.message || 'Uncaught browser error', stack: event.error?.stack, route: window.location.pathname });
+  });
+
+  window.addEventListener('unhandledrejection', (event) => {
+    const reason = event.reason;
+    const message = String(reason?.message || reason || 'Unhandled promise rejection');
+    if (!/WebSocket/i.test(message)) {
+      reportClientError({ source: 'unhandled_rejection', severity: 'error', errorCode: reason?.name || 'UNHANDLED_REJECTION', message, stack: reason?.stack, route: window.location.pathname });
+    }
+  });
+
   // A deployment can replace hashed chunks while an already-open tab still
   // references the previous build. Recover once by loading the current index
   // instead of leaving lazy-loaded modules permanently broken.

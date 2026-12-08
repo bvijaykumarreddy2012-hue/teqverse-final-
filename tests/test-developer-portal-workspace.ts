@@ -5,8 +5,11 @@ import path from 'node:path';
 const dashboard = fs.readFileSync(path.join(process.cwd(), 'src', 'views', 'dashboards', 'DeveloperDashboardView.tsx'), 'utf8');
 const routes = fs.readFileSync(path.join(process.cwd(), 'server', 'routes', 'developerCrmRoutes.ts'), 'utf8');
 const ownerDashboard = fs.readFileSync(path.join(process.cwd(), 'src', 'views', 'dashboards', 'PlatformOwnerDashboardView.tsx'), 'utf8');
+// Shared aliases used by the consolidated platform-owner/developer acceptance assertions.
+const operationsRoutes = routes;
+const developerDashboard = dashboard;
 
-assert.ok(dashboard.includes("'/api/developer-crm/me/clients'"), 'Developer portal must load every registered client school');
+assert.ok(dashboard.includes("'/api/developer-crm/me/clients'"), 'Developer portal must load every client school with an active Developer grant');
 assert.ok(dashboard.includes('/api/developer-crm/me/clients/${encodeURIComponent(client.id)}/workspace'), 'Opening a workspace must use the server verification endpoint');
 assert.ok(dashboard.includes('permissions.includes(item.permission)'), 'Navigation must be rendered from the server-returned platform capability set');
 assert.ok(dashboard.includes("!granted.includes('client.view')"), 'Client workspace entry must require the server-returned client.view capability');
@@ -176,8 +179,6 @@ assert.ok(routes.includes('INCREMENTAL_RESTORE_REQUIRES_BASE'), 'Standalone incr
 assert.ok(dashboard.includes("String(b.backup_type).toUpperCase()==='INCREMENTAL'"), 'UI must disable standalone incremental restore');
 
 
-const operationsRoutes = fs.readFileSync(path.join(process.cwd(), 'server', 'routes', 'developerCrmRoutes.ts'), 'utf8');
-const developerDashboard = fs.readFileSync(path.join(process.cwd(), 'src', 'views', 'dashboards', 'DeveloperDashboardView.tsx'), 'utf8');
 assert.ok(operationsRoutes.includes("router.get('/me/clients/:institutionId/profile'"), 'Developer must read the selected institution profile');
 assert.ok(operationsRoutes.includes("router.patch('/me/clients/:institutionId/profile'"), 'Developer must update approved institution profile fields');
 assert.ok(operationsRoutes.includes('DEVELOPER_CLIENT_PROFILE_UPDATED'), 'Institution profile changes must be audited');
@@ -212,9 +213,78 @@ assert.ok(workspaceRoute.includes('JOIN developer_client_codes c ON c.institutio
 
 console.log('Developer Portal administration, finance, backup, tenant-isolation and audit contract tests passed');
 
-assert.ok(dashboard.includes('Institution directory'), 'Developer client selector must use a professional searchable directory instead of permission-heavy cards');
-assert.ok(dashboard.includes('Select client'), 'Each client directory row must open only the selected workspace');
-assert.ok(dashboard.includes('Unique client code'), 'Client directory must display a unique client code column');
+assert.ok(dashboard.includes('Client directory'), 'Developer Portal must render the redesigned client directory');
+assert.ok(dashboard.includes('Open client workspace'), 'Each assigned client card must open only the selected workspace');
+assert.ok(dashboard.includes('client.code'), 'Client cards must display the permanent client code');
+assert.ok(dashboard.includes('rounded-3xl border border-sky-400/20'), 'Developer home must use the redesigned operations hero');
+assert.ok(dashboard.includes('Assigned schools'), 'Developer home must summarize owner-granted schools');
+assert.ok(dashboard.includes('Granted capabilities'), 'Developer home must summarize granted capabilities');
+assert.ok(dashboard.includes('No assigned client workspaces'), 'Developer home must explain when no owner-granted clients are available');
+assert.ok(dashboard.includes('Use Global client registrations above to review verified school applications'), 'Developer home must direct unassigned Developers to the global onboarding queue');
+assert.ok(dashboard.includes('GRANTED') && dashboard.includes('EXPIRING') && dashboard.includes('EXPIRED'), 'Client cards must distinguish grant validity states');
+assert.ok(dashboard.includes('Search school name, client code or location'), 'Client directory must provide searchable school identification');
 assert.ok(routes.includes('CREATE TABLE IF NOT EXISTS developer_client_codes'), 'Client codes must be stored in a dedicated table, separate from the institution code');
 assert.ok(routes.includes("'TEQ-CL-' || LPAD(nextval('developer_client_code_seq')::text, 6, '0')"), 'Every registered institution must receive a generated permanent client code');
 assert.ok(routes.includes('c.client_code AS code'), 'Client list and workspace APIs must return the permanent client code');
+
+
+const ownerRegistrationRoute = operationsRoutes.slice(operationsRoutes.indexOf("router.get('/owner/registrations'"));
+assert.ok(ownerRegistrationRoute.includes("requirePlatformOwner"), 'School registration queue must be Platform Owner only');
+assert.ok(ownerRegistrationRoute.includes("router.post('/owner/registrations/:institutionId/review'"), 'Platform Owner must have a server-side approve/reject endpoint');
+assert.ok(ownerRegistrationRoute.includes("'pending developer approval'"), 'Registration review must distinguish verified but unapproved schools');
+assert.ok(ownerRegistrationRoute.includes("decision === 'approve' ? 'Active' : 'Rejected'"), 'Approval must activate and rejection must block the school administrator account');
+assert.ok(ownerRegistrationRoute.includes('SCHOOL_REGISTRATION_APPROVED') && ownerRegistrationRoute.includes('SCHOOL_REGISTRATION_REJECTED'), 'Both approval decisions must create audit records');
+assert.ok(ownerRegistrationRoute.includes('reason.length < 5'), 'Rejection must require a meaningful reason');
+assert.ok(ownerDashboard.includes("'/api/developer-crm/owner/registrations'"), 'Platform Owner dashboard must load the self-registration queue');
+assert.ok(ownerDashboard.includes('reviewRegistration'), 'Platform Owner dashboard must submit registration decisions');
+assert.ok(ownerDashboard.includes('New school registration approvals'), 'Platform Owner dashboard must render a dedicated registration approval panel');
+assert.ok(ownerDashboard.includes('Pending approval'), 'Registration queue must filter pending requests');
+assert.ok(ownerDashboard.includes('Approval activates only the school administrator account'), 'UI must explain that Developer grants are separate from school approval');
+
+
+assert.ok(operationsRoutes.includes("router.get('/me/registrations', requireRole('Developer')"), 'Active Developers must be able to view the global school registration directory');
+assert.ok(operationsRoutes.includes("router.post('/me/registrations/:institutionId/review', requireRole('Developer')"), 'Active Developers must be able to approve or reject verified school registrations');
+assert.ok(operationsRoutes.includes("router.post('/me/registrations/:institutionId/grant-access', requireRole('Developer')"), 'Developers must be able to grant access to already-approved schools');
+assert.ok(operationsRoutes.includes('requireActiveDeveloper(req.user!.id)'), 'Global registration APIs must validate active Developer status server-side');
+assert.ok(operationsRoutes.includes('DEVELOPER_SCHOOL_REGISTRATION_APPROVED') && operationsRoutes.includes('DEVELOPER_SCHOOL_REGISTRATION_REJECTED'), 'Developer registration decisions must be audit logged');
+assert.ok(operationsRoutes.includes('DEVELOPER_FULL_CLIENT_ACCESS_GRANTED'), 'Full client grants must be audit logged');
+assert.ok(operationsRoutes.includes('fullDeveloperGrant:decision===\'approve\''), 'School approval must record that a full Developer grant was created');
+assert.ok(developerDashboard.includes("'/api/developer-crm/me/registrations'"), 'Developer dashboard must load all school registrations');
+assert.ok(developerDashboard.includes('Global client registrations'), 'Developer dashboard must render global school registration management');
+assert.ok(developerDashboard.includes('Approve & grant'), 'Developer must approve a pending school and grant client operations access');
+assert.ok(developerDashboard.includes('Grant full access'), 'Developer must grant access to an already-approved school');
+assert.ok(developerDashboard.includes('Pending review') && developerDashboard.includes('Rejected schools'), 'Global registration panel must distinguish pending, approved and rejected schools');
+assert.ok(developerDashboard.includes('reviewSchoolRegistration'), 'Developer dashboard must submit approval and rejection decisions');
+assert.ok(developerDashboard.includes('grantExistingSchoolAccess'), 'Developer dashboard must support granting an existing approved school');
+
+
+assert.ok(operationsRoutes.includes("router.get('/me/clients/:institutionId/monitoring', requireRole('Developer')"), 'Developer monitoring endpoint must be available for the selected client');
+assert.ok(operationsRoutes.includes("}, 'app.health.view');"), 'Client monitoring must require the app health permission after server-side grant validation');
+assert.ok(operationsRoutes.includes('db.queryWithTenantContext(institutionId'), 'Developer monitoring reads must use the selected institution tenant context');
+assert.ok(operationsRoutes.includes('DEVELOPER_CLIENT_MONITORING_VIEWED'), 'Developer monitoring views must be audit logged');
+assert.ok(operationsRoutes.includes('presence_status'), 'Monitoring must expose per-staff and per-account presence classifications');
+assert.ok(operationsRoutes.includes('activeSessions'), 'Monitoring must distinguish active login sessions from actual online presence');
+assert.ok(developerDashboard.includes("id: 'monitoring', label: 'Client & staff monitoring'"), 'Developer workspace must expose client and staff monitoring navigation');
+assert.ok(developerDashboard.includes("activeSection === 'monitoring' && <DeveloperClientMonitoringWorkspace"), 'Monitoring navigation must render the monitoring workspace');
+assert.ok(developerDashboard.includes('/monitoring'), 'Monitoring UI must call the selected-client monitoring API');
+assert.ok(developerDashboard.includes('Recent user activity timeline'), 'Monitoring UI must show the client user activity timeline');
+assert.ok(developerDashboard.includes('Staff directory · live activity'), 'Monitoring UI must show per-staff presence and login history');
+assert.ok(developerDashboard.includes('Sync activity · last 24 hours'), 'Monitoring UI must graph recent client sync activity');
+
+
+assert.ok(operationsRoutes.includes("router.get('/me/clients/:institutionId/diagnostics', requireRole('Developer')"), 'Developer diagnostics endpoint must be Developer-role guarded');
+assert.ok(operationsRoutes.includes("}, 'app.logs.view');"), 'Developer diagnostics must require the selected-client application logs permission');
+assert.ok(operationsRoutes.includes("DEVELOPER_CLIENT_DIAGNOSTICS_VIEWED"), 'Developer diagnostics access must be audit logged');
+assert.ok(operationsRoutes.includes('db.queryWithTenantContext(institutionId'), 'Developer diagnostics queries must use selected-client tenant context');
+assert.ok(operationsRoutes.includes('FROM sync_operations_log WHERE institution_id=$1'), 'Diagnostics must scope sync operation metrics to the selected institution');
+assert.ok(operationsRoutes.includes('FROM sync_conflicts WHERE institution_id=$1'), 'Diagnostics must list only the selected institution sync conflicts');
+assert.ok(operationsRoutes.includes('FROM service_requests WHERE institution_id=$1'), 'Developer client reports must be institution scoped');
+assert.ok(operationsRoutes.includes('hourlyTrend:trendRows'), 'Diagnostics API must return hourly operational trend data');
+assert.ok(operationsRoutes.includes('failures, conflicts, reports'), 'Diagnostics API must return technical failures, sync conflicts and client reports');
+assert.ok(developerDashboard.includes("id: 'diagnostics', label: 'Diagnostics & client reports'"), 'Developer navigation must expose diagnostics and client reports');
+assert.ok(developerDashboard.includes('<DeveloperClientDiagnosticsWorkspace institutionId={activeClient.client.id} />'), 'Developer dashboard must render the selected-client diagnostics workspace');
+assert.ok(developerDashboard.includes('/diagnostics'), 'Diagnostics workspace must load its selected-client API');
+assert.ok(developerDashboard.includes('Sync activity & failure trend · last 24 hours'), 'Diagnostics workspace must render the 24-hour graphical trend');
+assert.ok(developerDashboard.includes('Recent technical failures'), 'Diagnostics workspace must show recent sync failures');
+assert.ok(developerDashboard.includes('Sync conflict register'), 'Diagnostics workspace must show sync conflicts');
+assert.ok(developerDashboard.includes('School service requests & client reports'), 'Diagnostics workspace must show client reports');

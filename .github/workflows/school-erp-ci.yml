@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - release/complete-five-role-erp-single-pr # Validate the consolidated release branch before its single final PR
+      - feat/platform-owner-developer-portal-completion # Validate consolidated Developer portal stages
       - ci/erp-pull-request-validation
       - feature/database-safety-foundation
       - feature/professional-developer-portal
