@@ -809,7 +809,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           target.id,
           `${target.firstName} ${target.lastName}`,
           target,
-          { ...target, isDeleted: true, deletedAt: nowIso },
+          { ...target, isDeleted: true, deletedAt: new Date().toISOString() },
           true
         );
 
