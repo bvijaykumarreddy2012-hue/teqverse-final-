@@ -86,4 +86,32 @@ assert.match(developerDashboard, /DeveloperLicenseWorkspace/);
 assert.match(developerLicenseUi, /durationMonths:months/);
 assert.match(developerLicenseUi, /'suspend'\|'revoke'\|'reactivate'/);
 
+
+const schoolDashboard = read('src/views/DashboardView.tsx');
+const todayDashboard = read('src/views/TodayDashboardView.tsx');
+const quickStats = read('src/components/QuickStatsCardWidget.tsx');
+const attendanceTrend = read('src/components/AttendanceRatioTrendCard.tsx');
+const ownerDashboard = read('src/views/dashboards/PlatformOwnerDashboardView.tsx');
+const developerDashboard = read('src/views/dashboards/DeveloperDashboardView.tsx');
+const authRoutes = read('server/routes/authRoutes.ts');
+
+assert.match(schoolDashboard, /store\.attendanceRecords/);
+assert.doesNotMatch(schoolDashboard, /96\.4%|Present: 96%|Absent: 3%|Late: 1%|Optimal \(96\.4%\)/);
+assert.match(todayDashboard, /paymentDate \|\| p\.payment_date \|\| p\.paidAt/);
+assert.doesNotMatch(todayDashboard, /0\.964|0\.08\) \|\| 38500|98\.2%/);
+assert.match(quickStats, /Only recorded attendance is charted/);
+assert.doesNotMatch(quickStats, /const attendanceRate = 96\.4|95\.8|97\.2|98\.1|store\.events\?\.length \|\| 3/);
+assert.match(attendanceTrend, /store\.attendanceRecords/);
+assert.doesNotMatch(attendanceTrend, /Oct 07|Sep 01 - Sep 07|Term 1.*Apr - Jul|96\.4/);
+assert.match(ownerDashboard, /School lifecycle &amp; sales funnel/);
+assert.match(ownerDashboard, /Follow-up required/);
+assert.match(ownerDashboard, /Sales target: Not configured/);
+assert.match(ownerDashboard, /TeqverseLogo/);
+assert.match(ownerDashboard, /owner\/security-alerts/);
+assert.match(developerDashboard, /security-alerts/);
+assert.match(developerDashboard, /client\.audit\.view/);
+assert.match(authRoutes, /teqverse_login_security_alerts/);
+assert.match(authRoutes, /INVALID_USERNAME/);
+assert.match(authRoutes, /INVALID_PASSWORD/);
+
 console.log('Platform-wide data protection contracts verified.');
