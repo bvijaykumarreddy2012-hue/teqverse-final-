@@ -29,7 +29,7 @@ export async function ensurePlatformDataProtectionSchema(): Promise<void> {
   await db.query('CREATE INDEX IF NOT EXISTS idx_teqverse_change_events_created ON teqverse_data_change_events(created_at)');
 
   await db.query(`
-    CREATE OR REPLACE FUNCTION teqverse_capture_data_change() RETURNS trigger AS $$
+    CREATE OR REPLACE FUNCTION public.teqverse_capture_data_change() RETURNS trigger AS $$
     DECLARE
       v_old JSONB;
       v_new JSONB;
@@ -52,7 +52,7 @@ export async function ensurePlatformDataProtectionSchema(): Promise<void> {
       v_institution_id := COALESCE(NULLIF(v_new->>'institution_id',''), NULLIF(v_old->>'institution_id',''));
       v_row_key := COALESCE(NULLIF(v_row->>'id',''), md5(v_row::text));
 
-      INSERT INTO teqverse_data_change_events
+      INSERT INTO public.teqverse_data_change_events
         (table_schema, table_name, operation, institution_id, row_key, old_row, new_row)
       VALUES
         (TG_TABLE_SCHEMA, TG_TABLE_NAME, TG_OP, v_institution_id, v_row_key, v_old, v_new);
@@ -68,7 +68,7 @@ export async function ensurePlatformDataProtectionSchema(): Promise<void> {
   // Institution removal would cascade into users, students, fees, documents, and licenses.
   // Expiration/suspension must be represented as state changes, never physical deletion.
   await db.query(`
-    CREATE OR REPLACE FUNCTION teqverse_block_institution_hard_delete() RETURNS trigger AS $function$
+    CREATE OR REPLACE FUNCTION public.teqverse_block_institution_hard_delete() RETURNS trigger AS $function$
     BEGIN
       RAISE EXCEPTION 'Institution hard deletion is disabled; archive or deactivate the institution instead.'
         USING ERRCODE = '55000';
@@ -81,7 +81,7 @@ export async function ensurePlatformDataProtectionSchema(): Promise<void> {
       IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_teqverse_block_institution_delete' AND tgrelid='institutions'::regclass) THEN
         CREATE TRIGGER trg_teqverse_block_institution_delete
         BEFORE DELETE ON institutions FOR EACH ROW
-        EXECUTE FUNCTION teqverse_block_institution_hard_delete();
+        EXECUTE FUNCTION public.teqverse_block_institution_hard_delete();
       END IF;
       IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_teqverse_block_institution_truncate' AND tgrelid='institutions'::regclass) THEN
         CREATE TRIGGER trg_teqverse_block_institution_truncate
@@ -115,7 +115,7 @@ export async function ensurePlatformDataProtectionSchema(): Promise<void> {
              AND NOT tgisinternal
         ) THEN
           EXECUTE format(
-            'CREATE TRIGGER teqverse_capture_data_change AFTER INSERT OR UPDATE OR DELETE ON public.%I FOR EACH ROW EXECUTE FUNCTION teqverse_capture_data_change()',
+            'CREATE TRIGGER teqverse_capture_data_change AFTER INSERT OR UPDATE OR DELETE ON public.%I FOR EACH ROW EXECUTE FUNCTION public.teqverse_capture_data_change()',
             item.table_name
           );
         END IF;
