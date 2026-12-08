@@ -22,14 +22,24 @@ function reportEndpoint(): string {
   const native = window.location.protocol === 'file:' ||
     Boolean((window as any).Capacitor?.isNativePlatform?.()) ||
     Boolean((window as any).teqverseDesktop?.isElectron);
-  const origin = configured.trim().replace(/\/$/, '') ||
-    (native ? APP_VERSION.productionOrigin : window.location.origin);
-  return origin + '/api/developer-crm/telemetry/errors';
+  let trustedConfiguredOrigin = '';
+  try {
+    const parsed = new URL(configured);
+    const host = parsed.hostname.toLowerCase();
+    if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+        !parsed.username && !parsed.password &&
+        !host.endsWith('.neon.tech') && !host.includes('neonauth') &&
+        !host.includes('ais-dev-') && !host.includes('ais-pre-')) {
+      trustedConfiguredOrigin = parsed.origin;
+    }
+  } catch { /* Ignore invalid custom API origins. */ }
+  const origin = trustedConfiguredOrigin || (native ? APP_VERSION.productionOrigin : window.location.origin);
+  return origin.replace(/\/$/, '') + '/api/developer-crm/telemetry/errors';
 }
 
 export function reportClientError(report: ClientErrorReport): void {
   if (typeof window === 'undefined' || inFlight >= 3) return;
-  const message = String(report.message || '').trim().slice(0, 1200);
+  const message = String(report.message || '').replace(/Bearer\\s+[^\\s]+/gi, 'Bearer [REDACTED]').replace(/eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+/g, '[REDACTED_TOKEN]').trim().slice(0, 1200);
   if (!message) return;
   const signature = [report.source || 'frontend', report.errorCode || '', message, report.route || window.location.pathname].join('|');
   const now = Date.now();
@@ -48,7 +58,7 @@ export function reportClientError(report: ClientErrorReport): void {
   const payload = {
     ...report,
     message,
-    stack: String(report.stack || '').slice(0, 6000),
+    stack: String(report.stack || '').replace(/Bearer\\s+[^\\s]+/gi, 'Bearer [REDACTED]').replace(/eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+/g, '[REDACTED_TOKEN]').slice(0, 6000),
     route: String(report.route || window.location.pathname).split('?')[0].slice(0, 512),
     appVersion: APP_VERSION.versionName
   };
