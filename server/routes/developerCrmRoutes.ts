@@ -51,7 +51,6 @@ async function requirePlatformOwner(req: AuthenticatedRequest, res: Response, ne
   }
 }
 const ALLOWED_CLIENT_PERMISSIONS = new Set(['client.licenses.manage','client.view', 'client.support', 'client.tasks', 'client.mail.read', 'client.mail.reply', 'client.mail.send', 'app.health.view', 'app.logs.view', 'release.request', 'client.students.view', 'client.staff.view', 'client.data.export', 'client.data.import', 'client.roles.view', 'client.roles.manage', 'client.finance.view', 'client.quotations.manage', 'client.payments.view', 'client.backups.manage', 'client.audit.view', 'client.documents.manage']);
-const FULL_DEVELOPER_PERMISSIONS = ['client.view','client.support','client.tasks','client.mail.read','client.mail.reply','client.mail.send','app.health.view','app.logs.view','release.request','client.students.view','client.staff.view','client.data.export','client.data.import','client.roles.view','client.roles.manage','client.finance.view','client.quotations.manage','client.payments.view','client.backups.manage','client.audit.view','client.documents.manage'];
 
 function audit(actorId: string, action: string, targetType: string, targetId: string, details: Record<string, unknown> = {}) {
   return db.query(
