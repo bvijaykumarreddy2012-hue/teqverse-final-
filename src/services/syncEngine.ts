@@ -197,6 +197,9 @@ class SyncEngine {
       }
       this.pullCursor = localStorage.getItem(lastPullKey);
       this.lastSyncTimestamp = localStorage.getItem(lastVerifiedKey);
+      // Reuse this tenant's persisted verification after reload. Without this,
+      // every browser restart repeated the full authoritative student fetch.
+      this.hasCompletedInitialVerification = Boolean(this.lastSyncTimestamp);
       this.lastDailyR2BackupTimestamp = localStorage.getItem(backupKey);
       const savedSyncedCount = localStorage.getItem(syncedCountKey);
       if (savedSyncedCount) {
@@ -887,7 +890,6 @@ class SyncEngine {
       const needsAuthoritativeFetch =
         forceFull ||
         !this.hasCompletedInitialVerification ||
-        this.verifiedRecordCount === 0 ||
         (serverNonDeletedCount !== undefined && this.authoritativeStudentCount !== serverNonDeletedCount);
 
       if (needsAuthoritativeFetch) {
