@@ -415,7 +415,7 @@ assert.ok(developerDashboard.includes('type="datetime-local"'), 'Developer repor
 assert.ok(developerDashboard.includes('Apply date range'), 'Developer reports must provide an explicit date-range action');
 assert.ok(developerDashboard.includes('Maximum 90 days'), 'Developer reports must disclose the 90-day range limit');
 assert.ok(developerDashboard.includes('Recognized successes'), 'Developer reports must show explicitly recognized successful sync operations');
-assert.ok(developerDashboard.includes('Sync outcomes & conflict trend'), 'Developer reports must show sync outcome and conflict trends');
+assert.ok(developerDashboard.includes('Selected range outcomes & conflict trend'), 'Developer reports must show sync outcome and conflict trends for the selected range');
 assert.ok(developerDashboard.includes('Sync activity & failure trend · last 24 hours'), 'Developer reports must retain the recognizable diagnostics trend heading');
 assert.ok(developerDashboard.includes('appliedRange'), 'Date edits must not fetch reports until Apply date range is selected');
 assert.ok(developerDashboard.includes('setInterval(()=>void load(true),60000)'), 'Diagnostics must continue refreshing the selected range every 60 seconds');
