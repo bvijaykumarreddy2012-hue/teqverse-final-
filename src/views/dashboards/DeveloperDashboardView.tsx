@@ -264,7 +264,13 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
     finally { setWorkspaceLoading(false); }
   };
 
-  const visibleClients = commandCenter?.clients || [];
+  const visibleClients = commandCenter?.clients ?? clients.filter(client => {
+    const term = search.trim().toLowerCase();
+    return !term || [client.name,client.code,client.id,client.city,client.state].some(value => String(value || '').toLowerCase().includes(term));
+  });
+  const directoryTotal = commandCenter?.pagination.total ?? clients.length;
+  const directoryPages = commandCenter?.pagination.pages ?? 1;
+  const directoryCurrentPage = commandCenter?.pagination.page ?? 1;
 
 
   const permissions = activeClient?.permissions || [];
@@ -416,7 +422,7 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
               <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-800 bg-slate-900/80 p-3">
                 <div className="relative min-w-[240px] flex-1"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" /><input aria-label="Search assigned client institutions" value={search} onChange={event => {setSearch(event.target.value);setDirectoryPage(1);}} placeholder="Search school name, client code or location…" className="w-full rounded-xl border border-slate-700 bg-slate-950 py-3 pl-10 pr-3 text-xs text-white outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/10" /></div>
                 <select aria-label="Filter school connectivity" value={connectivityFilter} onChange={event=>{setConnectivityFilter(event.target.value as typeof connectivityFilter);setDirectoryPage(1);}} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs text-white"><option value="ALL">All connectivity</option><option value="ONLINE">Recently active</option><option value="OFFLINE">Offline</option><option value="NEVER_SYNCED">Never synced</option></select>
-                <span className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-[10px] font-semibold text-slate-300">{visibleClients.length} shown / {commandCenter?.pagination.total??0} assigned</span>
+                <span className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-[10px] font-semibold text-slate-300">{visibleClients.length} shown / {directoryTotal} assigned</span>
               </div>
               {loading ? <div className="rounded-2xl border border-slate-800 bg-slate-900 p-10 text-center text-xs text-slate-400"><RefreshCw className="mx-auto mb-3 h-5 w-5 animate-spin text-sky-300"/>Loading assigned client workspaces…</div>
               : clients.length === 0 ? <div className="rounded-2xl border border-dashed border-slate-700 bg-slate-900/70 p-10 text-center"><div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-700 bg-slate-950 text-slate-400"><Building2 className="h-7 w-7"/></div><h3 className="mt-4 text-sm font-bold text-white">No assigned client workspaces</h3><p className="mx-auto mt-2 max-w-lg text-xs leading-5 text-slate-400">No school workspace is assigned to this Developer account yet. Use Global client registrations above to review verified school applications and grant access to approved institutions.</p></div>
@@ -437,7 +443,7 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
                   </article>;
                 })}
               </div>}
-              <div className="flex items-center justify-between gap-3 text-xs text-slate-400"><span>Page {commandCenter?.pagination.page??1} of {Math.max(1,commandCenter?.pagination.pages??1)} · {commandCenter?.pagination.total??0} assigned schools</span><div className="flex gap-2"><button disabled={directoryPage<=1||commandCenterLoading} onClick={()=>setDirectoryPage(value=>Math.max(1,value-1))} className="rounded-lg border border-slate-700 px-3 py-2 disabled:opacity-40">Previous</button><button disabled={directoryPage>=(commandCenter?.pagination.pages??1)||commandCenterLoading} onClick={()=>setDirectoryPage(value=>value+1)} className="rounded-lg border border-slate-700 px-3 py-2 disabled:opacity-40">Next</button></div></div>
+              <div className="flex items-center justify-between gap-3 text-xs text-slate-400"><span>Page {directoryCurrentPage} of {Math.max(1,directoryPages)} · {directoryTotal} assigned schools</span><div className="flex gap-2"><button disabled={directoryPage<=1||commandCenterLoading} onClick={()=>setDirectoryPage(value=>Math.max(1,value-1))} className="rounded-lg border border-slate-700 px-3 py-2 disabled:opacity-40">Previous</button><button disabled={directoryPage>=directoryPages||commandCenterLoading} onClick={()=>setDirectoryPage(value=>value+1)} className="rounded-lg border border-slate-700 px-3 py-2 disabled:opacity-40">Next</button></div></div>
               <p className="text-[10px] leading-5 text-slate-500">Directory is server-paginated. Online means at least one authenticated, recently active device has sent a heartbeat within the last two minutes. Staff counts are totals; recently active counts are currently online accounts.</p>
             </section>
           </div>
