@@ -1972,6 +1972,47 @@ router.get('/me/clients/:institutionId/monitoring', requireRole('Developer'), as
   }, 'app.health.view');
 });
 
+/**
+ * Consolidated health snapshot for one selected client. Tenant data stays
+ * scoped to the institution and no credentials, payloads or personal records
+ * are returned. Host-level control-panel logs are deliberately not fabricated.
+ */
+router.get('/me/clients/:institutionId/platform-health', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
+  const institutionId=String(req.params.institutionId||'').trim();
+  await requireClientGrant(req,res,async()=>{
+    const checks:any={};
+    const safeQuery=async(key:string,work:()=>Promise<any>)=>{try{checks[key]={status:'healthy',data:await work()};}catch(error:any){checks[key]={status:'unavailable',error:String(error?.message||'Diagnostic query unavailable').slice(0,240)};}};
+    await Promise.all([
+      safeQuery('applicationErrors',async()=>{const rows=await db.queryWithTenantContext(institutionId,
+        `SELECT COUNT(*)::int AS total,
+          COUNT(*) FILTER(WHERE resolved_at IS NULL)::int AS unresolved,
+          COUNT(*) FILTER(WHERE created_at>=CURRENT_TIMESTAMP-INTERVAL '24 hours')::int AS last24h,
+          COUNT(*) FILTER(WHERE severity IN ('fatal','error') AND resolved_at IS NULL)::int AS openErrors
+         FROM developer_application_errors WHERE institution_id=$1`,[institutionId]);return rows[0]||{total:0,unresolved:0,last24h:0,openErrors:0};}),
+      safeQuery('sync',async()=>{const rows=await db.queryWithTenantContext(institutionId,
+        `SELECT COUNT(*) FILTER(WHERE processed_at>=CURRENT_TIMESTAMP-INTERVAL '24 hours')::int AS operations24h,
+          COUNT(*) FILTER(WHERE processed_at>=CURRENT_TIMESTAMP-INTERVAL '24 hours' AND LOWER(COALESCE(status,'')) IN ('failed','error','rejected','dead_letter'))::int AS failures24h,
+          MAX(processed_at) AS lastOperationAt
+         FROM sync_operations_log WHERE institution_id=$1`,[institutionId]);return rows[0]||{};}),
+      safeQuery('database',async()=>{const rows=await db.query(
+        `SELECT current_database() AS database_name,pg_size_pretty(pg_database_size(current_database())) AS database_size,
+          (SELECT COUNT(*)::int FROM pg_stat_activity WHERE datname=current_database() AND state='active') AS active_queries,
+          (SELECT setting::int FROM pg_settings WHERE name='max_connections') AS max_connections`);return rows[0]||{};})
+    ]);
+    const mem=process.memoryUsage();
+    const runtime={status:'healthy',nodeVersion:process.version,uptimeSeconds:Math.floor(process.uptime()),
+      memory:{rssBytes:mem.rss,heapUsedBytes:mem.heapUsed,heapTotalBytes:mem.heapTotal},
+      environment:String(process.env.NODE_ENV||'unknown')};
+    const result={success:true,generatedAt:new Date().toISOString(),institutionId,
+      services:{api:{status:'healthy',runtime},database:checks.database?.status==='healthy'?{status:'healthy',...checks.database.data}:{status:'degraded',error:checks.database?.error||'Database metrics unavailable'},
+        applicationErrors:checks.applicationErrors,sync:checks.sync,
+        hosting:{status:'runtime_visible',provider:'Hostinger application runtime',controlPanelLogs:'not_connected',note:'Application process metrics are available. Hostinger deployment/build and raw server logs require a separately configured Hostinger API connection.'}},
+      checks};
+    await audit(req.user!.id,'DEVELOPER_PLATFORM_HEALTH_VIEWED','institution',institutionId,{databaseStatus:result.services.database.status});
+    res.json(result);
+  },'app.logs.view');
+});
+
 router.get('/me/clients/:institutionId/logs', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
   await requireClientGrant(req, res, async () => {
     const institutionId = String(req.params.institutionId);
