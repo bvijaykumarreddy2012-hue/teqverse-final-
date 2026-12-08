@@ -949,7 +949,7 @@ router.get('/me/command-center', requireRole('Developer'), async (req: Authentic
         AND ($3='ALL'
           OR ($3='ONLINE' AND EXISTS(SELECT 1 FROM user_presence_heartbeats p JOIN user_sessions us ON us.institution_id=p.institution_id AND us.user_id=p.user_id AND us.session_id=p.session_id AND COALESCE(us.is_revoked,FALSE)=FALSE AND us.expires_at>CURRENT_TIMESTAMP WHERE p.institution_id=i.id AND p.last_seen_at>=CURRENT_TIMESTAMP-INTERVAL '2 minutes'))
           OR ($3='OFFLINE' AND EXISTS(SELECT 1 FROM user_presence_heartbeats p WHERE p.institution_id=i.id) AND NOT EXISTS(SELECT 1 FROM user_presence_heartbeats p JOIN user_sessions us ON us.institution_id=p.institution_id AND us.user_id=p.user_id AND us.session_id=p.session_id AND COALESCE(us.is_revoked,FALSE)=FALSE AND us.expires_at>CURRENT_TIMESTAMP WHERE p.institution_id=i.id AND p.last_seen_at>=CURRENT_TIMESTAMP-INTERVAL '2 minutes'))
-          OR ($3='NEVER_SYNCED' AND NOT EXISTS(SELECT 1 FROM sync_operations_log sol WHERE sol.institution_id=i.id)))
+          OR ($3='NEVER_SYNCED' AND NOT EXISTS(SELECT 1 FROM user_presence_heartbeats p WHERE p.institution_id=i.id)))
     `, [req.user!.id,search,status]);
     const summary=summaryRows[0]||{};
     const total=Number(countRows[0]?.total||0);
@@ -964,7 +964,7 @@ router.get('/me/command-center', requireRole('Developer'), async (req: Authentic
       account_count:Number(row.account_count||0),recently_active_accounts:Number(row.recently_active_accounts||0),
       active_sessions:Number(row.active_sessions||0),last_sync_at:row.last_sync_at,connectivity_status:row.connectivity_status})),
       pagination:{page,limit,total,pages:Math.ceil(total/limit)},
-      presenceDefinition:'Recently active means at least one distinct account completed a sync operation within five minutes. It is an operational activity signal, not proof of a live browser connection.'});
+      presenceDefinition:'Online means an authenticated account on a visible, recently active device sent a heartbeat within the last two minutes. Background tabs and idle devices do not refresh presence.'});
   } catch(error:any) {
     console.error('[Developer Command Center]',error?.message||error);
     res.status(503).json({success:false,error:'Developer command-center metrics are temporarily unavailable.',code:'DEVELOPER_COMMAND_CENTER_UNAVAILABLE'});
@@ -1484,7 +1484,7 @@ router.get('/owner/clients/:institutionId/monitoring', requirePlatformOwner, asy
     }
     const client = clients[0];
     const lastSyncMs = client.last_sync_at ? new Date(client.last_sync_at).getTime() : 0;
-    const recentSync = lastSyncMs > 0 && Date.now() - lastSyncMs <= 5 * 60 * 1000;
+    const recentSync = lastSyncMs > 0 && Date.now() - lastSyncMs <= 2 * 60 * 1000;
     client.connectivity_status = recentSync ? 'ONLINE' : (client.last_sync_at ? 'OFFLINE' : 'NEVER_SYNCED');
 
     const staff = await db.query(
