@@ -1058,7 +1058,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </button>
           <div className="px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 text-xs font-bold flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span>School Operations: Optimal (96.4%)</span>
+            <span>{todayAttendance.total ? `Attendance recorded: ${todayAttendance.rate}%` : 'Attendance: No records for today'}</span>
           </div>
         </div>
       </div>
