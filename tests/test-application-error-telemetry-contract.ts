@@ -22,5 +22,13 @@ assert.ok(boundary.includes("source: 'error_boundary'"), 'React error boundaries
 assert.ok(main.includes("source: 'window_error'") && main.includes("source: 'unhandled_rejection'"), 'Global browser errors and unhandled rejections must be reported');
 assert.ok(dashboard.includes('/application-errors?limit=50'), 'Developer diagnostics must load application error history');
 assert.ok(dashboard.includes('Application errors · frontend & API'), 'Developer diagnostics must display frontend and API errors');
+assert.ok(routes.includes("router.patch('/me/clients/:institutionId/application-errors/:errorId/resolve', requireRole('Developer')"), 'Only a Developer may resolve a client application error');
+assert.ok(routes.includes("}, 'app.logs.view');"), 'Application error resolution must require the diagnostics permission');
+assert.ok(routes.includes('DEVELOPER_APPLICATION_ERROR_RESOLVED'), 'Application error resolution must create an audit event');
+assert.ok(routes.includes('resolutionNote'), 'Application error resolution must require and persist a resolution note');
+assert.ok(dashboard.includes('Mark resolved'), 'Developer diagnostics must provide an application error resolution action');
+assert.ok(dashboard.includes('resolution_note'), 'Developer diagnostics must display the recorded resolution note');
+assert.ok(reporter.includes(String.raw`replace(/Bearer\\s+`), 'Browser telemetry must redact bearer tokens using a whitespace matcher');
+assert.ok(reporter.includes(String.raw`replace(/eyJ[A-Za-z0-9_-]{10,}\\.`), 'Browser telemetry must redact JWT-shaped secrets');
 
-console.log('Application error telemetry contract: 14 assertions passed');
+console.log('Application error telemetry contract: 22 assertions passed');
