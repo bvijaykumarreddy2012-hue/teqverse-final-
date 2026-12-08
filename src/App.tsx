@@ -411,6 +411,12 @@ function AppContent() {
   // Allow Sync Engine UI to request cloud re-authentication while preserving queued outbox records
   useEffect(() => {
     const handleReauthRequested = () => {
+      // Forced re-authentication must invalidate persisted session restoration.
+      void apiClient.post('/api/auth/logout', {}).catch((error) => {
+        console.warn('[Auth] Re-authentication server revocation notice:', error);
+      });
+      apiClient.setToken(null);
+      try { localStorage.removeItem('teqverse_active_auth_creds'); } catch {}
       void fcmService.deactivateCurrentDevice().catch((error) => {
         console.warn('[FCM] Re-authentication token cleanup notice:', error);
       });
@@ -1642,25 +1648,26 @@ function AppContent() {
   }, []);
 
   const handleLogout = async () => {
-    // Deactivate the current FCM token while the authenticated API session is still valid.
-    try {
-      await fcmService.deactivateCurrentDevice();
-    } catch (pushLogoutError) {
-      console.warn('[FCM] Device-token logout cleanup notice:', pushLogoutError);
-    }
+    // Begin server revocation before clearing the current bearer token.
+    const revokeSession = apiClient.post('/api/auth/logout', {}).catch((error) => {
+      console.warn('[Auth] Server session revocation notice:', error);
+    });
+    const deactivatePush = fcmService.deactivateCurrentDevice().catch((error) => {
+      console.warn('[FCM] Device-token logout cleanup notice:', error);
+    });
+    apiClient.setToken(null);
+    try { localStorage.removeItem('teqverse_active_auth_creds'); } catch {}
+    void vpnService.disconnect().catch((error) => {
+      console.warn('[VPN] Logout disconnect:', error);
+    });
 
-    // Secure VPN Shutdown workflow: Disconnect VPN tunnel to release private lease
-    try {
-      await vpnService.disconnect();
-    } catch (e) {
-      console.warn('[VPN] Logout disconnect:', e);
-    }
     setIsAuthenticated(false);
     setCurrentUserHandle('');
     setCurrentUserIdentity(null);
     setLoggedInRole('Super Admin');
     setSessionExpiredMessage(null);
     setCurrentTab('dashboard');
+    await Promise.allSettled([revokeSession, deactivatePush]);
   };
 
   // A valid invite deep link may open the meeting shell; the server validates the token and role.
