@@ -17,7 +17,7 @@ interface FirstRunModalProps {
   isOpen: boolean;
   onClose: () => void;
   currentProfile: SchoolProfile;
-  onSaveProfile: (profile: SchoolProfile) => void;
+  onSaveProfile: (profile: SchoolProfile) => void | Promise<void>;
   onResetToClean: (schoolName: string) => void;
   onLoadSampleData: () => void;
 }
@@ -46,11 +46,11 @@ export const FirstRunModal: React.FC<FirstRunModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleSubmitProfile = (e: React.FormEvent) => {
+  const handleSubmitProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaveError(null);
     try {
-      onSaveProfile(profile);
+      await onSaveProfile(profile);
       onClose();
     } catch (error: any) {
       console.error('[School Setup] Profile save failed:', error);
@@ -59,6 +59,7 @@ export const FirstRunModal: React.FC<FirstRunModalProps> = ({
   };
 
   const handleCleanStart = () => {
+    if (!import.meta.env.DEV) return;
     if (
       window.confirm(
         `Are you sure you want to start a CLEAN production database for "${cleanSchoolName}"? All existing demo student, staff, and fee records will be cleared for your real school deployment.`
@@ -70,6 +71,7 @@ export const FirstRunModal: React.FC<FirstRunModalProps> = ({
   };
 
   const handleSampleLoad = () => {
+    if (!import.meta.env.DEV) return;
     if (
       window.confirm(
         'Load realistic evaluation sample data with students, staff, exams, timetable, and attendance records?'
@@ -119,6 +121,7 @@ export const FirstRunModal: React.FC<FirstRunModalProps> = ({
           >
             School Profile
           </button>
+          {import.meta.env.DEV && (
           <button
             onClick={() => setActiveTab('clean')}
             className={`pb-2.5 transition-colors cursor-pointer border-b-2 ${
@@ -129,6 +132,8 @@ export const FirstRunModal: React.FC<FirstRunModalProps> = ({
           >
             Start Clean Database (Production)
           </button>
+          )}
+          {import.meta.env.DEV && (
           <button
             onClick={() => setActiveTab('sample')}
             className={`pb-2.5 transition-colors cursor-pointer border-b-2 ${
@@ -139,6 +144,7 @@ export const FirstRunModal: React.FC<FirstRunModalProps> = ({
           >
             Load Sample Evaluation Data
           </button>
+          )}
         </div>
 
         {/* Body content */}

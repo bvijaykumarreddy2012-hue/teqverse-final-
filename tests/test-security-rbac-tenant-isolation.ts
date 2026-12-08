@@ -408,7 +408,41 @@ async function main() {
       }
     });
 
-    await runTest('2.7 Unauthorized roles are blocked server-side across protected ERP endpoints (HTTP 403)', async () => {
+    await runTest('2.7 Every offline sync write is checked against the tenant role permission matrix', async () => {
+      const cases = [
+        { role: 'Teacher', entityType: 'fee_payment', action: 'CREATE', payload: { studentId: 'disp-student' } },
+        { role: 'Accountant', entityType: 'exam', action: 'CREATE', payload: {} },
+        { role: 'Cashier', entityType: 'staff', action: 'CREATE', payload: {} },
+        { role: 'Librarian', entityType: 'student', action: 'UPDATE', payload: {} },
+        { role: 'Student', entityType: 'student', action: 'UPDATE', payload: {} },
+        { role: 'Parent', entityType: 'fee_payment', action: 'CREATE', payload: { studentId: 'disp-student' } },
+        { role: 'Parent', entityType: 'support_ticket', action: 'CREATE', payload: { studentId: 'not-linked-to-parent' } }
+      ];
+      for (const item of cases) {
+        const token = makeToken(item.role, 'INST-ALPHA');
+        const suffix = crypto.randomUUID();
+        const response = await apiReq('POST', '/api/v1/sync/push', token, {
+          operations: [{
+            operationId: `disp-rbac-${suffix}`,
+            idempotencyKey: `disp-rbac-key-${suffix}`,
+            entityType: item.entityType,
+            action: item.action,
+            recordId: `disp-rbac-record-${suffix}`,
+            clientTimestamp: new Date().toISOString(),
+            payload: item.payload
+          }]
+        });
+        assert.strictEqual(response.status, 200, `${item.role} sync batch should return a per-operation decision`);
+        assert.strictEqual(response.data.results.committed.length, 0, `${item.role} must not commit ${item.entityType}:${item.action}`);
+        assert.strictEqual(response.data.results.rejected.length, 1, `${item.role} write must be rejected`);
+        assert.ok(
+          ['FORBIDDEN_ACTION', 'PORTAL_WRITE_RESTRICTED', 'PORTAL_STUDENT_LINK_REQUIRED'].includes(response.data.results.rejected[0].code),
+          `Unexpected rejection code for ${item.role}: ${response.data.results.rejected[0].code}`
+        );
+      }
+    });
+
+    await runTest('2.8 Unauthorized roles are blocked server-side across protected ERP endpoints (HTTP 403)', async () => {
       // Teacher cannot collect fees
       const teacherToken = makeToken('Teacher', 'INST-ALPHA');
       const feeRes = await apiReq('POST', '/api/v1/fees/collect', teacherToken, {
@@ -589,7 +623,37 @@ async function main() {
     const syncStudentId = `stu-sync-web-${Date.now()}`;
     const syncReceiptNo = `REC-WIN-${Date.now()}`;
 
-    await runTest('4.1 Create student on Web via POST /api/v1/sync/push and verify it appears on Windows and Android delta pulls', async () => {
+    await runTest('4.1 Sync downloads contain only modules granted to each institutional role', async () => {
+      const cashierToken = makeToken('Cashier', 'INST-ALPHA');
+      const cashierPull = await apiReq('GET', '/api/v1/sync/pull?since=1970-01-01T00:00:00.000Z', cashierToken);
+      assert.strictEqual(cashierPull.status, 200);
+      assert.deepStrictEqual(cashierPull.data.delta.staff, [], 'Cashier must not download staff records');
+      assert.deepStrictEqual(cashierPull.data.delta.payrollRecords, [], 'Cashier must not download payroll records');
+      assert.deepStrictEqual(cashierPull.data.delta.permissionSettings, [], 'Cashier must not download role/permission configuration');
+
+      const accountantToken = makeToken('Accountant', 'INST-ALPHA');
+      const accountantPull = await apiReq('GET', '/api/v1/sync/pull?since=1970-01-01T00:00:00.000Z', accountantToken);
+      assert.strictEqual(accountantPull.status, 200);
+      assert.deepStrictEqual(accountantPull.data.delta.staff, [], 'Accountant must not download staff directory records');
+      assert.deepStrictEqual(accountantPull.data.delta.classes, [], 'Accountant must not download class configuration');
+      assert.deepStrictEqual(accountantPull.data.delta.exams, [], 'Accountant must not download exam configuration');
+
+      const staffToken = makeToken('Staff', 'INST-ALPHA');
+      const staffPull = await apiReq('GET', '/api/v1/sync/pull?since=1970-01-01T00:00:00.000Z', staffToken);
+      assert.strictEqual(staffPull.status, 200);
+      assert.deepStrictEqual(staffPull.data.delta.attendance, [], 'Staff self-service must not download student attendance records');
+      const ownStaffUserId = 'disp-staff-inst-alpha';
+      for (const payroll of staffPull.data.delta.payrollRecords) {
+        const ownerId = payroll.staff_id || payroll.staffId || payroll.employee_id || payroll.employeeId || payroll.user_id || payroll.userId;
+        assert.strictEqual(String(ownerId), ownStaffUserId, 'Staff may only download their own payroll record');
+      }
+      for (const ticket of staffPull.data.delta.supportTickets) {
+        const ownerId = ticket.requester_id || ticket.requesterId || ticket.created_by || ticket.createdBy || ticket.created_by_id || ticket.user_id || ticket.userId || ticket.staff_id || ticket.staffId;
+        assert.strictEqual(String(ownerId), ownStaffUserId, 'Staff may only download their own support tickets');
+      }
+    });
+
+    await runTest('4.2 Create student on Web via POST /api/v1/sync/push and verify it appears on Windows and Android delta pulls', async () => {
       const pushRes = await apiReq('POST', '/api/v1/sync/push', alphaAdminToken, {
         operations: [
           {

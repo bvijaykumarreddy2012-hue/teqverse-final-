@@ -3695,7 +3695,7 @@ router.put('/institution', authenticateToken, requireRole('Super Admin', 'School
           state = COALESCE($9, state),
           logo_url = COALESCE($10, logo_url),
           primary_color = COALESCE($11, primary_color),
-          settings = COALESCE($12, settings),
+          settings = COALESCE(settings, '{}'::jsonb) || COALESCE($12::jsonb, '{}'::jsonb),
           updated_at = NOW()
         WHERE id = $13
       `, [

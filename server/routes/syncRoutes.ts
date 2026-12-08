@@ -317,6 +317,65 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
         continue;
       }
 
+      // Every sync entity/action must pass the same tenant-specific permission
+      // service used by REST routes. The legacy role allow-list below is an additional
+      // guard, never a substitute for explicit custom-role permissions.
+      const syncPermissionModule: Record<string, string> = {
+        student: 'students', staff: 'staff', attendance: 'attendance', fee_payment: 'fees',
+        class: 'classes', exam: 'exams', exam_mark: 'exams', permission_settings: 'roles',
+        admission_enquiry: 'admissions', homework_assignment: 'learning-hub',
+        support_ticket: ['parent', 'student'].includes(String(user.role || '').toLowerCase()) ? 'parent-portal' : 'requests',
+        library_book: 'library', library_circulation: 'library', transport_vehicle: 'transport',
+        hostel_allocation: 'hostel', hostel_leave: 'hostel', school_event: 'events',
+        campus_voucher: 'accounts', inventory_asset: 'inventory'
+      };
+      const permissionModule = syncPermissionModule[op.entityType];
+      const permissionAction = op.action === 'CREATE' ? 'create'
+        : op.action === 'UPDATE' ? 'edit'
+        : op.action === 'DELETE' ? 'delete' : null;
+      if (!permissionModule || !permissionAction) {
+        results.rejected.push({ operationId: op.operationId, recordId: op.recordId,
+          code: 'UNSUPPORTED_ENTITY_OR_ACTION', reason: 'The requested sync entity/action is not supported.' });
+        continue;
+      }
+      if (!await hasUserPermission(user, permissionModule, permissionAction)) {
+        results.rejected.push({ operationId: op.operationId, recordId: op.recordId,
+          code: 'FORBIDDEN_ACTION', module: permissionModule, action: permissionAction,
+          reason: `Role '${user.role}' lacks the required ${permissionModule}:${permissionAction} permission for sync.` });
+        continue;
+      }
+
+      // Portal accounts may only submit new support requests for their linked students.
+      if (['parent', 'student'].includes(String(user.role || '').trim().toLowerCase())) {
+        if (op.entityType !== 'support_ticket' || op.action !== 'CREATE') {
+          results.rejected.push({ operationId: op.operationId, recordId: op.recordId,
+            code: 'PORTAL_WRITE_RESTRICTED',
+            reason: 'Parent and Student accounts may only submit a new portal support request.' });
+          continue;
+        }
+        const linkedIds = new Set<string>((user.linkedStudentIds || []).map(value => String(value || '').trim()).filter(Boolean));
+        if (String(user.role || '').trim().toLowerCase() === 'student') {
+          const ownId = String(user.studentId || user.linkedEntityId || '').trim();
+          if (ownId) linkedIds.add(ownId);
+        } else {
+          const guardianId = String(user.linkedEntityId || '').trim();
+          if (guardianId && db.engine === 'PostgreSQL') {
+            const links = await db.query(
+              'SELECT student_id FROM student_guardians WHERE institution_id = $1 AND guardian_id = $2',
+              [user.institutionId, guardianId]
+            );
+            links.forEach((row: any) => linkedIds.add(String(row.student_id)));
+          }
+        }
+        const payloadStudentId = String(op.payload?.studentId || op.payload?.student_id || '').trim();
+        if (!payloadStudentId || !linkedIds.has(payloadStudentId)) {
+          results.rejected.push({ operationId: op.operationId, recordId: op.recordId,
+            code: 'PORTAL_STUDENT_LINK_REQUIRED',
+            reason: 'A portal support request must reference a student linked to the authenticated account.' });
+          continue;
+        }
+      }
+
       // DELETE operations must use the same granular permission matrix as REST endpoints.
       // This check runs before the legacy role allow-list so elevated job titles cannot
       // bypass an explicitly denied module.delete grant through offline sync.
@@ -1695,6 +1754,209 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
     }
   }
   const user = req.user!;
+  const normalizedRole = String(user.role || '').trim().toLowerCase();
+
+  // Apply the same least-privilege permission matrix to sync downloads as to REST
+  // endpoints. A tenant match alone does not authorize a role to download every module.
+  const scopeDeltaForRole = async (source: any): Promise<any> => {
+    const moduleByField: Record<string, string> = {
+      students: 'students', staff: 'staff', attendance: 'attendance', feePayments: 'fees',
+      classes: 'classes', exams: 'exams', examMarks: 'exams', documents: 'documents',
+      virtualMeetings: 'meetings', serviceRequests: 'requests', documentRequests: 'documents',
+      payrollRecords: 'payroll', libraryBooks: 'library', libraryCirculations: 'library',
+      transportVehicles: 'transport', hostelAllocations: 'hostel', hostelLeaves: 'hostel',
+      schoolEvents: 'events', campusVouchers: 'accounts', inventoryAssets: 'inventory',
+      timetables: 'timetable', permissionSettings: 'roles', admissionEnquiries: 'admissions',
+      homeworkAssignments: 'learning-hub', supportTickets: 'requests'
+    };
+    const permittedModules: Record<string, boolean> = {};
+    // Student visibility also controls the aggregate student counters, even when
+    // this delta contains no changed student rows.
+    const requiredModules = new Set<string>(['students']);
+    for (const [field, module] of Object.entries(moduleByField)) {
+      if (Array.isArray(source[field]) && source[field].length > 0) requiredModules.add(module);
+    }
+    const deletedModuleByField: Record<string, string> = {
+      students: 'students', staff: 'staff', classes: 'classes', exams: 'exams'
+    };
+    for (const [field, module] of Object.entries(deletedModuleByField)) {
+      if (Array.isArray(source.deletedIds?.[field]) && source.deletedIds[field].length > 0) requiredModules.add(module);
+    }
+    await Promise.all(Array.from(requiredModules).map(async module => {
+      permittedModules[module] = await hasUserPermission(user, module, 'view');
+    }));
+    const scoped = { ...source };
+    for (const field of Object.keys(moduleByField)) {
+      if (!permittedModules[moduleByField[field]]) scoped[field] = [];
+    }
+    const deleted = { ...(source.deletedIds || {}) };
+    if (!permittedModules.students) deleted.students = [];
+    if (!permittedModules.staff) deleted.staff = [];
+    if (!permittedModules.classes) deleted.classes = [];
+    if (!permittedModules.exams) deleted.exams = [];
+    scoped.deletedIds = deleted;
+
+    // Teachers and Class Teachers are restricted to their assigned class. If the
+    // authenticated identity has no class assignment, fail closed with no roster.
+    if (normalizedRole === 'teacher' || normalizedRole === 'class teacher') {
+      const grade = String(user.classGrade || '').trim().toLowerCase();
+      let assignedStudents: any[] = [];
+      if (grade && db.engine === 'PostgreSQL') {
+        assignedStudents = await db.query(
+          'SELECT id FROM students WHERE institution_id = $1 AND LOWER(TRIM(class_grade)) = $2 AND COALESCE(is_deleted, FALSE) = FALSE',
+          [user.institutionId, grade]
+        );
+      } else if (grade) {
+        assignedStudents = (db.getLocalState().students || []).filter((row: any) =>
+          String(row.institution_id || row.institutionId || '') === user.institutionId &&
+          String(row.class_grade || row.classGrade || '').trim().toLowerCase() === grade &&
+          !row.is_deleted && !row.isDeleted
+        );
+      }
+      const studentIds = new Set(assignedStudents.map((row: any) => String(row.id)));
+      const belongs = (row: any) => studentIds.has(String(row.student_id || row.studentId || ''));
+      scoped.students = (scoped.students || []).filter((row: any) =>
+        String(row.class_grade || row.classGrade || '').trim().toLowerCase() === grade && Boolean(grade));
+      scoped.attendance = (scoped.attendance || []).filter(belongs);
+      scoped.feePayments = [];
+      scoped.examMarks = (scoped.examMarks || []).filter(belongs);
+      scoped.exams = (scoped.exams || []).filter((row: any) => {
+        const classes = row.applicable_classes || row.applicableClasses || [];
+        return Array.isArray(classes) && classes.some((value: any) => String(value).trim().toLowerCase() === grade);
+      });
+      scoped.classes = (scoped.classes || []).filter((row: any) =>
+        String(row.name || row.class_name || '').trim().toLowerCase() === grade);
+      scoped.timetables = (scoped.timetables || []).filter((row: any) =>
+        String(row.class_name || row.className || '').trim().toLowerCase() === grade);
+      scoped.authoritativeCounts = {
+        totalStudents: assignedStudents.length,
+        nonDeletedStudents: assignedStudents.length,
+        activeStudents: assignedStudents.length
+      };
+    } else if (!permittedModules.students) {
+      scoped.authoritativeCounts = { totalStudents: 0, nonDeletedStudents: 0, activeStudents: 0 };
+    }
+
+    // A regular Staff login is a self-service identity, not an HR administrator.
+    // The shared attendance delta is student attendance, so never expose it to Staff.
+    // Payroll and requests are limited to the linked employee/user; missing linkage
+    // fails closed rather than returning the entire school's payroll or ticket queue.
+    if (normalizedRole === 'staff') {
+      const ownIds = new Set([user.linkedEntityId, user.id].map(value => String(value || '').trim()).filter(Boolean));
+      scoped.attendance = [];
+      scoped.payrollRecords = (scoped.payrollRecords || []).filter((row: any) =>
+        [row.staff_id, row.staffId, row.employee_id, row.employeeId, row.user_id, row.userId]
+          .some(value => value != null && ownIds.has(String(value).trim()))
+      );
+      const ownsRequest = (row: any) =>
+        [row.requester_id, row.requesterId, row.created_by, row.createdBy, row.created_by_id, row.user_id, row.userId, row.staff_id, row.staffId]
+          .some(value => value != null && ownIds.has(String(value).trim()));
+      scoped.serviceRequests = (scoped.serviceRequests || []).filter(ownsRequest);
+      scoped.supportTickets = (scoped.supportTickets || []).filter(ownsRequest);
+    }
+    return scoped;
+  };
+
+  // Parent and Student accounts must never receive the school-wide sync snapshot.
+  // Resolve their linked student IDs from the authenticated database identity, then
+  // return only those students and their own attendance, fee, marks and class schedule.
+  if (normalizedRole === 'parent' || normalizedRole === 'student') {
+    if (db.engine !== 'PostgreSQL') {
+      res.status(503).json({ error: 'Student portal data is unavailable without the authoritative PostgreSQL store.', code: 'STUDENT_PORTAL_SYNC_UNAVAILABLE' });
+      return;
+    }
+    try {
+      const linkedIds = new Set<string>((user.linkedStudentIds || []).map(value => String(value || '').trim()).filter(Boolean));
+      if (normalizedRole === 'student') {
+        const ownStudentId = String(user.studentId || user.linkedEntityId || '').trim();
+        if (ownStudentId) linkedIds.add(ownStudentId);
+      } else {
+        // Parent linkedEntityId normally identifies a guardian profile. Resolve its
+        // children through the tenant-scoped relationship table, never by name/phone.
+        const guardianId = String(user.linkedEntityId || '').trim();
+        if (guardianId) {
+          const guardianLinks = await db.query(
+            'SELECT student_id FROM student_guardians WHERE institution_id = $1 AND guardian_id = $2',
+            [user.institutionId, guardianId]
+          );
+          guardianLinks.forEach((row: any) => linkedIds.add(String(row.student_id)));
+        }
+      }
+
+      const requestedStudentIds = Array.from(linkedIds).filter(Boolean);
+      if (!requestedStudentIds.length) {
+        const emptyDelta = {
+          students: [], staff: [], attendance: [], feePayments: [], classes: [], exams: [], examMarks: [],
+          documents: [], virtualMeetings: [], serviceRequests: [], documentRequests: [], payrollRecords: [],
+          libraryBooks: [], libraryCirculations: [], transportVehicles: [], hostelAllocations: [], hostelLeaves: [],
+          schoolEvents: [], campusVouchers: [], inventoryAssets: [], timetables: [],
+          permissionSettings: [], admissionEnquiries: [], homeworkAssignments: [], supportTickets: [],
+          deletedIds: { students: [], staff: [], classes: [], exams: [] },
+          authoritativeCounts: { totalStudents: 0, nonDeletedStudents: 0, activeStudents: 0 }
+        };
+        res.json({ success: true, serverTimestamp: new Date().toISOString(), institutionId: user.institutionId, authoritativeCounts: emptyDelta.authoritativeCounts, delta: emptyDelta, changes: emptyDelta });
+        return;
+      }
+
+      const ownedStudents = await db.query(
+        'SELECT * FROM students WHERE institution_id = $1 AND id = ANY($2::varchar[]) AND COALESCE(is_deleted, FALSE) = FALSE',
+        [user.institutionId, requestedStudentIds]
+      );
+      const ownedStudentIds = ownedStudents.map((row: any) => String(row.id));
+      if (!ownedStudentIds.length) {
+        const emptyDelta = {
+          students: [], staff: [], attendance: [], feePayments: [], classes: [], exams: [], examMarks: [],
+          documents: [], virtualMeetings: [], serviceRequests: [], documentRequests: [], payrollRecords: [],
+          libraryBooks: [], libraryCirculations: [], transportVehicles: [], hostelAllocations: [], hostelLeaves: [],
+          schoolEvents: [], campusVouchers: [], inventoryAssets: [], timetables: [],
+          permissionSettings: [], admissionEnquiries: [], homeworkAssignments: [], supportTickets: [],
+          deletedIds: { students: [], staff: [], classes: [], exams: [] },
+          authoritativeCounts: { totalStudents: 0, nonDeletedStudents: 0, activeStudents: 0 }
+        };
+        res.json({ success: true, serverTimestamp: new Date().toISOString(), institutionId: user.institutionId, authoritativeCounts: emptyDelta.authoritativeCounts, delta: emptyDelta, changes: emptyDelta });
+        return;
+      }
+
+      const classNames = Array.from(new Set(ownedStudents.map((row: any) => String(row.class_grade || '').trim()).filter(Boolean)));
+      const sections = Array.from(new Set(ownedStudents.map((row: any) => String(row.section || '').trim()).filter(Boolean)));
+      const [
+        changedStudents, attendance, feePayments, examMarks, exams, timetableRows, schoolEvents, deletedOps
+      ] = await Promise.all([
+        db.query('SELECT * FROM students WHERE institution_id = $1 AND id = ANY($2::varchar[]) AND updated_at > $3 AND COALESCE(is_deleted, FALSE) = FALSE', [user.institutionId, ownedStudentIds, sinceTimestamp]),
+        db.query('SELECT * FROM student_attendance WHERE institution_id = $1 AND student_id = ANY($2::varchar[]) AND updated_at > $3', [user.institutionId, ownedStudentIds, sinceTimestamp]),
+        db.query('SELECT * FROM fee_payments WHERE institution_id = $1 AND student_id = ANY($2::varchar[]) AND updated_at > $3', [user.institutionId, ownedStudentIds, sinceTimestamp]),
+        db.query('SELECT * FROM exam_marks WHERE institution_id = $1 AND student_id = ANY($2::varchar[]) AND updated_at > $3', [user.institutionId, ownedStudentIds, sinceTimestamp]),
+        classNames.length
+          ? db.query(`SELECT * FROM exams WHERE institution_id = $1 AND updated_at > $2 AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(COALESCE(applicable_classes, '[]'::jsonb)) AS class_item(value) WHERE class_item.value = ANY($3::text[]))`, [user.institutionId, sinceTimestamp, classNames])
+          : Promise.resolve([]),
+        classNames.length && sections.length
+          ? db.query(`SELECT ct.id, ct.institution_id, ct.class_id, c.name AS class_name, ct.section, ct.schedule, ct.updated_at FROM class_timetables ct JOIN classes c ON c.id = ct.class_id AND c.institution_id = ct.institution_id WHERE ct.institution_id = $1 AND c.name = ANY($2::varchar[]) AND ct.section = ANY($3::varchar[]) AND ct.updated_at > $4`, [user.institutionId, classNames, sections, sinceTimestamp])
+          : Promise.resolve([]),
+        db.query(`SELECT * FROM school_events WHERE institution_id = $1 AND updated_at > $2 AND LOWER(status) = 'published' AND (audience ILIKE '%all%' OR audience ILIKE '%student%' OR audience ILIKE '%parent%')`, [user.institutionId, sinceTimestamp]).catch(() => []),
+        db.query(`SELECT entity_type, record_id FROM sync_operations_log WHERE institution_id = $1 AND action = 'DELETE' AND entity_type = 'student' AND record_id = ANY($2::varchar[]) AND processed_at > $3`, [user.institutionId, requestedStudentIds, sinceTimestamp])
+      ]);
+
+      const deletedIds = deletedOps.map((row: any) => String(row.record_id));
+      const activeCount = ownedStudents.filter((row: any) => String(row.status || '').toLowerCase() === 'active').length;
+      const authoritativeCounts = { totalStudents: ownedStudents.length, nonDeletedStudents: ownedStudents.length, activeStudents: activeCount };
+      const restrictedDelta = {
+        students: changedStudents.map(mapDeltaStudent),
+        staff: [], attendance, feePayments, classes: [], exams, examMarks, documents: [],
+        virtualMeetings: [], serviceRequests: [], documentRequests: [], payrollRecords: [],
+        libraryBooks: [], libraryCirculations: [], transportVehicles: [], hostelAllocations: [], hostelLeaves: [],
+        schoolEvents, campusVouchers: [], inventoryAssets: [], timetables: timetableRows,
+        permissionSettings: [], admissionEnquiries: [], homeworkAssignments: [], supportTickets: [],
+        deletedIds: { students: deletedIds, staff: [], classes: [], exams: [] },
+        authoritativeCounts
+      };
+      res.json({ success: true, serverTimestamp: new Date().toISOString(), institutionId: user.institutionId, authoritativeCounts, delta: restrictedDelta, changes: restrictedDelta });
+      return;
+    } catch (restrictedPullError: any) {
+      console.error('[Sync Pull] Restricted student/parent query failed:', restrictedPullError?.message || restrictedPullError);
+      res.status(503).json({ error: 'Linked student portal data is temporarily unavailable.', code: 'STUDENT_PORTAL_SYNC_FAILED' });
+      return;
+    }
+  }
 
   if (db.engine === 'PostgreSQL') {
     try {
@@ -1834,13 +2096,14 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
         authoritativeCounts
       };
 
+      const roleScopedDelta = await scopeDeltaForRole(deltaPayload);
       res.json({
         success: true,
         serverTimestamp: new Date().toISOString(),
         institutionId: user.institutionId,
-        authoritativeCounts,
-        delta: deltaPayload,
-        changes: deltaPayload
+        authoritativeCounts: roleScopedDelta.authoritativeCounts,
+        delta: roleScopedDelta,
+        changes: roleScopedDelta
       });
       return;
     } catch (pullErr: any) {
@@ -1909,13 +2172,18 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
     authoritativeCounts: localAuthoritativeCounts
   };
 
-  res.json({
-    success: true,
-    serverTimestamp: new Date().toISOString(),
-    institutionId: user.institutionId,
-    authoritativeCounts: localAuthoritativeCounts,
-    delta: localDelta,
-    changes: localDelta
+  scopeDeltaForRole(localDelta).then(roleScopedDelta => {
+    res.json({
+      success: true,
+      serverTimestamp: new Date().toISOString(),
+      institutionId: user.institutionId,
+      authoritativeCounts: roleScopedDelta.authoritativeCounts,
+      delta: roleScopedDelta,
+      changes: roleScopedDelta
+    });
+  }).catch((scopeError: any) => {
+    console.error('[Sync Pull] Role-scoped local sync query failed:', scopeError?.message || scopeError);
+    res.status(503).json({ error: 'Role-scoped sync data is temporarily unavailable.', code: 'SYNC_PERMISSION_SCOPE_FAILED' });
   });
 });
 

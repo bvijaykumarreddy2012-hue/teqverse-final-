@@ -36,13 +36,10 @@ export const TeacherDashboardView: React.FC<TeacherDashboardViewProps> = ({
   // Attendance stats for today
   const todayAttendance = (store.attendanceRecords || []).filter(r => r.date === todayStr);
   const presentCount = todayAttendance.filter(r => r.status === 'Present' || r.status === 'Late').length;
-  const attendanceRate = totalStudents > 0 ? Math.round((presentCount / totalStudents) * 100) : 94;
+  const attendanceRate = totalStudents > 0 ? Math.round((presentCount / totalStudents) * 100) : null;
 
   // Homework list preview
-  const homeworkList = (store as any).homeworkAssignments || [
-    { id: '1', title: 'Mathematics Chapter 4 Exercises', classGrade: '10', section: 'A', dueDate: todayStr, subject: 'Maths' },
-    { id: '2', title: 'Science Lab Report Submission', classGrade: '9', section: 'B', dueDate: todayStr, subject: 'Science' }
-  ];
+  const homeworkList = Array.isArray((store as any).homeworkAssignments) ? (store as any).homeworkAssignments : [];
 
   return (
     <div className="space-y-6 pb-12 animate-in fade-in duration-300">
@@ -58,7 +55,7 @@ export const TeacherDashboardView: React.FC<TeacherDashboardViewProps> = ({
               <span className="px-3 py-1 rounded-full bg-white/20 backdrop-blur-md text-xs font-bold tracking-wide uppercase">
                 {currentRole} Portal
               </span>
-              <span className="text-xs opacity-80 font-medium">AY {store.profile?.academicYear || '2025-2026'}</span>
+              <span className="text-xs opacity-80 font-medium">AY {store.profile?.academicYear || 'Not set'}</span>
             </div>
             <h1 className="text-2xl md:text-3xl font-black tracking-tight">
               Welcome back, Educator 👋
@@ -113,7 +110,7 @@ export const TeacherDashboardView: React.FC<TeacherDashboardViewProps> = ({
               <UserCheck className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-black">{attendanceRate}%</div>
+          <div className="text-2xl font-black">{attendanceRate === null ? '—' : `${attendanceRate}%`}</div>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-1">
             {presentCount} of {totalStudents} present today
           </p>
@@ -235,49 +232,8 @@ export const TeacherDashboardView: React.FC<TeacherDashboardViewProps> = ({
             </button>
           </div>
 
-          <div className="space-y-3">
-            {[
-              { time: '09:00 AM - 09:45 AM', subject: 'Mathematics', classGrade: 'Class 10-A', room: 'Room 102', status: 'Completed' },
-              { time: '09:45 AM - 10:30 AM', subject: 'Science & Physics', classGrade: 'Class 9-B', room: 'Lab 2', status: 'In Progress' },
-              { time: '11:00 AM - 11:45 AM', subject: 'Algebra & Geometry', classGrade: 'Class 10-B', room: 'Room 104', status: 'Upcoming' },
-              { time: '01:30 PM - 02:15 PM', subject: 'Computer Applications', classGrade: 'Class 8-A', room: 'Comp Lab', status: 'Upcoming' }
-            ].map((slot, idx) => (
-              <div
-                key={idx}
-                className={`p-3 rounded-xl border flex items-center justify-between text-xs transition-colors ${
-                  slot.status === 'In Progress'
-                    ? isDark
-                      ? 'bg-blue-950/40 border-blue-800/60 text-blue-300'
-                      : 'bg-blue-50 border-blue-200 text-blue-900 font-semibold'
-                    : isDark
-                    ? 'bg-slate-800/40 border-slate-800 text-slate-300'
-                    : 'bg-slate-50 border-slate-100 text-slate-700'
-                }`}
-              >
-                <div className="space-y-0.5">
-                  <div className="font-bold flex items-center gap-2">
-                    <span>{slot.subject}</span>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 font-mono">
-                      {slot.classGrade}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-3">
-                    <span>🕒 {slot.time}</span>
-                    <span>📍 {slot.room}</span>
-                  </div>
-                </div>
-
-                <span className={`text-[10px] font-bold px-2 py-1 rounded-lg uppercase tracking-wider ${
-                  slot.status === 'In Progress'
-                    ? 'bg-blue-600 text-white animate-pulse'
-                    : slot.status === 'Completed'
-                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                    : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
-                }`}>
-                  {slot.status}
-                </span>
-              </div>
-            ))}
+          <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-5 text-center text-xs text-slate-500 dark:text-slate-400">
+            No verified timetable entries are available for this account yet.
           </div>
         </div>
 
@@ -308,31 +264,23 @@ export const TeacherDashboardView: React.FC<TeacherDashboardViewProps> = ({
                 }`}
               >
                 <div className="space-y-1">
-                  <div className="font-bold text-slate-900 dark:text-slate-100">
-                    {hw.title}
-                  </div>
+                  <div className="font-bold text-slate-900 dark:text-slate-100">{hw.title}</div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-3">
-                    <span>Class {hw.classGrade || '10'}-{hw.section || 'A'}</span>
-                    <span>Subject: {hw.subject || 'General'}</span>
-                    <span>Due: {hw.dueDate || todayStr}</span>
+                    <span>Class {hw.classGrade || '—'}-{hw.section || '—'}</span>
+                    <span>Subject: {hw.subject || '—'}</span>
+                    <span>Due: {hw.dueDate || 'Not set'}</span>
                   </div>
                 </div>
-
                 <span className="text-[10px] font-bold px-2.5 py-1 rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400">
-                  Active
+                  {hw.status || 'Assigned'}
                 </span>
               </div>
             ))}
-
-            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs space-y-1">
-              <div className="font-bold text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
-                <Calendar className="w-4 h-4" />
-                <span>Upcoming Staff Meeting Notice</span>
-              </div>
-              <p className="text-[11px] text-amber-800/80 dark:text-amber-200/80">
-                Monthly Academic Progress & Exam Review Meeting scheduled for Friday at 03:30 PM in Conference Room A.
+            {homeworkList.length === 0 && (
+              <p className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-5 text-center text-xs text-slate-500 dark:text-slate-400">
+                No homework assignments are available for this account.
               </p>
-            </div>
+            )}
           </div>
         </div>
       </div>
