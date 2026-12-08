@@ -347,11 +347,17 @@ const systemHealthWorkspace = fs.readFileSync('src/components/DeveloperSystemHea
 const licenseWorkspace = fs.readFileSync('src/components/DeveloperLicenseWorkspace.tsx','utf8');
 assert.ok(developerDashboard.includes('DeveloperSystemHealthWorkspace'), 'Developer System Health module must mount the diagnostics workspace');
 assert.ok(systemHealthWorkspace.includes('/platform-health'), 'System Health must load live selected-client platform health');
-assert.ok(systemHealthWorkspace.includes('/application-errors?limit=100'), 'System Health must show frontend/backend application telemetry');
+assert.ok(systemHealthWorkspace.includes('/application-errors?limit=25&page='), 'System Health must request application telemetry using server-side pagination');
+assert.ok(systemHealthWorkspace.includes('logTotal'), 'System Health must display the server-reported total log count');
 assert.ok(systemHealthWorkspace.includes('/logs?limit=100'), 'System Health must show recent backend sync logs');
 assert.ok(systemHealthWorkspace.includes('Hostinger application runtime'), 'System Health must show Hostinger application runtime status');
 assert.ok(systemHealthWorkspace.includes('Neon database'), 'System Health must show PostgreSQL database metrics');
 assert.ok(systemHealthWorkspace.includes('Control-panel deployment/build logs: not connected'), 'System Health must clearly disclose unavailable Hostinger control-panel log integration');
+assert.ok(operationsRoutes.includes("router.get('/me/clients/:institutionId/application-errors'"), 'Application error history endpoint must exist');
+assert.ok(operationsRoutes.includes("LIMIT $7 OFFSET $8"), 'Application error history must use server-side pagination');
+assert.ok(operationsRoutes.includes("COUNT(*)::int AS total FROM developer_application_errors WHERE institution_id=$1"), 'Application error history must return a server-side total count');
+assert.ok(operationsRoutes.includes("req.query.from") && operationsRoutes.includes("req.query.to"), 'Application error history must support date-range retrieval');
+assert.ok(operationsRoutes.includes("CONCAT_WS(' ',message,route,error_code,source,method,status_code::text)"), 'Application error history must filter searches on the server');
 assert.ok(operationsRoutes.includes("router.get('/me/clients/:institutionId/platform-health'"), 'Platform health endpoint must exist');
 assert.ok(operationsRoutes.includes("},'app.logs.view');") || operationsRoutes.includes("}, 'app.logs.view');"), 'Platform health must require application log permission');
 assert.ok(operationsRoutes.includes('pg_database_size(current_database())'), 'Platform health must expose PostgreSQL database size');
