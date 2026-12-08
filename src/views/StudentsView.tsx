@@ -90,7 +90,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     try {
       const response = await apiClient.fetchStudents();
       if (response.status !== 200 || !Array.isArray(response.data?.students)) {
-        setApiStudents([]);
         setStudentsLoadError(response.error || 'Unable to load students from the school server.');
         return false;
       }
@@ -98,7 +97,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       setStudentsLoadError(null);
       return true;
     } catch (error) {
-      setApiStudents([]);
       setStudentsLoadError(error instanceof Error ? error.message : 'Unable to load students from the school server.');
       return false;
     }
@@ -112,7 +110,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         const response = await apiClient.fetchStudents();
         if (!active) return;
         if (response.status !== 200 || !Array.isArray(response.data?.students)) {
-          setApiStudents([]);
           setStudentsLoadError(response.error || 'Unable to load students from the school server.');
           return;
         }
@@ -120,7 +117,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         setStudentsLoadError(null);
       } catch (error) {
         if (!active) return;
-        setApiStudents([]);
         setStudentsLoadError(error instanceof Error ? error.message : 'Unable to load students from the school server.');
       } finally {
         if (active) setStudentsLoading(false);
@@ -1347,9 +1343,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         </div>
       )}
       {!studentsLoading && studentsLoadError && (
-        <div className="mx-4 mt-2 text-xs text-rose-700">The directory is not showing locally cached student records. Check the connection and retry.</div>
+        <div className="mx-4 mt-2 flex items-center justify-between gap-3 text-xs text-rose-700 dark:text-rose-300" role="alert">
+          <span>The directory could not refresh. Existing records are preserved on screen; retry when the server is available.</span>
+          <button type="button" onClick={() => { setStudentsLoading(true); void refreshStudentsFromApi().finally(() => setStudentsLoading(false)); }} className="shrink-0 rounded-lg border border-rose-300 px-3 py-1.5 font-bold hover:bg-rose-50 dark:hover:bg-rose-950/40">Retry</button>
+        </div>
       )}
-      <div className={studentsLoadError ? 'pointer-events-none opacity-50' : ''}>
+      <div>
     <div className="tv-module-page tv-module-students space-y-5">
       {/* Header & Plan Meter */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 rounded-2xl shadow-xs">
