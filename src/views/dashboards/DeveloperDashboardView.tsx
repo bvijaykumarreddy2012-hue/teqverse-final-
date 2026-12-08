@@ -534,7 +534,7 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
                   </div>
                 </div>
               </section>
-              <div className="grid gap-3 xl:grid-cols-2">
+              <div id="reports" className="scroll-mt-28 grid gap-3 xl:grid-cols-2">
                 <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-xs font-bold text-white">24-hour sync activity</h3><span className="text-[10px] text-slate-500">Successful/failed outcome not inferred · event volume only</span></div>
                   <div className="mt-4 flex h-36 items-end gap-1 border-b border-slate-700 pb-1">{(commandCenter?.syncTrend||[]).map(point=><div key={point.hour} className="group relative flex h-full min-w-0 flex-1 flex-col justify-end"><div title={`${point.operations} sync operations`} className="w-full rounded-t bg-sky-400/80 transition hover:bg-sky-300" style={{height:`${Math.max(3,point.operations/(Math.max(1,...(commandCenter?.syncTrend||[]).map(item=>item.operations)))*100)}%`}}/><span className="mt-1 text-center text-[8px] text-slate-600">{new Date(point.hour).getHours()%3===0?new Date(point.hour).getHours().toString().padStart(2,'0'):''}</span></div>)}</div>
