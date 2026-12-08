@@ -21,7 +21,7 @@ assert.match(protection, /teqverse_block_unjournaled_truncate/i);
 assert.match(protection, /BEFORE TRUNCATE ON public\.%I/i);
 
 assert.match(backup, /async function createPlatformBackup/i);
-assert.match(backup, /scope: 'PLATFORM'/);
+assert.match(backup, /scope\s*:\s*['\"]PLATFORM['\"]/);
 assert.match(backup, /teqverse_data_change_events/);
 assert.match(backup, /PLATFORM_BACKUP_READBACK_CHECKSUM_MISMATCH/);
 assert.ok(backup.includes('/owner/backups/platform/:snapshotId/restore'));
