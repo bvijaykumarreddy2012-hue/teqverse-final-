@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS institutions (
 -- New institutions must complete onboarding once. Existing institutions are left
 -- unchanged so this additive trigger never re-opens setup for established schools.
 CREATE OR REPLACE FUNCTION teqverse_mark_new_institution_setup_pending()
-RETURNS TRIGGER AS $
+RETURNS TRIGGER AS $teqverse_setup$
 BEGIN
   NEW.settings := COALESCE(NEW.settings, '{}'::jsonb);
   IF NOT (NEW.settings ? 'schoolSetupCompleted') THEN
@@ -35,7 +35,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$ LANGUAGE plpgsql;
+$teqverse_setup$ LANGUAGE plpgsql;
 
 DROP TRIGGER IF EXISTS trg_teqverse_new_institution_setup_pending ON institutions;
 CREATE TRIGGER trg_teqverse_new_institution_setup_pending
