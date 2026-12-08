@@ -47,7 +47,9 @@ interface RegistrationRow {
 interface Props { fullName?: string; email?: string; onLogout: () => void; }
 interface ApiHealth { status: 'healthy' | 'degraded'; environment?: string; database?: { status: 'healthy' | 'degraded' | 'offline'; engine: 'PostgreSQL' | 'LocalPersistence'; latencyMs?: number; error?: string }; }
 interface CommandCenterClient extends DeveloperClient { is_active?:boolean; student_count:number; staff_count:number; account_count:number; recently_active_accounts:number; active_sessions:number; created_at?:string|null; last_sync_at?:string|null; connectivity_status:'ONLINE'|'OFFLINE'|'NEVER_SYNCED'; }
-interface CommandCenterData { summary:{totalSchools:number;totalStudents:number;totalStaff:number;totalAccounts:number;recentlyActiveAccounts:number;activeSessions:number;syncEvents5m:number}; clients:CommandCenterClient[]; pagination:{page:number;limit:number;total:number;pages:number}; presenceDefinition:string; }
+interface PresencePerson { user_id:string; full_name:string; username?:string|null; role?:string|null; institution_id:string; institution_name:string; client_type?:string|null; last_seen_at?:string|null; is_online:boolean; }
+interface SyncTrendPoint { hour:string; operations:number; }
+interface CommandCenterData { summary:{totalSchools:number;totalStudents:number;totalStaff:number;totalAccounts:number;recentlyActiveAccounts:number;activeSessions:number;syncEvents5m:number;onlinePeople:number;notCurrentlyOnlinePeople:number}; clients:CommandCenterClient[]; onlinePeople:PresencePerson[]; offlinePeople:PresencePerson[]; syncTrend:SyncTrendPoint[]; generatedAt:string; pagination:{page:number;limit:number;total:number;pages:number}; presenceDefinition:string; }
 type Section = 'overview' | 'diagnostics' | 'licenses' | 'support' | 'tasks' | 'mail' | 'health' | 'monitoring' | 'logs' | 'releases' | 'access' | 'data' | 'roles' | 'finance' | 'backups' | 'administration' | 'security';
 
 const PERMISSION_LABELS: Record<Permission, string> = {
@@ -186,6 +188,7 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
     finally { setCommandCenterLoading(false); }
   },[]);
   useEffect(()=>{ const timer=window.setTimeout(()=>void loadCommandCenter(directoryPage,search,connectivityFilter),350); return ()=>window.clearTimeout(timer); },[loadCommandCenter,directoryPage,search,connectivityFilter]);
+  useEffect(()=>{const timer=window.setInterval(()=>void loadCommandCenter(directoryPage,search,connectivityFilter),30000);return()=>window.clearInterval(timer);},[loadCommandCenter,directoryPage,search,connectivityFilter]);
   const loadRegistrations = useCallback(async () => {
     setRegistrationLoading(true);
     setRegistrationError('');
@@ -497,6 +500,44 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
               </div>
               {error && <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200">{error}</div>}
               {workspaceError && <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200">{workspaceError}</div>}
+              <section className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-950/80">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-4 py-3">
+                  <div><div className="flex items-center gap-2"><span className="relative flex h-2.5 w-2.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60"/><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400"/></span><h3 className="text-sm font-bold text-white">Live people & device presence</h3></div><p className="mt-1 text-[10px] text-slate-500">Authenticated users with a valid session and a heartbeat in the last 2 minutes. Refreshes every 30 seconds.</p></div>
+                  <div className="flex items-center gap-2"><span className="text-[10px] text-slate-500">Updated {commandCenter?.generatedAt?new Date(commandCenter.generatedAt).toLocaleTimeString(): '—'}</span><button type="button" onClick={()=>void loadCommandCenter(directoryPage,search,connectivityFilter)} disabled={commandCenterLoading} className="rounded-lg border border-slate-700 px-3 py-2 text-[10px] font-semibold text-slate-300 hover:bg-slate-800 disabled:opacity-50"><RefreshCw className={`mr-1 inline h-3 w-3 ${commandCenterLoading?'animate-spin':''}`}/>Refresh now</button></div>
+                </div>
+                <div className="grid grid-cols-2 gap-px bg-slate-800 lg:grid-cols-4">
+                  {[{label:'People online now',value:commandCenter?.summary.onlinePeople??0,color:'text-emerald-300',dot:'bg-emerald-400'},{label:'Not currently online',value:commandCenter?.summary.notCurrentlyOnlinePeople??0,color:'text-slate-200',dot:'bg-slate-500'},{label:'Active sessions',value:commandCenter?.summary.activeSessions??0,color:'text-sky-300',dot:'bg-sky-400'},{label:'Sync events · 5 min',value:commandCenter?.summary.syncEvents5m??0,color:'text-violet-300',dot:'bg-violet-400'}].map(item=><div key={item.label} className="bg-slate-900/80 p-4"><div className="flex items-center gap-2"><span className={`h-2 w-2 rounded-full ${item.dot}`}/><span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{item.label}</span></div><p className={`mt-2 text-2xl font-bold tabular-nums ${item.color}`}>{Number(item.value).toLocaleString()}</p></div>)}
+                </div>
+                <div className="grid gap-3 p-3 xl:grid-cols-[1.15fr_1fr]">
+                  <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+                    <div className="mb-3 flex items-center justify-between"><h4 className="text-xs font-bold text-white">People online</h4><span className="rounded-full bg-emerald-400/10 px-2 py-1 text-[9px] font-bold text-emerald-200">{commandCenter?.summary.onlinePeople??0} online</span></div>
+                    <div className="max-h-64 space-y-1 overflow-y-auto">
+                      {(commandCenter?.onlinePeople||[]).map(person=><div key={person.user_id+person.institution_id} className="flex items-center justify-between gap-3 rounded-lg px-2 py-2 hover:bg-slate-800/70"><div className="flex min-w-0 items-center gap-2"><span className="relative h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-400"/><div className="min-w-0"><p className="truncate text-[11px] font-semibold text-slate-100">{person.full_name||person.username||'Unnamed account'}</p><p className="truncate text-[9px] text-slate-500">{person.institution_name} · {person.role||'User'} · {person.client_type||'device'}</p></div></div><span className="shrink-0 text-[9px] text-emerald-300">Online</span></div>)}
+                      {!commandCenterLoading&&!(commandCenter?.onlinePeople||[]).length&&<p className="p-6 text-center text-[10px] text-slate-500">No authenticated users have sent a recent heartbeat.</p>}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+                    <div className="mb-3 flex items-center justify-between"><h4 className="text-xs font-bold text-white">Not currently online</h4><span className="text-[9px] text-slate-500">Most recent known activity</span></div>
+                    <div className="max-h-64 space-y-1 overflow-y-auto">
+                      {(commandCenter?.offlinePeople||[]).map(person=><div key={person.user_id+person.institution_id} className="flex items-center justify-between gap-3 rounded-lg px-2 py-2 hover:bg-slate-800/70"><div className="flex min-w-0 items-center gap-2"><span className="h-2.5 w-2.5 shrink-0 rounded-full bg-slate-500"/><div className="min-w-0"><p className="truncate text-[11px] font-semibold text-slate-100">{person.full_name||person.username||'Unnamed account'}</p><p className="truncate text-[9px] text-slate-500">{person.institution_name} · {person.role||'User'}</p></div></div><span className="shrink-0 text-[9px] text-slate-500">{person.last_seen_at?new Date(person.last_seen_at).toLocaleString(): 'Never seen'}</span></div>)}
+                      {!commandCenterLoading&&!(commandCenter?.offlinePeople||[]).length&&<p className="p-6 text-center text-[10px] text-slate-500">No other active accounts to display.</p>}
+                    </div>
+                  </div>
+                </div>
+              </section>
+              <div className="grid gap-3 xl:grid-cols-2">
+                <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-xs font-bold text-white">24-hour sync activity</h3><span className="text-[10px] text-slate-500">Successful/failed outcome not inferred · event volume only</span></div>
+                  <div className="mt-4 flex h-36 items-end gap-1 border-b border-slate-700 pb-1">{(commandCenter?.syncTrend||[]).map(point=><div key={point.hour} className="group relative flex h-full min-w-0 flex-1 flex-col justify-end"><div title={`${point.operations} sync operations`} className="w-full rounded-t bg-sky-400/80 transition hover:bg-sky-300" style={{height:`${Math.max(3,point.operations/(Math.max(1,...(commandCenter?.syncTrend||[]).map(item=>item.operations)))*100)}%`}}/><span className="mt-1 text-center text-[8px] text-slate-600">{new Date(point.hour).getHours()%3===0?new Date(point.hour).getHours().toString().padStart(2,'0'):''}</span></div>)}</div>
+                  <p className="mt-2 text-[9px] text-slate-500">Hourly sync operation volume across assigned institutions · last 24 hours</p>
+                </section>
+                <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
+                  <h3 className="text-xs font-bold text-white">People presence distribution</h3>
+                  <div className="mt-4 flex h-5 overflow-hidden rounded-full bg-slate-800"><div className="bg-emerald-400" style={{width:`${commandCenter?.summary.totalAccounts?commandCenter.summary.onlinePeople/commandCenter.summary.totalAccounts*100:0}%`}}/><div className="bg-slate-600" style={{width:`${commandCenter?.summary.totalAccounts?commandCenter.summary.notCurrentlyOnlinePeople/commandCenter.summary.totalAccounts*100:0}%`}}/></div>
+                  <div className="mt-4 grid grid-cols-2 gap-3"><div><p className="text-[9px] text-slate-500">Online</p><p className="mt-1 text-xl font-bold text-emerald-300">{(commandCenter?.summary.onlinePeople||0).toLocaleString()}</p></div><div><p className="text-[9px] text-slate-500">Not online now</p><p className="mt-1 text-xl font-bold text-slate-200">{(commandCenter?.summary.notCurrentlyOnlinePeople||0).toLocaleString()}</p></div></div>
+                  <p className="mt-3 text-[9px] leading-4 text-slate-500">Presence is based on the last authenticated heartbeat. A user is not shown online merely because a login session exists.</p>
+                </section>
+              </div>
               <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
                 {[
                   {label:'Assigned schools',value:commandCenter?.summary.totalSchools??directoryTotal,icon:Building2},
