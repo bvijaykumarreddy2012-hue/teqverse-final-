@@ -68,15 +68,15 @@ export async function ensurePlatformDataProtectionSchema(): Promise<void> {
   // Institution removal would cascade into users, students, fees, documents, and licenses.
   // Expiration/suspension must be represented as state changes, never physical deletion.
   await db.query(`
-    CREATE OR REPLACE FUNCTION teqverse_block_institution_hard_delete() RETURNS trigger AS $
+    CREATE OR REPLACE FUNCTION teqverse_block_institution_hard_delete() RETURNS trigger AS $function$
     BEGIN
       RAISE EXCEPTION 'Institution hard deletion is disabled; archive or deactivate the institution instead.'
         USING ERRCODE = '55000';
     END;
-    $ LANGUAGE plpgsql
+    $function$ LANGUAGE plpgsql
   `);
   await db.query(`
-    DO $
+    DO $do$
     BEGIN
       IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_teqverse_block_institution_delete') THEN
         CREATE TRIGGER trg_teqverse_block_institution_delete
@@ -89,7 +89,7 @@ export async function ensurePlatformDataProtectionSchema(): Promise<void> {
         EXECUTE FUNCTION teqverse_block_institution_hard_delete();
       END IF;
     END;
-    $
+    $do$
   `);
 
   // Reconcile triggers on every startup so tables introduced by later releases
