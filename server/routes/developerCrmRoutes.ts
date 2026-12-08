@@ -989,6 +989,23 @@ router.put('/me/clients/:institutionId/support/requests/:requestId/status', requ
 });
 
 // Developer view: open any registered client workspace after revalidating the active platform Developer identity.
+router.get('/me/clients/:institutionId/security-alerts', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
+  await requireClientGrant(req,res,async()=>{
+    try {
+      await db.query(`CREATE TABLE IF NOT EXISTS teqverse_login_security_alerts (
+        id varchar(64) PRIMARY KEY, institution_id varchar(128), attempted_identifier varchar(320) NOT NULL,
+        reason varchar(64) NOT NULL, request_path varchar(512) NOT NULL, ip_address varchar(128),
+        user_agent text, created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )`);
+      const rows=await db.query(`SELECT id,institution_id,attempted_identifier,reason,request_path,ip_address,user_agent,created_at
+        FROM teqverse_login_security_alerts WHERE institution_id=$1 ORDER BY created_at DESC LIMIT 100`,[req.params.institutionId]);
+      res.json({success:true,alerts:rows});
+    } catch {
+      res.status(503).json({success:false,error:'School login security alerts are unavailable.',code:'SECURITY_ALERTS_UNAVAILABLE'});
+    }
+  },'client.audit.view');
+});
+
 router.get('/me/clients/:institutionId/workspace', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
   const institutionId = String(req.params.institutionId || '').trim();
   if (!institutionId) {
@@ -1031,6 +1048,23 @@ router.get('/me/clients/:institutionId/workspace', requireRole('Developer'), asy
  * Owner platform overview. Counts are read from the authoritative PostgreSQL
  * database; school rows are tenant-level aggregates, never client-supplied.
  */
+router.get('/owner/security-alerts', requirePlatformOwner, async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    await db.query(`CREATE TABLE IF NOT EXISTS teqverse_login_security_alerts (
+      id varchar(64) PRIMARY KEY, institution_id varchar(128), attempted_identifier varchar(320) NOT NULL,
+      reason varchar(64) NOT NULL, request_path varchar(512) NOT NULL, ip_address varchar(128),
+      user_agent text, created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`);
+    const rows = await db.query(`SELECT a.id,a.institution_id,i.name AS institution_name,i.code AS institution_code,
+      a.attempted_identifier,a.reason,a.request_path,a.ip_address,a.user_agent,a.created_at
+      FROM teqverse_login_security_alerts a LEFT JOIN institutions i ON i.id=a.institution_id
+      ORDER BY a.created_at DESC LIMIT 100`);
+    res.json({success:true,alerts:rows});
+  } catch (error:any) {
+    res.status(503).json({success:false,error:'Login security alerts are unavailable.',code:'SECURITY_ALERTS_UNAVAILABLE'});
+  }
+});
+
 router.get('/owner/overview', requirePlatformOwner, async (_req: AuthenticatedRequest, res: Response) => {
   try {
     // Ensure the authoritative license tables exist before reading trial/expiry state.
