@@ -43,6 +43,16 @@ assert.doesNotMatch(backup, /deleteBackupObject\(storage, item\.key\)/i);
 
 assert.match(licensing, /ON CONFLICT \(institution_id\) DO UPDATE SET/i);
 assert.match(licensing, /SET status = 'EXPIRED'/i);
+const activation = licensing.slice(licensing.indexOf('export async function activateInstitutionLicense'), licensing.indexOf('export type LicenseCapacityKind'));
+assert.match(activation, /SELECT id, name FROM institutions WHERE id = \$1 LIMIT 1/);
+assert.match(activation, /ON CONFLICT \(institution_id\) DO UPDATE SET/);
+assert.match(activation, /status = 'ACTIVE'/);
+assert.match(activation, /is_evaluation = FALSE/);
+assert.match(activation, /currentRows\[0\]\?\.status === 'SUSPENDED'.*currentRows\[0\]\?\.status === 'REVOKED'/);
+assert.doesNotMatch(activation, /INSERT INTO institutions/i);
+assert.doesNotMatch(activation, /DELETE FROM (institutions|students|staff|users|documents)/i);
+assert.match(activation, /return getOrCreateInstitutionTrial\(institutionId\)/);
+
 assert.doesNotMatch(licensing, /DELETE\s+FROM\s+institutions/i);
 assert.match(registration, /await db\.withTransaction/);
 assert.match(registration, /INSERT INTO institutions/);
