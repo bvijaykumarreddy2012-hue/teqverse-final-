@@ -1769,19 +1769,29 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
       timetables: 'timetable', permissionSettings: 'roles', admissionEnquiries: 'admissions',
       homeworkAssignments: 'learning-hub', supportTickets: 'requests'
     };
-    const permitted: Record<string, boolean> = {};
-    await Promise.all(Object.entries(moduleByField).map(async ([field, module]) => {
-      permitted[field] = await hasUserPermission(user, module, 'view');
+    const permittedModules: Record<string, boolean> = {};
+    const requiredModules = new Set<string>();
+    for (const [field, module] of Object.entries(moduleByField)) {
+      if (Array.isArray(source[field]) && source[field].length > 0) requiredModules.add(module);
+    }
+    const deletedModuleByField: Record<string, string> = {
+      students: 'students', staff: 'staff', classes: 'classes', exams: 'exams'
+    };
+    for (const [field, module] of Object.entries(deletedModuleByField)) {
+      if (Array.isArray(source.deletedIds?.[field]) && source.deletedIds[field].length > 0) requiredModules.add(module);
+    }
+    await Promise.all(Array.from(requiredModules).map(async module => {
+      permittedModules[module] = await hasUserPermission(user, module, 'view');
     }));
     const scoped = { ...source };
     for (const field of Object.keys(moduleByField)) {
-      if (!permitted[field]) scoped[field] = [];
+      if (!permittedModules[moduleByField[field]]) scoped[field] = [];
     }
     const deleted = { ...(source.deletedIds || {}) };
-    if (!permitted.students) deleted.students = [];
-    if (!permitted.staff) deleted.staff = [];
-    if (!permitted.classes) deleted.classes = [];
-    if (!permitted.exams) deleted.exams = [];
+    if (!permittedModules.students) deleted.students = [];
+    if (!permittedModules.staff) deleted.staff = [];
+    if (!permittedModules.classes) deleted.classes = [];
+    if (!permittedModules.exams) deleted.exams = [];
     scoped.deletedIds = deleted;
 
     // Teachers and Class Teachers are restricted to their assigned class. If the
@@ -1821,7 +1831,7 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
         nonDeletedStudents: assignedStudents.length,
         activeStudents: assignedStudents.length
       };
-    } else if (!permitted.students) {
+    } else if (!permittedModules.students) {
       scoped.authoritativeCounts = { totalStudents: 0, nonDeletedStudents: 0, activeStudents: 0 };
     }
     return scoped;
