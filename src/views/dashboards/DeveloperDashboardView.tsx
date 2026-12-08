@@ -33,7 +33,7 @@ interface WorkspaceDetails {
 }
 interface Props { fullName?: string; email?: string; onLogout: () => void; }
 interface ApiHealth { status: 'healthy' | 'degraded'; environment?: string; database?: { status: 'healthy' | 'degraded' | 'offline'; engine: 'PostgreSQL' | 'LocalPersistence'; latencyMs?: number; error?: string }; }
-type Section = 'overview' | 'licenses' | 'support' | 'tasks' | 'mail' | 'health' | 'logs' | 'releases' | 'access' | 'data' | 'roles' | 'finance' | 'backups' | 'administration';
+type Section = 'overview' | 'licenses' | 'support' | 'tasks' | 'mail' | 'health' | 'logs' | 'releases' | 'access' | 'data' | 'roles' | 'finance' | 'backups' | 'administration' | 'security';
 
 const PERMISSION_LABELS: Record<Permission, string> = {
   'client.view': 'View client workspace',
@@ -73,6 +73,7 @@ const NAV: Array<{ id: Section; label: string; description: string; permission?:
   { id: 'finance', label: 'Quotations & payments', description: 'Client quotations, invoices and payment records', permission: 'client.finance.view', icon: Wallet },
   { id: 'backups', label: 'Backup & restore', description: 'Pre-change, scheduled backups and recovery', permission: 'client.backups.manage', icon: HardDrive },
   { id: 'administration', label: 'Institution administration', description: 'School profile, academics, attendance, fees, documents, transport, meetings, subscriptions and audit', permission: 'client.view', icon: Building2 },
+  { id: 'security', label: 'Login security alerts', description: 'Failed login attempts for this assigned school', permission: 'client.audit.view', icon: Bell },
   { id: 'access', label: 'Access & permissions', description: 'Your current client grant', icon: ShieldCheck }
 ];
 const normalizePermissions = (value: DeveloperClient['permissions']): Permission[] => {
@@ -218,8 +219,9 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
                   {activeSection === 'finance' && <DeveloperClientFinanceWorkspace institutionId={activeClient.client.id} />}
                   {activeSection === 'backups' && <DeveloperClientBackupWorkspace institutionId={activeClient.client.id} />}
                   {activeSection === 'administration' && <DeveloperClientAdministrationWorkspace institutionId={activeClient.client.id} />}
+                  {activeSection === 'security' && <DeveloperLoginSecurityWorkspace institutionId={activeClient.client.id} />}
                   {(activeSection === 'health' || activeSection === 'logs') && <DeveloperClientOperationalPanel institutionId={activeClient.client.id} section={activeSection} />}
-                  {activeSection !== 'overview' && activeSection !== 'licenses' && activeSection !== 'access' && activeSection !== 'support' && activeSection !== 'tasks' && activeSection !== 'health' && activeSection !== 'logs' && activeSection !== 'data' && activeSection !== 'roles' && activeSection !== 'finance' && activeSection !== 'backups' && activeSection !== 'administration' && <div className="mt-6 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4"><div className="flex items-center gap-2 text-amber-200"><Clock3 className="h-4 w-4" /><p className="text-xs font-bold">Permission available · workflow integration pending</p></div><p className="mt-2 text-xs leading-5 text-slate-400">Your current grant permits this area. The corresponding client-scoped operational API is not yet exposed in this release, so no school records or actions are loaded here. Access will be revalidated by the server when the workflow is connected.</p>{activeSection === 'mail' && <p className="mt-2 text-[11px] text-slate-500">Mail permissions: {mailPermissions.map(item => PERMISSION_LABELS[item]).join(', ') || 'Read access not granted'}</p>}</div>}
+                  {activeSection !== 'overview' && activeSection !== 'licenses' && activeSection !== 'access' && activeSection !== 'support' && activeSection !== 'tasks' && activeSection !== 'health' && activeSection !== 'logs' && activeSection !== 'data' && activeSection !== 'roles' && activeSection !== 'finance' && activeSection !== 'backups' && activeSection !== 'administration' && activeSection !== 'security' && <div className="mt-6 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4"><div className="flex items-center gap-2 text-amber-200"><Clock3 className="h-4 w-4" /><p className="text-xs font-bold">Permission available · workflow integration pending</p></div><p className="mt-2 text-xs leading-5 text-slate-400">Your current grant permits this area. The corresponding client-scoped operational API is not yet exposed in this release, so no school records or actions are loaded here. Access will be revalidated by the server when the workflow is connected.</p>{activeSection === 'mail' && <p className="mt-2 text-[11px] text-slate-500">Mail permissions: {mailPermissions.map(item => PERMISSION_LABELS[item]).join(', ') || 'Read access not granted'}</p>}</div>}
                 </div>
                 <div className="flex items-center justify-between text-[10px] text-slate-500"><span>Client data remains isolated by institution.</span><span>Server-verified grant · No cross-client access</span></div>
               </section>            </div>
@@ -247,6 +249,27 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
   );
 };
 
+
+const DeveloperLoginSecurityWorkspace: React.FC<{institutionId:string}> = ({institutionId}) => {
+  const [alerts,setAlerts]=useState<Array<{id:string;attempted_identifier:string;reason:string;request_path:string;ip_address?:string|null;created_at:string}>>([]);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState('');
+  const load=useCallback(async()=>{
+    setLoading(true);setError('');
+    try{
+      const response=await apiClient.get<{success:boolean;alerts:typeof alerts}>(`/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/security-alerts`);
+      if(response.status!==200||!response.data?.success){setError(response.error||'Security alerts unavailable.');setAlerts([]);}
+      else setAlerts(Array.isArray(response.data.alerts)?response.data.alerts:[]);
+    }catch(err:any){setError(err?.message||'Unable to load security alerts.');setAlerts([]);}
+    finally{setLoading(false);}
+  },[institutionId]);
+  useEffect(()=>{void load();const timer=window.setInterval(()=>void load(),30000);return()=>window.clearInterval(timer);},[load]);
+  return <div className="mt-6 space-y-4">
+    <div className="flex items-center justify-between gap-3"><div><h3 className="text-sm font-bold">School login security alerts</h3><p className="mt-1 text-xs text-slate-400">Only failed attempts for this assigned institution. Includes attempted username, source IP and login path.</p></div><button onClick={()=>void load()} disabled={loading} className="rounded-lg border border-slate-700 px-3 py-2 text-xs">Refresh</button></div>
+    {error&&<p role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">{error}</p>}
+    <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/70"><table className="w-full min-w-[620px] text-left text-xs"><thead className="text-slate-500"><tr><th className="p-3">Attempted username</th><th className="p-3">Reason</th><th className="p-3">Request path</th><th className="p-3">IP address</th><th className="p-3">Time</th></tr></thead><tbody className="divide-y divide-slate-800">{alerts.map(alert=><tr key={alert.id} className="text-slate-300"><td className="p-3">{alert.attempted_identifier}</td><td className="p-3 text-rose-300">{alert.reason}</td><td className="p-3 font-mono text-[10px]">{alert.request_path}</td><td className="p-3">{alert.ip_address||'—'}</td><td className="p-3">{new Date(alert.created_at).toLocaleString()}</td></tr>)}{!loading&&!alerts.length&&<tr><td colSpan={5} className="p-6 text-center text-slate-500">No failed login attempts recorded for this school.</td></tr>}</tbody></table>{loading&&<p className="p-4 text-center text-xs text-slate-500">Loading login attempts…</p>}</div>
+  </div>;
+};
 
 interface DeveloperSupportRequest {
   id: string; request_no: string; requester_name: string; requester_role: string;
