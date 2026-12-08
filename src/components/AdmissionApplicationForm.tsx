@@ -34,7 +34,7 @@ import { processDocumentOcr, OcrExtractionResult } from '../services/ocrIntellig
 import { apiClient } from '../services/apiClient';
 const getDobParts = (value: string) => {
   const raw = String(value || '');
-  if (/^\\d{4}-\\d{2}-\\d{2}$/.test(raw)) return { day: raw.slice(8, 10), month: raw.slice(5, 7), year: raw.slice(0, 4) };
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return { day: raw.slice(8, 10), month: raw.slice(5, 7), year: raw.slice(0, 4) };
   const parts = raw.split('-');
   if (parts.length === 3 && parts[2].length === 4) return { day: parts[0], month: parts[1], year: parts[2] };
   return { day: parts[0] || '', month: parts[1] || '', year: parts[2] || '' };
