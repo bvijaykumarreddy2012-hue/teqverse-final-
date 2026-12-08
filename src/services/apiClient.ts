@@ -146,8 +146,10 @@ class ApiClient {
         headers,
         signal: controller.signal
       });
-      clearTimeout(timeoutId);
 
+      // Keep the request deadline active while the response body is being read.
+      // Clearing it immediately after fetch() resolves can leave response.json()/text()
+      // waiting forever, which keeps screens such as the Students directory in loading state.
       const contentType = response.headers.get('content-type');
       let data: any = null;
 
@@ -160,6 +162,8 @@ class ApiClient {
       } else {
         data = await response.text();
       }
+
+      clearTimeout(timeoutId);
 
       if (response.status === 401) {
         // Dispatched session expired event
