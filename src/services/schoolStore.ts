@@ -1718,9 +1718,13 @@ export const SAMPLE_OCR_DOCUMENTS: OcrExtractedDocument[] = [
   }
 ];
 
-const STORAGE_KEY_SCHOOL_STORE = 'teqverse_school_store_v3';
-const TENANT_STORAGE_KEY_PREFIX = 'teqverse_school_store_v4:';
+// Operational school data is held in memory only. PostgreSQL remains the
+// authoritative persistent store; a browser refresh must never resurrect stale
+// student, staff, fee, attendance, or class records from local device storage.
+const TENANT_MEMORY_KEY_PREFIX = 'teqverse_school_memory:';
+const schoolStoreMemory = new Map<string, { data: SchoolStoreData; savedAt: string }>();
 let activeSchoolTenantId: string | null = null;
+let lastSchoolStoreSaveAt = new Date().toISOString();
 
 // Never migrate the old unscoped cache: its school ownership cannot be proven.
 export function setActiveSchoolTenant(institutionId?: string | null): void {
@@ -1730,14 +1734,15 @@ export function setActiveSchoolTenant(institutionId?: string | null): void {
 
 function getSchoolStoreStorageKey(institutionId?: string | null): string {
   const tenantId = String(institutionId !== undefined ? institutionId || '' : activeSchoolTenantId || '').trim();
-  return tenantId ? TENANT_STORAGE_KEY_PREFIX + encodeURIComponent(tenantId) : STORAGE_KEY_SCHOOL_STORE;
+  return tenantId ? TENANT_MEMORY_KEY_PREFIX + encodeURIComponent(tenantId) : TENANT_MEMORY_KEY_PREFIX + 'unassigned';
 }
 
 export function loadSchoolStore(institutionId?: string | null): SchoolStoreData {
   if (institutionId !== undefined) setActiveSchoolTenant(institutionId);
   const storageKey = getSchoolStoreStorageKey(institutionId);
   try {
-    const raw = localStorage.getItem(storageKey);
+    const cached = schoolStoreMemory.get(storageKey);
+    const raw = cached ? JSON.stringify(cached.data) : null;
     if (raw) {
       const parsed = JSON.parse(raw);
       if (!parsed.stickyNotes || !Array.isArray(parsed.stickyNotes)) {
@@ -1956,7 +1961,7 @@ export function loadSchoolStore(institutionId?: string | null): SchoolStoreData 
 
 export function getLastSaveTime(): string {
   try {
-    const raw = localStorage.getItem('teqverse_last_save_time');
+    const raw = lastSchoolStoreSaveAt;
     if (raw) {
       const d = new Date(raw);
       if (!isNaN(d.getTime())) {
@@ -1972,9 +1977,10 @@ export function getLastSaveTime(): string {
 export function saveSchoolStore(data: SchoolStoreData, institutionId?: string | null): void {
   try {
     if (institutionId !== undefined) setActiveSchoolTenant(institutionId);
-    localStorage.setItem(getSchoolStoreStorageKey(institutionId), JSON.stringify(data));
     const nowIso = new Date().toISOString();
-    localStorage.setItem('teqverse_last_save_time', nowIso);
+    const storageKey = getSchoolStoreStorageKey(institutionId);
+    schoolStoreMemory.set(storageKey, { data, savedAt: nowIso });
+    lastSchoolStoreSaveAt = nowIso;
     if (typeof window !== 'undefined') {
       setTimeout(() => {
         window.dispatchEvent(new CustomEvent('teqverse_store_saved', { detail: { timestamp: nowIso } }));
