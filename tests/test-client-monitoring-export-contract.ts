@@ -30,6 +30,7 @@ assert.ok(source.includes("INTERVAL '5 minutes'"), 'Presence aggregates must use
 assert.ok(source.includes('DEVELOPER_COMMAND_CENTER_VIEWED'), 'Command-center access must be audit logged');
 assert.ok(source.includes('recently_active_accounts'), 'Command-center directory must return per-school active account aggregates');
 assert.ok(source.includes('user_presence_heartbeats'), 'Developer presence must be sourced from authenticated device heartbeats');
+assert.ok(source.indexOf('CREATE TABLE IF NOT EXISTS user_presence_heartbeats') < source.indexOf('const summaryRows = await db.query'), 'Command center must initialize presence storage before aggregate queries');
 assert.ok(source.includes("INTERVAL '2 minutes'"), 'Online status must expire after two minutes without an active heartbeat');
 assert.ok(source.includes('us.session_id=p.session_id'), 'Presence must be bound to a valid server-issued session');
 const authSource = fs.readFileSync(path.join(process.cwd(), 'server', 'routes', 'authRoutes.ts'), 'utf8');
