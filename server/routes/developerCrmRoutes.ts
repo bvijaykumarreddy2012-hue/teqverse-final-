@@ -1946,7 +1946,16 @@ router.post('/me/clients/:institutionId/backups/:snapshotId/restore', requireRol
           if (!record || String(record.institution_id) !== institutionId) continue;
           const keys = Object.keys(record).filter(key=>validCols.has(key) && /^[a-zA-Z0-9_]+$/.test(key));
           if (!keys.length) continue;
-          const values = keys.map(key=>record[key]);
+          // JSON.stringify(Buffer) stores PostgreSQL bytea as { type: 'Buffer', data: [...] }.
+          // Rehydrate binary columns before passing values to pg so restored documents/photos
+          // remain byte-for-byte downloadable even when their external object copy is absent.
+          const values = keys.map(key => {
+            const value = record[key];
+            if (value && typeof value === 'object' && value.type === 'Buffer' && Array.isArray(value.data)) {
+              return Buffer.from(value.data);
+            }
+            return value;
+          });
           const placeholders = keys.map((_key,index)=>String.fromCharCode(36) + String(index + 1));
           const sql = 'INSERT INTO "' + tableName + '" (' + keys.map(key => '"' + key + '"').join(',') + ') VALUES(' + placeholders.join(',') + ') ON CONFLICT DO NOTHING';
           const result = await client.query(sql,values);
