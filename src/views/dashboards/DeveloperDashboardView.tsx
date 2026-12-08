@@ -8,6 +8,7 @@ import { apiClient } from '../../services/apiClient';
 import { TeqverseLogo } from '../../components/TeqverseLogo';
 import { jsPDF } from 'jspdf';
 import { DeveloperLicenseWorkspace } from '../../components/DeveloperLicenseWorkspace';
+import { DeveloperSystemHealthWorkspace } from '../../components/DeveloperSystemHealthWorkspace';
 
 type Permission =
   | 'client.view' | 'client.support' | 'client.tasks'
@@ -470,7 +471,7 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
           </section>
         ) : (
           <div className="space-y-6">
-            {portalModule === 'system-health' && <section id="system-health" className="rounded-2xl border border-emerald-400/20 bg-slate-900/90 p-6 shadow-xl"><div className="flex items-center gap-3"><div className="rounded-xl bg-emerald-400/10 p-3 text-emerald-200"><ShieldCheck className="h-6 w-6"/></div><div><h1 className="text-xl font-bold text-white">System health</h1><p className="mt-1 text-xs text-slate-400">Live API and database connectivity status</p></div></div><div className="mt-5 grid gap-3 sm:grid-cols-2"><article className="rounded-xl border border-slate-800 bg-slate-950/70 p-4"><p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">API / Developer session</p><p className="mt-2 text-lg font-bold text-emerald-200">Authenticated</p><p className="mt-1 text-xs text-slate-500">Developer access verified for this session.</p></article><article className="rounded-xl border border-slate-800 bg-slate-950/70 p-4"><p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Database</p><p className={`mt-2 text-lg font-bold ${healthLoading?'text-amber-200':apiHealth?.database?.status==='healthy'?'text-emerald-200':'text-rose-200'}`}>{healthLoading?'Checking…':apiHealth?.database?.status==='healthy'?'Connected':'Needs attention'}</p><p className="mt-1 text-xs text-slate-500">{healthLoading?'Checking API connection':apiHealth?.database?.engine||apiHealth?.database?.error||'Database status unavailable'}{apiHealth?.database?.latencyMs!=null?` · ${apiHealth.database.latencyMs} ms`:''}</p></article></div></section>}
+            {portalModule === 'system-health' && <DeveloperSystemHealthWorkspace clients={clients} apiHealth={apiHealth} healthLoading={healthLoading} onRefresh={()=>void loadClients(true)} />}
 {portalModule === 'portal-overview' && <>
 <section id="portal-overview" className="scroll-mt-28 relative overflow-hidden rounded-3xl border border-sky-400/20 bg-[radial-gradient(ellipse_at_top_right,_rgba(14,165,233,0.18),_transparent_45%),linear-gradient(125deg,#0f172a_0%,#111c32_55%,#0b1220_100%)] p-6 shadow-2xl shadow-slate-950/40 sm:p-8">
               <div className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full border border-sky-300/10" />
