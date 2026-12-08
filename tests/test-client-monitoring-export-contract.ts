@@ -23,6 +23,13 @@ assert.ok(source.includes('CLIENT_DATA_EXPORTED'), 'Every data export must be au
 assert.ok(source.includes('last_sync_at'), 'Client monitoring must expose last successful sync');
 assert.ok(source.includes('connectivity_status'), 'Client monitoring must calculate connectivity state');
 assert.ok(source.includes('presence_status'), 'Client monitoring must expose per-staff activity state');
+assert.ok(source.includes("router.get('/me/command-center', requireRole('Developer')"), 'Developer command-center metrics must require the Developer role');
+assert.ok(source.includes('developer_client_grants g ON g.institution_id=i.id AND g.is_active=TRUE'), 'Command-center aggregates must include only active granted tenants');
+assert.ok(source.includes('LIMIT $4 OFFSET $5'), 'Command-center directory must use server-side pagination');
+assert.ok(source.includes("INTERVAL '5 minutes'"), 'Presence aggregates must use an explicit recent-activity window');
+assert.ok(source.includes('DEVELOPER_COMMAND_CENTER_VIEWED'), 'Command-center access must be audit logged');
+assert.ok(source.includes('recently_active_accounts'), 'Command-center directory must return per-school active account aggregates');
+
 assert.ok(source.includes('      accounts,'), 'Client monitoring must return the client account directory');
 
 console.log('Client monitoring and export contract tests: 22 passed, 0 failed');
