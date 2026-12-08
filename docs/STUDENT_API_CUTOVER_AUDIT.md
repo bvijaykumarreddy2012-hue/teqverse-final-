@@ -62,3 +62,18 @@ The behavior-record collection is also stored as a custom field on the global st
 The Student domain is complete only when all Student screens and actions are API-backed, every supported field round-trips through PostgreSQL, server permissions and tenant isolation pass negative tests, API failure cannot appear as a successful save, and two-device freshness is demonstrated. This document is an audit checklist, not a claim that these fixes have already shipped.
 
 No production database, migration, object storage, secret, hosting configuration, or deployment was changed by this audit.
+
+
+## Follow-up backend implementation (2026-12-08)
+
+A limited, additive PostgreSQL profile-field improvement has now been committed on this branch:
+
+- `server/db/migrate.ts` adds nullable columns using `ADD COLUMN IF NOT EXISTS` for `middle_name`, `city`, `state`, `pincode`, `bus_route`, `bus_route_no`, `bus_stop`, and `medical_alerts`.
+- `server/routes/erpRoutes.ts` now includes these fields in the Student create INSERT and update SQL, with the authenticated institution ID retained in the WHERE predicate.
+- The existing row mapper already exposes these properties from the corresponding snake_case columns, so create/update responses and subsequent list/detail reads can round-trip them.
+
+Static consistency check performed against the committed source: Student INSERT has 38 columns, 36 parameter placeholders plus the two database timestamps, and 36 supplied values; the added update statement uses placeholders through $29 and has matching parameters. This is a source-level check only, not a TypeScript build, live PostgreSQL migration, or runtime test.
+
+Still not implemented: Aadhaar persistence (intentionally excluded pending a safe verification/privacy design), Student documents and behavior APIs, API-backed Student directory and detail reads, conversion of every Student mutation away from `onUpdateStore`, removal of duplicate outbox enqueues, bulk server operations, and cross-device runtime verification. The Student module is therefore still **not API-only**.
+
+The migration has not been run against production or any live database. No production data was changed.
