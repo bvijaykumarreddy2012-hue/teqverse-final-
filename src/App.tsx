@@ -154,7 +154,12 @@ function AppContent() {
 
   // 15-minute Inactivity Auto-Logout Security System
   const handleAutoLogout = React.useCallback(() => {
-    // Deactivate the current FCM token before the session is cleared.
+    // Revoke the server session before clearing the browser token so refresh
+    // cannot silently restore a session that was explicitly locked for inactivity.
+    void apiClient.post('/api/auth/logout', {}).catch((error) => {
+      console.warn('[Auth] Automatic logout server revocation notice:', error);
+    });
+    apiClient.setToken(null);
     void fcmService.deactivateCurrentDevice().catch((error) => {
       console.warn('[FCM] Automatic logout token cleanup notice:', error);
     });
@@ -1588,6 +1593,48 @@ function AppContent() {
       setIsFirstRunOpen(false);
     }
   };
+
+  // Restore a valid server session after browser refresh/reopen.
+  // A missing token means a normal signed-out state; transient API failures must
+  // not erase a still-valid token or force the user to sign in again.
+  useEffect(() => {
+    let cancelled = false;
+    const restoreSession = async () => {
+      const savedToken = apiClient.getToken();
+      if (!savedToken) return;
+      try {
+        const response = await apiClient.get('/api/auth/me');
+        if (cancelled) return;
+        if (response.status === 200 && response.data?.authenticated && response.data?.user) {
+          const user = response.data.user;
+          const role = typeof user.role === 'string' ? user.role.trim() : '';
+          const username = user.username || user.email || '';
+          if (role && username) {
+            handleLogin(
+              role as UserRole,
+              username,
+              user.institutionId || user.institution_id,
+              undefined,
+              user
+            );
+            return;
+          }
+        }
+        if (response.status === 401) {
+          apiClient.setToken(null);
+          setSessionExpiredMessage('Your saved session has expired. Please sign in again.');
+        }
+        // Do not clear the token for 403/5xx or network failures. Those are
+        // account/service issues, not proof that the saved session is invalid.
+      } catch (error) {
+        if (!cancelled) {
+          console.warn('[Auth] Session restoration temporarily unavailable:', error);
+        }
+      }
+    };
+    void restoreSession();
+    return () => { cancelled = true; };
+  }, []);
 
   const handleLogout = async () => {
     // Deactivate the current FCM token while the authenticated API session is still valid.
