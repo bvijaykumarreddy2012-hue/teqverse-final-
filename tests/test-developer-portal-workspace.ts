@@ -408,3 +408,18 @@ assert.ok(operationsRoutes.includes('AS failures'), 'Diagnostics trend must expo
 assert.ok(operationsRoutes.includes('AS conflicts'), 'Diagnostics trend must expose conflict counts');
 assert.ok(operationsRoutes.includes('dateRange:{ from:rangeStart, to:rangeEnd }'), 'Diagnostics response must return the applied date range');
 assert.ok(operationsRoutes.includes('created_at >= $2::timestamptz AND created_at < $3::timestamptz'), 'Conflict analytics must use the selected date range');
+
+
+// Developer reports workspace: selected date range, outcome series and CSV export.
+assert.ok(developerDashboard.includes('type="datetime-local"'), 'Developer reports must provide date and time range controls');
+assert.ok(developerDashboard.includes('Apply date range'), 'Developer reports must provide an explicit date-range action');
+assert.ok(developerDashboard.includes('Maximum 90 days'), 'Developer reports must disclose the 90-day range limit');
+assert.ok(developerDashboard.includes('Recognized successes'), 'Developer reports must show explicitly recognized successful sync operations');
+assert.ok(developerDashboard.includes('Selected range outcomes & conflict trend'), 'Developer reports must show sync outcome and conflict trends for the selected range');
+assert.ok(developerDashboard.includes('Sync activity & failure trend · last 24 hours'), 'Developer reports must retain the recognizable diagnostics trend heading');
+assert.ok(developerDashboard.includes('appliedRange'), 'Date edits must not fetch reports until Apply date range is selected');
+assert.ok(developerDashboard.includes('setInterval(()=>void load(true),60000)'), 'Diagnostics must continue refreshing the selected range every 60 seconds');
+assert.ok(developerDashboard.includes('Export CSV'), 'Developer reports must provide CSV export');
+assert.ok(developerDashboard.includes("['Bucket','Operations','Successes','Failures','Conflicts']"), 'CSV export must include all hourly outcome series');
+assert.ok(operationsRoutes.includes("AND processed_at >= $2::timestamptz AND processed_at < $3::timestamptz"), 'Diagnostic failure details must respect the selected date range');
+assert.ok(operationsRoutes.includes("FROM sync_conflicts WHERE institution_id=$1 AND created_at >= $2::timestamptz AND created_at < $3::timestamptz"), 'Diagnostic conflict totals must respect the selected date range');

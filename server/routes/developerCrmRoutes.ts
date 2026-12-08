@@ -2125,9 +2125,10 @@ router.get('/me/clients/:institutionId/diagnostics', requireRole('Developer'), a
                  client_version, server_version, status
             FROM sync_operations_log
            WHERE institution_id=$1
+             AND processed_at >= $2::timestamptz AND processed_at < $3::timestamptz
              AND LOWER(COALESCE(status,'')) IN ('failed','error','rejected','dead_letter')
            ORDER BY processed_at DESC NULLS LAST LIMIT 50
-        `, [institutionId]),
+        `, [institutionId, rangeStart, rangeEnd]),
         db.queryWithTenantContext(institutionId, `
           SELECT id, operation_id, entity_type, record_id, conflict_reason,
                  resolution_status, created_at, resolved_at
@@ -2138,8 +2139,8 @@ router.get('/me/clients/:institutionId/diagnostics', requireRole('Developer'), a
         db.queryWithTenantContext(institutionId, `
           SELECT COUNT(*)::int AS total_conflicts,
                  COUNT(*) FILTER (WHERE UPPER(COALESCE(resolution_status,'PENDING'))='PENDING')::int AS pending_conflicts
-            FROM sync_conflicts WHERE institution_id=$1
-        `, [institutionId]),
+            FROM sync_conflicts WHERE institution_id=$1 AND created_at >= $2::timestamptz AND created_at < $3::timestamptz
+        `, [institutionId, rangeStart, rangeEnd]),
         db.queryWithTenantContext(institutionId, `
           SELECT id, request_no, requester_name, requester_role, type, category,
                  subject, priority, status, assigned_to_name, created_at, updated_at
