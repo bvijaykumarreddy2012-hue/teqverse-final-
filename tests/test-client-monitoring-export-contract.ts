@@ -29,6 +29,16 @@ assert.ok(source.includes('LIMIT $4 OFFSET $5'), 'Command-center directory must 
 assert.ok(source.includes("INTERVAL '5 minutes'"), 'Presence aggregates must use an explicit recent-activity window');
 assert.ok(source.includes('DEVELOPER_COMMAND_CENTER_VIEWED'), 'Command-center access must be audit logged');
 assert.ok(source.includes('recently_active_accounts'), 'Command-center directory must return per-school active account aggregates');
+assert.ok(source.includes('user_presence_heartbeats'), 'Developer presence must be sourced from authenticated device heartbeats');
+assert.ok(source.includes("INTERVAL '2 minutes'"), 'Online status must expire after two minutes without an active heartbeat');
+assert.ok(source.includes('us.session_id=p.session_id'), 'Presence must be bound to a valid server-issued session');
+const authSource = fs.readFileSync(path.join(process.cwd(), 'server', 'routes', 'authRoutes.ts'), 'utf8');
+assert.ok(authSource.includes("router.post('/presence/heartbeat', authenticateToken"), 'Heartbeat endpoint must require authentication');
+assert.ok(authSource.includes('req.user!.institutionId') && authSource.includes('req.user!.sessionId'), 'Heartbeat identity and tenant must come from the verified session');
+const clientSource = fs.readFileSync(path.join(process.cwd(), 'src', 'main.tsx'), 'utf8');
+assert.ok(clientSource.includes('/api/auth/presence/heartbeat'), 'ERP clients must send presence heartbeats');
+assert.ok(clientSource.includes("document.visibilityState !== 'visible'"), 'Background tabs must not keep staff online');
+
 
 assert.ok(source.includes('      accounts,'), 'Client monitoring must return the client account directory');
 
