@@ -10,7 +10,7 @@ import { broadcastSyncEvent } from './syncRoutes';
 const router = Router();
 
 const MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024; // 15 MB
-const SIGNING_SECRET = process.env.DOCUMENT_SIGNING_SECRET || process.env.JWT_SECRET || 'teqverse-doc-vault-secret-2026';
+const SIGNING_SECRET = process.env.DOCUMENT_SIGNING_SECRET || process.env.JWT_SECRET || '';
 
 export interface AllowedFileTypeSpec {
   mimeTypes: string[];
@@ -136,7 +136,12 @@ function sanitizeFileName(rawName: string): string {
   return base.slice(0, 120) || 'document.bin';
 }
 
+function hasSigningSecret(): boolean {
+  return SIGNING_SECRET.length >= 32;
+}
+
 function createSignedDownloadToken(docId: string, institutionId: string, expiresAtMs: number): string {
+  if (!hasSigningSecret()) throw new Error('DOCUMENT_SIGNING_SECRET or a strong JWT_SECRET (32+ characters) must be configured.');
   const payload = `${docId}:${institutionId}:${expiresAtMs}`;
   return crypto.createHmac('sha256', SIGNING_SECRET).update(payload).digest('hex');
 }
@@ -161,38 +166,31 @@ async function getAllowedStudentIdsForCaller(user: {
   }
 
   const allowed = new Set<string>();
-  const state = db.getLocalState();
-  const localUser = (state.users || []).find(
-    (u: any) => u.id === user.id && u.institution_id === user.institutionId
-  );
-  if (localUser) {
-    if (localUser.student_id) allowed.add(String(localUser.student_id));
-    if (Array.isArray(localUser.linked_student_ids)) {
-      localUser.linked_student_ids.forEach((id: string) => allowed.add(String(id)));
-    }
-  }
-
   if (db.engine === 'PostgreSQL') {
     try {
       const rows = await db.query(
         'SELECT student_id, linked_student_ids FROM users WHERE id = $1 AND institution_id = $2 LIMIT 1',
         [user.id, user.institutionId]
       );
-      if (rows.length > 0) {
-        if (rows[0].student_id) allowed.add(String(rows[0].student_id));
-        const linked =
-          typeof rows[0].linked_student_ids === 'string'
-            ? JSON.parse(rows[0].linked_student_ids || '[]')
-            : rows[0].linked_student_ids || [];
-        if (Array.isArray(linked)) {
-          linked.forEach((id: string) => allowed.add(String(id)));
-        }
-      }
-    } catch {
-      // Fallback
+      if (rows.length !== 1) return [];
+      if (rows[0].student_id) allowed.add(String(rows[0].student_id));
+      const linked = typeof rows[0].linked_student_ids === 'string'
+        ? JSON.parse(rows[0].linked_student_ids || '[]')
+        : rows[0].linked_student_ids || [];
+      if (Array.isArray(linked)) linked.forEach((id: string) => allowed.add(String(id)));
+      return Array.from(allowed);
+    } catch (error: any) {
+      console.error('[DocumentRoutes] Linked-student authorization lookup failed:', error?.message || error);
+      return [];
     }
   }
 
+  const state = db.getLocalState();
+  const localUser = (state.users || []).find(
+    (u: any) => u.id === user.id && u.institution_id === user.institutionId
+  );
+  if (localUser?.student_id) allowed.add(String(localUser.student_id));
+  if (Array.isArray(localUser?.linked_student_ids)) localUser.linked_student_ids.forEach((id: string) => allowed.add(String(id)));
   return Array.from(allowed);
 }
 
@@ -345,9 +343,10 @@ async function fetchDocumentById(docId: string): Promise<any | null> {
   if (db.engine === 'PostgreSQL') {
     try {
       const rows = await db.query('SELECT * FROM documents WHERE id = $1 LIMIT 1', [docId]);
-      if (rows.length > 0) return rows[0];
+      return rows.length > 0 ? rows[0] : null;
     } catch (err: any) {
-      console.warn('[DocumentRoutes] PostgreSQL fetch error:', err.message);
+      console.error('[DocumentRoutes] PostgreSQL fetch failed; refusing local fallback:', err?.message || err);
+      return null;
     }
   }
   const state = db.getLocalState();
@@ -395,15 +394,20 @@ router.get('/', authenticateToken, async (req: AuthenticatedRequest, res: Respon
         [user.institutionId]
       );
     } catch (err: any) {
-      console.warn('[DocumentRoutes] List query fallback:', err.message);
+      console.error('[DocumentRoutes] PostgreSQL list failed:', err?.message || err);
+      res.status(503).json({ error: 'Document storage is temporarily unavailable. Please retry.', code: 'DOCUMENT_DATABASE_UNAVAILABLE' });
+      return;
     }
-  }
-
-  if (docs.length === 0) {
+  } else {
     const state = db.getLocalState();
     docs = (state.documents || []).filter(
       (d: any) => d.institution_id === user.institutionId && !d.is_deleted
     );
+  }
+
+  if (!hasSigningSecret()) {
+    res.status(503).json({ error: 'Secure document signing is not configured. Contact the school administrator.', code: 'DOCUMENT_SIGNING_NOT_CONFIGURED' });
+    return;
   }
 
   const accessibleDocs: any[] = [];
@@ -433,6 +437,15 @@ router.get('/', authenticateToken, async (req: AuthenticatedRequest, res: Respon
 // 3. UPLOAD NEW DOCUMENT (MULTI-TIER PERSISTENT STORAGE: R2 -> POSTGRES -> LOCAL)
 // ============================================================================
 router.post(['/upload', '/'], authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  // Do not accept or persist a document when a secure download URL cannot be issued.
+  if (!hasSigningSecret()) {
+    res.status(503).json({
+      error: 'Secure document signing is not configured.',
+      code: 'DOCUMENT_SIGNING_NOT_CONFIGURED'
+    });
+    return;
+  }
+
   const user = req.user!;
   const {
     title,
@@ -739,6 +752,10 @@ router.post(['/upload', '/'], authenticateToken, async (req: AuthenticatedReques
 router.get('/:id/signed-url', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const docId = req.params.id;
+  if (!hasSigningSecret()) {
+    res.status(503).json({ error: 'Secure document signing is not configured.', code: 'DOCUMENT_SIGNING_NOT_CONFIGURED' });
+    return;
+  }
   const expiresInSeconds = Math.min(Math.max(Number(req.query.expiresIn) || 900, 1), 86400);
 
   const doc = await fetchDocumentById(docId);
@@ -775,6 +792,10 @@ router.get(['/:id/download', '/:id/view'], async (req: Request, res: Response): 
 
   // Path A: Signed URL verification
   if (expires && sig) {
+    if (!hasSigningSecret()) {
+      res.status(503).json({ error: 'Secure document signing is not configured.', code: 'DOCUMENT_SIGNING_NOT_CONFIGURED' });
+      return;
+    }
     const expiresMs = Number(expires);
     if (isNaN(expiresMs) || Date.now() > expiresMs) {
       res.status(403).json({
@@ -1033,16 +1054,16 @@ router.delete('/:id', authenticateToken, async (req: AuthenticatedRequest, res: 
       'UPDATE documents SET is_deleted = TRUE, updated_at = NOW() WHERE id = $1 AND institution_id = $2',
       [docId, user.institutionId]
     );
-  }
-
-  const state = db.getLocalState();
-  const idx = (state.documents || []).findIndex(
-    (d: any) => d.id === docId && d.institution_id === user.institutionId
-  );
-  if (idx !== -1) {
-    state.documents[idx].is_deleted = true;
-    state.documents[idx].updated_at = new Date().toISOString();
-    db.saveLocalState();
+  } else {
+    const state = db.getLocalState();
+    const idx = (state.documents || []).findIndex(
+      (d: any) => d.id === docId && d.institution_id === user.institutionId
+    );
+    if (idx !== -1) {
+      state.documents[idx].is_deleted = true;
+      state.documents[idx].updated_at = new Date().toISOString();
+      db.saveLocalState();
+    }
   }
 
   // Delete underlying R2 object if configured
