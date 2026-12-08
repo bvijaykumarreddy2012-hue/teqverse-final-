@@ -905,32 +905,81 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     }
   };
 
-  const handleBulkDelete = () => {
+  const handleBulkDelete = async () => {
     if (selectedStudentIds.length === 0) return;
-    if (window.confirm(`Move ${selectedStudentIds.length} selected students to Trash?`)) {
+    const ids = [...selectedStudentIds];
+    if (!window.confirm(`Move ${ids.length} selected students to Trash?`)) return;
+
+    const results = await Promise.all(ids.map(async id => {
+      const response = await apiClient.delete(`/api/v1/students/${encodeURIComponent(id)}`);
+      return { id, ok: response.status === 200 && Boolean(response.data?.success), error: response.error };
+    }));
+    const succeeded = results.filter(result => result.ok).map(result => result.id);
+    if (succeeded.length > 0) {
+      const deletedAt = new Date().toISOString();
       onUpdateStore(prev => ({
         ...prev,
-        students: prev.students.map(s =>
-          selectedStudentIds.includes(s.id)
-            ? { ...s, isDeleted: true, deletedAt: new Date().toISOString(), deletedBy: 'Super Admin' }
-            : s
-        )
+        students: prev.students.map(student => succeeded.includes(student.id)
+          ? { ...student, isDeleted: true, deletedAt, deletedBy: currentRole, version: (student.version || 1) + 1 }
+          : student)
       }));
-      setSelectedStudentIds([]);
     }
+    const failed = results.length - succeeded.length;
+    setSelectedStudentIds(failed ? results.filter(result => !result.ok).map(result => result.id) : []);
+    setDeleteNotification({
+      type: failed ? 'error' : 'success',
+      message: failed
+        ? `${succeeded.length} students moved to Trash; ${failed} failed. Failed records remain selected. ${results.find(result => !result.ok)?.error || ''}`
+        : `${succeeded.length} students moved to Trash successfully.`
+    });
   };
 
-  const handleBulkRestore = () => {
+  const handleBulkRestore = async () => {
     if (selectedStudentIds.length === 0) return;
-    onUpdateStore(prev => ({
-      ...prev,
-      students: prev.students.map(s =>
-        selectedStudentIds.includes(s.id)
-          ? { ...s, isDeleted: false, deletedAt: undefined, deletedBy: undefined }
-          : s
-      )
+    const ids = [...selectedStudentIds];
+    const results = await Promise.all(ids.map(async id => {
+      const response = await apiClient.post(`/api/v1/students/${encodeURIComponent(id)}/restore`);
+      return { id, ok: response.status === 200 && Boolean(response.data?.success), error: response.error };
     }));
-    setSelectedStudentIds([]);
+    const succeeded = results.filter(result => result.ok).map(result => result.id);
+    if (succeeded.length > 0) {
+      onUpdateStore(prev => ({
+        ...prev,
+        students: prev.students.map(student => succeeded.includes(student.id)
+          ? { ...student, isDeleted: false, deletedAt: undefined, deletedBy: undefined, version: (student.version || 1) + 1 }
+          : student)
+      }));
+    }
+    const failed = results.length - succeeded.length;
+    setSelectedStudentIds(failed ? results.filter(result => !result.ok).map(result => result.id) : []);
+    setDeleteNotification({
+      type: failed ? 'error' : 'success',
+      message: failed
+        ? `${succeeded.length} students restored; ${failed} failed. Failed records remain selected. ${results.find(result => !result.ok)?.error || ''}`
+        : `${succeeded.length} students restored successfully.`
+    });
+  };
+
+  const handleBulkPurge = async () => {
+    const ids = [...selectedStudentIds];
+    if (ids.length === 0 || !window.confirm(`Permanently purge ${ids.length} students from the database? This cannot be undone.`)) return;
+    const results = await Promise.all(ids.map(async id => {
+      const response = await apiClient.delete(`/api/v1/students/${encodeURIComponent(id)}?permanent=true`);
+      return { id, ok: response.status === 200 && Boolean(response.data?.success), error: response.error };
+    }));
+    const succeeded = results.filter(result => result.ok).map(result => result.id);
+    if (succeeded.length > 0) {
+      onUpdateStore(prev => ({ ...prev, students: prev.students.filter(student => !succeeded.includes(student.id)) }));
+      if (selectedStudent && succeeded.includes(selectedStudent.id)) setSelectedStudent(null);
+    }
+    const failed = results.length - succeeded.length;
+    setSelectedStudentIds(failed ? results.filter(result => !result.ok).map(result => result.id) : []);
+    setDeleteNotification({
+      type: failed ? 'error' : 'success',
+      message: failed
+        ? `${succeeded.length} students permanently deleted; ${failed} failed. Failed records remain selected. ${results.find(result => !result.ok)?.error || ''}`
+        : `${succeeded.length} students permanently deleted from the server.`
+    });
   };
 
   const getExportList = (mode: 'selected' | 'filtered' | 'all' | boolean) => {
@@ -2003,15 +2052,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (window.confirm(`Permanently purge ${selectedStudentIds.length} students from the database? This cannot be undone.`)) {
-                      onUpdateStore(prev => ({
-                        ...prev,
-                        students: prev.students.filter(s => !selectedStudentIds.includes(s.id))
-                      }));
-                      setSelectedStudentIds([]);
-                    }
-                  }}
+                  onClick={handleBulkPurge}
                   className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold flex items-center gap-1.5 cursor-pointer shadow-sm text-xs transition-all"
                   title="Purge selected students permanently"
                 >
