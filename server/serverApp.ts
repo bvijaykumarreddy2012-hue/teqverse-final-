@@ -512,41 +512,44 @@ async function startServer() {
         startupStatus = 'ready';
         console.log('[Startup] Database schema and license authority are ready.');
         startNotificationSchedulers();
-        // Run one cycle immediately after PostgreSQL and all migrations are ready,
-        // then poll every five minutes. The scheduler checks each tenant's own
-        // enabled schedule and performs full/incremental snapshots as they become due.
-        // A single-flight guard prevents overlapping uploads in this Node process.
-        developerBackupSchedulerStopping = false;
-        const runDeveloperBackupCycle = async () => {
-          if (developerBackupSchedulerStopping) return;
-          if (developerBackupCyclePromise) {
-            console.log('[Developer Backup Scheduler] Previous cycle is still running; this tick was skipped.');
-            return;
-          }
-          const cycle = (async () => {
-            try {
-              const result = await runDueDeveloperBackups(() => !developerBackupSchedulerStopping);
-              console.log(`[Developer Backup Scheduler] Cycle: ${JSON.stringify(result)}`);
-              if (result.failed > 0) {
-                console.error(`[Developer Backup Scheduler] ${result.failed} tenant backup(s) failed. Review R2 connectivity and tenant backup logs.`);
-              }
-            } catch (backupError: any) {
-              console.error('[Developer Backup Scheduler] Cycle failed:', backupError?.message || backupError);
+        // Scheduled tenant backups must not run inside the Hostinger web process:
+        // its process manager may stop an idle listener while a long snapshot is active.
+        // Run them through the dedicated one-shot worker (npm run backup:run) instead.
+        // Inline scheduling remains available only as an explicit opt-in for deployments
+        // that guarantee a continuously running process.
+        if (process.env.TEQVERSE_ENABLE_INLINE_BACKUP_SCHEDULER === 'true') {
+          developerBackupSchedulerStopping = false;
+          const runDeveloperBackupCycle = async () => {
+            if (developerBackupSchedulerStopping) return;
+            if (developerBackupCyclePromise) {
+              console.log('[Developer Backup Scheduler] Previous cycle is still running; this tick was skipped.');
+              return;
             }
-          })();
-          developerBackupCyclePromise = cycle;
-          try {
-            await cycle;
-          } finally {
-            if (developerBackupCyclePromise === cycle) developerBackupCyclePromise = null;
-          }
-        };
-        void runDeveloperBackupCycle();
-        developerBackupInterval = setInterval(() => {
+            const cycle = (async () => {
+              try {
+                const result = await runDueDeveloperBackups(() => !developerBackupSchedulerStopping);
+                console.log(`[Developer Backup Scheduler] Cycle: ${JSON.stringify(result)}`);
+                if (result.failed > 0) {
+                  console.error(`[Developer Backup Scheduler] ${result.failed} tenant backup(s) failed. Review storage connectivity and tenant backup logs.`);
+                }
+              } catch (backupError: any) {
+                console.error('[Developer Backup Scheduler] Cycle failed:', backupError?.message || backupError);
+              }
+            })();
+            developerBackupCyclePromise = cycle;
+            try {
+              await cycle;
+            } finally {
+              if (developerBackupCyclePromise === cycle) developerBackupCyclePromise = null;
+            }
+          };
           void runDeveloperBackupCycle();
-        }, 5 * 60 * 1000);
-        developerBackupInterval.unref();
-        console.log('[Developer Backup Scheduler] Enabled: startup run plus five-minute schedule checks.');
+          developerBackupInterval = setInterval(() => { void runDeveloperBackupCycle(); }, 5 * 60 * 1000);
+          developerBackupInterval.unref();
+          console.log('[Developer Backup Scheduler] Inline mode explicitly enabled.');
+        } else {
+          console.log('[Developer Backup Scheduler] Inline mode disabled; use the dedicated backup worker via Hostinger Cron Jobs.');
+        }
       })
       .catch((err: any) => {
         startupStatus = 'failed';
