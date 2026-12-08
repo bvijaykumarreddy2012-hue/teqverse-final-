@@ -87,15 +87,21 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [studentsLoadError, setStudentsLoadError] = useState<string | null>(null);
 
   const refreshStudentsFromApi = React.useCallback(async () => {
-    const response = await apiClient.fetchStudents();
-    if (response.status !== 200 || !Array.isArray(response.data?.students)) {
+    try {
+      const response = await apiClient.fetchStudents();
+      if (response.status !== 200 || !Array.isArray(response.data?.students)) {
+        setApiStudents([]);
+        setStudentsLoadError(response.error || 'Unable to load students from the school server.');
+        return false;
+      }
+      setApiStudents(response.data.students as Student[]);
+      setStudentsLoadError(null);
+      return true;
+    } catch (error) {
       setApiStudents([]);
-      setStudentsLoadError(response.error || 'Unable to load students from the school server.');
+      setStudentsLoadError(error instanceof Error ? error.message : 'Unable to load students from the school server.');
       return false;
     }
-    setApiStudents(response.data.students as Student[]);
-    setStudentsLoadError(null);
-    return true;
   }, []);
 
   React.useEffect(() => {
@@ -762,10 +768,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       return;
     }
 
-    onUpdateStore(prev => ({
-      ...prev,
-      students: prev.students.map(s => s.id === studentId ? { ...s, ...response.data.student, status: 'TC Issued' } : s)
-    }));
+    await refreshStudentsFromApi();
     recordAuditLog(
       store, onUpdateStore, 'usr-admin', 'Super Admin', currentRole,
       'UPDATE', 'students', studentId,
@@ -786,30 +789,15 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     setDeleteNotification(null);
 
     const target = studentToDelete;
-    const nowIso = new Date().toISOString();
 
     try {
       // 1. Authenticated server soft-delete request
       const res = await apiClient.delete(`/api/v1/students/${target.id}`);
       if (res.status === 200 || res.status === 204 || res.data?.success) {
-        // 2. Update local state
-        onUpdateStore(prev => ({
-          ...prev,
-          students: prev.students.map(s =>
-            s.id === target.id
-              ? {
-                  ...s,
-                  isDeleted: true,
-                  deletedAt: nowIso,
-                  deletedBy: currentRole,
-                  version: (s.version || 1) + 1
-                }
-              : s
-          )
-        }));
+        // Refresh the authoritative roster; do not mutate a local student snapshot.
+        await refreshStudentsFromApi();
 
-
-        // 4. Record audit log
+        // Record audit log
         recordAuditLog(
           store,
           onUpdateStore,
@@ -856,21 +844,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     try {
       const res = await apiClient.post(`/api/v1/students/${studentId}/restore`);
       if (res.status === 200 || res.status === 204 || res.data?.success) {
-        onUpdateStore(prev => ({
-          ...prev,
-          students: prev.students.map(s =>
-            s.id === studentId
-              ? {
-                  ...s,
-                  isDeleted: false,
-                  deletedAt: undefined,
-                  deletedBy: undefined,
-                  version: (s.version || 1) + 1
-                }
-              : s
-          )
-        }));
-
+        await refreshStudentsFromApi();
 
         recordAuditLog(
           store,
@@ -920,11 +894,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     try {
       const res = await apiClient.delete(`/api/v1/students/${target.id}?permanent=true`);
       if (res.status === 200 || res.status === 204 || res.data?.success) {
-        onUpdateStore(prev => ({
-          ...prev,
-          students: prev.students.filter(s => s.id !== target.id)
-        }));
-
+        await refreshStudentsFromApi();
 
         recordAuditLog(
           store,
@@ -974,13 +944,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     }));
     const succeeded = results.filter(result => result.ok).map(result => result.id);
     if (succeeded.length > 0) {
-      const deletedAt = new Date().toISOString();
-      onUpdateStore(prev => ({
-        ...prev,
-        students: prev.students.map(student => succeeded.includes(student.id)
-          ? { ...student, isDeleted: true, deletedAt, deletedBy: currentRole, version: (student.version || 1) + 1 }
-          : student)
-      }));
+      await refreshStudentsFromApi();
     }
     const failed = results.length - succeeded.length;
     setSelectedStudentIds(failed ? results.filter(result => !result.ok).map(result => result.id) : []);
@@ -1001,12 +965,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     }));
     const succeeded = results.filter(result => result.ok).map(result => result.id);
     if (succeeded.length > 0) {
-      onUpdateStore(prev => ({
-        ...prev,
-        students: prev.students.map(student => succeeded.includes(student.id)
-          ? { ...student, isDeleted: false, deletedAt: undefined, deletedBy: undefined, version: (student.version || 1) + 1 }
-          : student)
-      }));
+      await refreshStudentsFromApi();
     }
     const failed = results.length - succeeded.length;
     setSelectedStudentIds(failed ? results.filter(result => !result.ok).map(result => result.id) : []);
@@ -1027,7 +986,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     }));
     const succeeded = results.filter(result => result.ok).map(result => result.id);
     if (succeeded.length > 0) {
-      onUpdateStore(prev => ({ ...prev, students: prev.students.filter(student => !succeeded.includes(student.id)) }));
+      await refreshStudentsFromApi();
       if (selectedStudent && succeeded.includes(selectedStudent.id)) setSelectedStudent(null);
     }
     const failed = results.length - succeeded.length;
@@ -1272,10 +1231,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               throw e;
             }
 
-            onUpdateStore((prev: SchoolStoreData) => ({
-              ...prev,
-              students: prev.students.map(s => (s.id === finalStudent.id ? finalStudent : s))
-            }));
+            await refreshStudentsFromApi();
 
             recordAuditLog(
               store,
@@ -1316,10 +1272,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               setExportBanner({ msg: (e as Error)?.message || 'Student creation failed. No local changes were applied.', type: 'error' });
               throw e;
             }
-            onUpdateStore((prev: SchoolStoreData) => ({
-              ...prev,
-              students: [finalCreated, ...prev.students]
-            }));
+            await refreshStudentsFromApi();
             setIsFullScreenApplicationOpen(false);
           }
         }}
