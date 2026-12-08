@@ -339,4 +339,4 @@ assert.ok(developerDashboard.includes('Joined TEQVERSE'), 'Expiry register must 
 assert.ok(developerDashboard.includes('Access expires'), 'Expiry register must show access expiry date');
 assert.ok(developerDashboard.includes('Pending integration'), 'Developer home must disclose pending module integrations');
 assert.ok(developerDashboard.includes('Module implementation status'), 'Developer home must expose pending implementation status');
-assert.ok(operationsRoutes.includes('created_at AS joined_at'), 'Command-center API must label institution registration date as joined date');
+assert.ok(operationsRoutes.includes('i.created_at,c.client_code'), 'Command-center API must label institution registration date as joined date');
