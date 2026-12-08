@@ -4002,20 +4002,27 @@ router.post('/students/:id/behaviour-records', authenticateToken, requirePermiss
   try {
     const allowed = await getAllowedStudentIdsForCaller(user);
     if (allowed !== null && !allowed.has(studentId)) { res.status(404).json({ error: 'Student not found.' }); return; }
-    const students = await db.query('SELECT id FROM students WHERE id = $1 AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE', [studentId, user.institutionId]);
-    if (!students.length) { res.status(404).json({ error: 'Student not found in this institution.' }); return; }
-    const id = `beh-${crypto.randomUUID()}`;
-    const saved = await db.query(
-      `INSERT INTO student_behaviour_records (id, institution_id, student_id, incident_date, category, severity, description, action_taken, follow_up_date, status, created_by, updated_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) RETURNING *`,
-      [id, user.institutionId, studentId, incidentDate, category, severity, description, actionTaken, followUpDate, status, user.id]
-    );
-    await db.query(
-      `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
-       VALUES ($1,$2,$3,'STUDENT_BEHAVIOUR_RECORD_CREATED',$3,$4,$5,$6::jsonb,$7)`,
-      [`aud-${crypto.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || 'Unknown', JSON.stringify({ studentId, recordId: id, category, severity }), req.ip || null]
-    );
-    res.status(201).json({ success: true, record: saved[0] });
+    const savedRecord = await db.withTransaction(async (client) => {
+      const students = await client.query(
+        'SELECT id FROM students WHERE id = $1 AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE',
+        [studentId, user.institutionId]
+      );
+      if (!students.rows.length) return null;
+      const id = `beh-${crypto.randomUUID()}`;
+      const saved = await client.query(
+        `INSERT INTO student_behaviour_records (id, institution_id, student_id, incident_date, category, severity, description, action_taken, follow_up_date, status, created_by, updated_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) RETURNING *`,
+        [id, user.institutionId, studentId, incidentDate, category, severity, description, actionTaken, followUpDate, status, user.id]
+      );
+      await client.query(
+        `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
+         VALUES ($1,$2,$3,'STUDENT_BEHAVIOUR_RECORD_CREATED',$3,$4,$5,$6::jsonb,$7)`,
+        [`aud-${crypto.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || 'Unknown', JSON.stringify({ studentId, recordId: id, category, severity }), req.ip || null]
+      );
+      return saved.rows[0] || null;
+    }, user.institutionId);
+    if (!savedRecord) { res.status(404).json({ error: 'Student not found in this institution.' }); return; }
+    res.status(201).json({ success: true, record: savedRecord });
   } catch (error: any) {
     console.error('[ERP Routes] Behaviour record create failed:', error.message);
     res.status(500).json({ error: 'Failed to save behaviour record.' });
@@ -4051,18 +4058,22 @@ router.put('/students/:id/behaviour-records/:recordId', authenticateToken, requi
   try {
     const allowed = await getAllowedStudentIdsForCaller(user);
     if (allowed !== null && !allowed.has(studentId)) { res.status(404).json({ error: 'Student not found.' }); return; }
-    const saved = await db.query(
-      `UPDATE student_behaviour_records SET incident_date=$1, category=$2, severity=$3, description=$4, action_taken=$5, follow_up_date=$6, status=$7, updated_by=$8, updated_at=NOW()
-       WHERE id=$9 AND student_id=$10 AND institution_id=$11 AND deleted_at IS NULL RETURNING *`,
-      [incidentDate, category, severity, description, actionTaken, followUpDate, status, user.id, recordId, studentId, user.institutionId]
-    );
-    if (!saved.length) { res.status(404).json({ error: 'Behaviour record not found.' }); return; }
-    await db.query(
-      `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
-       VALUES ($1,$2,$3,'STUDENT_BEHAVIOUR_RECORD_UPDATED',$3,$4,$5,$6::jsonb,$7)`,
-      [`aud-${crypto.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || 'Unknown', JSON.stringify({ studentId, recordId }), req.ip || null]
-    );
-    res.json({ success: true, record: saved[0] });
+    const savedRecord = await db.withTransaction(async (client) => {
+      const saved = await client.query(
+        `UPDATE student_behaviour_records SET incident_date=$1, category=$2, severity=$3, description=$4, action_taken=$5, follow_up_date=$6, status=$7, updated_by=$8, updated_at=NOW()
+         WHERE id=$9 AND student_id=$10 AND institution_id=$11 AND deleted_at IS NULL RETURNING *`,
+        [incidentDate, category, severity, description, actionTaken, followUpDate, status, user.id, recordId, studentId, user.institutionId]
+      );
+      if (!saved.rows.length) return null;
+      await client.query(
+        `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
+         VALUES ($1,$2,$3,'STUDENT_BEHAVIOUR_RECORD_UPDATED',$3,$4,$5,$6::jsonb,$7)`,
+        [`aud-${crypto.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || 'Unknown', JSON.stringify({ studentId, recordId }), req.ip || null]
+      );
+      return saved.rows[0];
+    }, user.institutionId);
+    if (!savedRecord) { res.status(404).json({ error: 'Behaviour record not found.' }); return; }
+    res.json({ success: true, record: savedRecord });
   } catch (error: any) {
     console.error('[ERP Routes] Behaviour record update failed:', error.message);
     res.status(500).json({ error: 'Failed to update behaviour record.' });
@@ -4077,17 +4088,21 @@ router.delete('/students/:id/behaviour-records/:recordId', authenticateToken, re
     const recordId = String(req.params.recordId || '').trim();
     const allowed = await getAllowedStudentIdsForCaller(user);
     if (allowed !== null && !allowed.has(studentId)) { res.status(404).json({ error: 'Student not found.' }); return; }
-    const deleted = await db.query(
-      `UPDATE student_behaviour_records SET deleted_at=NOW(), updated_by=$1, updated_at=NOW()
-       WHERE id=$2 AND student_id=$3 AND institution_id=$4 AND deleted_at IS NULL RETURNING id`,
-      [user.id, recordId, studentId, user.institutionId]
-    );
-    if (!deleted.length) { res.status(404).json({ error: 'Behaviour record not found.' }); return; }
-    await db.query(
-      `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
-       VALUES ($1,$2,$3,'STUDENT_BEHAVIOUR_RECORD_ARCHIVED',$3,$4,$5,$6::jsonb,$7)`,
-      [`aud-${crypto.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || 'Unknown', JSON.stringify({ studentId, recordId }), req.ip || null]
-    );
+    const archived = await db.withTransaction(async (client) => {
+      const deleted = await client.query(
+        `UPDATE student_behaviour_records SET deleted_at=NOW(), updated_by=$1, updated_at=NOW()
+         WHERE id=$2 AND student_id=$3 AND institution_id=$4 AND deleted_at IS NULL RETURNING id`,
+        [user.id, recordId, studentId, user.institutionId]
+      );
+      if (!deleted.rows.length) return false;
+      await client.query(
+        `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
+         VALUES ($1,$2,$3,'STUDENT_BEHAVIOUR_RECORD_ARCHIVED',$3,$4,$5,$6::jsonb,$7)`,
+        [`aud-${crypto.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || 'Unknown', JSON.stringify({ studentId, recordId }), req.ip || null]
+      );
+      return true;
+    }, user.institutionId);
+    if (!archived) { res.status(404).json({ error: 'Behaviour record not found.' }); return; }
     res.json({ success: true });
   } catch (error: any) {
     console.error('[ERP Routes] Behaviour record archive failed:', error.message);
@@ -4142,20 +4157,27 @@ router.post('/students/:id/counselling-records', authenticateToken, requirePermi
   try {
     const allowed = await getAllowedStudentIdsForCaller(user);
     if (allowed !== null && !allowed.has(studentId)) { res.status(404).json({ error: 'Student not found.' }); return; }
-    const students = await db.query('SELECT id FROM students WHERE id=$1 AND institution_id=$2 AND COALESCE(is_deleted,FALSE)=FALSE', [studentId, user.institutionId]);
-    if (!students.length) { res.status(404).json({ error: 'Student not found in this institution.' }); return; }
-    const id = `cns-${crypto.randomUUID()}`;
-    const saved = await db.query(
-      `INSERT INTO student_counselling_records (id,institution_id,student_id,session_date,counsellor_name,reason,notes,outcome,next_review_date,confidentiality_level,created_by,updated_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) RETURNING *`,
-      [id,user.institutionId,studentId,sessionDate,counsellorName,reason,notes,outcome,nextReviewDate,confidentiality,user.id]
-    );
-    await db.query(
-      `INSERT INTO user_audit_events (id,institution_id,user_id,event_type,actor_id,actor_name,actor_role,details,ip_address)
-       VALUES ($1,$2,$3,'STUDENT_COUNSELLING_RECORD_CREATED',$3,$4,$5,$6::jsonb,$7)`,
-      [`aud-${crypto.randomUUID()}`,user.institutionId,user.id,user.fullName || user.id,user.role || 'Unknown',JSON.stringify({studentId,recordId:id,confidentialityLevel:confidentiality}),req.ip || null]
-    );
-    res.status(201).json({ success: true, record: saved[0] });
+    const savedRecord = await db.withTransaction(async (client) => {
+      const students = await client.query(
+        'SELECT id FROM students WHERE id=$1 AND institution_id=$2 AND COALESCE(is_deleted,FALSE)=FALSE',
+        [studentId, user.institutionId]
+      );
+      if (!students.rows.length) return null;
+      const id = `cns-${crypto.randomUUID()}`;
+      const saved = await client.query(
+        `INSERT INTO student_counselling_records (id,institution_id,student_id,session_date,counsellor_name,reason,notes,outcome,next_review_date,confidentiality_level,created_by,updated_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) RETURNING *`,
+        [id,user.institutionId,studentId,sessionDate,counsellorName,reason,notes,outcome,nextReviewDate,confidentiality,user.id]
+      );
+      await client.query(
+        `INSERT INTO user_audit_events (id,institution_id,user_id,event_type,actor_id,actor_name,actor_role,details,ip_address)
+         VALUES ($1,$2,$3,'STUDENT_COUNSELLING_RECORD_CREATED',$3,$4,$5,$6::jsonb,$7)`,
+        [`aud-${crypto.randomUUID()}`,user.institutionId,user.id,user.fullName || user.id,user.role || 'Unknown',JSON.stringify({studentId,recordId:id,confidentialityLevel:confidentiality}),req.ip || null]
+      );
+      return saved.rows[0] || null;
+    }, user.institutionId);
+    if (!savedRecord) { res.status(404).json({ error: 'Student not found in this institution.' }); return; }
+    res.status(201).json({ success: true, record: savedRecord });
   } catch (error: any) {
     console.error('[ERP Routes] Counselling record create failed:', error.message);
     res.status(500).json({ error: 'Failed to save counselling record.' });
@@ -4190,18 +4212,22 @@ router.put('/students/:id/counselling-records/:recordId', authenticateToken, req
   try {
     const allowed = await getAllowedStudentIdsForCaller(user);
     if (allowed !== null && !allowed.has(studentId)) { res.status(404).json({ error: 'Student not found.' }); return; }
-    const saved = await db.query(
-      `UPDATE student_counselling_records SET session_date=$1,counsellor_name=$2,reason=$3,notes=$4,outcome=$5,next_review_date=$6,confidentiality_level=$7,updated_by=$8,updated_at=NOW()
-       WHERE id=$9 AND student_id=$10 AND institution_id=$11 AND deleted_at IS NULL RETURNING *`,
-      [sessionDate,counsellorName,reason,notes,outcome,nextReviewDate,confidentiality,user.id,recordId,studentId,user.institutionId]
-    );
-    if (!saved.length) { res.status(404).json({ error: 'Counselling record not found.' }); return; }
-    await db.query(
-      `INSERT INTO user_audit_events (id,institution_id,user_id,event_type,actor_id,actor_name,actor_role,details,ip_address)
-       VALUES ($1,$2,$3,'STUDENT_COUNSELLING_RECORD_UPDATED',$3,$4,$5,$6::jsonb,$7)`,
-      [`aud-${crypto.randomUUID()}`,user.institutionId,user.id,user.fullName || user.id,user.role || 'Unknown',JSON.stringify({studentId,recordId,confidentialityLevel:confidentiality}),req.ip || null]
-    );
-    res.json({ success: true, record: saved[0] });
+    const savedRecord = await db.withTransaction(async (client) => {
+      const saved = await client.query(
+        `UPDATE student_counselling_records SET session_date=$1,counsellor_name=$2,reason=$3,notes=$4,outcome=$5,next_review_date=$6,confidentiality_level=$7,updated_by=$8,updated_at=NOW()
+         WHERE id=$9 AND student_id=$10 AND institution_id=$11 AND deleted_at IS NULL RETURNING *`,
+        [sessionDate,counsellorName,reason,notes,outcome,nextReviewDate,confidentiality,user.id,recordId,studentId,user.institutionId]
+      );
+      if (!saved.rows.length) return null;
+      await client.query(
+        `INSERT INTO user_audit_events (id,institution_id,user_id,event_type,actor_id,actor_name,actor_role,details,ip_address)
+         VALUES ($1,$2,$3,'STUDENT_COUNSELLING_RECORD_UPDATED',$3,$4,$5,$6::jsonb,$7)`,
+        [`aud-${crypto.randomUUID()}`,user.institutionId,user.id,user.fullName || user.id,user.role || 'Unknown',JSON.stringify({studentId,recordId,confidentialityLevel:confidentiality}),req.ip || null]
+      );
+      return saved.rows[0];
+    }, user.institutionId);
+    if (!savedRecord) { res.status(404).json({ error: 'Counselling record not found.' }); return; }
+    res.json({ success: true, record: savedRecord });
   } catch (error: any) {
     console.error('[ERP Routes] Counselling record update failed:', error.message);
     res.status(500).json({ error: 'Failed to update counselling record.' });
@@ -4216,17 +4242,21 @@ router.delete('/students/:id/counselling-records/:recordId', authenticateToken, 
     const recordId = String(req.params.recordId || '').trim();
     const allowed = await getAllowedStudentIdsForCaller(user);
     if (allowed !== null && !allowed.has(studentId)) { res.status(404).json({ error: 'Student not found.' }); return; }
-    const deleted = await db.query(
-      `UPDATE student_counselling_records SET deleted_at=NOW(),updated_by=$1,updated_at=NOW()
-       WHERE id=$2 AND student_id=$3 AND institution_id=$4 AND deleted_at IS NULL RETURNING id`,
-      [user.id,recordId,studentId,user.institutionId]
-    );
-    if (!deleted.length) { res.status(404).json({ error: 'Counselling record not found.' }); return; }
-    await db.query(
-      `INSERT INTO user_audit_events (id,institution_id,user_id,event_type,actor_id,actor_name,actor_role,details,ip_address)
-       VALUES ($1,$2,$3,'STUDENT_COUNSELLING_RECORD_ARCHIVED',$3,$4,$5,$6::jsonb,$7)`,
-      [`aud-${crypto.randomUUID()}`,user.institutionId,user.id,user.fullName || user.id,user.role || 'Unknown',JSON.stringify({studentId,recordId}),req.ip || null]
-    );
+    const archived = await db.withTransaction(async (client) => {
+      const deleted = await client.query(
+        `UPDATE student_counselling_records SET deleted_at=NOW(),updated_by=$1,updated_at=NOW()
+         WHERE id=$2 AND student_id=$3 AND institution_id=$4 AND deleted_at IS NULL RETURNING id`,
+        [user.id,recordId,studentId,user.institutionId]
+      );
+      if (!deleted.rows.length) return false;
+      await client.query(
+        `INSERT INTO user_audit_events (id,institution_id,user_id,event_type,actor_id,actor_name,actor_role,details,ip_address)
+         VALUES ($1,$2,$3,'STUDENT_COUNSELLING_RECORD_ARCHIVED',$3,$4,$5,$6::jsonb,$7)`,
+        [`aud-${crypto.randomUUID()}`,user.institutionId,user.id,user.fullName || user.id,user.role || 'Unknown',JSON.stringify({studentId,recordId}),req.ip || null]
+      );
+      return true;
+    }, user.institutionId);
+    if (!archived) { res.status(404).json({ error: 'Counselling record not found.' }); return; }
     res.json({ success: true });
   } catch (error: any) {
     console.error('[ERP Routes] Counselling record archive failed:', error.message);
