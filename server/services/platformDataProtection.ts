@@ -78,12 +78,12 @@ export async function ensurePlatformDataProtectionSchema(): Promise<void> {
   await db.query(`
     DO $do$
     BEGIN
-      IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_teqverse_block_institution_delete') THEN
+      IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_teqverse_block_institution_delete' AND tgrelid='institutions'::regclass) THEN
         CREATE TRIGGER trg_teqverse_block_institution_delete
         BEFORE DELETE ON institutions FOR EACH ROW
         EXECUTE FUNCTION teqverse_block_institution_hard_delete();
       END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_teqverse_block_institution_truncate') THEN
+      IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_teqverse_block_institution_truncate' AND tgrelid='institutions'::regclass) THEN
         CREATE TRIGGER trg_teqverse_block_institution_truncate
         BEFORE TRUNCATE ON institutions FOR EACH STATEMENT
         EXECUTE FUNCTION teqverse_block_institution_hard_delete();
