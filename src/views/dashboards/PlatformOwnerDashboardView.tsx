@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Building2, Users, ShieldCheck, Clock3, RefreshCw, LogOut, AlertTriangle, UserPlus, Code2 } from 'lucide-react';
 import { apiClient } from '../../services/apiClient';
+import { TeqverseLogo } from '../../components/TeqverseLogo';
 
 interface SchoolRow {
   id: string;
@@ -349,6 +350,24 @@ export const PlatformOwnerDashboardView: React.FC<Props> = ({ fullName, email, o
   };
 
   const summary = data?.summary || {};
+  const schoolRows = data?.schools || [];
+  const lifecycle = {
+    registered: schoolRows.length,
+    demo: schoolRows.filter(s => s.license_status === 'TRIAL' && (s.license_days_remaining ?? 0) > 0).length,
+    followUp: schoolRows.filter(s => s.license_status === 'NOT_INITIALIZED' || s.license_status === 'EXPIRED' || s.license_status === 'REVOKED' || s.license_status === 'SUSPENDED' || (s.license_status === 'TRIAL' && (s.license_days_remaining ?? 999) <= 7)).length,
+    purchased: schoolRows.filter(s => s.license_status === 'ACTIVE' && s.is_evaluation !== true).length,
+    expiring: schoolRows.filter(s => ['TRIAL','ACTIVE'].includes(String(s.license_status)) && (s.license_days_remaining ?? 999) <= 7).length,
+    expired: schoolRows.filter(s => s.license_status === 'EXPIRED' || (['TRIAL','ACTIVE'].includes(String(s.license_status)) && (s.license_days_remaining ?? 999) <= 0)).length
+  };
+  const lifecycleBars = [
+    { label: 'Registered', value: lifecycle.registered, color: 'bg-sky-500' },
+    { label: 'Demo active', value: lifecycle.demo, color: 'bg-indigo-500' },
+    { label: 'Follow-up needed', value: lifecycle.followUp, color: 'bg-amber-500' },
+    { label: 'Purchased', value: lifecycle.purchased, color: 'bg-emerald-500' },
+    { label: 'Expiring soon', value: lifecycle.expiring, color: 'bg-orange-500' },
+    { label: 'Expired', value: lifecycle.expired, color: 'bg-rose-500' }
+  ];
+  const maxLifecycle = Math.max(1, ...lifecycleBars.map(item => item.value));
   const metrics = [
     { label: 'Registered schools', value: summary.total_schools ?? '—', icon: Building2 },
     { label: 'Total users', value: summary.total_users ?? '—', icon: Users },
@@ -365,7 +384,7 @@ export const PlatformOwnerDashboardView: React.FC<Props> = ({ fullName, email, o
       <header className="border-b border-slate-800 bg-slate-900/90">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-4">
           <div>
-            <p className="text-sm font-black tracking-wide">TEQVERSE</p>
+            <TeqverseLogo variant="white" size="md" showTagline={false} />
             <p className="text-[11px] text-slate-400">Platform Owner & Developer Console</p>
           </div>
           <div className="flex items-center gap-3">
@@ -396,6 +415,32 @@ export const PlatformOwnerDashboardView: React.FC<Props> = ({ fullName, email, o
 
         {loading ? <div className="rounded-xl border border-slate-800 bg-slate-900 p-8 text-center text-sm text-slate-400">Loading platform data…</div> : (
           <>
+            <section className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
+              <article className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+                <div className="flex items-center justify-between gap-3">
+                  <div><h2 className="text-sm font-bold">School lifecycle &amp; sales funnel</h2><p className="mt-1 text-[11px] text-slate-400">Calculated from registered institutions and their current PostgreSQL license records</p></div>
+                  <span className="text-[10px] text-slate-500">Live database</span>
+                </div>
+                <div className="mt-5 space-y-3">
+                  {lifecycleBars.map(item => <div key={item.label}>
+                    <div className="mb-1 flex items-center justify-between text-xs"><span className="text-slate-300">{item.label}</span><strong className="tabular-nums text-white">{item.value}</strong></div>
+                    <div className="h-2 overflow-hidden rounded-full bg-slate-800"><div className={item.color + ' h-full rounded-full'} style={{width: (item.value / maxLifecycle * 100) + '%'}} /></div>
+                  </div>)}
+                </div>
+              </article>
+              <article className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+                <h2 className="text-sm font-bold">Follow-up queue</h2>
+                <p className="mt-1 text-[11px] text-slate-400">Schools requiring a human follow-up based on actual license status</p>
+                <div className="mt-4 grid grid-cols-2 gap-3">
+                  <div className="rounded-lg bg-slate-950 p-3"><p className="text-[10px] text-slate-500">Follow-up required</p><p className="mt-1 text-2xl font-black text-amber-300">{lifecycle.followUp}</p></div>
+                  <div className="rounded-lg bg-slate-950 p-3"><p className="text-[10px] text-slate-500">Purchased schools</p><p className="mt-1 text-2xl font-black text-emerald-300">{lifecycle.purchased}</p></div>
+                  <div className="rounded-lg bg-slate-950 p-3"><p className="text-[10px] text-slate-500">Expiring within 7 days</p><p className="mt-1 text-2xl font-black text-orange-300">{lifecycle.expiring}</p></div>
+                  <div className="rounded-lg bg-slate-950 p-3"><p className="text-[10px] text-slate-500">Expired licenses</p><p className="mt-1 text-2xl font-black text-rose-300">{lifecycle.expired}</p></div>
+                </div>
+                <p className="mt-4 text-[10px] text-slate-500">Sales target: Not configured. No target or forecast is fabricated.</p>
+              </article>
+            </section>
+
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               {metrics.map(item => {
                 const Icon = item.icon;
