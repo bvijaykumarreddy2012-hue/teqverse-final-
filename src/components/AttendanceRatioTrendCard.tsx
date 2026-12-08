@@ -53,8 +53,8 @@ export const AttendanceRatioTrendCard: React.FC<AttendanceRatioTrendCardProps> =
   const [timeframe, setTimeframe] = useState<TimeframeMode>('7d');
 
   // Compute baseline numbers from store
-  const totalStudents = store.students.length || 428;
-  const activeStudents = store.students.filter(s => s.status === 'Active').length || totalStudents;
+  const totalStudents = store.students.length;
+  const activeStudents = store.students.filter(s => s.status === 'Active').length;
 
   const allStaff = store.staff || [];
   const teachingStaff = useMemo(() => {
@@ -66,60 +66,34 @@ export const AttendanceRatioTrendCard: React.FC<AttendanceRatioTrendCardProps> =
     return list.length > 0 ? list : allStaff.length > 0 ? allStaff : [];
   }, [allStaff]);
 
-  const teacherCount = Math.max(1, teachingStaff.length > 0 ? teachingStaff.length : Math.max(8, Math.round(activeStudents / 20)));
-
-  // Current baseline Teacher-to-Student Ratio (Active Students : Total Teachers)
-  const currentRatioNumber = Number((activeStudents / teacherCount).toFixed(1));
-  const benchmarkRatio = 25; // National RTE standard (1:25 to 1:30)
-
-  // Today's real/computed attendance
-  const todayStudentAttRate = 96.4;
-  const todayTeacherAttRate = 97.8;
-  const presentStudentsToday = Math.round(activeStudents * (todayStudentAttRate / 100));
-  const presentTeachersToday = Math.max(1, Math.round(teacherCount * (todayTeacherAttRate / 100)));
-  const todayEffectiveRatio = Number((presentStudentsToday / presentTeachersToday).toFixed(1));
-
-  // Multi-timeframe trend dataset (Last 7 Days, Monthly, Term-wise)
+  const teacherCount = teachingStaff.length;
+  const currentRatioNumber = teacherCount > 0 ? Number((activeStudents / teacherCount).toFixed(1)) : 0;
+  const benchmarkRatio = 25;
   const trendData = useMemo(() => {
-    // 1. Last 7 Days (Daily breakdown)
-    const days7 = [
-      { day: 'Mon', date: 'Oct 07', studentRate: 95.2, teacherRate: 96.5, sPresent: Math.round(activeStudents * 0.952), tPresent: Math.max(1, Math.round(teacherCount * 0.965)) },
-      { day: 'Tue', date: 'Oct 08', studentRate: 97.4, teacherRate: 100.0, sPresent: Math.round(activeStudents * 0.974), tPresent: teacherCount },
-      { day: 'Wed', date: 'Oct 09', studentRate: 96.1, teacherRate: 97.2, sPresent: Math.round(activeStudents * 0.961), tPresent: Math.max(1, Math.round(teacherCount * 0.972)) },
-      { day: 'Thu', date: 'Oct 10', studentRate: 98.0, teacherRate: 97.2, sPresent: Math.round(activeStudents * 0.980), tPresent: Math.max(1, Math.round(teacherCount * 0.972)) },
-      { day: 'Fri', date: 'Oct 11', studentRate: 94.8, teacherRate: 94.4, sPresent: Math.round(activeStudents * 0.948), tPresent: Math.max(1, Math.round(teacherCount * 0.944)) },
-      { day: 'Sat', date: 'Oct 12', studentRate: 96.8, teacherRate: 97.2, sPresent: Math.round(activeStudents * 0.968), tPresent: Math.max(1, Math.round(teacherCount * 0.972)) },
-      { day: 'Today', date: 'Today', studentRate: todayStudentAttRate, teacherRate: todayTeacherAttRate, sPresent: presentStudentsToday, tPresent: presentTeachersToday }
-    ];
-
-    // 2. Monthly (4-Week + Current Week breakdown)
-    const monthlyWeeks = [
-      { day: 'Wk 1', date: 'Sep 01 - Sep 07', studentRate: 94.8, teacherRate: 95.8, sPresent: Math.round(activeStudents * 0.948), tPresent: Math.max(1, Math.round(teacherCount * 0.958)) },
-      { day: 'Wk 2', date: 'Sep 08 - Sep 14', studentRate: 95.6, teacherRate: 97.0, sPresent: Math.round(activeStudents * 0.956), tPresent: Math.max(1, Math.round(teacherCount * 0.970)) },
-      { day: 'Wk 3', date: 'Sep 15 - Sep 21', studentRate: 96.2, teacherRate: 98.1, sPresent: Math.round(activeStudents * 0.962), tPresent: Math.max(1, Math.round(teacherCount * 0.981)) },
-      { day: 'Wk 4', date: 'Sep 22 - Sep 28', studentRate: 95.9, teacherRate: 96.8, sPresent: Math.round(activeStudents * 0.959), tPresent: Math.max(1, Math.round(teacherCount * 0.968)) },
-      { day: 'Current Wk', date: 'Oct 01 - Oct 13', studentRate: 96.5, teacherRate: 97.8, sPresent: Math.round(activeStudents * 0.965), tPresent: Math.max(1, Math.round(teacherCount * 0.978)) }
-    ];
-
-    // 3. Term-wise (Term 1, Term 2, Term 3 breakdown)
-    const termWise = [
-      { day: 'Term 1', date: 'Apr - Jul (Spring/Summer)', studentRate: 94.1, teacherRate: 95.8, sPresent: Math.round(activeStudents * 0.941), tPresent: Math.max(1, Math.round(teacherCount * 0.958)) },
-      { day: 'Term 2', date: 'Aug - Nov (Monsoon/Fall)', studentRate: 96.3, teacherRate: 97.4, sPresent: Math.round(activeStudents * 0.963), tPresent: Math.max(1, Math.round(teacherCount * 0.974)) },
-      { day: 'Term 3 (Curr)', date: 'Dec - Mar (Winter/Current)', studentRate: 97.2, teacherRate: 98.5, sPresent: Math.round(activeStudents * 0.972), tPresent: Math.max(1, Math.round(teacherCount * 0.985)) }
-    ];
-
-    const source = timeframe === 'term' ? termWise : timeframe === 'monthly' ? monthlyWeeks : days7;
-
-    return source.map(item => {
-      const ratio = Number((item.sPresent / Math.max(1, item.tPresent)).toFixed(1));
-      return {
-        ...item,
-        ratio,
-        benchmark: benchmarkRatio,
-        label: `1:${ratio}`
-      };
+    const now = new Date();
+    const days = timeframe === '7d' ? 7 : timeframe === 'monthly' ? 30 : 90;
+    const cutoff = new Date(now);
+    cutoff.setDate(cutoff.getDate() - days + 1);
+    const rows = (store.attendanceRecords || []).filter((row: any) => {
+      const dateText = String(row.date || row.attendance_date || row.attendanceDate || '').slice(0,10);
+      if (!dateText) return false;
+      const date = new Date(dateText + 'T00:00:00');
+      return !Number.isNaN(date.getTime()) && date >= cutoff && date <= now;
     });
-  }, [timeframe, activeStudents, teacherCount, todayStudentAttRate, todayTeacherAttRate, presentStudentsToday, presentTeachersToday, benchmarkRatio]);
+    const byDate = new Map<string,{total:number;present:number}>();
+    for (const row of rows) {
+      const date = String((row as any).date || (row as any).attendance_date || (row as any).attendanceDate || '').slice(0,10);
+      const item = byDate.get(date) || {total:0,present:0};
+      item.total += 1;
+      if (['present','late','half day','half-day'].includes(String((row as any).status || (row as any).attendance_status || (row as any).attendanceStatus || '').toLowerCase())) item.present += 1;
+      byDate.set(date,item);
+    }
+    return [...byDate.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([date,item])=>{
+      const studentRate = Number((item.present / item.total * 100).toFixed(1));
+      return {day:new Date(date+'T00:00:00').toLocaleDateString('en-IN',{weekday:'short'}),date,studentRate,teacherRate:0,sPresent:item.present,tPresent:0,ratio:0,benchmark:benchmarkRatio,label:'—'};
+    });
+  }, [store.attendanceRecords,timeframe]);
+
 
   // Aggregate averages for current active timeframe dataset
   const timeframeSummary = useMemo(() => {
