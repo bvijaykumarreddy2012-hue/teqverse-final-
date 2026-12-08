@@ -17,8 +17,8 @@ if (typeof window !== 'undefined') {
       shouldReload = !previousAttempt || now - previousAttempt > 30_000;
       if (shouldReload) window.sessionStorage.setItem(recoveryKey, String(now));
     } catch {
-      // Storage can be disabled; the page-level guard still prevents loops.
-      shouldReload = !(window as any).__teqversePreloadRecoveryAttempted;
+      // If session storage is blocked, avoid an automatic reload loop.
+      shouldReload = false;
     }
     if (shouldReload && !(window as any).__teqversePreloadRecoveryAttempted) {
       (window as any).__teqversePreloadRecoveryAttempted = true;
