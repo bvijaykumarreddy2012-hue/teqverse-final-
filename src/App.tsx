@@ -1458,7 +1458,10 @@ function AppContent() {
   const handleSaveProfile = async (profile: SchoolProfile) => {
     // PostgreSQL is authoritative for onboarding completion. A browser-local flag
     // is deliberately not used because it does not follow the school to another device.
-    if (apiClient.getToken()) {
+    if (!apiClient.getToken()) {
+      throw new Error('Your secure session has expired. Please sign in again before completing school setup.');
+    }
+    {
       const response = await apiClient.put('/api/v1/institution', {
         name: profile.name,
         affiliationNo: profile.affiliationNo,
