@@ -839,11 +839,14 @@ router.delete('/owner/developers/:developerId/clients/:institutionId', requirePl
 router.get('/me/clients', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
   try {
     await ensureControlCentreSchema();
+    await ensureLicenseSchema();
     const rows = await db.query(
       `SELECT i.id,c.client_code AS code,i.name,i.city,i.state,i.email,i.phone,g.permissions,g.expires_at AS grant_expires_at,
+              g.is_active,i.created_at,l.expires_at AS subscription_expires_at,l.status AS subscription_status,l.plan AS subscription_plan,
               g.is_active,i.created_at
          FROM institutions i JOIN developer_client_codes c ON c.institution_id=i.id
          JOIN developer_client_grants g ON g.institution_id=i.id
+         LEFT JOIN teqverse_institution_licenses l ON l.institution_id=i.id
          JOIN platform_developers d ON d.id=g.developer_id AND d.user_id=$1
         WHERE i.id<>'teqverse-platform' AND UPPER(COALESCE(i.code,''))<>'TEQVERSE-PLATFORM'
           AND d.status='ACTIVE' AND (d.expires_at IS NULL OR d.expires_at>CURRENT_TIMESTAMP)
