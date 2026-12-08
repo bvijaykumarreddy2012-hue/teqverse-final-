@@ -1261,91 +1261,29 @@ router.post('/owner/backups/platform/:snapshotId/restore', requirePlatformOwner,
             return value && typeof value === 'object' && value.type === 'Buffer' && Array.isArray(value.data)
               ? Buffer.from(value.data) : value;
           });
-          const placeholders = keys.map((_name, index) => '
-  const institutionId = String(req.params.institutionId || '').trim();
-  if (!institutionId) {
-    res.status(400).json({ error: 'A client institution ID is required', code: 'CLIENT_ID_REQUIRED' });
-    return;
-  }
-  try {
-    const clients = await db.query(
-      `SELECT i.id, i.code, i.name, i.email, i.phone, i.city, i.state, i.country, i.created_at,
-              (SELECT COUNT(*)::int FROM students s WHERE s.institution_id = i.id AND COALESCE(s.is_deleted,FALSE) = FALSE) AS student_count,
-              (SELECT COUNT(*)::int FROM staff st WHERE st.institution_id = i.id) AS staff_count,
-              (SELECT COUNT(*)::int FROM classes c WHERE c.institution_id = i.id) AS class_count,
-              (SELECT COUNT(*)::int FROM users u WHERE u.institution_id = i.id) AS account_count,
-              (SELECT COUNT(*)::int FROM users u WHERE u.institution_id = i.id AND COALESCE(u.is_active,FALSE) = TRUE AND LOWER(COALESCE(u.status,'')) = 'active') AS active_account_count,
-              (SELECT COUNT(*)::int FROM student_attendance a WHERE a.institution_id = i.id) AS attendance_records,
-              (SELECT COUNT(*)::int FROM fee_payments fp WHERE fp.institution_id = i.id) AS fee_payment_records,
-              (SELECT COALESCE(SUM(fp.amount_paid),0)::numeric FROM fee_payments fp WHERE fp.institution_id = i.id AND COALESCE(fp.is_cancelled,FALSE) = FALSE) AS collected_fees,
-              (SELECT COUNT(*)::int FROM documents d WHERE d.institution_id = i.id AND COALESCE(d.is_archived,FALSE) = FALSE) AS document_count,
-              (SELECT COUNT(*)::int FROM sync_conflicts sc WHERE sc.institution_id = i.id AND UPPER(COALESCE(sc.resolution_status,'PENDING')) = 'PENDING') AS pending_sync_conflicts,
-              (SELECT MAX(sol.processed_at) FROM sync_operations_log sol WHERE sol.institution_id = i.id) AS last_sync_at,
-              (SELECT COUNT(*)::int FROM user_sessions us WHERE us.institution_id = i.id AND COALESCE(us.is_revoked,FALSE) = FALSE AND us.expires_at > CURRENT_TIMESTAMP) AS active_sessions
-         FROM institutions i WHERE i.id = $1 LIMIT 1`,
-      [institutionId]
-    );
-    if (!clients.length) {
-      res.status(404).json({ error: 'Client institution not found', code: 'CLIENT_NOT_FOUND' });
-      return;
-    }
-    const client = clients[0];
-    const lastSyncMs = client.last_sync_at ? new Date(client.last_sync_at).getTime() : 0;
-    const recentSync = lastSyncMs > 0 && Date.now() - lastSyncMs <= 5 * 60 * 1000;
-    client.connectivity_status = recentSync ? 'ONLINE' : (client.last_sync_at ? 'OFFLINE' : 'NEVER_SYNCED');
-
-    const staff = await db.query(
-      `SELECT st.id, st.emp_id, st.name, st.role, st.designation, st.department,
-              st.phone, st.email, st.status, st.joining_date,
-              u.id AS account_id, u.username, u.is_active AS account_is_active,
-              u.status AS account_status, u.last_login_at,
-              (SELECT MAX(sol.processed_at) FROM sync_operations_log sol
-                WHERE sol.institution_id = st.institution_id AND sol.actor_id = u.id) AS last_sync_at
-         FROM staff st
-         LEFT JOIN users u ON u.institution_id = st.institution_id AND u.linked_entity_id = st.id
-        WHERE st.institution_id = $1
-        ORDER BY st.name
-        LIMIT 5000`,
-      [institutionId]
-    );
-    const recentStaff = staff.map((member: any) => {
-      const syncMs = member.last_sync_at ? new Date(member.last_sync_at).getTime() : 0;
-      return {
-        ...member,
-        presence_status: syncMs > 0 && Date.now() - syncMs <= 5 * 60 * 1000
-          ? 'ONLINE'
-          : (member.account_id && member.account_is_active ? 'ACCOUNT_ACTIVE' : 'OFFLINE')
-      };
-    });
-
-    const accounts = await db.query(
-      `SELECT u.id, u.username, u.full_name, u.email, u.phone, u.role, u.designation,
-              u.status, u.is_active, u.last_login_at, u.created_at,
-              (SELECT MAX(sol.processed_at) FROM sync_operations_log sol
-                WHERE sol.institution_id = u.institution_id AND sol.actor_id = u.id) AS last_sync_at
-         FROM users u
-        WHERE u.institution_id = $1
-        ORDER BY u.role, u.full_name
-        LIMIT 10000`,
-      [institutionId]
-    );
-
-    await audit(req.user!.id, 'CLIENT_MONITORING_VIEWED', 'institution', institutionId);
-    res.json({
-      success: true,
-      generatedAt: new Date().toISOString(),
-      client,
-      staff: recentStaff,
-      accounts,
-      definitions: {
-        online: 'At least one successful sync operation was processed within the last five minutes.',
-        offline: 'A previous sync exists, but none was processed within the last five minutes.',
-        neverSynced: 'No sync operation has been recorded for this client.'
+          const placeholders = keys.map((_name, index) => '$' + String(index + 1));
+          const sql = 'INSERT INTO "' + tableName + '" (' + keys.map(name => '"' + name + '"').join(',') +
+            ') VALUES (' + placeholders.join(',') + ') ON CONFLICT DO NOTHING';
+          const result = await client.query(sql, values);
+          restored += Number(result?.rowCount || 0);
+        }
       }
     });
+    await db.query("UPDATE developer_platform_backup_runs SET verified_at=CURRENT_TIMESTAMP WHERE snapshot_id=$1", [req.params.snapshotId]);
+    await audit(req.user!.id, 'PLATFORM_BACKUP_RESTORED', 'platform_backup', req.params.snapshotId,
+      { restoredRows: restored, skippedWithoutPrimaryKey, preRestoreSnapshot: preRestore.snapshotId });
+    res.json({
+      success: true,
+      snapshotId: req.params.snapshotId,
+      restoredRows: restored,
+      skippedWithoutPrimaryKey,
+      restoreMode: 'MISSING_ROWS_ONLY',
+      preRestoreSnapshot: preRestore.snapshotId,
+      message: 'Missing platform rows restored. Existing rows were not overwritten or deleted.'
+    });
   } catch (error: any) {
-    console.error('[Client Monitoring]', error?.message || error);
-    res.status(503).json({ error: 'Client monitoring data is temporarily unavailable', code: 'CLIENT_MONITORING_UNAVAILABLE' });
+    console.error('[Platform Backup Restore]', error?.message || error);
+    res.status(500).json({ success: false, code: error?.code || 'PLATFORM_BACKUP_RESTORE_FAILED', error: error?.message || 'Platform restore failed.' });
   }
 });
 
