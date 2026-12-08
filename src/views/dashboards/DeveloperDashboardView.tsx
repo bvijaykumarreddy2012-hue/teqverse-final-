@@ -22,6 +22,7 @@ interface DeveloperClient {
   name: string;
   city?: string | null;
   state?: string | null;
+  country?: string | null;
   permissions: string[] | string;
   grant_expires_at?: string | null;
 }
