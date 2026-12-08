@@ -1225,7 +1225,7 @@ router.post('/presence/heartbeat', authenticateToken, async (req: AuthenticatedR
        SELECT $1,$2,$3,$4,CURRENT_TIMESTAMP
        WHERE EXISTS (
          SELECT 1 FROM user_sessions us
-          WHERE us.institution_id=$1 AND us.user_id=$2 AND us.session_id=$3
+          WHERE us.institution_id=$1 AND us.user_id=$2 AND us.id=$3
             AND COALESCE(us.is_revoked,FALSE)=FALSE AND us.expires_at>CURRENT_TIMESTAMP
        )
        ON CONFLICT(institution_id,user_id,session_id)
