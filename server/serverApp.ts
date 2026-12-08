@@ -215,9 +215,18 @@ app.get('/api/health', async (req: Request, res: Response) => {
 // above remain available so hosting probes can observe startup state.
 app.use('/api', (req: Request, res: Response, next: express.NextFunction) => {
   if (startupStatus !== 'ready') {
+    const starting = startupStatus === 'starting';
+    res.setHeader('Retry-After', '5');
+    if (req.method === 'GET' && req.path === '/auth/verify-email') {
+      const token = String(req.query.token || '').replace(/[^a-fA-F0-9]/g, '').slice(0, 64);
+      const retryUrl = token ? '/api/auth/verify-email?token=' + encodeURIComponent(token) : '/';
+      res.status(503).type('html').send(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="5;url=${retryUrl}"><title>TEQVERSE email verification</title></head><body style="font-family:Arial,sans-serif;max-width:560px;margin:12vh auto;padding:24px;color:#172033"><h2>${starting ? 'TEQVERSE is starting' : 'Verification is temporarily unavailable'}</h2><p>Your verification link is safe. This page will retry automatically in 5 seconds. Please keep this page open.</p><p><a href="${retryUrl}">Try again now</a></p></body></html>`);
+      return;
+    }
     res.status(503).json({
-      error: startupStatus === 'starting' ? 'Service is starting' : 'Service initialization failed',
-      code: startupStatus === 'starting' ? 'SERVICE_STARTING' : 'SERVICE_INITIALIZATION_FAILED'
+      error: starting ? 'Service is starting. Please retry shortly.' : 'Service initialization failed',
+      code: starting ? 'SERVICE_STARTING' : 'SERVICE_INITIALIZATION_FAILED',
+      retryAfterSeconds: 5
     });
     return;
   }
