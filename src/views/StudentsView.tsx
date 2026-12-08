@@ -42,7 +42,6 @@ import {
   ShieldAlert
 } from 'lucide-react';
 import { CommuteType, LicenseInfo, SchoolStoreData, Student, StudentStatus, StudentDocument } from '../types';
-import * as XLSX from 'xlsx';
 import { countActiveStudents, getActiveEvaluatedPlan, CanonicalPlan, hasFeature, assertFeatureAccess } from '../services/licenseService';
 import { DataImportExportModal } from '../components/DataImportExportModal';
 import { BulkDataImportExportWizard } from '../components/BulkDataImportExportWizard';
@@ -1091,7 +1090,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     setTimeout(() => setExportBanner(null), 4000);
   };
 
-  const handleExportExcel = (mode: 'selected' | 'filtered' | 'all' = 'filtered') => {
+  const handleExportExcel = async (mode: 'selected' | 'filtered' | 'all' = 'filtered') => {
     const list = getExportList(mode);
     if (list.length === 0) {
       alert('No student records selected or matching query to export.');
@@ -1118,6 +1117,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       'Status': s.status
     }));
 
+    const XLSX = await import('xlsx');
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Scholars');
