@@ -42,6 +42,8 @@ interface RegistrationRow {
 }
 interface Props { fullName?: string; email?: string; onLogout: () => void; }
 interface ApiHealth { status: 'healthy' | 'degraded'; environment?: string; database?: { status: 'healthy' | 'degraded' | 'offline'; engine: 'PostgreSQL' | 'LocalPersistence'; latencyMs?: number; error?: string }; }
+interface CommandCenterClient extends DeveloperClient { student_count:number; staff_count:number; account_count:number; recently_active_accounts:number; active_sessions:number; last_sync_at?:string|null; connectivity_status:'ONLINE'|'OFFLINE'|'NEVER_SYNCED'; }
+interface CommandCenterData { summary:{totalSchools:number;totalStudents:number;totalStaff:number;totalAccounts:number;recentlyActiveAccounts:number;activeSessions:number;syncEvents5m:number}; clients:CommandCenterClient[]; pagination:{page:number;limit:number;total:number;pages:number}; presenceDefinition:string; }
 type Section = 'overview' | 'diagnostics' | 'licenses' | 'support' | 'tasks' | 'mail' | 'health' | 'monitoring' | 'logs' | 'releases' | 'access' | 'data' | 'roles' | 'finance' | 'backups' | 'administration' | 'security';
 
 const PERMISSION_LABELS: Record<Permission, string> = {
@@ -101,6 +103,11 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
+  const [commandCenter,setCommandCenter]=useState<CommandCenterData|null>(null);
+  const [commandCenterLoading,setCommandCenterLoading]=useState(false);
+  const [commandCenterError,setCommandCenterError]=useState('');
+  const [directoryPage,setDirectoryPage]=useState(1);
+  const [connectivityFilter,setConnectivityFilter]=useState<'ALL'|'ONLINE'|'OFFLINE'|'NEVER_SYNCED'>('ALL');
   const [activeClient, setActiveClient] = useState<WorkspaceDetails | null>(null);
   const activeClientRef = useRef<WorkspaceDetails | null>(null);
   useEffect(() => { activeClientRef.current = activeClient; }, [activeClient]);
@@ -158,6 +165,17 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
     return () => { mounted = false; };
   }, []);
 
+  const loadCommandCenter = useCallback(async (page:number, term:string, status:string) => {
+    setCommandCenterLoading(true); setCommandCenterError('');
+    try {
+      const params=new URLSearchParams({page:String(page),limit:'25',search:term,status});
+      const response=await apiClient.get<CommandCenterData & {success:boolean}>('/api/developer-crm/me/command-center?'+params.toString(),45000);
+      if(response.status!==200||!response.data?.success) throw new Error(response.error||'Platform metrics could not be loaded.');
+      setCommandCenter(response.data);
+    } catch(err:any) { setCommandCenterError(err?.message||'Platform metrics could not be loaded.'); setCommandCenter(null); }
+    finally { setCommandCenterLoading(false); }
+  },[]);
+  useEffect(()=>{ const timer=window.setTimeout(()=>void loadCommandCenter(directoryPage,search,connectivityFilter),350); return ()=>window.clearTimeout(timer); },[loadCommandCenter,directoryPage,search,connectivityFilter]);
   const loadRegistrations = useCallback(async () => {
     setRegistrationLoading(true);
     setRegistrationError('');
@@ -246,11 +264,8 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
     finally { setWorkspaceLoading(false); }
   };
 
-  const visibleClients = useMemo(() => {
-    const term = search.trim().toLowerCase();
-    if (!term) return clients;
-    return clients.filter(client => [client.name, client.code, client.city, client.state].some(value => String(value || '').toLowerCase().includes(term)));
-  }, [clients, search]);
+  const visibleClients = commandCenter?.clients || [];
+
 
   const permissions = activeClient?.permissions || [];
   const allowedNav = NAV.filter(item => item.id === 'data' ? (permissions.includes('client.students.view') || permissions.includes('client.staff.view')) : item.id === 'roles' ? (permissions.includes('client.roles.view') || permissions.includes('client.roles.manage')) : (!item.permission || permissions.includes(item.permission)));
