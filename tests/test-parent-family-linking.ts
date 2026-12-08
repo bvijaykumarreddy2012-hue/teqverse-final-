@@ -31,7 +31,7 @@ assert.match(admissionRoute, /PARENT_IDENTITY_CONFLICT/, 'Admission must transla
 assert.match(admissionRoute, /DELETE FROM student_guardians[\s\S]*?DELETE FROM users[\s\S]*?DELETE FROM students/, 'Conflict cleanup must remove admission-created links, student account, and student row');
 assert.match(admissionRoute, /admissionRolledBack:\s*true/, 'Conflict response must explicitly confirm admission rollback');
 assert.match(admissionRoute, /res\.status\(409\)\.json/, 'Identity conflicts must return HTTP 409');
-assert.match(admissionRoute, /ADMISSION_CONFLICT_CLEANUP_REQUIRED/, 'Failed compensation must require administrator review');
+assert.match(admissionRoute, /ADMISSION_ROLLBACK_REQUIRED/, 'Failed compensation for any parent provisioning failure must require administrator review');
 
 console.log('✓ Parent identity matching is tenant-scoped');
 console.log('✓ Concurrent admissions are serialized');

@@ -969,23 +969,16 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
       };
     } catch (parentErr: any) {
       const isIdentityConflict = String(parentErr?.message || '').includes('PARENT_IDENTITY_CONFLICT');
-      if (!isIdentityConflict) {
-        console.error('[ERP Routes] Parent account provisioning failed after student admission:', parentErr?.message || parentErr);
-        res.status(503).json({
-          error: 'Parent account linking could not be completed. The student admission was not finalized; please retry after resolving the guardian account issue.',
-          code: 'PARENT_PROVISIONING_FAILED',
-          studentId: id,
-          admissionNo
-        });
-        return;
-      }
+      console.error('[ERP Routes] Parent account provisioning failed after student admission:', parentErr?.message || parentErr);
 
-      // Parent identity conflicts must not leave a committed but unreported admission.
-      // Compensate the already-committed student and its admission-created student account
-      // before returning the conflict. All deletes remain institution-scoped.
+      // The student row was committed before parent provisioning. Compensate every
+      // provisioning failure, not only identity conflicts, before asking the client to retry.
       if (db.engine === 'PostgreSQL') {
         try {
           await db.withTransaction(async (client: any) => {
+            // Remove only this admission's student-to-guardian links.
+            // Guardian profiles may predate this admission (and may be intentionally
+            // retained for later sibling admissions), so rollback must never delete them.
             await client.query(
               'DELETE FROM student_guardians WHERE institution_id = $1 AND student_id = $2',
               [user.institutionId, id]
@@ -1000,10 +993,10 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
             );
           }, user.institutionId);
         } catch (rollbackErr: any) {
-          console.error('[ERP Routes] Failed to compensate conflicted admission:', rollbackErr?.message || rollbackErr);
+          console.error('[ERP Routes] Failed to compensate parent provisioning failure:', rollbackErr?.message || rollbackErr);
           res.status(500).json({
-            error: 'Guardian identity conflict detected, but admission cleanup needs administrator review. Do not retry this admission until it is reviewed.',
-            code: 'ADMISSION_CONFLICT_CLEANUP_REQUIRED',
+            error: 'Parent provisioning failed and admission cleanup needs administrator review. Do not retry this admission until it is reviewed.',
+            code: 'ADMISSION_ROLLBACK_REQUIRED',
             studentId: id,
             admissionNo
           });
@@ -1029,9 +1022,18 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
       );
       db.saveLocalState();
 
-      res.status(409).json({
-        error: 'Guardian phone and email match different parent accounts. No student admission was retained. Review the guardian accounts and submit the admission again.',
-        code: 'PARENT_IDENTITY_CONFLICT',
+      if (isIdentityConflict) {
+        res.status(409).json({
+          error: 'Guardian phone and email match different parent accounts. No student admission was retained. Review the guardian accounts and submit the admission again.',
+          code: 'PARENT_IDENTITY_CONFLICT',
+          admissionRolledBack: true
+        });
+        return;
+      }
+
+      res.status(503).json({
+        error: 'Parent account linking could not be completed. The student admission was rolled back; retry after resolving the guardian account issue.',
+        code: 'PARENT_PROVISIONING_FAILED',
         admissionRolledBack: true
       });
       return;

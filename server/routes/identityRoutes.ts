@@ -225,17 +225,29 @@ export async function provisionOrLinkParentAccount(params: {
   if (!account) return null;
   if (!account.createdNew) return { ...account, existingAccountLinked: true };
 
-  const invitation = await sendAccountActivationEmail({
-    email: cleanEmail, fullName, username, role: 'Parent', institutionId, activationToken, expiryHours
-  });
-  await createInAppNotification({
-    institutionId, recipientUserId: account.userId, recipientRole: 'Parent',
-    title: 'Your parent account invitation is ready',
-    body: 'Your parent portal account has been created. Use the activation email to verify your account and set your password.',
-    category: 'INVITATION', priority: 'NORMAL', actionUrl: '/?activate-account=true',
-    sendPush: false,
-    dataPayload: { accountUserId: account.userId, role: 'Parent', username, studentId: cleanStudentId, invitationSent: invitation.sent }
-  });
+  // Account creation is committed. Delivery failures must not turn a valid admission
+  // into an error response while leaving a newly-created parent account orphaned.
+  let invitation: { sent: boolean; reason?: string } = { sent: false, reason: 'DELIVERY_PENDING' };
+  try {
+    invitation = await sendAccountActivationEmail({
+      email: cleanEmail, fullName, username, role: 'Parent', institutionId, activationToken, expiryHours
+    });
+  } catch (deliveryError: any) {
+    console.error('[Identity] Parent activation email delivery failed:', deliveryError?.message || deliveryError);
+    invitation = { sent: false, reason: 'EMAIL_DELIVERY_FAILED' };
+  }
+  try {
+    await createInAppNotification({
+      institutionId, recipientUserId: account.userId, recipientRole: 'Parent',
+      title: 'Your parent account invitation is ready',
+      body: 'Your parent portal account has been created. Use the activation email to verify your account and set your password.',
+      category: 'INVITATION', priority: 'NORMAL', actionUrl: '/?activate-account=true',
+      sendPush: false,
+      dataPayload: { accountUserId: account.userId, role: 'Parent', username, studentId: cleanStudentId, invitationSent: invitation.sent }
+    });
+  } catch (notificationError: any) {
+    console.error('[Identity] Parent invitation notification failed:', notificationError?.message || notificationError);
+  }
   return {
     ...account,
     invitationSent: invitation.sent,
