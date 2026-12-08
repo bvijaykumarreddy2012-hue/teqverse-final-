@@ -2155,9 +2155,14 @@ async function updateManagedInstitutionLicense(institutionId:string,action:strin
     const rows=await client.query(`UPDATE teqverse_institution_licenses SET status=$1,updated_at=CURRENT_TIMESTAMP WHERE institution_id=$2 ${condition}
       RETURNING institution_id,license_id,plan,status,issued_at,expires_at,is_evaluation,updated_at`,[status,institutionId]);
     if(!rows.length)throw new Error(action==='reactivate'?'Only a suspended, unexpired license can be reactivated. Issue a new license to renew an expired or revoked school.':'School license not found.');
+    let revokedSessions=0;
+    if(action==='suspend'||action==='revoke'){
+      const sessions=await client.query('UPDATE user_sessions SET is_revoked=TRUE WHERE institution_id=$1 AND is_revoked=FALSE RETURNING id',[institutionId]);
+      revokedSessions=sessions.length;
+    }
     await client.query(`INSERT INTO developer_audit_events(id,actor_user_id,action,target_type,target_id,details)
       VALUES($1,$2,$3,'institution_license',$4,$5::jsonb)`,
-      [crypto.randomUUID(),actorId,'INSTITUTION_LICENSE_'+action.toUpperCase(),institutionId,JSON.stringify({action})]);
+      [crypto.randomUUID(),actorId,'INSTITUTION_LICENSE_'+action.toUpperCase(),institutionId,JSON.stringify({action,revokedSessions})]);
     return rows[0];
   });
 }
