@@ -904,7 +904,7 @@ router.get('/me/command-center', requireRole('Developer'), async (req: Authentic
         COALESCE(SUM((SELECT COUNT(*) FROM students s WHERE s.institution_id=a.id AND COALESCE(s.is_deleted,FALSE)=FALSE)),0)::int AS total_students,
         COALESCE(SUM((SELECT COUNT(*) FROM staff st WHERE st.institution_id=a.id)),0)::int AS total_staff,
         COALESCE(SUM((SELECT COUNT(*) FROM users u WHERE u.institution_id=a.id)),0)::int AS total_accounts,
-        COALESCE(SUM((SELECT COUNT(DISTINCT sol.actor_id) FROM sync_operations_log sol WHERE sol.institution_id=a.id AND sol.actor_id IS NOT NULL AND sol.processed_at>=CURRENT_TIMESTAMP-INTERVAL '5 minutes')),0)::int AS recently_active_accounts,
+        COALESCE(SUM((SELECT COUNT(DISTINCT p.user_id) FROM user_presence_heartbeats p JOIN user_sessions us ON us.institution_id=p.institution_id AND us.user_id=p.user_id AND us.session_id=p.session_id AND COALESCE(us.is_revoked,FALSE)=FALSE AND us.expires_at>CURRENT_TIMESTAMP WHERE p.institution_id=a.id AND p.last_seen_at>=CURRENT_TIMESTAMP-INTERVAL '2 minutes')),0)::int AS recently_active_accounts,
         COALESCE(SUM((SELECT COUNT(*) FROM user_sessions us WHERE us.institution_id=a.id AND COALESCE(us.is_revoked,FALSE)=FALSE AND us.expires_at>CURRENT_TIMESTAMP)),0)::int AS active_sessions,
         COALESCE(SUM((SELECT COUNT(*) FROM sync_operations_log sol WHERE sol.institution_id=a.id AND sol.processed_at>=CURRENT_TIMESTAMP-INTERVAL '5 minutes')),0)::int AS sync_events_5m
       FROM assigned a
@@ -915,9 +915,9 @@ router.get('/me/command-center', requireRole('Developer'), async (req: Authentic
           (SELECT COUNT(*)::int FROM students s WHERE s.institution_id=i.id AND COALESCE(s.is_deleted,FALSE)=FALSE) AS student_count,
           (SELECT COUNT(*)::int FROM staff st WHERE st.institution_id=i.id) AS staff_count,
           (SELECT COUNT(*)::int FROM users u WHERE u.institution_id=i.id) AS account_count,
-          (SELECT COUNT(DISTINCT sol.actor_id)::int FROM sync_operations_log sol WHERE sol.institution_id=i.id AND sol.actor_id IS NOT NULL AND sol.processed_at>=CURRENT_TIMESTAMP-INTERVAL '5 minutes') AS recently_active_accounts,
+          (SELECT COUNT(DISTINCT p.user_id)::int FROM user_presence_heartbeats p JOIN user_sessions us ON us.institution_id=p.institution_id AND us.user_id=p.user_id AND us.session_id=p.session_id AND COALESCE(us.is_revoked,FALSE)=FALSE AND us.expires_at>CURRENT_TIMESTAMP WHERE p.institution_id=i.id AND p.last_seen_at>=CURRENT_TIMESTAMP-INTERVAL '2 minutes') AS recently_active_accounts,
           (SELECT COUNT(*)::int FROM user_sessions us WHERE us.institution_id=i.id AND COALESCE(us.is_revoked,FALSE)=FALSE AND us.expires_at>CURRENT_TIMESTAMP) AS active_sessions,
-          (SELECT MAX(sol.processed_at) FROM sync_operations_log sol WHERE sol.institution_id=i.id) AS last_sync_at
+          (SELECT MAX(p.last_seen_at) FROM user_presence_heartbeats p JOIN user_sessions us ON us.institution_id=p.institution_id AND us.user_id=p.user_id AND us.session_id=p.session_id AND COALESCE(us.is_revoked,FALSE)=FALSE AND us.expires_at>CURRENT_TIMESTAMP WHERE p.institution_id=i.id) AS last_sync_at
         FROM institutions i
         JOIN developer_client_codes c ON c.institution_id=i.id
         JOIN developer_client_grants g ON g.institution_id=i.id AND g.is_active=TRUE
@@ -927,12 +927,12 @@ router.get('/me/command-center', requireRole('Developer'), async (req: Authentic
           AND d.status='ACTIVE' AND (d.expires_at IS NULL OR d.expires_at>CURRENT_TIMESTAMP)
           AND (g.expires_at IS NULL OR g.expires_at>CURRENT_TIMESTAMP)
       )
-      SELECT *,CASE WHEN last_sync_at>=CURRENT_TIMESTAMP-INTERVAL '5 minutes' THEN 'ONLINE'
+      SELECT *,CASE WHEN last_sync_at>=CURRENT_TIMESTAMP-INTERVAL '2 minutes' THEN 'ONLINE'
         WHEN last_sync_at IS NULL THEN 'NEVER_SYNCED' ELSE 'OFFLINE' END AS connectivity_status
       FROM assigned
       WHERE ($2='' OR LOWER(CONCAT_WS(' ',name,client_code,code,id,city,state)) LIKE '%'||LOWER($2)||'%')
-        AND ($3='ALL' OR ($3='ONLINE' AND last_sync_at>=CURRENT_TIMESTAMP-INTERVAL '5 minutes')
-          OR ($3='OFFLINE' AND last_sync_at<CURRENT_TIMESTAMP-INTERVAL '5 minutes')
+        AND ($3='ALL' OR ($3='ONLINE' AND last_sync_at>=CURRENT_TIMESTAMP-INTERVAL '2 minutes')
+          OR ($3='OFFLINE' AND last_sync_at<CURRENT_TIMESTAMP-INTERVAL '2 minutes')
           OR ($3='NEVER_SYNCED' AND last_sync_at IS NULL))
       ORDER BY name LIMIT $4 OFFSET $5
     `, [req.user!.id,search,status,limit,offset]);
@@ -947,8 +947,8 @@ router.get('/me/command-center', requireRole('Developer'), async (req: Authentic
         AND (g.expires_at IS NULL OR g.expires_at>CURRENT_TIMESTAMP)
         AND ($2='' OR LOWER(CONCAT_WS(' ',i.name,c.client_code,i.code,i.id,i.city,i.state)) LIKE '%'||LOWER($2)||'%')
         AND ($3='ALL'
-          OR ($3='ONLINE' AND EXISTS(SELECT 1 FROM sync_operations_log sol WHERE sol.institution_id=i.id AND sol.processed_at>=CURRENT_TIMESTAMP-INTERVAL '5 minutes'))
-          OR ($3='OFFLINE' AND EXISTS(SELECT 1 FROM sync_operations_log sol WHERE sol.institution_id=i.id) AND NOT EXISTS(SELECT 1 FROM sync_operations_log sol WHERE sol.institution_id=i.id AND sol.processed_at>=CURRENT_TIMESTAMP-INTERVAL '5 minutes'))
+          OR ($3='ONLINE' AND EXISTS(SELECT 1 FROM user_presence_heartbeats p JOIN user_sessions us ON us.institution_id=p.institution_id AND us.user_id=p.user_id AND us.session_id=p.session_id AND COALESCE(us.is_revoked,FALSE)=FALSE AND us.expires_at>CURRENT_TIMESTAMP WHERE p.institution_id=i.id AND p.last_seen_at>=CURRENT_TIMESTAMP-INTERVAL '2 minutes'))
+          OR ($3='OFFLINE' AND EXISTS(SELECT 1 FROM user_presence_heartbeats p WHERE p.institution_id=i.id) AND NOT EXISTS(SELECT 1 FROM user_presence_heartbeats p JOIN user_sessions us ON us.institution_id=p.institution_id AND us.user_id=p.user_id AND us.session_id=p.session_id AND COALESCE(us.is_revoked,FALSE)=FALSE AND us.expires_at>CURRENT_TIMESTAMP WHERE p.institution_id=i.id AND p.last_seen_at>=CURRENT_TIMESTAMP-INTERVAL '2 minutes'))
           OR ($3='NEVER_SYNCED' AND NOT EXISTS(SELECT 1 FROM sync_operations_log sol WHERE sol.institution_id=i.id)))
     `, [req.user!.id,search,status]);
     const summary=summaryRows[0]||{};
@@ -1492,8 +1492,10 @@ router.get('/owner/clients/:institutionId/monitoring', requirePlatformOwner, asy
               st.phone, st.email, st.status, st.joining_date,
               u.id AS account_id, u.username, u.is_active AS account_is_active,
               u.status AS account_status, u.last_login_at,
-              (SELECT MAX(sol.processed_at) FROM sync_operations_log sol
-                WHERE sol.institution_id = st.institution_id AND sol.actor_id = u.id) AS last_sync_at
+              (SELECT MAX(p.last_seen_at) FROM user_presence_heartbeats p
+                JOIN user_sessions us ON us.institution_id=p.institution_id AND us.user_id=p.user_id AND us.session_id=p.session_id
+                  AND COALESCE(us.is_revoked,FALSE)=FALSE AND us.expires_at>CURRENT_TIMESTAMP
+                WHERE p.institution_id = st.institution_id AND p.user_id = u.id) AS last_sync_at
          FROM staff st
          LEFT JOIN users u ON u.institution_id = st.institution_id AND u.linked_entity_id = st.id
         WHERE st.institution_id = $1
@@ -1505,7 +1507,7 @@ router.get('/owner/clients/:institutionId/monitoring', requirePlatformOwner, asy
       const syncMs = member.last_sync_at ? new Date(member.last_sync_at).getTime() : 0;
       return {
         ...member,
-        presence_status: syncMs > 0 && Date.now() - syncMs <= 5 * 60 * 1000
+        presence_status: syncMs > 0 && Date.now() - syncMs <= 2 * 60 * 1000
           ? 'ONLINE'
           : (member.account_id && member.account_is_active ? 'ACCOUNT_ACTIVE' : 'OFFLINE')
       };
@@ -1514,8 +1516,10 @@ router.get('/owner/clients/:institutionId/monitoring', requirePlatformOwner, asy
     const accounts = await db.query(
       `SELECT u.id, u.username, u.full_name, u.email, u.phone, u.role, u.designation,
               u.status, u.is_active, u.last_login_at, u.created_at,
-              (SELECT MAX(sol.processed_at) FROM sync_operations_log sol
-                WHERE sol.institution_id = u.institution_id AND sol.actor_id = u.id) AS last_sync_at
+              (SELECT MAX(p.last_seen_at) FROM user_presence_heartbeats p
+                JOIN user_sessions us ON us.institution_id=p.institution_id AND us.user_id=p.user_id AND us.session_id=p.session_id
+                  AND COALESCE(us.is_revoked,FALSE)=FALSE AND us.expires_at>CURRENT_TIMESTAMP
+                WHERE p.institution_id = u.institution_id AND p.user_id = u.id) AS last_sync_at
          FROM users u
         WHERE u.institution_id = $1
         ORDER BY u.role, u.full_name
@@ -1531,9 +1535,9 @@ router.get('/owner/clients/:institutionId/monitoring', requirePlatformOwner, asy
       staff: recentStaff,
       accounts,
       definitions: {
-        online: 'At least one successful sync operation was processed within the last five minutes.',
-        offline: 'A previous sync exists, but none was processed within the last five minutes.',
-        neverSynced: 'No sync operation has been recorded for this client.'
+        online: 'An authenticated, recently active device sent a heartbeat within the last two minutes.',
+        offline: 'A previous authenticated heartbeat exists, but none was received within the last two minutes.',
+        neverSynced: 'No authenticated device heartbeat has been recorded for this client.'
       }
     });
   } catch (error: any) {
