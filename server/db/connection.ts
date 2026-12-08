@@ -12,8 +12,17 @@ const tenantDatabaseContext = new AsyncLocalStorage<TenantDatabaseContext>();
 export interface DbHealthResult {
   status: 'healthy' | 'degraded' | 'offline';
   engine: 'PostgreSQL' | 'LocalPersistence';
+  // End-to-end probe duration, including pool acquisition and database round trip.
   latencyMs: number;
+  // Retained for backwards compatibility; this is the pool's total client count.
   connectionCount?: number;
+  pool?: {
+    totalCount: number;
+    idleCount: number;
+    waitingCount: number;
+  };
+  connectionAcquireMs?: number;
+  queryMs?: number;
   error?: string;
 }
 
@@ -397,14 +406,40 @@ class DatabaseAdapter {
 
   public async checkHealth(): Promise<DbHealthResult> {
     const start = Date.now();
+    let connectionAcquireMs: number | undefined;
+    let queryMs: number | undefined;
+
+    const getPoolMetrics = () => this.pgPool ? ({
+      totalCount: this.pgPool.totalCount,
+      idleCount: this.pgPool.idleCount,
+      waitingCount: this.pgPool.waitingCount
+    }) : undefined;
+
     try {
       if (this.engine === 'PostgreSQL' && this.pgPool) {
-        await this.pgPool.query('SELECT 1 AS healthcheck');
+        // Separate waiting for a pooled connection from the database round trip.
+        // This makes the public health probe diagnostic without exposing SQL or credentials.
+        const acquireStart = Date.now();
+        const client = await this.pgPool.connect();
+        connectionAcquireMs = Date.now() - acquireStart;
+
+        try {
+          const queryStart = Date.now();
+          await client.query('SELECT 1 AS healthcheck');
+          queryMs = Date.now() - queryStart;
+        } finally {
+          client.release();
+        }
+
         return {
           status: 'healthy',
           engine: 'PostgreSQL',
           latencyMs: Date.now() - start,
-          connectionCount: this.pgPool.totalCount
+          // Backwards-compatible field; this is total pool clients, not active queries.
+          connectionCount: this.pgPool.totalCount,
+          pool: getPoolMetrics(),
+          connectionAcquireMs,
+          queryMs
         };
       }
 
@@ -423,6 +458,9 @@ class DatabaseAdapter {
         status: 'offline',
         engine: this.engine,
         latencyMs: Date.now() - start,
+        ...(this.pgPool ? { connectionCount: this.pgPool.totalCount, pool: getPoolMetrics() } : {}),
+        ...(connectionAcquireMs !== undefined ? { connectionAcquireMs } : {}),
+        ...(queryMs !== undefined ? { queryMs } : {}),
         error: err.message
       };
     }
