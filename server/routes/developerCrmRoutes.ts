@@ -50,7 +50,7 @@ async function requirePlatformOwner(req: AuthenticatedRequest, res: Response, ne
     res.status(503).json({ error: 'Platform Owner authorization is temporarily unavailable.', code: 'PLATFORM_OWNER_AUTH_UNAVAILABLE' });
   }
 }
-const ALLOWED_CLIENT_PERMISSIONS = new Set(['client.view', 'client.support', 'client.tasks', 'client.mail.read', 'client.mail.reply', 'client.mail.send', 'app.health.view', 'app.logs.view', 'release.request', 'client.students.view', 'client.staff.view', 'client.data.export', 'client.data.import', 'client.roles.view', 'client.roles.manage', 'client.finance.view', 'client.quotations.manage', 'client.payments.view', 'client.backups.manage', 'client.audit.view', 'client.documents.manage']);
+const ALLOWED_CLIENT_PERMISSIONS = new Set(['client.licenses.manage','client.view', 'client.support', 'client.tasks', 'client.mail.read', 'client.mail.reply', 'client.mail.send', 'app.health.view', 'app.logs.view', 'release.request', 'client.students.view', 'client.staff.view', 'client.data.export', 'client.data.import', 'client.roles.view', 'client.roles.manage', 'client.finance.view', 'client.quotations.manage', 'client.payments.view', 'client.backups.manage', 'client.audit.view', 'client.documents.manage']);
 const FULL_DEVELOPER_PERMISSIONS = ['client.view','client.support','client.tasks','client.mail.read','client.mail.reply','client.mail.send','app.health.view','app.logs.view','release.request','client.students.view','client.staff.view','client.data.export','client.data.import','client.roles.view','client.roles.manage','client.finance.view','client.quotations.manage','client.payments.view','client.backups.manage','client.audit.view','client.documents.manage'];
 
 function audit(actorId: string, action: string, targetType: string, targetId: string, details: Record<string, unknown> = {}) {
@@ -820,14 +820,15 @@ router.get('/me/clients', requireRole('Developer'), async (req: AuthenticatedReq
   try {
     await ensureControlCentreSchema();
     const rows = await db.query(
-      `SELECT i.id, c.client_code AS code, i.name, i.city, i.state, i.email, i.phone,
-              '["client.view","client.support","client.tasks","client.mail.read","client.mail.reply","client.mail.send","app.health.view","app.logs.view","release.request","client.students.view","client.staff.view","client.data.export","client.data.import","client.roles.view","client.roles.manage","client.finance.view","client.quotations.manage","client.payments.view","client.backups.manage","client.audit.view","client.documents.manage"]'::jsonb AS permissions,
-              NULL::timestamptz AS grant_expires_at
-       FROM institutions i
-       JOIN developer_client_codes c ON c.institution_id = i.id
-       WHERE i.id <> 'teqverse-platform' AND UPPER(COALESCE(i.code,'')) <> 'TEQVERSE-PLATFORM'
-       ORDER BY i.name`,
-      []
+      `SELECT i.id,c.client_code AS code,i.name,i.city,i.state,i.email,i.phone,g.permissions,g.expires_at AS grant_expires_at
+         FROM institutions i JOIN developer_client_codes c ON c.institution_id=i.id
+         JOIN developer_client_grants g ON g.institution_id=i.id AND g.is_active=TRUE
+         JOIN platform_developers d ON d.id=g.developer_id AND d.user_id=$1
+        WHERE i.id<>'teqverse-platform' AND UPPER(COALESCE(i.code,''))<>'TEQVERSE-PLATFORM'
+          AND d.status='ACTIVE' AND (d.expires_at IS NULL OR d.expires_at>CURRENT_TIMESTAMP)
+          AND (g.expires_at IS NULL OR g.expires_at>CURRENT_TIMESTAMP)
+        ORDER BY i.name`,
+      [req.user!.id]
     );
     const status = await db.query(
       `SELECT status, expires_at FROM platform_developers WHERE user_id = $1 LIMIT 1`,
@@ -858,15 +859,16 @@ async function requireClientGrant(req: AuthenticatedRequest, res: Response, next
   }
   try {
     const rows = await db.query(
-      `SELECT d.id AS developer_id FROM platform_developers d
-        WHERE d.user_id = $1 AND d.status = 'ACTIVE'
-          AND (d.expires_at IS NULL OR d.expires_at > CURRENT_TIMESTAMP) LIMIT 1`,
-      [req.user!.id]
+      `SELECT d.id AS developer_id,g.permissions FROM platform_developers d
+         JOIN developer_client_grants g ON g.developer_id=d.id
+        WHERE d.user_id=$1 AND d.status='ACTIVE' AND (d.expires_at IS NULL OR d.expires_at>CURRENT_TIMESTAMP)
+          AND g.institution_id=$2 AND g.is_active=TRUE AND (g.expires_at IS NULL OR g.expires_at>CURRENT_TIMESTAMP)
+        LIMIT 1`,
+      [req.user!.id,institutionId]
     );
-    if (!rows.length) {
-      res.status(403).json({ success: false, error: 'Active Developer platform access is required.', code: 'DEVELOPER_ACCESS_DENIED' });
-      return;
-    }
+    if(!rows.length){res.status(403).json({success:false,error:'An active grant for this school is required.',code:'DEVELOPER_ACCESS_DENIED'});return;}
+    const grantedPermissions=Array.isArray(rows[0].permissions)?rows[0].permissions.map(String):[];
+    if(!grantedPermissions.includes(permission)){res.status(403).json({success:false,error:'Your school grant does not include this permission.',code:'CLIENT_PERMISSION_DENIED',requiredPermission:permission});return;}
     // Every Developer-initiated write to client data must have a durable pre-change snapshot.
     if (['POST','PUT','PATCH','DELETE'].includes(req.method.toUpperCase())) {
       try {
@@ -878,7 +880,7 @@ async function requireClientGrant(req: AuthenticatedRequest, res: Response, next
         return;
       }
     }
-    (req as any).developerClientGrant = { developer_id: rows[0].id, institution_id: institutionId, permissions: [...FULL_DEVELOPER_PERMISSIONS] };
+    (req as any).developerClientGrant = { developer_id: rows[0].developer_id, institution_id: institutionId, permissions: grantedPermissions };
     db.runWithTenantContext(institutionId, () => next());
   } catch (error: any) {
     console.error('[Developer Client Grant Check]', error?.message || error);
@@ -999,14 +1001,14 @@ router.get('/me/clients/:institutionId/workspace', requireRole('Developer'), asy
     if (!active) { res.status(403).json({ success: false, error: 'Developer access is not active.', code: 'DEVELOPER_ACCESS_DENIED' }); return; }
     await ensureControlCentreSchema();
     const rows = await db.query(
-      `SELECT i.id, c.client_code AS code, i.name, i.email, i.phone, i.city, i.state, i.country,
-              '["client.view","client.support","client.tasks","client.mail.read","client.mail.reply","client.mail.send","app.health.view","app.logs.view","release.request","client.students.view","client.staff.view","client.data.export","client.data.import","client.roles.view","client.roles.manage","client.finance.view","client.quotations.manage","client.payments.view","client.backups.manage","client.audit.view","client.documents.manage"]'::jsonb AS permissions,
-              NULL::timestamptz AS grant_expires_at
-         FROM institutions i
-         JOIN developer_client_codes c ON c.institution_id = i.id
-        WHERE i.id = $1 AND i.id <> 'teqverse-platform'
-        LIMIT 1`,
-      [institutionId]
+      `SELECT i.id,c.client_code AS code,i.name,i.email,i.phone,i.city,i.state,i.country,g.permissions,g.expires_at AS grant_expires_at
+         FROM institutions i JOIN developer_client_codes c ON c.institution_id=i.id
+         JOIN developer_client_grants g ON g.institution_id=i.id AND g.is_active=TRUE
+         JOIN platform_developers d ON d.id=g.developer_id AND d.user_id=$2
+        WHERE i.id=$1 AND i.id<>'teqverse-platform' AND d.status='ACTIVE'
+          AND (d.expires_at IS NULL OR d.expires_at>CURRENT_TIMESTAMP)
+          AND (g.expires_at IS NULL OR g.expires_at>CURRENT_TIMESTAMP) LIMIT 1`,
+      [institutionId,req.user!.id]
     );
     if (!rows.length) {
       res.status(403).json({ success: false, error: 'You do not have active client workspace access.', code: 'CLIENT_GRANT_ACCESS_DENIED' });
@@ -2112,9 +2114,81 @@ router.get('/me/clients/:institutionId/profile',requireRole('Developer'),async(r
 router.patch('/me/clients/:institutionId/profile',requireRole('Developer'),async(req:AuthenticatedRequest,res:Response)=>{const id=String(req.params.institutionId||'');await requireClientGrant(req,res,async()=>{const allowed:Record<string,number>={name:256,affiliation_no:128,board:64,academic_year:32,email:256,phone:64,address:4000,city:128,state:128,country:128,primary_color:32};const updates=Object.entries(req.body||{}).filter(([k,v])=>Object.prototype.hasOwnProperty.call(allowed,k)&&typeof v==='string'&&v.trim().length<=allowed[k]) as Array<[string,string]>;if(!updates.length){res.status(400).json({success:false,code:'NO_VALID_PROFILE_FIELDS'});return;}const set=updates.map(([k],i)=>'"'+k+'"=$'+(i+1)).join(','),values=updates.map(([,v])=>v.trim());values.push(id);try{const rows=await db.queryWithTenantContext(id,`UPDATE institutions SET ${set},updated_at=CURRENT_TIMESTAMP WHERE id=${values.length} RETURNING id,code,name,affiliation_no,board,academic_year,email,phone,address,city,state,country,logo_url,primary_color,updated_at`,values);if(!rows.length){res.status(404).json({success:false,code:'CLIENT_NOT_FOUND'});return;}await audit(req.user!.id,'DEVELOPER_CLIENT_PROFILE_UPDATED','institution',id,{fields:updates.map(([k])=>k),preChangeBackup:(req as any).preChangeBackup?.snapshotId||null});res.json({success:true,profile:rows[0]});}catch{res.status(503).json({success:false,code:'CLIENT_PROFILE_UPDATE_FAILED'});}},'client.view');});
 router.get('/me/clients/:institutionId/operations/:area',requireRole('Developer'),async(req:AuthenticatedRequest,res:Response)=>{const id=String(req.params.institutionId||''),area=String(req.params.area||''),tables=DEVELOPER_OPERATION_TABLES[area];if(!tables){res.status(404).json({success:false,code:'UNKNOWN_OPERATION_AREA'});return;}await requireClientGrant(req,res,async()=>{try{const data=await listSafeTenantTables(id,tables);const summary=area==='fees'?await db.queryWithTenantContext(id,`SELECT COUNT(*)::int AS payment_records,COALESCE(SUM(amount_paid) FILTER(WHERE COALESCE(is_cancelled,FALSE)=FALSE),0)::numeric AS collected_amount FROM fee_payments WHERE institution_id=$1`,[id]).catch(()=>[]):[];await audit(req.user!.id,'DEVELOPER_CLIENT_OPERATION_DATA_VIEWED','institution',id,{area,rowCount:data.rows.length});res.json({success:true,area,tables:data.tables,rows:data.rows,summary:summary[0]||null,limitPerTable:200});}catch{res.status(503).json({success:false,code:'CLIENT_OPERATION_DATA_UNAVAILABLE'});}},area==='audit'?'client.audit.view':area==='documents'?'client.documents.manage':area==='fees'?'client.finance.view':'client.view');});
 router.get('/me/clients/:institutionId/subscription',requireRole('Developer'),async(req:AuthenticatedRequest,res:Response)=>{const id=String(req.params.institutionId||'');await requireClientGrant(req,res,async()=>{try{await ensureLicenseSchema();const rows=await db.queryWithTenantContext(id,`SELECT institution_id,status,plan,is_evaluation,expires_at FROM teqverse_institution_licenses WHERE institution_id=$1 LIMIT 1`,[id]);await audit(req.user!.id,'DEVELOPER_CLIENT_SUBSCRIPTION_VIEWED','institution',id);res.json({success:true,subscription:rows[0]||null});}catch{res.status(503).json({success:false,code:'CLIENT_SUBSCRIPTION_UNAVAILABLE'});}},'client.view');});
-router.patch('/me/clients/:institutionId/subscription',requireRole('Developer'),async(req:AuthenticatedRequest,res:Response)=>{const id=String(req.params.institutionId||'');await requireClientGrant(req,res,async()=>{const plan=String(req.body?.plan||'').toUpperCase(),status=String(req.body?.status||'').toUpperCase(),expiry=req.body?.expiresAt===null?null:new Date(String(req.body?.expiresAt||''));if(!['BASIC','PRO','PREMIUM','ENTERPRISE'].includes(plan)||!['TRIAL','ACTIVE','EXPIRED','SUSPENDED','REVOKED'].includes(status)||(req.body?.expiresAt!==null&&(!req.body?.expiresAt||!Number.isFinite(expiry!.getTime())))){res.status(400).json({success:false,code:'INVALID_SUBSCRIPTION_UPDATE'});return;}try{await ensureLicenseSchema();const rows=await db.queryWithTenantContext(id,`UPDATE teqverse_institution_licenses SET plan=$1,status=$2,expires_at=$3,is_evaluation=CASE WHEN $2='TRIAL' THEN TRUE ELSE FALSE END,updated_at=CURRENT_TIMESTAMP WHERE institution_id=$4 RETURNING institution_id,license_id,plan,status,expires_at,is_evaluation,updated_at`,[plan,status,expiry?expiry.toISOString():null,id]);if(!rows.length){res.status(404).json({success:false,code:'SUBSCRIPTION_NOT_FOUND'});return;}await audit(req.user!.id,'DEVELOPER_CLIENT_SUBSCRIPTION_UPDATED','institution',id,{plan,status,preChangeBackup:(req as any).preChangeBackup?.snapshotId||null});res.json({success:true,subscription:rows[0]});}catch{res.status(503).json({success:false,code:'CLIENT_SUBSCRIPTION_UPDATE_FAILED'});}},'client.view');});
+router.patch('/me/clients/:institutionId/subscription',requireRole('Developer'),async(req:AuthenticatedRequest,res:Response)=>{const id=String(req.params.institutionId||'');await requireClientGrant(req,res,async()=>{const plan=String(req.body?.plan||'').toUpperCase(),status=String(req.body?.status||'').toUpperCase(),expiry=req.body?.expiresAt===null?null:new Date(String(req.body?.expiresAt||''));if(!['BASIC','PRO','PREMIUM','ENTERPRISE'].includes(plan)||!['TRIAL','ACTIVE','EXPIRED','SUSPENDED','REVOKED'].includes(status)||(req.body?.expiresAt!==null&&(!req.body?.expiresAt||!Number.isFinite(expiry!.getTime())))){res.status(400).json({success:false,code:'INVALID_SUBSCRIPTION_UPDATE'});return;}try{await ensureLicenseSchema();const rows=await db.queryWithTenantContext(id,`UPDATE teqverse_institution_licenses SET plan=$1,status=$2,expires_at=$3,is_evaluation=CASE WHEN $2='TRIAL' THEN TRUE ELSE FALSE END,updated_at=CURRENT_TIMESTAMP WHERE institution_id=$4 RETURNING institution_id,license_id,plan,status,expires_at,is_evaluation,updated_at`,[plan,status,expiry?expiry.toISOString():null,id]);if(!rows.length){res.status(404).json({success:false,code:'SUBSCRIPTION_NOT_FOUND'});return;}await audit(req.user!.id,'DEVELOPER_CLIENT_SUBSCRIPTION_UPDATED','institution',id,{plan,status,preChangeBackup:(req as any).preChangeBackup?.snapshotId||null});res.json({success:true,subscription:rows[0]});}catch{res.status(503).json({success:false,code:'CLIENT_SUBSCRIPTION_UPDATE_FAILED'});}},'client.licenses.manage');});
 router.post('/me/clients/:institutionId/classes',requireRole('Developer'),async(req:AuthenticatedRequest,res:Response)=>{const id=String(req.params.institutionId||'');await requireClientGrant(req,res,async()=>{const name=String(req.body?.name||'').trim(),grade=Number(req.body?.gradeLevel),room=String(req.body?.roomNumber||'').trim().slice(0,64),sections=Array.isArray(req.body?.sections)?req.body.sections.map((v:any)=>String(v).trim()).filter(Boolean).slice(0,30):['A'];if(!name||name.length>128||!Number.isInteger(grade)||grade<0||grade>20||!sections.length||sections.some((v:string)=>v.length>32)){res.status(400).json({success:false,code:'INVALID_CLASS_INPUT'});return;}try{const rows=await db.queryWithTenantContext(id,`INSERT INTO classes(id,institution_id,name,grade_level,room_number,sections) VALUES($1,$2,$3,$4,$5,$6::jsonb) RETURNING id,name,grade_level,room_number,sections,class_teacher_id,created_at,updated_at`,[crypto.randomUUID(),id,name,grade,room,JSON.stringify(sections)]);await audit(req.user!.id,'DEVELOPER_CLASS_CREATED','class',rows[0].id,{institutionId:id,preChangeBackup:(req as any).preChangeBackup?.snapshotId||null});res.status(201).json({success:true,class:rows[0]});}catch(e:any){res.status(e?.code==='23505'?409:503).json({success:false,code:'CLASS_CREATE_FAILED'});}},'client.view');});
 router.patch('/me/clients/:institutionId/classes/:classId',requireRole('Developer'),async(req:AuthenticatedRequest,res:Response)=>{const id=String(req.params.institutionId||'');await requireClientGrant(req,res,async()=>{const allowed:Record<string,string>={name:'name',gradeLevel:'grade_level',roomNumber:'room_number',sections:'sections'};const updates=Object.entries(req.body||{}).filter(([k,v])=>allowed[k]&&(k==='sections'?Array.isArray(v)&&v.length>0&&v.length<=30:k==='gradeLevel'?Number.isInteger(Number(v))&&Number(v)>=0&&Number(v)<=20:typeof v==='string'&&v.length<=128));if(!updates.length){res.status(400).json({success:false,code:'NO_VALID_CLASS_FIELDS'});return;}try{const sets=updates.map(([k],i)=>'"'+allowed[k]+'"=$'+(i+1)+(k==='sections'?'::jsonb':'')),values=updates.map(([k,v])=>k==='sections'?JSON.stringify(v):k==='gradeLevel'?Number(v):String(v).trim());values.push(req.params.classId,id);const rows=await db.queryWithTenantContext(id,`UPDATE classes SET ${sets.join(',')},updated_at=CURRENT_TIMESTAMP WHERE id=${values.length-1} AND institution_id=${values.length} RETURNING id,name,grade_level,room_number,sections,class_teacher_id,updated_at`,values);if(!rows.length){res.status(404).json({success:false,code:'CLASS_NOT_FOUND'});return;}await audit(req.user!.id,'DEVELOPER_CLASS_UPDATED','class',req.params.classId,{institutionId:id,preChangeBackup:(req as any).preChangeBackup?.snapshotId||null});res.json({success:true,class:rows[0]});}catch{res.status(503).json({success:false,code:'CLASS_UPDATE_FAILED'});}},'client.view');});
 router.patch('/me/clients/:institutionId/attendance/:attendanceId',requireRole('Developer'),async(req:AuthenticatedRequest,res:Response)=>{const id=String(req.params.institutionId||'');await requireClientGrant(req,res,async()=>{const status=String(req.body?.status||'').trim().toUpperCase(),remarks=String(req.body?.remarks||'').trim().slice(0,1000);if(!new Set(['PRESENT','ABSENT','LATE','HALF DAY','EXCUSED','LEAVE']).has(status)){res.status(400).json({success:false,code:'INVALID_ATTENDANCE_STATUS'});return;}try{const rows=await db.queryWithTenantContext(id,`UPDATE student_attendance SET status=$1,remarks=$2,updated_at=CURRENT_TIMESTAMP,version=COALESCE(version,0)+1 WHERE id=$3 AND institution_id=$4 RETURNING id,date,student_id,student_name,class_grade,section,status,remarks,updated_at`,[status,remarks,req.params.attendanceId,id]);if(!rows.length){res.status(404).json({success:false,code:'ATTENDANCE_RECORD_NOT_FOUND'});return;}await audit(req.user!.id,'DEVELOPER_ATTENDANCE_UPDATED','student_attendance',req.params.attendanceId,{institutionId:id,status,preChangeBackup:(req as any).preChangeBackup?.snapshotId||null});res.json({success:true,attendance:rows[0]});}catch{res.status(503).json({success:false,code:'ATTENDANCE_UPDATE_FAILED'});}},'client.view');});
+
+
+/** Owner-global and Developer-grant-scoped license administration. */
+async function issueManagedInstitutionLicense(institutionId:string,plan:string,durationMonths:number,actorId:string){
+  await ensureLicenseSchema();
+  if(!['BASIC','PRO','PREMIUM','ENTERPRISE'].includes(plan))throw new Error('Choose BASIC, PRO, PREMIUM, or ENTERPRISE.');
+  if(![3,6,12].includes(durationMonths))throw new Error('License duration must be 3, 6, or 12 months.');
+  return db.withTransaction(async(client:any)=>{
+    const schools=await client.query("SELECT id,name FROM institutions WHERE id=$1 AND id NOT IN ('teqverse-platform','inst-teqverse-main') AND UPPER(COALESCE(code,''))<>'TEQVERSE-PLATFORM' FOR UPDATE",[institutionId]);
+    if(!schools.length)throw new Error('School institution not found or not eligible for licensing.');
+    const licenseId='TV-LIC-'+crypto.randomUUID();
+    const rows=await client.query(
+      `INSERT INTO teqverse_institution_licenses(institution_id,license_id,plan,status,issued_at,expires_at,is_evaluation,source_key_id,updated_at)
+       VALUES($1,$2,$3,'ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP+($4*INTERVAL '1 month'),FALSE,NULL,CURRENT_TIMESTAMP)
+       ON CONFLICT(institution_id) DO UPDATE SET license_id=EXCLUDED.license_id,plan=EXCLUDED.plan,status='ACTIVE',issued_at=CURRENT_TIMESTAMP,
+       expires_at=CASE WHEN teqverse_institution_licenses.status IN ('ACTIVE','TRIAL') AND teqverse_institution_licenses.expires_at>CURRENT_TIMESTAMP
+         THEN teqverse_institution_licenses.expires_at ELSE CURRENT_TIMESTAMP END+($4*INTERVAL '1 month'),
+       is_evaluation=FALSE,source_key_id=NULL,updated_at=CURRENT_TIMESTAMP
+       RETURNING institution_id,license_id,plan,status,issued_at,expires_at,is_evaluation,updated_at`,
+      [institutionId,licenseId,plan,durationMonths]);
+    await client.query(`INSERT INTO developer_audit_events(id,actor_user_id,action,target_type,target_id,details)
+      VALUES($1,$2,'INSTITUTION_LICENSE_ACTIVATED','institution_license',$3,$4::jsonb)`,
+      [crypto.randomUUID(),actorId,institutionId,JSON.stringify({plan,durationMonths,expiresAt:rows[0].expires_at})]);
+    return {...rows[0],institution_name:schools[0].name};
+  });
+}
+async function updateManagedInstitutionLicense(institutionId:string,action:string,actorId:string){
+  await ensureLicenseSchema();
+  if(!['suspend','revoke','reactivate'].includes(action))throw new Error('Supported actions are suspend, revoke, and reactivate.');
+  return db.withTransaction(async(client:any)=>{
+    const schools=await client.query("SELECT id FROM institutions WHERE id=$1 AND id NOT IN ('teqverse-platform','inst-teqverse-main') AND UPPER(COALESCE(code,''))<>'TEQVERSE-PLATFORM' FOR UPDATE",[institutionId]);
+    if(!schools.length)throw new Error('School institution not found or not eligible for licensing.');
+    const status=action==='suspend'?'SUSPENDED':action==='revoke'?'REVOKED':'ACTIVE';
+    const condition=action==='reactivate'?"AND status='SUSPENDED' AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP)":'';
+    const rows=await client.query(`UPDATE teqverse_institution_licenses SET status=$1,updated_at=CURRENT_TIMESTAMP WHERE institution_id=$2 ${condition}
+      RETURNING institution_id,license_id,plan,status,issued_at,expires_at,is_evaluation,updated_at`,[status,institutionId]);
+    if(!rows.length)throw new Error(action==='reactivate'?'Only a suspended, unexpired license can be reactivated. Issue a new license to renew an expired or revoked school.':'School license not found.');
+    await client.query(`INSERT INTO developer_audit_events(id,actor_user_id,action,target_type,target_id,details)
+      VALUES($1,$2,$3,'institution_license',$4,$5::jsonb)`,
+      [crypto.randomUUID(),actorId,'INSTITUTION_LICENSE_'+action.toUpperCase(),institutionId,JSON.stringify({action})]);
+    return rows[0];
+  });
+}
+router.get('/owner/licenses',requirePlatformOwner,async(_req:AuthenticatedRequest,res:Response)=>{
+  try{await ensureLicenseSchema();const licenses=await db.query(
+    `SELECT i.id AS institution_id,i.code AS institution_code,i.name AS institution_name,i.email,i.phone,l.license_id,l.plan,l.status,l.issued_at,l.expires_at,l.is_evaluation,l.updated_at,
+      CASE WHEN l.expires_at IS NULL THEN NULL ELSE GREATEST(0,CEIL(EXTRACT(EPOCH FROM(l.expires_at-CURRENT_TIMESTAMP))/86400))::int END AS days_remaining
+     FROM institutions i LEFT JOIN teqverse_institution_licenses l ON l.institution_id=i.id
+     WHERE i.id NOT IN ('teqverse-platform','inst-teqverse-main') AND UPPER(COALESCE(i.code,''))<>'TEQVERSE-PLATFORM' ORDER BY i.name`);
+    res.json({success:true,licenses});
+  }catch(error:any){res.status(503).json({success:false,error:error?.message||'License directory unavailable.',code:'LICENSE_DIRECTORY_UNAVAILABLE'});}
+});
+router.post('/owner/licenses/:institutionId/activate',requirePlatformOwner,async(req:AuthenticatedRequest,res:Response)=>{
+  try{const license=await issueManagedInstitutionLicense(String(req.params.institutionId),String(req.body?.plan||'').toUpperCase(),Number(req.body?.durationMonths),req.user!.id);res.json({success:true,license});}
+  catch(error:any){const message=String(error?.message||'License activation failed.');res.status(/not found|not eligible/i.test(message)?404:400).json({success:false,error:message,code:'LICENSE_ACTIVATION_FAILED'});}
+});
+router.patch('/owner/licenses/:institutionId/:action',requirePlatformOwner,async(req:AuthenticatedRequest,res:Response)=>{
+  try{const license=await updateManagedInstitutionLicense(String(req.params.institutionId),String(req.params.action).toLowerCase(),req.user!.id);res.json({success:true,license});}
+  catch(error:any){const message=String(error?.message||'License update failed.');res.status(/not found/i.test(message)?404:400).json({success:false,error:message,code:'LICENSE_STATUS_UPDATE_FAILED'});}
+});
+router.post('/me/clients/:institutionId/license/activate',requireRole('Developer'),async(req:AuthenticatedRequest,res:Response)=>{
+  await requireClientGrant(req,res,async()=>{
+    try{const license=await issueManagedInstitutionLicense(String(req.params.institutionId),String(req.body?.plan||'').toUpperCase(),Number(req.body?.durationMonths),req.user!.id);await audit(req.user!.id,'DEVELOPER_CLIENT_LICENSE_ACTIVATED','institution',req.params.institutionId,{plan:license.plan,durationMonths:Number(req.body?.durationMonths)});res.json({success:true,license});}
+    catch(error:any){const message=String(error?.message||'License activation failed.');res.status(/not found|not eligible/i.test(message)?404:400).json({success:false,error:message,code:'LICENSE_ACTIVATION_FAILED'});}
+  },'client.licenses.manage');
+});
+router.patch('/me/clients/:institutionId/license/:action',requireRole('Developer'),async(req:AuthenticatedRequest,res:Response)=>{
+  await requireClientGrant(req,res,async()=>{
+    try{const license=await updateManagedInstitutionLicense(String(req.params.institutionId),String(req.params.action).toLowerCase(),req.user!.id);await audit(req.user!.id,'DEVELOPER_CLIENT_LICENSE_'+String(req.params.action).toUpperCase(),'institution',req.params.institutionId);res.json({success:true,license});}
+    catch(error:any){const message=String(error?.message||'License update failed.');res.status(/not found/i.test(message)?404:400).json({success:false,error:message,code:'LICENSE_STATUS_UPDATE_FAILED'});}
+  },'client.licenses.manage');
+});
 
 export default router;
