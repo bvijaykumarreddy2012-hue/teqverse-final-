@@ -371,25 +371,40 @@ async function main() {
     });
 
     await runTest('2.6 Principal cannot bypass granular delete permissions through offline sync', async () => {
-      const principalToken = makeToken('Principal', 'INST-ALPHA', 'disp-principal-alpha', 'disp_principal_alpha');
-      const entityTypes = ['student', 'staff', 'class', 'exam', 'exam_mark'] as const;
-      const operations = entityTypes.map((entityType) => ({
-        operationId: `disp-sync-delete-${entityType}-${Date.now()}`,
-        idempotencyKey: `disp-sync-delete-key-${entityType}-${Date.now()}`,
-        entityType,
-        action: 'DELETE' as const,
-        recordId: `disp-sync-delete-record-${entityType}`,
-        clientTimestamp: new Date().toISOString(),
-        payload: {}
-      }));
+      const originalRoles = [...state.roles];
+      state.roles = state.roles.filter((role: any) => !(role.name === 'Principal' && role.institution_id === 'INST-ALPHA'));
+      state.roles.push({
+        id: 'disp-principal-empty-sync-permissions',
+        institution_id: 'INST-ALPHA',
+        name: 'Principal',
+        permissions: [],
+        is_active: true
+      });
 
-      const response = await apiReq('POST', '/api/v1/sync/push', principalToken, { operations });
-      assert.strictEqual(response.status, 200, 'Sync should return a batch result when individual operations are denied');
-      assert.strictEqual(response.data.rejected.length, entityTypes.length, 'Every protected delete must be rejected');
-      assert.strictEqual(response.data.committed.length, 0, 'No protected delete may be committed');
-      for (const rejected of response.data.rejected) {
-        assert.strictEqual(rejected.code, 'FORBIDDEN_ACTION');
-        assert.strictEqual(rejected.action, 'delete');
+      try {
+        const principalToken = makeToken('Principal', 'INST-ALPHA', 'disp-principal-alpha', 'disp_principal_alpha');
+        const entityTypes = ['student', 'staff', 'class', 'exam', 'exam_mark'] as const;
+        const operations = entityTypes.map((entityType) => ({
+          operationId: `disp-sync-delete-${entityType}-${Date.now()}`,
+          idempotencyKey: `disp-sync-delete-key-${entityType}-${Date.now()}`,
+          entityType,
+          action: 'DELETE' as const,
+          recordId: `disp-sync-delete-record-${entityType}`,
+          clientTimestamp: new Date().toISOString(),
+          payload: {}
+        }));
+
+        const response = await apiReq('POST', '/api/v1/sync/push', principalToken, { operations });
+        assert.strictEqual(response.status, 200, 'Sync should return a batch result when individual operations are denied');
+        assert.ok(response.data.results, 'Sync response must include the batch results object');
+        assert.strictEqual(response.data.results.rejected.length, entityTypes.length, 'Every protected delete must be rejected');
+        assert.strictEqual(response.data.results.committed.length, 0, 'No protected delete may be committed');
+        for (const rejected of response.data.results.rejected) {
+          assert.strictEqual(rejected.code, 'FORBIDDEN_ACTION');
+          assert.strictEqual(rejected.action, 'delete');
+        }
+      } finally {
+        state.roles = originalRoles;
       }
     });
 
