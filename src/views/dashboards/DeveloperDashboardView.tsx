@@ -25,6 +25,8 @@ interface DeveloperClient {
   country?: string | null;
   permissions: string[] | string;
   grant_expires_at?: string | null;
+  email?: string | null;
+  phone?: string | null;
 }
 interface WorkspaceDetails {
   success: boolean;
@@ -111,6 +113,10 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
   const [connectivityFilter,setConnectivityFilter]=useState<'ALL'|'ONLINE'|'OFFLINE'|'NEVER_SYNCED'>('ALL');
   const [directorySort,setDirectorySort]=useState<'NAME'|'STUDENTS'|'STAFF'|'LAST_ACTIVITY'>('NAME');
   const [expandedClientId,setExpandedClientId]=useState<string|null>(null);
+  const [clientEditId,setClientEditId]=useState<string|null>(null);
+  const [clientEditForm,setClientEditForm]=useState({name:'',email:'',phone:'',city:'',state:'',country:''});
+  const [clientActionBusy,setClientActionBusy]=useState<string|null>(null);
+  const [clientActionMessage,setClientActionMessage]=useState('');
   const [activeClient, setActiveClient] = useState<WorkspaceDetails | null>(null);
   const activeClientRef = useRef<WorkspaceDetails | null>(null);
   useEffect(() => { activeClientRef.current = activeClient; }, [activeClient]);
@@ -250,6 +256,48 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
   });
 
   useEffect(() => { void loadRegistrations(); }, [loadRegistrations]);
+
+
+  const beginClientEdit = (client:CommandCenterClient) => {
+    setClientEditId(client.id);
+    setClientEditForm({name:client.name||'',email:client.email||'',phone:client.phone||'',city:client.city||'',state:client.state||'',country:client.country||''});
+    setClientActionMessage('');
+    setExpandedClientId(client.id);
+  };
+  const saveClientEdit = async (clientId:string) => {
+    setClientActionBusy(clientId);setClientActionMessage('');
+    try {
+      const response=await apiClient.put<{success:boolean}>(`/api/developer-crm/me/clients/${encodeURIComponent(clientId)}`,clientEditForm);
+      if(response.status!==200||!response.data?.success) throw new Error(response.error||'Client details could not be updated.');
+      setClientEditId(null);setClientActionMessage('Institution details updated successfully.');
+      await loadClients(true);await loadCommandCenter(directoryPage,search,connectivityFilter);
+    } catch(error:any){setClientActionMessage(error?.message||'Client details could not be updated.');}
+    finally{setClientActionBusy(null);}
+  };
+  const setClientActive = async (clientId:string,isActive:boolean) => {
+    setClientActionBusy(clientId);setClientActionMessage('');
+    try {
+      const response=await apiClient.patch<{success:boolean}>(`/api/developer-crm/me/clients/${encodeURIComponent(clientId)}/status`,{isActive});
+      if(response.status!==200||!response.data?.success) throw new Error(response.error||'Client status could not be changed.');
+      if(activeClientRef.current?.client.id===clientId&&!isActive){setActiveClient(null);setActiveSection('overview');}
+      setClientActionMessage(isActive?'Client access activated.':'Client access deactivated.');
+      await loadClients(true);await loadCommandCenter(directoryPage,search,connectivityFilter);
+    } catch(error:any){setClientActionMessage(error?.message||'Client status could not be changed.');}
+    finally{setClientActionBusy(null);}
+  };
+  const removeClientGrant = async (clientId:string) => {
+    if(!window.confirm('Remove this institution from your Developer client list? School data and school accounts will be preserved.'))return;
+    setClientActionBusy(clientId);setClientActionMessage('');
+    try {
+      const response=await apiClient.request<{success:boolean;institutionDataPreserved?:boolean}>(`/api/developer-crm/me/clients/${encodeURIComponent(clientId)}`,{method:'DELETE'});
+      if(response.status!==200||!response.data?.success) throw new Error(response.error||'Client access could not be removed.');
+      if(activeClientRef.current?.client.id===clientId){setActiveClient(null);setActiveSection('overview');}
+      setExpandedClientId(null);setClientEditId(null);
+      setClientActionMessage('Client access removed. Institution data was preserved.');
+      await loadClients(true);await loadCommandCenter(directoryPage,search,connectivityFilter);
+    } catch(error:any){setClientActionMessage(error?.message||'Client access could not be removed.');}
+    finally{setClientActionBusy(null);}
+  };
 
   const openWorkspace = async (client: DeveloperClient) => {
     setWorkspaceLoading(true);
@@ -485,9 +533,9 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
                               <td className="px-3 py-3"><span className={`inline-flex rounded-full border px-2 py-1 text-[9px] font-semibold ${connectivityClass}`}>{connectivityLabel}</span><p className="mt-1 whitespace-nowrap text-[10px] text-slate-500">{client.recently_active_accounts.toLocaleString()} active · {client.active_sessions.toLocaleString()} sessions</p></td>
                               <td className="px-3 py-3"><div className="relative space-y-2 border-l border-slate-700 pl-3 text-[10px]"><div className="relative"><span className="absolute -left-[16px] top-1 h-1.5 w-1.5 rounded-full bg-sky-400"/><p className="text-slate-500">Institution created</p><p className="font-medium text-slate-300">{displayDate(client.created_at)}</p></div><div className="relative"><span className={`absolute -left-[16px] top-1 h-1.5 w-1.5 rounded-full ${client.last_sync_at?'bg-emerald-400':'bg-slate-600'}`}/><p className="text-slate-500">Last device heartbeat</p><p className="font-medium text-slate-300">{displayDate(client.last_sync_at)}</p></div><div className="relative"><span className={`absolute -left-[16px] top-1 h-1.5 w-1.5 rounded-full ${expired?'bg-rose-400':expiringSoon?'bg-amber-400':'bg-violet-400'}`}/><p className="text-slate-500">Grant expiry</p><p className={`font-medium ${expired?'text-rose-300':expiringSoon?'text-amber-300':'text-slate-300'}`}>{expiry?displayDate(expiry.toISOString()):'No expiry set'}</p></div></div></td>
                               <td className="px-3 py-3"><p className={`text-[10px] font-semibold ${expired?'text-rose-300':expiringSoon?'text-amber-300':'text-emerald-300'}`}>{expired?'Expired':expiringSoon?'Expiring within 30 days':'Active grant'}</p><p className="mt-1 whitespace-nowrap text-[10px] text-slate-500">{granted.length} capabilities</p></td>
-                              <td className="px-4 py-3"><div className="flex justify-end gap-2"><button type="button" onClick={()=>setExpandedClientId(expanded?null:client.id)} className="rounded-lg border border-slate-700 px-2.5 py-2 text-[10px] font-semibold text-slate-300 hover:bg-slate-800">{expanded?'Hide details':'Details'}</button><button type="button" onClick={()=>void openWorkspace(client)} disabled={workspaceLoading||!granted.includes('client.view')||expired} className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-sky-600 px-3 py-2 text-[10px] font-bold text-white transition hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-40">{workspaceLoading?'Opening…':'Open client workspace'}<ArrowRight className="h-3.5 w-3.5"/></button></div></td>
+                              <td className="px-4 py-3"><div className="flex justify-end gap-2"><button type="button" onClick={()=>beginClientEdit(client)} className="rounded-lg border border-slate-700 px-2.5 py-2 text-[10px] font-semibold text-slate-300 hover:bg-slate-800">Edit</button><button type="button" onClick={()=>void setClientActive(client.id,false)} disabled={clientActionBusy===client.id} className="rounded-lg border border-amber-500/30 px-2.5 py-2 text-[10px] font-semibold text-amber-200 hover:bg-amber-500/10 disabled:opacity-40">Deactivate</button><button type="button" onClick={()=>void removeClientGrant(client.id)} disabled={clientActionBusy===client.id} className="rounded-lg border border-rose-500/30 px-2.5 py-2 text-[10px] font-semibold text-rose-200 hover:bg-rose-500/10 disabled:opacity-40">Remove</button><button type="button" onClick={()=>setExpandedClientId(expanded?null:client.id)} className="rounded-lg border border-slate-700 px-2.5 py-2 text-[10px] font-semibold text-slate-300 hover:bg-slate-800">{expanded?'Hide details':'Details'}</button><button type="button" onClick={()=>void openWorkspace(client)} disabled={workspaceLoading||!granted.includes('client.view')||expired} className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-sky-600 px-3 py-2 text-[10px] font-bold text-white transition hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-40">{workspaceLoading?'Opening…':'Open client workspace'}<ArrowRight className="h-3.5 w-3.5"/></button></div></td>
                             </tr>
-                            {expanded&&<tr className="bg-slate-950/70"><td colSpan={9} className="px-5 py-4"><div className="grid gap-4 md:grid-cols-3">
+                            {expanded&&<tr className="bg-slate-950/70"><td colSpan={9} className="px-5 py-4"><div className="mb-4 rounded-xl border border-slate-700 bg-slate-900 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs font-bold text-white">Edit institution details</p>{clientEditId!==client.id&&<button type="button" onClick={()=>void setClientActive(client.id,true)} disabled={clientActionBusy===client.id} className="rounded-lg border border-emerald-500/30 px-2.5 py-2 text-[10px] font-semibold text-emerald-200 disabled:opacity-40">Activate access</button>}</div>{clientEditId===client.id&&<><div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{([{key:'name',label:'Institution name'},{key:'email',label:'Email'},{key:'phone',label:'Phone'},{key:'city',label:'City'},{key:'state',label:'State'},{key:'country',label:'Country'}] as const).map(field=><label key={field.key} className="text-[10px] text-slate-400">{field.label}<input value={clientEditForm[field.key]} onChange={event=>setClientEditForm(current=>({...current,[field.key]:event.target.value}))} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-500"/></label>)}</div><div className="mt-3 flex gap-2"><button type="button" onClick={()=>void saveClientEdit(client.id)} disabled={clientActionBusy===client.id||!clientEditForm.name.trim()} className="rounded-lg bg-sky-600 px-3 py-2 text-[10px] font-bold text-white disabled:opacity-40">{clientActionBusy===client.id?'Saving…':'Save changes'}</button><button type="button" onClick={()=>setClientEditId(null)} className="rounded-lg border border-slate-700 px-3 py-2 text-[10px] text-slate-300">Cancel</button></div></>}</div>{clientActionMessage&&<p role="status" className="mb-3 text-[10px] text-sky-200">{clientActionMessage}</p>}<div className="grid gap-4 md:grid-cols-3">
                               <div><p className="text-[9px] font-bold uppercase tracking-wider text-slate-500">Institution profile</p><p className="mt-2 text-xs text-slate-200">{client.name}</p><p className="mt-1 text-[10px] text-slate-400">Client code: {client.code}</p><p className="mt-1 text-[10px] text-slate-400">Institution ID: {client.id}</p><p className="mt-1 text-[10px] text-slate-400">Location: {location}</p></div>
                               <div><p className="text-[9px] font-bold uppercase tracking-wider text-slate-500">Usage and activity</p><p className="mt-2 text-[10px] text-slate-300">{client.student_count} students · {client.staff_count} staff · {client.account_count} accounts</p><p className="mt-1 text-[10px] text-slate-400">{client.recently_active_accounts} recently active accounts · {client.active_sessions} active sessions</p><p className="mt-1 text-[10px] text-slate-400">Last authenticated heartbeat: {displayDate(client.last_sync_at)}</p></div>
                               <div><p className="text-[9px] font-bold uppercase tracking-wider text-slate-500">Granted capabilities</p><div className="mt-2 flex flex-wrap gap-1.5">{granted.map(permission=><span key={permission} className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[9px] text-slate-300">{PERMISSION_LABELS[permission]||permission}</span>)}</div></div>
