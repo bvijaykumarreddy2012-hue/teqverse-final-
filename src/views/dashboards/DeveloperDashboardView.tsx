@@ -575,7 +575,23 @@ const DeveloperClientDiagnosticsWorkspace: React.FC<DeveloperClientDiagnosticsWo
   const [updatedAt,setUpdatedAt]=useState('');
   const [applicationErrors,setApplicationErrors]=useState<any[]>([]);
   const [errorSummary,setErrorSummary]=useState<any>({});
+  const [resolvingErrorId,setResolvingErrorId]=useState('');
   const load=useCallback(async(silent=false)=>{
+  const resolveApplicationError=async(item:any)=>{
+    if(item.resolved_at)return;
+    const supplied=window.prompt('Describe the fix or verification performed (minimum 5 characters):');
+    if(supplied===null)return;
+    const resolutionNote=supplied.trim();
+    if(resolutionNote.length<5){setError('A resolution note of at least 5 characters is required.');return;}
+    setResolvingErrorId(String(item.id));
+    setError('');
+    try{
+      const response=await apiClient.patch<any>(`/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/application-errors/${encodeURIComponent(item.id)}/resolve`,{resolutionNote});
+      if(response.status!==200||!response.data?.success)throw new Error(response.error||response.data?.error||'Application error could not be resolved.');
+      await load(true);
+    }catch(err:any){setError(err?.message||'Application error could not be resolved.');}
+    finally{setResolvingErrorId('');}
+  };
     if(!silent)setLoading(true);
     setError('');
     try{
@@ -631,7 +647,7 @@ const DeveloperClientDiagnosticsWorkspace: React.FC<DeveloperClientDiagnosticsWo
         <div><h4 className="text-xs font-bold text-white">Application errors · frontend & API</h4><p className="mt-1 text-[10px] text-slate-500">Authenticated browser crash reports, unhandled promise rejections and HTTP/network failures</p></div>
         <div className="flex gap-3 text-[10px]"><span className="text-slate-400">Total: <b className="text-white">{errorSummary.total??0}</b></span><span className="text-rose-300">Unresolved: <b>{errorSummary.unresolved??0}</b></span><span className="text-amber-300">24h: <b>{errorSummary.last_24h??0}</b></span></div>
       </div>
-      <div className="overflow-x-auto"><table className="w-full min-w-[780px] text-left text-xs"><thead className="bg-slate-900 text-[9px] uppercase tracking-wider text-slate-500"><tr>{['Time','Severity','Source','Error','Route','HTTP'].map(label=><th key={label} className="px-3 py-3">{label}</th>)}</tr></thead><tbody className="divide-y divide-slate-800">{applicationErrors.map((item:any)=><tr key={item.id} className="text-slate-300"><td className="px-3 py-3 text-slate-400">{formatTime(item.created_at)}</td><td className="px-3 py-3"><span className={item.severity==='fatal'?'text-rose-300':item.severity==='warning'?'text-amber-300':'text-orange-300'}>{String(item.severity||'error').toUpperCase()}</span></td><td className="px-3 py-3">{item.source}</td><td className="max-w-sm px-3 py-3"><p className="font-semibold text-slate-200">{item.error_code||'APPLICATION_ERROR'}</p><p className="mt-1 whitespace-normal text-[10px] text-slate-400">{item.message}</p></td><td className="max-w-xs truncate px-3 py-3 font-mono text-[10px] text-slate-400">{item.method||''} {item.route||'—'}</td><td className="px-3 py-3">{item.status_code??'—'}</td></tr>)}{!applicationErrors.length&&<tr><td colSpan={6} className="px-3 py-8 text-center text-slate-500">No frontend or API errors have been reported for this school.</td></tr>}</tbody></table></div>
+      <div className="overflow-x-auto"><table className="w-full min-w-[780px] text-left text-xs"><thead className="bg-slate-900 text-[9px] uppercase tracking-wider text-slate-500"><tr>{['Time','Severity','Source','Error','Route','HTTP','Resolution'].map(label=><th key={label} className="px-3 py-3">{label}</th>)}</tr></thead><tbody className="divide-y divide-slate-800">{applicationErrors.map((item:any)=><tr key={item.id} className="text-slate-300"><td className="px-3 py-3 text-slate-400">{formatTime(item.created_at)}</td><td className="px-3 py-3"><span className={item.severity==='fatal'?'text-rose-300':item.severity==='warning'?'text-amber-300':'text-orange-300'}>{String(item.severity||'error').toUpperCase()}</span></td><td className="px-3 py-3">{item.source}</td><td className="max-w-sm px-3 py-3"><p className="font-semibold text-slate-200">{item.error_code||'APPLICATION_ERROR'}</p><p className="mt-1 whitespace-normal text-[10px] text-slate-400">{item.message}</p></td><td className="max-w-xs truncate px-3 py-3 font-mono text-[10px] text-slate-400">{item.method||''} {item.route||'—'}</td><td className="px-3 py-3">{item.status_code??'—'}</td><td className="px-3 py-3">{item.resolved_at?<div><span className="text-emerald-300">Resolved</span><p className="mt-1 max-w-[220px] whitespace-normal text-[10px] text-slate-500">{item.resolution_note||'No note'}</p><p className="mt-1 text-[9px] text-slate-600">{formatTime(item.resolved_at)}</p></div>:<button type="button" disabled={resolvingErrorId===String(item.id)} onClick={()=>void resolveApplicationError(item)} className="rounded-md border border-emerald-500/30 px-2 py-1 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/10 disabled:opacity-50">{resolvingErrorId===String(item.id)?'Saving…':'Mark resolved'}</button>}</td></tr>)}{!applicationErrors.length&&<tr><td colSpan={7} className="px-3 py-8 text-center text-slate-500">No frontend or API errors have been reported for this school.</td></tr>}</tbody></table></div>
       <p className="border-t border-slate-800 px-4 py-3 text-[10px] text-slate-500">Only authenticated, tenant-scoped, sanitized diagnostics are shown. Error reports do not include request payloads or student records.</p>
     </section>
     <section className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950/70">
