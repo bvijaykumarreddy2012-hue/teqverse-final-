@@ -31,6 +31,15 @@ interface WorkspaceDetails {
   permissions: Permission[];
   grant_expires_at?: string | null;
 }
+interface RegistrationRow {
+  institution_id: string; school_code?: string | null; school_name: string;
+  school_email?: string | null; phone?: string | null; address?: string | null;
+  city?: string | null; state?: string | null; country?: string | null;
+  registered_at?: string | null; admin_user_id: string; contact_name?: string | null;
+  username?: string | null; admin_email?: string | null; approval_status?: string | null;
+  is_active?: boolean; status_updated_at?: string | null;
+  developer_grant_active?: boolean; granted_capabilities?: number;
+}
 interface Props { fullName?: string; email?: string; onLogout: () => void; }
 interface ApiHealth { status: 'healthy' | 'degraded'; environment?: string; database?: { status: 'healthy' | 'degraded' | 'offline'; engine: 'PostgreSQL' | 'LocalPersistence'; latencyMs?: number; error?: string }; }
 type Section = 'overview' | 'licenses' | 'support' | 'tasks' | 'mail' | 'health' | 'logs' | 'releases' | 'access' | 'data' | 'roles' | 'finance' | 'backups' | 'administration' | 'security';
@@ -98,6 +107,13 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
   const [workspaceError, setWorkspaceError] = useState('');
   const [apiHealth, setApiHealth] = useState<ApiHealth | null>(null);
   const [healthLoading, setHealthLoading] = useState(true);
+  const [registrations, setRegistrations] = useState<RegistrationRow[]>([]);
+  const [registrationLoading, setRegistrationLoading] = useState(false);
+  const [registrationBusy, setRegistrationBusy] = useState('');
+  const [registrationError, setRegistrationError] = useState('');
+  const [registrationMessage, setRegistrationMessage] = useState('');
+  const [registrationFilter, setRegistrationFilter] = useState<'ALL'|'PENDING'|'APPROVED'|'REJECTED'>('PENDING');
+  const [registrationSearch, setRegistrationSearch] = useState('');
 
   const loadClients = useCallback(async (silent = false) => {
     if (silent) setRefreshing(true); else setLoading(true);
@@ -124,6 +140,7 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
   }, []);
 
   useEffect(() => { void loadClients(); }, [loadClients]);
+  useEffect(() => { void loadRegistrations(); }, [loadRegistrations]);
 
   useEffect(() => {
     let mounted = true;
@@ -139,6 +156,76 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
     void loadApiHealth();
     return () => { mounted = false; };
   }, []);
+
+  const loadRegistrations = useCallback(async () => {
+    setRegistrationLoading(true);
+    setRegistrationError('');
+    try {
+      const response = await apiClient.get<{success:boolean;registrations:RegistrationRow[];summary:{total:number;pending:number;approved:number;rejected:number;assigned:number}}>('/api/developer-crm/me/registrations', 45000);
+      if (response.status !== 200 || !response.data?.success) {
+        setRegistrationError(response.error || 'Global school registration directory is unavailable.');
+        setRegistrations([]);
+        return;
+      }
+      setRegistrations(Array.isArray(response.data.registrations) ? response.data.registrations : []);
+    } catch (err:any) {
+      setRegistrationError(err?.message || 'Unable to load school registration directory.');
+      setRegistrations([]);
+    } finally { setRegistrationLoading(false); }
+  }, []);
+
+  const reviewSchoolRegistration = async (registration: RegistrationRow, decision: 'approve'|'reject') => {
+    let reason = '';
+    if (decision === 'reject') {
+      const supplied = window.prompt('Enter a reason for rejecting ' + registration.school_name + ' (minimum 5 characters):');
+      if (supplied === null) return;
+      reason = supplied.trim();
+      if (reason.length < 5) { setRegistrationError('A rejection reason of at least 5 characters is required.'); return; }
+    } else if (!window.confirm('Approve ' + registration.school_name + ' and grant this Developer full client operations access?')) return;
+    setRegistrationBusy(registration.institution_id);
+    setRegistrationError('');
+    setRegistrationMessage('');
+    try {
+      const response = await apiClient.post<{success:boolean;decision:string;developerGrantCreated:boolean}>('/api/developer-crm/me/registrations/' + encodeURIComponent(registration.institution_id) + '/review', {decision, ...(reason ? {reason} : {})});
+      if (response.status < 200 || response.status >= 300 || !response.data?.success) {
+        setRegistrationError(response.error || 'School registration decision could not be saved.');
+        return;
+      }
+      setRegistrationMessage(registration.school_name + ' was ' + decision + 'd. ' + (decision === 'approve' ? 'Full Developer client access is now active.' : 'The school administrator login remains blocked.'));
+      await Promise.all([loadRegistrations(), loadClients(true)]);
+    } catch (err:any) {
+      setRegistrationError(err?.message || 'School registration review failed.');
+    } finally { setRegistrationBusy(''); }
+  };
+
+  const grantExistingSchoolAccess = async (registration: RegistrationRow) => {
+    if (!window.confirm('Grant full Developer operations access to ' + registration.school_name + '?')) return;
+    setRegistrationBusy(registration.institution_id);
+    setRegistrationError('');
+    setRegistrationMessage('');
+    try {
+      const response = await apiClient.post<{success:boolean}>('/api/developer-crm/me/registrations/' + encodeURIComponent(registration.institution_id) + '/grant-access', {});
+      if (response.status < 200 || response.status >= 300 || !response.data?.success) {
+        setRegistrationError(response.error || 'Developer access could not be granted.');
+        return;
+      }
+      setRegistrationMessage('Full Developer access granted to ' + registration.school_name + '.');
+      await Promise.all([loadRegistrations(), loadClients(true)]);
+    } catch (err:any) {
+      setRegistrationError(err?.message || 'Developer access could not be granted.');
+    } finally { setRegistrationBusy(''); }
+  };
+
+  const visibleRegistrations = registrations.filter(item => {
+    const status = String(item.approval_status || '').toLowerCase();
+    const matchesStatus = registrationFilter === 'ALL' ||
+      (registrationFilter === 'PENDING' && status === 'pending developer approval') ||
+      (registrationFilter === 'APPROVED' && status === 'active' && item.is_active === true) ||
+      (registrationFilter === 'REJECTED' && status === 'rejected');
+    const term = registrationSearch.trim().toLowerCase();
+    const matchesSearch = !term || [item.school_name,item.school_code,item.school_email,item.contact_name,item.admin_email,item.phone,item.city,item.state].some(value => String(value || '').toLowerCase().includes(term));
+    return matchesStatus && matchesSearch;
+  });
 
   const openWorkspace = async (client: DeveloperClient) => {
     setWorkspaceLoading(true);
@@ -252,6 +339,39 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
               <article className="rounded-2xl border border-slate-800 bg-slate-900/90 p-4 shadow-lg shadow-black/10"><div className="flex items-center justify-between"><p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Access model</p><ShieldCheck className="h-4 w-4 text-emerald-300"/></div><p className="mt-3 text-xl font-black text-white">Least privilege</p><p className="mt-1 text-[10px] text-slate-500">Permission checked per client</p></article>
               <article className="rounded-2xl border border-slate-800 bg-slate-900/90 p-4 shadow-lg shadow-black/10"><div className="flex items-center justify-between gap-2"><p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Backend database</p><span className={`h-2 w-2 rounded-full ${apiHealth?.database?.status === 'healthy' && apiHealth.database.engine === 'PostgreSQL' ? 'bg-emerald-400' : healthLoading ? 'bg-amber-400' : 'bg-rose-400'}`} /></div><p className="mt-3 text-xl font-black text-white">{healthLoading ? 'Checking…' : apiHealth?.database?.status === 'healthy' && apiHealth.database.engine === 'PostgreSQL' ? 'PostgreSQL' : apiHealth?.database?.engine || 'Unavailable'}</p><p className="mt-1 text-[10px] text-slate-500">{healthLoading ? 'Checking API connection' : apiHealth?.database?.status === 'healthy' ? `Connected · ${apiHealth.database.latencyMs ?? 0} ms` : apiHealth?.database?.error || 'Database connection not verified'}</p></article>
             </div>
+            <section className="overflow-hidden rounded-2xl border border-violet-400/20 bg-gradient-to-br from-slate-900 via-slate-900 to-violet-950/20 shadow-xl shadow-black/10">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 px-5 py-4">
+                <div className="flex items-center gap-3"><div className="rounded-xl border border-violet-300/20 bg-violet-300/10 p-2.5 text-violet-200"><Users className="h-5 w-5"/></div><div><h2 className="text-sm font-bold text-white">Global client registrations</h2><p className="mt-1 text-[10px] text-slate-400">All school self-registrations, including pending, approved and rejected accounts.</p></div></div>
+                <button type="button" onClick={()=>void loadRegistrations()} disabled={registrationLoading} className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-950/70 px-3 py-2 text-[10px] font-semibold text-slate-200 hover:border-violet-400/40 disabled:opacity-50"><RefreshCw className={`h-3.5 w-3.5 ${registrationLoading?'animate-spin':''}`}/>Refresh registrations</button>
+              </div>
+              <div className="grid gap-2 border-b border-slate-800/80 p-4 sm:grid-cols-4">
+                {[{label:'All schools',value:registrations.length,style:'text-white'},{label:'Pending review',value:registrations.filter(x=>String(x.approval_status||'').toLowerCase()==='pending developer approval').length,style:'text-amber-200'},{label:'Approved',value:registrations.filter(x=>String(x.approval_status||'').toLowerCase()==='active'&&x.is_active===true).length,style:'text-emerald-200'},{label:'Rejected',value:registrations.filter(x=>String(x.approval_status||'').toLowerCase()==='rejected').length,style:'text-rose-200'}].map(item=><div key={item.label} className="rounded-xl border border-slate-800 bg-slate-950/70 p-3"><p className="text-[9px] font-semibold uppercase tracking-wider text-slate-500">{item.label}</p><p className={`mt-1 text-xl font-black tabular-nums ${item.style}`}>{item.value}</p></div>)}
+              </div>
+              <div className="grid gap-2 p-4 sm:grid-cols-[minmax(0,1fr)_180px]">
+                <label className="relative"><Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500"/><input aria-label="Search all school registrations" value={registrationSearch} onChange={event=>setRegistrationSearch(event.target.value)} placeholder="Search school, client code, contact, email or phone…" className="w-full rounded-lg border border-slate-700 bg-slate-950 py-2.5 pl-9 pr-3 text-xs text-white outline-none focus:border-violet-400"/></label>
+                <select aria-label="Filter school registration status" value={registrationFilter} onChange={event=>setRegistrationFilter(event.target.value as typeof registrationFilter)} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"><option value="PENDING">Pending review</option><option value="APPROVED">Approved schools</option><option value="REJECTED">Rejected schools</option><option value="ALL">All registrations</option></select>
+              </div>
+              {registrationError&&<p role="alert" className="mx-4 mb-3 rounded-lg border border-rose-500/20 bg-rose-500/10 p-3 text-xs text-rose-200">{registrationError}</p>}
+              {registrationMessage&&<p role="status" className="mx-4 mb-3 rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-3 text-xs text-emerald-200">{registrationMessage}</p>}
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[900px] text-left text-xs">
+                  <thead className="bg-slate-950/70 text-[9px] uppercase tracking-wider text-slate-500"><tr><th className="px-4 py-3">School / location</th><th className="px-4 py-3">Applicant</th><th className="px-4 py-3">Contact</th><th className="px-4 py-3">Joined</th><th className="px-4 py-3">Registration</th><th className="px-4 py-3 text-right">Developer access</th></tr></thead>
+                  <tbody className="divide-y divide-slate-800/80">
+                    {visibleRegistrations.map(item=>{const status=String(item.approval_status||'').toLowerCase();const pending=status==='pending developer approval';const approved=status==='active'&&item.is_active===true;const rejected=status==='rejected';return <tr key={item.institution_id} className="text-slate-300 hover:bg-slate-800/30">
+                      <td className="px-4 py-3"><p className="font-semibold text-white">{item.school_name}</p><p className="mt-1 font-mono text-[10px] text-sky-300">{item.school_code||item.institution_id}</p><p className="mt-1 text-[10px] text-slate-500">{[item.city,item.state,item.country].filter(Boolean).join(', ')||item.address||'Location not provided'}</p></td>
+                      <td className="px-4 py-3"><p className="font-medium text-white">{item.contact_name||'Name not supplied'}</p><p className="mt-1 text-[10px] text-slate-500">{item.username||'No username'}</p></td>
+                      <td className="px-4 py-3"><p>{item.admin_email||item.school_email||'No email'}</p><p className="mt-1 text-[10px] text-slate-500">{item.phone||'No phone'}</p></td>
+                      <td className="px-4 py-3">{item.registered_at?new Date(item.registered_at).toLocaleString():'—'}</td>
+                      <td className="px-4 py-3"><span className={`rounded-full border px-2 py-1 text-[9px] font-bold ${pending?'border-amber-400/20 bg-amber-400/10 text-amber-200':approved?'border-emerald-400/20 bg-emerald-400/10 text-emerald-200':rejected?'border-rose-400/20 bg-rose-400/10 text-rose-200':'border-slate-700 bg-slate-800 text-slate-300'}`}>{item.approval_status||'Unknown'}</span></td>
+                      <td className="px-4 py-3 text-right">{pending?<div className="inline-flex gap-2"><button type="button" disabled={registrationBusy===item.institution_id} onClick={()=>void reviewSchoolRegistration(item,'approve')} className="rounded-lg bg-emerald-600 px-3 py-2 text-[10px] font-bold text-white hover:bg-emerald-500 disabled:opacity-50">{registrationBusy===item.institution_id?'Saving…':'Approve & grant'}</button><button type="button" disabled={registrationBusy===item.institution_id} onClick={()=>void reviewSchoolRegistration(item,'reject')} className="rounded-lg border border-rose-500/30 px-3 py-2 text-[10px] font-bold text-rose-200 disabled:opacity-50">Reject</button></div>:approved?item.developer_grant_active?<span className="text-[10px] font-semibold text-emerald-300">Full access active · {item.granted_capabilities||0} capabilities</span>:<button type="button" disabled={registrationBusy===item.institution_id} onClick={()=>void grantExistingSchoolAccess(item)} className="rounded-lg border border-sky-400/30 bg-sky-500/10 px-3 py-2 text-[10px] font-bold text-sky-100 disabled:opacity-50">{registrationBusy===item.institution_id?'Granting…':'Grant full access'}</button>:<span className="text-[10px] text-slate-500">{rejected?'Rejected':'Not eligible for review'}</span>}</td>
+                    </tr>})}
+                    {!registrationLoading&&!visibleRegistrations.length&&<tr><td colSpan={6} className="px-4 py-8 text-center text-slate-500">{registrations.length?'No registrations match this filter.':'No school registrations found.'}</td></tr>}
+                    {registrationLoading&&!registrations.length&&<tr><td colSpan={6} className="px-4 py-8 text-center text-slate-500">Loading global school directory…</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+              <p className="border-t border-slate-800/80 px-5 py-3 text-[10px] leading-5 text-slate-500">Only email-verified schools can be approved. Approval activates the school administrator and grants this active Developer account full client operations permissions. Every decision and access grant is audit logged.</p>
+            </section>
             <section className="space-y-4">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div><div className="flex items-center gap-2"><div className="rounded-lg border border-sky-400/20 bg-sky-400/10 p-2 text-sky-300"><Building2 className="h-4 w-4"/></div><div><h2 className="text-lg font-bold text-white">Client directory</h2><p className="mt-1 text-[11px] text-slate-400">Find an assigned institution and open its dedicated operations workspace.</p></div></div></div>
