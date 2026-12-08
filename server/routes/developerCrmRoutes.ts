@@ -75,6 +75,27 @@ function certificateName(value: string | string[] | undefined): string | undefin
 let controlCentreSchemaReady: Promise<void> | null = null;
 async function ensureControlCentreSchema(): Promise<void> {
   if (!controlCentreSchemaReady) controlCentreSchemaReady = (async () => {
+    await db.query(`CREATE TABLE IF NOT EXISTS developer_application_errors (
+      id varchar(64) PRIMARY KEY,
+      institution_id varchar(128) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+      actor_user_id varchar(128),
+      source varchar(32) NOT NULL DEFAULT 'frontend',
+      severity varchar(16) NOT NULL DEFAULT 'error',
+      error_code varchar(128),
+      message text NOT NULL,
+      stack text,
+      route varchar(512),
+      method varchar(12),
+      status_code integer,
+      app_version varchar(64),
+      user_agent varchar(512),
+      created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      resolved_at timestamptz,
+      resolved_by varchar(128),
+      resolution_note text
+    )`);
+    await db.query(`CREATE INDEX IF NOT EXISTS idx_developer_application_errors_tenant_time
+      ON developer_application_errors(institution_id, created_at DESC)`);
     await db.query(`CREATE TABLE IF NOT EXISTS developer_client_quotations (
       id varchar(64) PRIMARY KEY, institution_id varchar(128) NOT NULL REFERENCES institutions(id),
       quotation_no varchar(64) NOT NULL UNIQUE, title varchar(256) NOT NULL, items jsonb NOT NULL DEFAULT '[]'::jsonb,
@@ -1829,6 +1850,74 @@ router.get('/me/clients/:institutionId/diagnostics', requireRole('Developer'), a
     } catch (error:any) {
       console.error('[Developer Client Diagnostics]', error?.message || error);
       res.status(503).json({ success:false, error:'Client diagnostics are temporarily unavailable.', code:'CLIENT_DIAGNOSTICS_UNAVAILABLE' });
+    }
+  }, 'app.logs.view');
+});
+
+// Authenticated clients can report sanitized frontend/API failures. Tenant identity
+// is always taken from the verified session, never from a request-supplied institution ID.
+router.post('/telemetry/errors', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  const institutionId = String(req.user?.institutionId || '').trim();
+  const message = String(req.body?.message || '').trim().slice(0, 1200);
+  const source = ['frontend','api','unhandled_rejection','window_error','error_boundary'].includes(String(req.body?.source))
+    ? String(req.body.source) : 'frontend';
+  const severity = ['error','warning','fatal'].includes(String(req.body?.severity))
+    ? String(req.body.severity) : 'error';
+  if (!institutionId || !message) {
+    res.status(400).json({ success:false, error:'An authenticated institution and error message are required.', code:'INVALID_ERROR_TELEMETRY' });
+    return;
+  }
+  try {
+    const recent = await db.query(
+      `SELECT COUNT(*)::int AS count FROM developer_application_errors
+        WHERE actor_user_id=$1 AND created_at >= CURRENT_TIMESTAMP-INTERVAL '1 minute'`,
+      [req.user!.id]
+    );
+    if (Number(recent[0]?.count || 0) >= 30) {
+      res.status(429).json({ success:false, error:'Error reporting rate limit reached.', code:'ERROR_TELEMETRY_RATE_LIMIT' });
+      return;
+    }
+    const cleanRoute = String(req.body?.route || '').split('?')[0].slice(0, 512);
+    const stack = String(req.body?.stack || '').slice(0, 6000).replace(/(Bearer\s+)[^\s]+/gi, '$1[REDACTED]');
+    const rows = await db.query(
+      `INSERT INTO developer_application_errors
+        (id,institution_id,actor_user_id,source,severity,error_code,message,stack,route,method,status_code,app_version,user_agent)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+       RETURNING id,created_at`,
+      [crypto.randomUUID(), institutionId, req.user!.id, source, severity,
+       String(req.body?.errorCode || '').slice(0,128) || null, message, stack || null,
+       cleanRoute || null, String(req.body?.method || '').toUpperCase().slice(0,12) || null,
+       Number.isInteger(req.body?.statusCode) ? req.body.statusCode : null,
+       String(req.body?.appVersion || '').slice(0,64) || null,
+       String(req.headers['user-agent'] || '').slice(0,512) || null]
+    );
+    res.status(202).json({ success:true, errorId:rows[0].id, recordedAt:rows[0].created_at });
+  } catch (error:any) {
+    console.error('[Application Error Telemetry]', error?.message || error);
+    res.status(503).json({ success:false, error:'Application error could not be recorded.', code:'ERROR_TELEMETRY_UNAVAILABLE' });
+  }
+});
+
+// Developer error history is always scoped to the selected client and a live grant.
+router.get('/me/clients/:institutionId/application-errors', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
+  const institutionId = String(req.params.institutionId || '').trim();
+  const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query.limit || '50'), 10) || 50));
+  await requireClientGrant(req, res, async () => {
+    try {
+      const rows = await db.queryWithTenantContext(institutionId,
+        `SELECT id,source,severity,error_code,message,stack,route,method,status_code,app_version,created_at,resolved_at,resolution_note
+           FROM developer_application_errors WHERE institution_id=$1
+          ORDER BY created_at DESC LIMIT $2`, [institutionId, limit]);
+      const summary = await db.queryWithTenantContext(institutionId,
+        `SELECT COUNT(*)::int AS total,
+                COUNT(*) FILTER (WHERE resolved_at IS NULL)::int AS unresolved,
+                COUNT(*) FILTER (WHERE created_at >= CURRENT_TIMESTAMP-INTERVAL '24 hours')::int AS last_24h
+           FROM developer_application_errors WHERE institution_id=$1`, [institutionId]);
+      await audit(req.user!.id,'DEVELOPER_APPLICATION_ERRORS_VIEWED','institution',institutionId,{returned:rows.length});
+      res.json({success:true,errors:rows,summary:summary[0]||{total:0,unresolved:0,last_24h:0},generatedAt:new Date().toISOString()});
+    } catch (error:any) {
+      console.error('[Developer Application Errors]',error?.message||error);
+      res.status(503).json({success:false,error:'Application error history is temporarily unavailable.',code:'APPLICATION_ERRORS_UNAVAILABLE'});
     }
   }, 'app.logs.view');
 });
