@@ -69,6 +69,13 @@ export const AttendanceRatioTrendCard: React.FC<AttendanceRatioTrendCardProps> =
   const teacherCount = teachingStaff.length;
   const currentRatioNumber = teacherCount > 0 ? Number((activeStudents / teacherCount).toFixed(1)) : 0;
   const benchmarkRatio = 25;
+  const todayKey = new Date().toISOString().slice(0,10);
+  const todayRows = (store.attendanceRecords || []).filter((row: any) => String(row.date || row.attendance_date || row.attendanceDate || '').slice(0,10) === todayKey);
+  const todayPresent = todayRows.filter((row: any) => ['present','late','half day','half-day'].includes(String(row.status || row.attendance_status || row.attendanceStatus || '').toLowerCase())).length;
+  const todayRate = todayRows.length ? Number((todayPresent / todayRows.length * 100).toFixed(1)) : 0;
+  const todayStaffRows = (store.staffAttendance || []).filter((row: any) => String(row.date || row.attendance_date || row.attendanceDate || '').slice(0,10) === todayKey);
+  const todayStaffPresent = todayStaffRows.filter((row: any) => ['present','late','half day','half-day'].includes(String(row.status || row.attendance_status || row.attendanceStatus || '').toLowerCase())).length;
+  const todayStaffRate = todayStaffRows.length ? Number((todayStaffPresent / todayStaffRows.length * 100).toFixed(1)) : 0;
   const trendData = useMemo(() => {
     const now = new Date();
     const days = timeframe === '7d' ? 7 : timeframe === 'monthly' ? 30 : 90;
@@ -97,7 +104,7 @@ export const AttendanceRatioTrendCard: React.FC<AttendanceRatioTrendCardProps> =
 
   // Aggregate averages for current active timeframe dataset
   const timeframeSummary = useMemo(() => {
-    if (trendData.length === 0) return { avgStudentRate: 96.0, avgTeacherRate: 97.0, avgRatio: currentRatioNumber };
+    if (trendData.length === 0) return { avgStudentRate: 0, avgTeacherRate: 0, avgRatio: currentRatioNumber };
     const sumStudent = trendData.reduce((acc, curr) => acc + curr.studentRate, 0);
     const sumTeacher = trendData.reduce((acc, curr) => acc + curr.teacherRate, 0);
     const sumRatio = trendData.reduce((acc, curr) => acc + curr.ratio, 0);
@@ -312,7 +319,7 @@ export const AttendanceRatioTrendCard: React.FC<AttendanceRatioTrendCardProps> =
             </span>
           </div>
           <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-1">
-            {presentStudentsToday} Students / {presentTeachersToday} Faculty
+            {todayPresent} Students / {todayStaffPresent} Faculty
           </div>
         </div>
 
@@ -328,14 +335,14 @@ export const AttendanceRatioTrendCard: React.FC<AttendanceRatioTrendCardProps> =
           </div>
           <div className="flex items-baseline gap-2 mt-1">
             <div className="text-2xl font-black font-['Outfit'] text-emerald-400 tracking-tight">
-              {todayStudentAttRate}%
+              {todayRows.length ? todayRate + '%' : 'No attendance records'}
             </div>
             <span className="text-[10px] text-emerald-500 font-bold">
               +1.2% vs avg
             </span>
           </div>
           <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-1">
-            {presentStudentsToday} Present • {activeStudents - presentStudentsToday} Absent
+            {todayPresent} Present • {Math.max(0, todayRows.length - todayPresent)} Absent
           </div>
         </div>
 
@@ -351,14 +358,14 @@ export const AttendanceRatioTrendCard: React.FC<AttendanceRatioTrendCardProps> =
           </div>
           <div className="flex items-baseline gap-2 mt-1">
             <div className="text-2xl font-black font-['Outfit'] text-amber-400 tracking-tight">
-              {todayTeacherAttRate}%
+              {todayStaffRows.length ? todayStaffRate + '%' : 'No staff attendance records'}
             </div>
             <span className="text-[10px] text-emerald-500 font-bold">
               Full Shift
             </span>
           </div>
           <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-1">
-            {presentTeachersToday} of {teacherCount} Teachers on Duty
+            {todayStaffPresent} of {todayStaffRows.length} Staff recorded present
           </div>
         </div>
       </div>
