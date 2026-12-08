@@ -873,6 +873,104 @@ router.get('/me/clients', requireRole('Developer'), async (req: AuthenticatedReq
  * visible globally, and approval grants the active Developer full client
  * operations capabilities. School records remain tenant-scoped in workspace APIs.
  */
+
+/** Scalable, grant-scoped platform aggregates for the Developer command center. */
+router.get('/me/command-center', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
+  const search = String(req.query.search || '').trim().slice(0, 160);
+  const limit = Math.min(100, Math.max(10, Number.parseInt(String(req.query.limit || '25'), 10) || 25));
+  const page = Math.max(1, Number.parseInt(String(req.query.page || '1'), 10) || 1);
+  const offset = (page - 1) * limit;
+  const status = String(req.query.status || 'ALL').toUpperCase();
+  if (!['ALL', 'ONLINE', 'OFFLINE', 'NEVER_SYNCED'].includes(status)) {
+    res.status(400).json({ success:false, error:'Invalid connectivity filter.', code:'INVALID_CONNECTIVITY_FILTER' });
+    return;
+  }
+  try {
+    if (!(await requireActiveDeveloper(req.user!.id))) {
+      res.status(403).json({ success:false, error:'Active Developer access required.', code:'DEVELOPER_ACCESS_DENIED' });
+      return;
+    }
+    const summaryRows = await db.query(`
+      WITH assigned AS (
+        SELECT i.id FROM institutions i
+        JOIN developer_client_grants g ON g.institution_id=i.id AND g.is_active=TRUE
+        JOIN platform_developers d ON d.id=g.developer_id AND d.user_id=$1
+        WHERE i.id NOT IN ('teqverse-platform','inst-teqverse-main')
+          AND UPPER(COALESCE(i.code,'')) NOT IN ('TEQVERSE-PLATFORM','TEQVERSE-01')
+          AND d.status='ACTIVE' AND (d.expires_at IS NULL OR d.expires_at>CURRENT_TIMESTAMP)
+          AND (g.expires_at IS NULL OR g.expires_at>CURRENT_TIMESTAMP)
+      )
+      SELECT COUNT(*)::int AS total_schools,
+        COALESCE(SUM((SELECT COUNT(*) FROM students s WHERE s.institution_id=a.id AND COALESCE(s.is_deleted,FALSE)=FALSE)),0)::int AS total_students,
+        COALESCE(SUM((SELECT COUNT(*) FROM staff st WHERE st.institution_id=a.id)),0)::int AS total_staff,
+        COALESCE(SUM((SELECT COUNT(*) FROM users u WHERE u.institution_id=a.id)),0)::int AS total_accounts,
+        COALESCE(SUM((SELECT COUNT(DISTINCT sol.actor_id) FROM sync_operations_log sol WHERE sol.institution_id=a.id AND sol.actor_id IS NOT NULL AND sol.processed_at>=CURRENT_TIMESTAMP-INTERVAL '5 minutes')),0)::int AS recently_active_accounts,
+        COALESCE(SUM((SELECT COUNT(*) FROM user_sessions us WHERE us.institution_id=a.id AND COALESCE(us.is_revoked,FALSE)=FALSE AND us.expires_at>CURRENT_TIMESTAMP)),0)::int AS active_sessions,
+        COALESCE(SUM((SELECT COUNT(*) FROM sync_operations_log sol WHERE sol.institution_id=a.id AND sol.processed_at>=CURRENT_TIMESTAMP-INTERVAL '5 minutes')),0)::int AS sync_events_5m
+      FROM assigned a
+    `, [req.user!.id]);
+    const rows = await db.query(`
+      WITH assigned AS (
+        SELECT i.id,i.code,i.name,i.city,i.state,i.country,c.client_code,g.permissions,g.expires_at,
+          (SELECT COUNT(*)::int FROM students s WHERE s.institution_id=i.id AND COALESCE(s.is_deleted,FALSE)=FALSE) AS student_count,
+          (SELECT COUNT(*)::int FROM staff st WHERE st.institution_id=i.id) AS staff_count,
+          (SELECT COUNT(*)::int FROM users u WHERE u.institution_id=i.id) AS account_count,
+          (SELECT COUNT(DISTINCT sol.actor_id)::int FROM sync_operations_log sol WHERE sol.institution_id=i.id AND sol.actor_id IS NOT NULL AND sol.processed_at>=CURRENT_TIMESTAMP-INTERVAL '5 minutes') AS recently_active_accounts,
+          (SELECT COUNT(*)::int FROM user_sessions us WHERE us.institution_id=i.id AND COALESCE(us.is_revoked,FALSE)=FALSE AND us.expires_at>CURRENT_TIMESTAMP) AS active_sessions,
+          (SELECT MAX(sol.processed_at) FROM sync_operations_log sol WHERE sol.institution_id=i.id) AS last_sync_at
+        FROM institutions i
+        JOIN developer_client_codes c ON c.institution_id=i.id
+        JOIN developer_client_grants g ON g.institution_id=i.id AND g.is_active=TRUE
+        JOIN platform_developers d ON d.id=g.developer_id AND d.user_id=$1
+        WHERE i.id NOT IN ('teqverse-platform','inst-teqverse-main')
+          AND UPPER(COALESCE(i.code,'')) NOT IN ('TEQVERSE-PLATFORM','TEQVERSE-01')
+          AND d.status='ACTIVE' AND (d.expires_at IS NULL OR d.expires_at>CURRENT_TIMESTAMP)
+          AND (g.expires_at IS NULL OR g.expires_at>CURRENT_TIMESTAMP)
+      )
+      SELECT *,CASE WHEN last_sync_at>=CURRENT_TIMESTAMP-INTERVAL '5 minutes' THEN 'ONLINE'
+        WHEN last_sync_at IS NULL THEN 'NEVER_SYNCED' ELSE 'OFFLINE' END AS connectivity_status
+      FROM assigned
+      WHERE ($2='' OR LOWER(CONCAT_WS(' ',name,client_code,code,id,city,state)) LIKE '%'||LOWER($2)||'%')
+        AND ($3='ALL' OR ($3='ONLINE' AND last_sync_at>=CURRENT_TIMESTAMP-INTERVAL '5 minutes')
+          OR ($3='OFFLINE' AND last_sync_at<CURRENT_TIMESTAMP-INTERVAL '5 minutes')
+          OR ($3='NEVER_SYNCED' AND last_sync_at IS NULL))
+      ORDER BY name LIMIT $4 OFFSET $5
+    `, [req.user!.id,search,status,limit,offset]);
+    const countRows = await db.query(`
+      SELECT COUNT(*)::int AS total FROM institutions i
+      JOIN developer_client_codes c ON c.institution_id=i.id
+      JOIN developer_client_grants g ON g.institution_id=i.id AND g.is_active=TRUE
+      JOIN platform_developers d ON d.id=g.developer_id AND d.user_id=$1
+      WHERE i.id NOT IN ('teqverse-platform','inst-teqverse-main')
+        AND UPPER(COALESCE(i.code,'')) NOT IN ('TEQVERSE-PLATFORM','TEQVERSE-01')
+        AND d.status='ACTIVE' AND (d.expires_at IS NULL OR d.expires_at>CURRENT_TIMESTAMP)
+        AND (g.expires_at IS NULL OR g.expires_at>CURRENT_TIMESTAMP)
+        AND ($2='' OR LOWER(CONCAT_WS(' ',i.name,c.client_code,i.code,i.id,i.city,i.state)) LIKE '%'||LOWER($2)||'%')
+        AND ($3='ALL'
+          OR ($3='ONLINE' AND EXISTS(SELECT 1 FROM sync_operations_log sol WHERE sol.institution_id=i.id AND sol.processed_at>=CURRENT_TIMESTAMP-INTERVAL '5 minutes'))
+          OR ($3='OFFLINE' AND EXISTS(SELECT 1 FROM sync_operations_log sol WHERE sol.institution_id=i.id) AND NOT EXISTS(SELECT 1 FROM sync_operations_log sol WHERE sol.institution_id=i.id AND sol.processed_at>=CURRENT_TIMESTAMP-INTERVAL '5 minutes'))
+          OR ($3='NEVER_SYNCED' AND NOT EXISTS(SELECT 1 FROM sync_operations_log sol WHERE sol.institution_id=i.id)))
+    `, [req.user!.id,search,status]);
+    const summary=summaryRows[0]||{};
+    const total=Number(countRows[0]?.total||0);
+    await audit(req.user!.id,'DEVELOPER_COMMAND_CENTER_VIEWED','platform','assigned_clients',{page,limit,status,searchLength:search.length});
+    res.json({success:true,generatedAt:new Date().toISOString(),summary:{
+      totalSchools:Number(summary.total_schools||0),totalStudents:Number(summary.total_students||0),
+      totalStaff:Number(summary.total_staff||0),totalAccounts:Number(summary.total_accounts||0),
+      recentlyActiveAccounts:Number(summary.recently_active_accounts||0),activeSessions:Number(summary.active_sessions||0),
+      syncEvents5m:Number(summary.sync_events_5m||0)
+    },clients:rows.map((row:any)=>({id:row.id,code:row.client_code||row.code,name:row.name,city:row.city,state:row.state,country:row.country,
+      permissions:row.permissions,grant_expires_at:row.expires_at,student_count:Number(row.student_count||0),staff_count:Number(row.staff_count||0),
+      account_count:Number(row.account_count||0),recently_active_accounts:Number(row.recently_active_accounts||0),
+      active_sessions:Number(row.active_sessions||0),last_sync_at:row.last_sync_at,connectivity_status:row.connectivity_status})),
+      pagination:{page,limit,total,pages:Math.ceil(total/limit)},
+      presenceDefinition:'Recently active means at least one distinct account completed a sync operation within five minutes. It is an operational activity signal, not proof of a live browser connection.'});
+  } catch(error:any) {
+    console.error('[Developer Command Center]',error?.message||error);
+    res.status(503).json({success:false,error:'Developer command-center metrics are temporarily unavailable.',code:'DEVELOPER_COMMAND_CENTER_UNAVAILABLE'});
+  }
+});
+
 router.get('/me/registrations', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
   try {
     if (!(await requireActiveDeveloper(req.user!.id))) {
