@@ -332,7 +332,7 @@ assert.ok(developerDashboard.includes('Institution-wise student comparison'), 'D
 assert.ok(operationsRoutes.includes('g.is_active') && operationsRoutes.includes('is_active:row.is_active===true'), 'Inactive grants must remain visible for reactivation');
 
 assert.ok(developerDashboard.includes('Developer modules'), 'Developer home must expose a clear module sidebar');
-assert.ok(developerDashboard.includes("id:'live-presence'"), 'Sidebar must navigate to live people');
+assert.ok(developerDashboard.includes('id="live-presence"'), 'Sidebar must navigate to live people');
 assert.ok(developerDashboard.includes("id:'expiry-renewals'"), 'Sidebar must navigate to expiry and renewal reporting');
 assert.ok(developerDashboard.includes('Institution joining & access expiry'), 'Developer home must show institution joining and expiry dates together');
 assert.ok(developerDashboard.includes('Joined TEQVERSE'), 'Expiry register must show institution joining date');
