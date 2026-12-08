@@ -976,7 +976,6 @@ router.get('/me/command-center', requireRole('Developer'), async (req: Authentic
         WHERE i.id NOT IN ('teqverse-platform','inst-teqverse-main')
           AND UPPER(COALESCE(i.code,'')) NOT IN ('TEQVERSE-PLATFORM','TEQVERSE-01')
           AND d.status='ACTIVE' AND (d.expires_at IS NULL OR d.expires_at>CURRENT_TIMESTAMP)
-          AND (g.expires_at IS NULL OR g.expires_at>CURRENT_TIMESTAMP)
       )
       SELECT COUNT(*)::int AS total_schools,
         COALESCE(SUM((SELECT COUNT(*) FROM students s WHERE s.institution_id=a.id AND COALESCE(s.is_deleted,FALSE)=FALSE)),0)::int AS total_students,
@@ -1003,7 +1002,6 @@ router.get('/me/command-center', requireRole('Developer'), async (req: Authentic
         WHERE i.id NOT IN ('teqverse-platform','inst-teqverse-main')
           AND UPPER(COALESCE(i.code,'')) NOT IN ('TEQVERSE-PLATFORM','TEQVERSE-01')
           AND d.status='ACTIVE' AND (d.expires_at IS NULL OR d.expires_at>CURRENT_TIMESTAMP)
-          AND (g.expires_at IS NULL OR g.expires_at>CURRENT_TIMESTAMP)
       )
       SELECT *,CASE WHEN last_sync_at>=CURRENT_TIMESTAMP-INTERVAL '2 minutes' THEN 'ONLINE'
         WHEN last_sync_at IS NULL THEN 'NEVER_SYNCED' ELSE 'OFFLINE' END AS connectivity_status
