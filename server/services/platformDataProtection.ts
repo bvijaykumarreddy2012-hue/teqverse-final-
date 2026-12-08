@@ -92,6 +92,40 @@ export async function ensurePlatformDataProtectionSchema(): Promise<void> {
     $do$
   `);
 
+  // TRUNCATE bypasses row-level change capture. Block it for every table so bulk
+  // wipes cannot bypass the transactional journal or silently destroy recovery history.
+  await db.query(`
+    CREATE OR REPLACE FUNCTION public.teqverse_block_unjournaled_truncate() RETURNS trigger AS $function$
+    BEGIN
+      RAISE EXCEPTION 'TRUNCATE is disabled for protected TEQVERSE data tables.'
+        USING ERRCODE = '55000';
+    END;
+    $function$ LANGUAGE plpgsql
+  `);
+  await db.query(`
+    DO $do$
+    DECLARE item RECORD;
+    BEGIN
+      FOR item IN
+        SELECT table_name FROM information_schema.tables
+         WHERE table_schema='public' AND table_type='BASE TABLE'
+      LOOP
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_trigger
+           WHERE tgname='trg_teqverse_block_truncate'
+             AND tgrelid=format('public.%I',item.table_name)::regclass
+             AND NOT tgisinternal
+        ) THEN
+          EXECUTE format(
+            'CREATE TRIGGER trg_teqverse_block_truncate BEFORE TRUNCATE ON public.%I FOR EACH STATEMENT EXECUTE FUNCTION public.teqverse_block_unjournaled_truncate()',
+            item.table_name
+          );
+        END IF;
+      END LOOP;
+    END;
+    $do$
+  `);
+
   // Reconcile triggers on every startup so tables introduced by later releases
   // are automatically protected without maintaining a fragile manual list.
   await db.query(`
