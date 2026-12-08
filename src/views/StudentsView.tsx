@@ -65,7 +65,6 @@ import { ModuleIcon } from '../components/common/ModuleIcon';
 import { PrintReportButton } from '../components/PrintReportButton';
 import { PrintableStudentDemographicsReport } from '../components/reports/PrintableStudentDemographicsReport';
 import { apiClient } from '../services/apiClient';
-import { syncEngine } from '../services/syncEngine';
 import { UserRole } from '../types';
 
 interface StudentsViewProps {
@@ -751,14 +750,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           )
         }));
 
-        // 3. Enqueue sync operation into syncEngine outbox
-        syncEngine.enqueueOperation(
-          'student',
-          'DELETE',
-          target.id,
-          { isDeleted: true, deletedAt: nowIso, deletedBy: currentRole },
-          target.version || 1
-        );
 
         // 4. Record audit log
         recordAuditLog(
@@ -822,13 +813,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           )
         }));
 
-        syncEngine.enqueueOperation(
-          'student',
-          'UPDATE',
-          student.id,
-          { isDeleted: false },
-          (student.version || 1) + 1
-        );
 
         recordAuditLog(
           store,
@@ -883,13 +867,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           students: prev.students.filter(s => s.id !== target.id)
         }));
 
-        syncEngine.enqueueOperation(
-          'student',
-          'DELETE',
-          target.id,
-          { permanent: true },
-          (target.version || 1) + 1
-        );
 
         recordAuditLog(
           store,
