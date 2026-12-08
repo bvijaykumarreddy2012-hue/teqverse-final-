@@ -212,9 +212,16 @@ assert.ok(workspaceRoute.includes('JOIN developer_client_codes c ON c.institutio
 
 console.log('Developer Portal administration, finance, backup, tenant-isolation and audit contract tests passed');
 
-assert.ok(dashboard.includes('Institution directory'), 'Developer client selector must use a professional searchable directory instead of permission-heavy cards');
-assert.ok(dashboard.includes('Select client'), 'Each client directory row must open only the selected workspace');
-assert.ok(dashboard.includes('Unique client code'), 'Client directory must display a unique client code column');
+assert.ok(dashboard.includes('Client directory'), 'Developer Portal must render the redesigned client directory');
+assert.ok(dashboard.includes('Open client workspace'), 'Each assigned client card must open only the selected workspace');
+assert.ok(dashboard.includes('client.code'), 'Client cards must display the permanent client code');
+assert.ok(dashboard.includes('rounded-3xl border border-sky-400/20'), 'Developer home must use the redesigned operations hero');
+assert.ok(dashboard.includes('Assigned schools'), 'Developer home must summarize owner-granted schools');
+assert.ok(dashboard.includes('Granted capabilities'), 'Developer home must summarize granted capabilities');
+assert.ok(dashboard.includes('No assigned client workspaces'), 'Developer home must explain when no owner-granted clients are available');
+assert.ok(dashboard.includes('Self-registered schools do not appear here until the owner grants access'), 'Developer home must distinguish self-registration from explicit Developer grants');
+assert.ok(dashboard.includes('GRANTED') && dashboard.includes('EXPIRING') && dashboard.includes('EXPIRED'), 'Client cards must distinguish grant validity states');
+assert.ok(dashboard.includes('Search school name, client code or location'), 'Client directory must provide searchable school identification');
 assert.ok(routes.includes('CREATE TABLE IF NOT EXISTS developer_client_codes'), 'Client codes must be stored in a dedicated table, separate from the institution code');
 assert.ok(routes.includes("'TEQ-CL-' || LPAD(nextval('developer_client_code_seq')::text, 6, '0')"), 'Every registered institution must receive a generated permanent client code');
 assert.ok(routes.includes('c.client_code AS code'), 'Client list and workspace APIs must return the permanent client code');
