@@ -1719,10 +1719,25 @@ export const SAMPLE_OCR_DOCUMENTS: OcrExtractedDocument[] = [
 ];
 
 const STORAGE_KEY_SCHOOL_STORE = 'teqverse_school_store_v3';
+const TENANT_STORAGE_KEY_PREFIX = 'teqverse_school_store_v4:';
+let activeSchoolTenantId: string | null = null;
 
-export function loadSchoolStore(): SchoolStoreData {
+// Never migrate the old unscoped cache: its school ownership cannot be proven.
+export function setActiveSchoolTenant(institutionId?: string | null): void {
+  const normalized = String(institutionId || '').trim();
+  activeSchoolTenantId = normalized || null;
+}
+
+function getSchoolStoreStorageKey(institutionId?: string | null): string {
+  const tenantId = String(institutionId !== undefined ? institutionId || '' : activeSchoolTenantId || '').trim();
+  return tenantId ? TENANT_STORAGE_KEY_PREFIX + encodeURIComponent(tenantId) : STORAGE_KEY_SCHOOL_STORE;
+}
+
+export function loadSchoolStore(institutionId?: string | null): SchoolStoreData {
+  if (institutionId !== undefined) setActiveSchoolTenant(institutionId);
+  const storageKey = getSchoolStoreStorageKey(institutionId);
   try {
-    const raw = localStorage.getItem(STORAGE_KEY_SCHOOL_STORE);
+    const raw = localStorage.getItem(storageKey);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (!parsed.stickyNotes || !Array.isArray(parsed.stickyNotes)) {
@@ -1874,7 +1889,7 @@ export function loadSchoolStore(): SchoolStoreData {
         parsed.salaryStructures = (parsed.staff || []).map((s: TeacherStaff) => createDefaultSalaryStructure(s));
       }
 
-      saveSchoolStore(parsed);
+      saveSchoolStore(parsed, institutionId);
       return parsed;
     }
   } catch (e) {
@@ -1935,7 +1950,7 @@ export function loadSchoolStore(): SchoolStoreData {
     certificates: []
   };
 
-  saveSchoolStore(initial);
+  saveSchoolStore(initial, institutionId);
   return initial;
 }
 
@@ -1954,9 +1969,10 @@ export function getLastSaveTime(): string {
   return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
-export function saveSchoolStore(data: SchoolStoreData): void {
+export function saveSchoolStore(data: SchoolStoreData, institutionId?: string | null): void {
   try {
-    localStorage.setItem(STORAGE_KEY_SCHOOL_STORE, JSON.stringify(data));
+    if (institutionId !== undefined) setActiveSchoolTenant(institutionId);
+    localStorage.setItem(getSchoolStoreStorageKey(institutionId), JSON.stringify(data));
     const nowIso = new Date().toISOString();
     localStorage.setItem('teqverse_last_save_time', nowIso);
     if (typeof window !== 'undefined') {
