@@ -305,3 +305,19 @@ assert.ok(developerDashboard.includes('Sort: Most students'), 'Institution regis
 assert.ok(developerDashboard.includes("setExpandedClientId(expanded?null:client.id)"), 'Institution rows must expand to show additional attributes');
 assert.ok(developerDashboard.includes('Granted capabilities'), 'Expanded institution details must show granted capabilities');
 assert.ok(developerDashboard.includes('Last authenticated heartbeat'), 'Expanded institution details must show its last activity timestamp');
+
+
+// Developer client lifecycle controls: edit details, activate/deactivate access, and safely remove a grant.
+assert.ok(operationsRoutes.includes("router.put('/me/clients/:institutionId'"), 'Developer must have a server-side client details update endpoint');
+assert.ok(operationsRoutes.includes("router.patch('/me/clients/:institutionId/status'"), 'Developer must have a server-side activate/deactivate endpoint');
+assert.ok(operationsRoutes.includes("router.delete('/me/clients/:institutionId'"), 'Developer must have a server-side remove-client-grant endpoint');
+assert.ok(operationsRoutes.includes('DEVELOPER_CLIENT_DETAILS_UPDATED'), 'Client detail updates must be audit logged');
+assert.ok(operationsRoutes.includes('DEVELOPER_CLIENT_ACTIVATED') && operationsRoutes.includes('DEVELOPER_CLIENT_DEACTIVATED'), 'Client activation state changes must be audit logged');
+assert.ok(operationsRoutes.includes('DEVELOPER_CLIENT_REMOVED'), 'Client grant removal must be audit logged');
+assert.ok(operationsRoutes.includes('institution_data_preserved:true'), 'Removing a client must preserve school data and accounts');
+assert.ok(operationsRoutes.includes('g.is_active,') && operationsRoutes.includes('is_active:row.is_active===true'), 'Directory API must include inactive grants so they can be reactivated');
+assert.ok(developerDashboard.includes('saveClientEdit'), 'Developer directory must support editing institution details');
+assert.ok(developerDashboard.includes('setClientActive'), 'Developer directory must support activating and deactivating client access');
+assert.ok(developerDashboard.includes('removeClientGrant'), 'Developer directory must support removing a client grant');
+assert.ok(developerDashboard.includes("client.is_active===false?'Activate':'Deactivate'"), 'Inactive client rows must expose an Activate action');
+assert.ok(developerDashboard.includes('Institution data was preserved'), 'Client removal must clearly communicate that institution data is preserved');
