@@ -48,7 +48,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
               <span className="px-3 py-1 rounded-full bg-white/20 backdrop-blur-md text-xs font-bold tracking-wide uppercase">
                 {currentRole} Workplace
               </span>
-              <span className="text-xs opacity-80 font-medium">AY {store.profile?.academicYear || '2025-2026'}</span>
+              <span className="text-xs opacity-80 font-medium">AY {store.profile?.academicYear || 'Not set'}</span>
             </div>
             <h1 className="text-2xl md:text-3xl font-black tracking-tight">
               Staff Self-Service Portal 💼
