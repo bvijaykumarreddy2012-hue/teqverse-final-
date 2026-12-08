@@ -199,7 +199,7 @@ export async function provisionOrLinkParentAccount(params: {
       const linked = Array.isArray(existing.linked_student_ids) ? existing.linked_student_ids.map(String) : [];
       if (existing.student_id) linked.push(String(existing.student_id));
       linked.push(cleanStudentId);
-      const uniqueLinked = Array.from(new Set(linked.filter(Boolean)));
+      const uniqueLinked: string[] = [...new Set<string>(linked.map((value: any) => String(value || '')).filter((value: string) => Boolean(value)))];
       existing.linked_student_ids = uniqueLinked;
       existing.student_id = existing.student_id || cleanStudentId;
       existing.linked_entity_type = 'Parent';
