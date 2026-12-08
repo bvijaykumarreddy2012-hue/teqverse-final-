@@ -1695,6 +1695,108 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
     }
   }
   const user = req.user!;
+  const normalizedRole = String(user.role || '').trim().toLowerCase();
+
+  // Parent and Student accounts must never receive the school-wide sync snapshot.
+  // Resolve their linked student IDs from the authenticated database identity, then
+  // return only those students and their own attendance, fee, marks and class schedule.
+  if (normalizedRole === 'parent' || normalizedRole === 'student') {
+    if (db.engine !== 'PostgreSQL') {
+      res.status(503).json({ error: 'Student portal data is unavailable without the authoritative PostgreSQL store.', code: 'STUDENT_PORTAL_SYNC_UNAVAILABLE' });
+      return;
+    }
+    try {
+      const linkedIds = new Set<string>((user.linkedStudentIds || []).map(value => String(value || '').trim()).filter(Boolean));
+      if (normalizedRole === 'student') {
+        const ownStudentId = String(user.studentId || user.linkedEntityId || '').trim();
+        if (ownStudentId) linkedIds.add(ownStudentId);
+      } else {
+        // Parent linkedEntityId normally identifies a guardian profile. Resolve its
+        // children through the tenant-scoped relationship table, never by name/phone.
+        const guardianId = String(user.linkedEntityId || '').trim();
+        if (guardianId) {
+          const guardianLinks = await db.query(
+            'SELECT student_id FROM student_guardians WHERE institution_id = $1 AND guardian_id = $2',
+            [user.institutionId, guardianId]
+          );
+          guardianLinks.forEach((row: any) => linkedIds.add(String(row.student_id)));
+        }
+      }
+
+      const requestedStudentIds = Array.from(linkedIds).filter(Boolean);
+      if (!requestedStudentIds.length) {
+        const emptyDelta = {
+          students: [], staff: [], attendance: [], feePayments: [], classes: [], exams: [], examMarks: [],
+          documents: [], virtualMeetings: [], serviceRequests: [], documentRequests: [], payrollRecords: [],
+          libraryBooks: [], libraryCirculations: [], transportVehicles: [], hostelAllocations: [], hostelLeaves: [],
+          schoolEvents: [], campusVouchers: [], inventoryAssets: [], timetables: [],
+          permissionSettings: [], admissionEnquiries: [], homeworkAssignments: [], supportTickets: [],
+          deletedIds: { students: [], staff: [], classes: [], exams: [] },
+          authoritativeCounts: { totalStudents: 0, nonDeletedStudents: 0, activeStudents: 0 }
+        };
+        res.json({ success: true, serverTimestamp: new Date().toISOString(), institutionId: user.institutionId, authoritativeCounts: emptyDelta.authoritativeCounts, delta: emptyDelta, changes: emptyDelta });
+        return;
+      }
+
+      const ownedStudents = await db.query(
+        'SELECT * FROM students WHERE institution_id = $1 AND id = ANY($2::varchar[]) AND COALESCE(is_deleted, FALSE) = FALSE',
+        [user.institutionId, requestedStudentIds]
+      );
+      const ownedStudentIds = ownedStudents.map((row: any) => String(row.id));
+      if (!ownedStudentIds.length) {
+        const emptyDelta = {
+          students: [], staff: [], attendance: [], feePayments: [], classes: [], exams: [], examMarks: [],
+          documents: [], virtualMeetings: [], serviceRequests: [], documentRequests: [], payrollRecords: [],
+          libraryBooks: [], libraryCirculations: [], transportVehicles: [], hostelAllocations: [], hostelLeaves: [],
+          schoolEvents: [], campusVouchers: [], inventoryAssets: [], timetables: [],
+          permissionSettings: [], admissionEnquiries: [], homeworkAssignments: [], supportTickets: [],
+          deletedIds: { students: [], staff: [], classes: [], exams: [] },
+          authoritativeCounts: { totalStudents: 0, nonDeletedStudents: 0, activeStudents: 0 }
+        };
+        res.json({ success: true, serverTimestamp: new Date().toISOString(), institutionId: user.institutionId, authoritativeCounts: emptyDelta.authoritativeCounts, delta: emptyDelta, changes: emptyDelta });
+        return;
+      }
+
+      const classNames = Array.from(new Set(ownedStudents.map((row: any) => String(row.class_grade || '').trim()).filter(Boolean)));
+      const sections = Array.from(new Set(ownedStudents.map((row: any) => String(row.section || '').trim()).filter(Boolean)));
+      const [
+        changedStudents, attendance, feePayments, examMarks, exams, timetableRows, schoolEvents, deletedOps
+      ] = await Promise.all([
+        db.query('SELECT * FROM students WHERE institution_id = $1 AND id = ANY($2::varchar[]) AND updated_at > $3 AND COALESCE(is_deleted, FALSE) = FALSE', [user.institutionId, ownedStudentIds, sinceTimestamp]),
+        db.query('SELECT * FROM student_attendance WHERE institution_id = $1 AND student_id = ANY($2::varchar[]) AND updated_at > $3', [user.institutionId, ownedStudentIds, sinceTimestamp]),
+        db.query('SELECT * FROM fee_payments WHERE institution_id = $1 AND student_id = ANY($2::varchar[]) AND updated_at > $3', [user.institutionId, ownedStudentIds, sinceTimestamp]),
+        db.query('SELECT * FROM exam_marks WHERE institution_id = $1 AND student_id = ANY($2::varchar[]) AND updated_at > $3', [user.institutionId, ownedStudentIds, sinceTimestamp]),
+        classNames.length
+          ? db.query(`SELECT * FROM exams WHERE institution_id = $1 AND updated_at > $2 AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(COALESCE(applicable_classes, '[]'::jsonb)) AS class_item WHERE class_item = ANY($3::text[]))`, [user.institutionId, sinceTimestamp, classNames])
+          : Promise.resolve([]),
+        classNames.length && sections.length
+          ? db.query(`SELECT ct.id, ct.class_id, c.name AS class_name, ct.section, ct.schedule, ct.updated_at FROM class_timetables ct JOIN classes c ON c.id = ct.class_id AND c.institution_id = ct.institution_id WHERE ct.institution_id = $1 AND c.name = ANY($2::varchar[]) AND ct.section = ANY($3::varchar[]) AND ct.updated_at > $4`, [user.institutionId, classNames, sections, sinceTimestamp])
+          : Promise.resolve([]),
+        db.query(`SELECT * FROM school_events WHERE institution_id = $1 AND updated_at > $2 AND LOWER(status) = 'published' AND (audience ILIKE '%all%' OR audience ILIKE '%student%' OR audience ILIKE '%parent%')`, [user.institutionId, sinceTimestamp]).catch(() => []),
+        db.query(`SELECT entity_type, record_id FROM sync_operations_log WHERE institution_id = $1 AND action = 'DELETE' AND entity_type = 'student' AND record_id = ANY($2::varchar[]) AND processed_at > $3`, [user.institutionId, requestedStudentIds, sinceTimestamp])
+      ]);
+
+      const deletedIds = deletedOps.map((row: any) => String(row.record_id));
+      const activeCount = ownedStudents.filter((row: any) => String(row.status || '').toLowerCase() === 'active').length;
+      const authoritativeCounts = { totalStudents: ownedStudents.length, nonDeletedStudents: ownedStudents.length, activeStudents: activeCount };
+      const restrictedDelta = {
+        students: changedStudents.map(mapDeltaStudent),
+        staff: [], attendance, feePayments, classes: [], exams, examMarks, documents: [],
+        virtualMeetings: [], serviceRequests: [], documentRequests: [], payrollRecords: [],
+        libraryBooks: [], libraryCirculations: [], transportVehicles: [], hostelAllocations: [], hostelLeaves: [],
+        schoolEvents, campusVouchers: [], inventoryAssets: [], timetables: timetableRows,
+        permissionSettings: [], admissionEnquiries: [], homeworkAssignments: [], supportTickets: [],
+        deletedIds: { students: deletedIds, staff: [], classes: [], exams: [] },
+        authoritativeCounts
+      };
+      res.json({ success: true, serverTimestamp: new Date().toISOString(), institutionId: user.institutionId, authoritativeCounts, delta: restrictedDelta, changes: restrictedDelta });
+      return;
+    } catch (restrictedPullError: any) {
+      console.error('[Sync Pull] Restricted student/parent query failed:', restrictedPullError?.message || restrictedPullError);
+      res.status(503).json({ error: 'Linked student portal data is temporarily unavailable.', code: 'STUDENT_PORTAL_SYNC_FAILED' });
+      return;
+    }
+  }
 
   if (db.engine === 'PostgreSQL') {
     try {
