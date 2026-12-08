@@ -1878,14 +1878,19 @@ router.post('/telemetry/errors', authenticateToken, async (req: AuthenticatedReq
       return;
     }
     const cleanRoute = String(req.body?.route || '').split('?')[0].slice(0, 512);
-    const stack = String(req.body?.stack || '').slice(0, 6000).replace(/(Bearer\s+)[^\s]+/gi, '$1[REDACTED]');
+    const redactSecrets = (value: unknown, limit: number) => String(value || '')
+      .replace(/(Bearer\s+)[^\s]+/gi, '$1[REDACTED]')
+      .replace(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[REDACTED_TOKEN]')
+      .slice(0, limit);
+    const safeMessage = redactSecrets(message, 1200);
+    const stack = redactSecrets(req.body?.stack, 6000);
     const rows = await db.query(
       `INSERT INTO developer_application_errors
         (id,institution_id,actor_user_id,source,severity,error_code,message,stack,route,method,status_code,app_version,user_agent)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
        RETURNING id,created_at`,
       [crypto.randomUUID(), institutionId, req.user!.id, source, severity,
-       String(req.body?.errorCode || '').slice(0,128) || null, message, stack || null,
+       String(req.body?.errorCode || '').slice(0,128) || null, safeMessage, stack || null,
        cleanRoute || null, String(req.body?.method || '').toUpperCase().slice(0,12) || null,
        Number.isInteger(req.body?.statusCode) ? req.body.statusCode : null,
        String(req.body?.appVersion || '').slice(0,64) || null,
@@ -1918,6 +1923,42 @@ router.get('/me/clients/:institutionId/application-errors', requireRole('Develop
     } catch (error:any) {
       console.error('[Developer Application Errors]',error?.message||error);
       res.status(503).json({success:false,error:'Application error history is temporarily unavailable.',code:'APPLICATION_ERRORS_UNAVAILABLE'});
+    }
+  }, 'app.logs.view');
+});
+
+router.patch('/me/clients/:institutionId/application-errors/:errorId/resolve', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
+  const institutionId = String(req.params.institutionId || '').trim();
+  const errorId = String(req.params.errorId || '').trim();
+  const note = String(req.body?.resolutionNote || '').trim().slice(0, 1000);
+  if (!institutionId || !errorId || note.length < 5) {
+    res.status(400).json({ success: false, error: 'A resolution note of at least 5 characters is required.', code: 'INVALID_ERROR_RESOLUTION' });
+    return;
+  }
+  await requireClientGrant(req, res, async () => {
+    try {
+      const updated = await db.queryWithTenantContext(institutionId,
+        `UPDATE developer_application_errors
+            SET resolved_at = CURRENT_TIMESTAMP, resolved_by = $1, resolution_note = $2
+          WHERE id = $3 AND institution_id = $4 AND resolved_at IS NULL
+          RETURNING id, resolved_at, resolved_by, resolution_note`,
+        [req.user!.id, note, errorId, institutionId]);
+      if (!updated.length) {
+        const existing = await db.queryWithTenantContext(institutionId,
+          'SELECT id, resolved_at FROM developer_application_errors WHERE id=$1 AND institution_id=$2 LIMIT 1',
+          [errorId, institutionId]);
+        if (!existing.length) {
+          res.status(404).json({ success: false, error: 'Application error was not found for this client.', code: 'APPLICATION_ERROR_NOT_FOUND' });
+          return;
+        }
+        res.status(409).json({ success: false, error: 'This application error has already been resolved.', code: 'APPLICATION_ERROR_ALREADY_RESOLVED' });
+        return;
+      }
+      await audit(req.user!.id, 'DEVELOPER_APPLICATION_ERROR_RESOLVED', 'application_error', errorId, { institutionId, resolutionNote: note });
+      res.json({ success: true, error: updated[0] });
+    } catch (error: any) {
+      console.error('[Developer Application Error Resolution]', error?.message || error);
+      res.status(503).json({ success: false, error: 'Application error resolution could not be saved.', code: 'APPLICATION_ERROR_RESOLUTION_FAILED' });
     }
   }, 'app.logs.view');
 });
