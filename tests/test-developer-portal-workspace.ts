@@ -218,3 +218,17 @@ assert.ok(dashboard.includes('Unique client code'), 'Client directory must displ
 assert.ok(routes.includes('CREATE TABLE IF NOT EXISTS developer_client_codes'), 'Client codes must be stored in a dedicated table, separate from the institution code');
 assert.ok(routes.includes("'TEQ-CL-' || LPAD(nextval('developer_client_code_seq')::text, 6, '0')"), 'Every registered institution must receive a generated permanent client code');
 assert.ok(routes.includes('c.client_code AS code'), 'Client list and workspace APIs must return the permanent client code');
+
+
+const ownerRegistrationRoute = operationsRoutes.slice(operationsRoutes.indexOf("router.get('/owner/registrations'"));
+assert.ok(ownerRegistrationRoute.includes("requirePlatformOwner"), 'School registration queue must be Platform Owner only');
+assert.ok(ownerRegistrationRoute.includes("router.post('/owner/registrations/:institutionId/review'"), 'Platform Owner must have a server-side approve/reject endpoint');
+assert.ok(ownerRegistrationRoute.includes("'pending developer approval'"), 'Registration review must distinguish verified but unapproved schools');
+assert.ok(ownerRegistrationRoute.includes("decision === 'approve' ? 'Active' : 'Rejected'"), 'Approval must activate and rejection must block the school administrator account');
+assert.ok(ownerRegistrationRoute.includes('SCHOOL_REGISTRATION_APPROVED') && ownerRegistrationRoute.includes('SCHOOL_REGISTRATION_REJECTED'), 'Both approval decisions must create audit records');
+assert.ok(ownerRegistrationRoute.includes('reason.length < 5'), 'Rejection must require a meaningful reason');
+assert.ok(ownerDashboard.includes("'/api/developer-crm/owner/registrations'"), 'Platform Owner dashboard must load the self-registration queue');
+assert.ok(ownerDashboard.includes('reviewRegistration'), 'Platform Owner dashboard must submit registration decisions');
+assert.ok(ownerDashboard.includes('New school registration approvals'), 'Platform Owner dashboard must render a dedicated registration approval panel');
+assert.ok(ownerDashboard.includes('Pending approval'), 'Registration queue must filter pending requests');
+assert.ok(ownerDashboard.includes('Approval activates only the school administrator account'), 'UI must explain that Developer grants are separate from school approval');
