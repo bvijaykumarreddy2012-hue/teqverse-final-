@@ -637,6 +637,20 @@ async function main() {
       assert.deepStrictEqual(accountantPull.data.delta.staff, [], 'Accountant must not download staff directory records');
       assert.deepStrictEqual(accountantPull.data.delta.classes, [], 'Accountant must not download class configuration');
       assert.deepStrictEqual(accountantPull.data.delta.exams, [], 'Accountant must not download exam configuration');
+
+      const staffToken = makeToken('Staff', 'INST-ALPHA');
+      const staffPull = await apiReq('GET', '/api/v1/sync/pull?since=1970-01-01T00:00:00.000Z', staffToken);
+      assert.strictEqual(staffPull.status, 200);
+      assert.deepStrictEqual(staffPull.data.delta.attendance, [], 'Staff self-service must not download student attendance records');
+      const ownStaffUserId = 'disp-staff-inst-alpha';
+      for (const payroll of staffPull.data.delta.payrollRecords) {
+        const ownerId = payroll.staff_id || payroll.staffId || payroll.employee_id || payroll.employeeId || payroll.user_id || payroll.userId;
+        assert.strictEqual(String(ownerId), ownStaffUserId, 'Staff may only download their own payroll record');
+      }
+      for (const ticket of staffPull.data.delta.supportTickets) {
+        const ownerId = ticket.requester_id || ticket.requesterId || ticket.created_by || ticket.createdBy || ticket.created_by_id || ticket.user_id || ticket.userId || ticket.staff_id || ticket.staffId;
+        assert.strictEqual(String(ownerId), ownStaffUserId, 'Staff may only download their own support tickets');
+      }
     });
 
     await runTest('4.2 Create student on Web via POST /api/v1/sync/push and verify it appears on Windows and Android delta pulls', async () => {
