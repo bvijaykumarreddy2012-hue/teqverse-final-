@@ -32,6 +32,14 @@ import {
 import { Student, SchoolStoreData, StudentDocument, DocumentCategory, CommuteType } from '../types';
 import { processDocumentOcr, OcrExtractionResult } from '../services/ocrIntelligenceService';
 import { apiClient } from '../services/apiClient';
+const getDobParts = (value: string) => {
+  const raw = String(value || '');
+  if (/^\\d{4}-\\d{2}-\\d{2}$/.test(raw)) return { day: raw.slice(8, 10), month: raw.slice(5, 7), year: raw.slice(0, 4) };
+  const parts = raw.split('-');
+  if (parts.length === 3 && parts[2].length === 4) return { day: parts[0], month: parts[1], year: parts[2] };
+  return { day: parts[0] || '', month: parts[1] || '', year: parts[2] || '' };
+};
+
 import { DocumentViewerModal } from './DocumentViewerModal';
 import { ProfilePhotoUploader } from './common/ProfilePhotoUploader';
 
@@ -800,17 +808,18 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
                   <div>
                     <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Date of Birth *</label>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      autoComplete="bday"
-                      required
-                      maxLength={10}
-                      placeholder="DD-MM-YYYY"
-                      value={/^\d{4}-\d{2}-\d{2}$/.test(formData.dob || '') ? `${formData.dob.slice(8, 10)}-${formData.dob.slice(5, 7)}-${formData.dob.slice(0, 4)}` : formData.dob}
-                      onChange={e => setFormData({ ...formData, dob: e.target.value.replace(/[^0-9/-]/g, '').slice(0, 10) })}
-                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-slate-100 focus:border-sky-500 outline-none font-medium font-mono"
-                    />
+                    <div className="grid grid-cols-3 gap-2">
+                      <select aria-label="Birth day" required value={getDobParts(formData.dob || '').day} onChange={e => { const p = getDobParts(formData.dob || ''); setFormData({ ...formData, dob: `${e.target.value}-${p.month}-${p.year}` }); }} className="min-w-0 w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-2 py-2.5 text-slate-900 dark:text-slate-100 focus:border-sky-500 outline-none font-medium">
+                        <option value="">Day</option>{Array.from({ length: 31 }, (_, i) => String(i + 1).padStart(2, '0')).map(day => <option key={day} value={day}>{day}</option>)}
+                      </select>
+                      <select aria-label="Birth month" required value={getDobParts(formData.dob || '').month} onChange={e => { const p = getDobParts(formData.dob || ''); setFormData({ ...formData, dob: `${p.day}-${e.target.value}-${p.year}` }); }} className="min-w-0 w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-2 py-2.5 text-slate-900 dark:text-slate-100 focus:border-sky-500 outline-none font-medium">
+                        <option value="">Month</option>{Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0')).map(month => <option key={month} value={month}>{month}</option>)}
+                      </select>
+                      <select aria-label="Birth year" required value={getDobParts(formData.dob || '').year} onChange={e => { const p = getDobParts(formData.dob || ''); setFormData({ ...formData, dob: `${p.day}-${p.month}-${e.target.value}` }); }} className="min-w-0 w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-2 py-2.5 text-slate-900 dark:text-slate-100 focus:border-sky-500 outline-none font-medium">
+                        <option value="">Year</option>{Array.from({ length: new Date().getFullYear() - 1899 }, (_, i) => String(new Date().getFullYear() - i)).map(year => <option key={year} value={year}>{year}</option>)}
+                      </select>
+                    </div>
+                    <p className="text-[10px] text-slate-400 mt-1">Select day, month and year (DD-MM-YYYY)</p>
                   </div>
                   <div>
                     <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Gender *</label>
