@@ -24,16 +24,15 @@ import {
 } from 'lucide-react';
 import { SchoolProfile, SchoolStoreData, Student } from '../types';
 import { generateStudentMedicalDirectoryPdf } from '../utils/studentMedicalExportPdf';
+import { apiClient } from '../services/apiClient';
 
 interface StudentMedicalRecordsSectionProps {
   store: SchoolStoreData;
-  onUpdateStore: (updater: (prev: SchoolStoreData) => SchoolStoreData) => void;
   onSelectStudent?: (student: Student) => void;
 }
 
 export const StudentMedicalRecordsSection: React.FC<StudentMedicalRecordsSectionProps> = ({
   store,
-  onUpdateStore,
   onSelectStudent
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -57,6 +56,61 @@ export const StudentMedicalRecordsSection: React.FC<StudentMedicalRecordsSection
   const [vaccineStatus, setVaccineStatus] = useState<'Up to Date' | 'Partially Vaccinated' | 'Pending Booster' | 'Exempt'>('Up to Date');
   const [lastCheckup, setLastCheckup] = useState('');
   const [medNotes, setMedNotes] = useState('');
+  const [medicalRecords, setMedicalRecords] = useState<Record<string, any>>({});
+  const [medicalLoadError, setMedicalLoadError] = useState<string | null>(null);
+  const [medicalLoading, setMedicalLoading] = useState(true);
+  const [savingMedicalRecord, setSavingMedicalRecord] = useState(false);
+
+  const refreshMedicalRecords = React.useCallback(async () => {
+    try {
+      const response = await apiClient.get('/api/v1/students/medical-records');
+      if (response.status !== 200 || !Array.isArray(response.data?.records)) {
+        setMedicalRecords({});
+        setMedicalLoadError(response.error || 'Unable to load medical records from the school server.');
+        return false;
+      }
+      const next: Record<string, any> = {};
+      response.data.records.forEach((item: any) => {
+        if (item?.studentId) {
+          next[String(item.studentId)] = {
+            ...(item.record && typeof item.record === 'object' ? item.record : {}),
+            bloodGroup: item.record?.bloodGroup || item.bloodGroup || ''
+          };
+        }
+      });
+      setMedicalRecords(next);
+      setMedicalLoadError(null);
+      return true;
+    } catch (error) {
+      setMedicalRecords({});
+      setMedicalLoadError(error instanceof Error ? error.message : 'Unable to load medical records from the school server.');
+      return false;
+    } finally {
+      setMedicalLoading(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void refreshMedicalRecords();
+  }, [refreshMedicalRecords, store.students]);
+
+  const medicalStudents = useMemo(() => store.students.map(student => {
+    const record = medicalRecords[student.id] || {};
+    return {
+      ...student,
+      bloodGroup: record.bloodGroup || student.bloodGroup || '',
+      allergies: Array.isArray(record.allergies) ? record.allergies : [],
+      medicalConditions: Array.isArray(record.medicalConditions) ? record.medicalConditions : [],
+      regularMedications: record.regularMedications || '',
+      dietaryRestrictions: record.dietaryRestrictions || '',
+      emergencyDoctorName: record.emergencyDoctorName || '',
+      emergencyDoctorPhone: record.emergencyDoctorPhone || '',
+      hasMedicalAlert: Boolean(record.hasMedicalAlert),
+      vaccinationStatus: record.vaccinationStatus || '',
+      lastHealthCheckupDate: record.lastHealthCheckupDate || '',
+      medicalNotes: record.medicalNotes || ''
+    } as Student;
+  }), [store.students, medicalRecords]);
 
   const openMedicalEditor = (student: Student) => {
     setEditingMedicalStudent(student);
@@ -69,53 +123,57 @@ export const StudentMedicalRecordsSection: React.FC<StudentMedicalRecordsSection
     setBloodGroupVal(student.bloodGroup || 'O+');
     setHasCriticalAlert(Boolean(student.hasMedicalAlert));
     setVaccineStatus(student.vaccinationStatus || 'Up to Date');
-    setLastCheckup(student.lastHealthCheckupDate || '2026-08-15');
+    setLastCheckup(student.lastHealthCheckupDate || '');
     setMedNotes(student.medicalNotes || '');
   };
 
-  const handleSaveMedicalRecord = (e: React.FormEvent) => {
+  const handleSaveMedicalRecord = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingMedicalStudent) return;
+    if (!editingMedicalStudent || savingMedicalRecord) return;
 
-    const parsedAllergies = allergiesInput
-      .split(',')
-      .map(s => s.trim())
-      .filter(Boolean);
+    const parsedAllergies = allergiesInput.split(',').map(s => s.trim()).filter(Boolean);
+    const parsedConditions = conditionsInput.split(',').map(s => s.trim()).filter(Boolean);
+    const record = {
+      bloodGroup: bloodGroupVal,
+      allergies: parsedAllergies,
+      medicalConditions: parsedConditions,
+      regularMedications: regularMeds,
+      dietaryRestrictions: dietary,
+      emergencyDoctorName: doctorName,
+      emergencyDoctorPhone: doctorPhone,
+      hasMedicalAlert: hasCriticalAlert || parsedAllergies.length > 0,
+      vaccinationStatus: vaccineStatus,
+      lastHealthCheckupDate: lastCheckup,
+      medicalNotes: medNotes
+    };
 
-    const parsedConditions = conditionsInput
-      .split(',')
-      .map(s => s.trim())
-      .filter(Boolean);
-
-    onUpdateStore(prev => ({
-      ...prev,
-      students: prev.students.map(s => {
-        if (s.id !== editingMedicalStudent.id) return s;
-        return {
-          ...s,
-          bloodGroup: bloodGroupVal,
-          allergies: parsedAllergies,
-          medicalConditions: parsedConditions,
-          regularMedications: regularMeds,
-          dietaryRestrictions: dietary,
-          emergencyDoctorName: doctorName,
-          emergencyDoctorPhone: doctorPhone,
-          hasMedicalAlert: hasCriticalAlert || parsedAllergies.length > 0,
-          vaccinationStatus: vaccineStatus,
-          lastHealthCheckupDate: lastCheckup,
-          medicalNotes: medNotes
-        };
-      })
-    }));
-
-    setEditingMedicalStudent(null);
-    setExportBanner(`Medical records for ${editingMedicalStudent.firstName} updated successfully.`);
-    setTimeout(() => setExportBanner(null), 4000);
+    setSavingMedicalRecord(true);
+    try {
+      const response = await apiClient.put(
+        `/api/v1/students/${encodeURIComponent(editingMedicalStudent.id)}/medical-record`,
+        { record }
+      );
+      if (response.status !== 200 || !response.data?.success || !response.data?.record) {
+        throw new Error(response.error || 'Medical record was not saved to the school server.');
+      }
+      const studentName = editingMedicalStudent.firstName;
+      const refreshed = await refreshMedicalRecords();
+      if (!refreshed) {
+        throw new Error('The record was saved, but the refreshed medical directory could not be loaded. Please refresh the page.');
+      }
+      setEditingMedicalStudent(null);
+      setExportBanner(`Medical records for ${studentName} updated on the school server.`);
+      setTimeout(() => setExportBanner(null), 4000);
+    } catch (error) {
+      setExportBanner(error instanceof Error ? error.message : 'Medical record save failed. No local changes were applied.');
+    } finally {
+      setSavingMedicalRecord(false);
+    }
   };
 
   // Derived filtered students
   const filteredStudents = useMemo(() => {
-    return store.students.filter(s => {
+    return medicalStudents.filter(s => {
       const matchesSearch =
         s.firstName.toLowerCase().includes(searchTerm.toLowerCase()) ||
         s.lastName.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -137,15 +195,15 @@ export const StudentMedicalRecordsSection: React.FC<StudentMedicalRecordsSection
 
       return matchesSearch && matchesBlood && matchesClass && matchesAlert;
     });
-  }, [store.students, searchTerm, bloodGroupFilter, classFilter, alertFilter]);
+  }, [medicalStudents, searchTerm, bloodGroupFilter, classFilter, alertFilter]);
 
   // Statistics
   const stats = useMemo(() => {
-    const total = store.students.length;
-    const criticalAlerts = store.students.filter(s => s.hasMedicalAlert).length;
-    const withAllergies = store.students.filter(s => s.allergies && s.allergies.length > 0).length;
-    const withConditions = store.students.filter(s => s.medicalConditions && s.medicalConditions.length > 0).length;
-    const upToDateVaccines = store.students.filter(s => s.vaccinationStatus === 'Up to Date' || !s.vaccinationStatus).length;
+    const total = medicalStudents.length;
+    const criticalAlerts = medicalStudents.filter(s => s.hasMedicalAlert).length;
+    const withAllergies = medicalStudents.filter(s => s.allergies && s.allergies.length > 0).length;
+    const withConditions = medicalStudents.filter(s => s.medicalConditions && s.medicalConditions.length > 0).length;
+    const upToDateVaccines = medicalStudents.filter(s => s.vaccinationStatus === 'Up to Date' || !s.vaccinationStatus).length;
     return {
       total,
       criticalAlerts,
@@ -153,10 +211,10 @@ export const StudentMedicalRecordsSection: React.FC<StudentMedicalRecordsSection
       withConditions,
       upToDateVaccines
     };
-  }, [store.students]);
+  }, [medicalStudents]);
 
   const handleExportPdf = (useFiltered: boolean) => {
-    const targetStudents = useFiltered ? filteredStudents : store.students;
+    const targetStudents = useFiltered ? filteredStudents : medicalStudents;
     if (targetStudents.length === 0) {
       alert('No student medical records available to export.');
       return;
@@ -166,8 +224,8 @@ export const StudentMedicalRecordsSection: React.FC<StudentMedicalRecordsSection
       title: 'STUDENT MEDICAL & ALLERGY RESPONSE ROSTER',
       subtitle: `Official Infirmary Health Records | ${store.profile.name}`,
       filterSummary: useFiltered
-        ? `Filtered (${targetStudents.length} of ${store.students.length} Scholars) | Class: ${classFilter} | Blood Group: ${bloodGroupFilter} | Alert Filter: ${alertFilter}`
-        : `Complete School Directory (${store.students.length} Scholars)`,
+        ? `Filtered (${targetStudents.length} of ${medicalStudents.length} Scholars) | Class: ${classFilter} | Blood Group: ${bloodGroupFilter} | Alert Filter: ${alertFilter}`
+        : `Complete School Directory (${medicalStudents.length} Scholars)`,
       schoolProfile: store.profile,
       students: targetStudents
     });
@@ -243,6 +301,17 @@ export const StudentMedicalRecordsSection: React.FC<StudentMedicalRecordsSection
         </div>
       </div>
 
+      {medicalLoadError && (
+        <div role="alert" className="p-3 rounded-xl border border-rose-300 bg-rose-50 text-rose-700 text-xs font-semibold">
+          Medical records unavailable: {medicalLoadError}. Cached medical details are not displayed.
+        </div>
+      )}
+      {medicalLoading && !medicalLoadError && (
+        <div role="status" className="p-3 rounded-xl border border-sky-200 bg-sky-50 text-sky-700 text-xs font-semibold">
+          Loading medical records from the school server…
+        </div>
+      )}
+
       {/* Notification Banner */}
       {exportBanner && (
         <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs font-semibold flex items-center justify-between animate-in fade-in">
@@ -304,7 +373,7 @@ export const StudentMedicalRecordsSection: React.FC<StudentMedicalRecordsSection
 
             {/* Export PDF Button */}
             <button
-              onClick={() => handleExportPdf(filteredStudents.length !== store.students.length)}
+              onClick={() => handleExportPdf(filteredStudents.length !== medicalStudents.length)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs shadow-md shadow-rose-600/20 cursor-pointer transition-all"
               title="Download official Medical & Allergy records as PDF"
             >
@@ -656,9 +725,10 @@ export const StudentMedicalRecordsSection: React.FC<StudentMedicalRecordsSection
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs shadow-md shadow-rose-600/20 cursor-pointer"
+                  disabled={savingMedicalRecord || Boolean(medicalLoadError)}
+                  className="px-5 py-2.5 rounded-xl bg-rose-600 disabled:opacity-50 hover:bg-rose-500 text-white font-bold text-xs shadow-md shadow-rose-600/20 cursor-pointer"
                 >
-                  Save Medical Details
+                  {savingMedicalRecord ? 'Saving…' : 'Save Medical Details'}
                 </button>
               </div>
             </form>

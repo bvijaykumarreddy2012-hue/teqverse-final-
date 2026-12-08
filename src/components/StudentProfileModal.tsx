@@ -44,6 +44,7 @@ import { Student, SchoolStoreData, UserRole, StudentDocument } from '../types';
 import { apiClient } from '../services/apiClient';
 import { DocumentViewerModal } from './DocumentViewerModal';
 import { ProfilePhotoUploader } from './common/ProfilePhotoUploader';
+import { StudentBehaviourCounsellingSection } from './StudentBehaviourCounsellingSection';
 
 interface StudentProfileModalProps {
   student: Student;
@@ -54,7 +55,7 @@ interface StudentProfileModalProps {
   onUpdateStore?: (updater: (prev: SchoolStoreData) => SchoolStoreData) => void;
 }
 
-type TabType = 'overview' | 'progress' | 'parents' | 'reports' | 'schemes' | 'fees' | 'exams' | 'issued_items' | 'attendance' | 'documents' | 'timeline';
+type TabType = 'overview' | 'progress' | 'parents' | 'reports' | 'schemes' | 'fees' | 'exams' | 'issued_items' | 'attendance' | 'documents' | 'timeline' | 'behaviour_counselling';
 
 export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
   student,
@@ -81,6 +82,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
   const [attendanceRecords, setAttendanceRecords] = useState<any[]>([]);
   const [certificates, setCertificates] = useState<any[]>([]);
   const [isLoadingData, setIsLoadingData] = useState(false);
+  const [lifecycleLoadError, setLifecycleLoadError] = useState<string | null>(null);
 
   // Fetch complete real student lifecycle data from backend
   useEffect(() => {
@@ -100,22 +102,35 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
       }>(`/api/v1/students/${student.id}/lifecycle?startDate=${startDate}&endDate=${endDate}`)
       .then(res => {
         const payload = res.data;
-        if (payload) {
-          setSchemes(payload.schemes || []);
-          setIssuedItems(payload.issuedItems || []);
-          setPayments(payload.payments || []);
-          setExamMarks(payload.examMarks || []);
-          setHallTickets(payload.hallTickets || []);
-          setAttendanceRecords(payload.attendance || []);
-          setCertificates(payload.certificates || []);
+        if (res.status !== 200 || !payload) {
+          setSchemes([]);
+          setIssuedItems([]);
+          setPayments([]);
+          setExamMarks([]);
+          setHallTickets([]);
+          setAttendanceRecords([]);
+          setCertificates([]);
+          setLifecycleLoadError(res.error || 'Unable to load this student profile from the school server.');
+          return;
         }
+        setSchemes(payload.schemes || []);
+        setIssuedItems(payload.issuedItems || []);
+        setPayments(payload.payments || []);
+        setExamMarks(payload.examMarks || []);
+        setHallTickets(payload.hallTickets || []);
+        setAttendanceRecords(payload.attendance || []);
+        setCertificates(payload.certificates || []);
+        setLifecycleLoadError(null);
       })
       .catch(() => {
-        // Fallback to local store filtering if offline or backend route initializing
-        const storePayments = (store.payments || []).filter(p => p.studentId === student.id || p.admissionNo === student.admissionNo);
-        setPayments(storePayments);
-        setAttendanceRecords((store.attendanceRecords || []).filter((row: any) => String(row.studentId || row.student_id || '') === String(student.id) || String(row.admissionNo || row.admission_no || '') === String(student.admissionNo)));
-        setExamMarks((store.marks || []).filter((row: any) => String(row.studentId || row.student_id || '') === String(student.id) || String(row.admissionNo || row.admission_no || '') === String(student.admissionNo)));
+        setSchemes([]);
+        setIssuedItems([]);
+        setPayments([]);
+        setExamMarks([]);
+        setHallTickets([]);
+        setAttendanceRecords([]);
+        setCertificates([]);
+        setLifecycleLoadError('Unable to load this student profile from the school server.');
       })
       .finally(() => setIsLoadingData(false));
   }, [isOpen, student?.id, startDate, endDate]);
@@ -272,6 +287,11 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
   return (
     <div className="fixed inset-0 z-[9990] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto animate-in fade-in duration-150">
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl w-full max-w-5xl my-auto overflow-hidden flex flex-col max-h-[92vh]">
+        {(isLoadingData || lifecycleLoadError) && (
+          <div className={`px-4 py-2 text-xs font-semibold ${lifecycleLoadError ? 'bg-rose-50 text-rose-700' : 'bg-sky-50 text-sky-700'}`} role="status">
+            {lifecycleLoadError || 'Loading student lifecycle records from the school server…'}
+          </div>
+        )}
         
         {/* Header Summary Card */}
         <div className="bg-gradient-to-r from-sky-900 via-indigo-900 to-slate-900 text-white p-5 shrink-0 relative">
@@ -401,6 +421,13 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
             >
               <Calendar className="w-3.5 h-3.5" />
               Attendance
+            </button>
+
+            <button
+              onClick={() => setActiveTab('behaviour_counselling')}
+              className={`px-3 py-1.5 rounded-lg whitespace-nowrap transition-colors flex items-center gap-1.5 cursor-pointer ${activeTab === 'behaviour_counselling' ? 'bg-white text-slate-900 font-bold' : 'text-slate-300 hover:text-white'}`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" /> Behaviour & Counselling
             </button>
 
             <button
@@ -840,6 +867,13 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
               </div>
               {attendanceRecords.length ? <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800"><table className="w-full text-left"><thead className="bg-slate-100 dark:bg-slate-800"><tr><th className="p-3">Date</th><th className="p-3">Status</th><th className="p-3">Remarks</th></tr></thead><tbody>{attendanceRecords.map((row: any, index: number) => <tr key={row.id || index} className="border-t border-slate-100 dark:border-slate-800"><td className="p-3">{row.date || row.attendance_date || row.created_at || '—'}</td><td className="p-3 font-bold">{row.status || '—'}</td><td className="p-3">{row.remarks || row.remark || '—'}</td></tr>)}</tbody></table></div> : <p className="py-8 text-center text-slate-500">No attendance records found for this student in the selected date range.</p>}
             </div>
+          )}
+
+          {activeTab === 'behaviour_counselling' && (
+            <StudentBehaviourCounsellingSection
+              studentId={student.id}
+              currentRole={String(currentRole)}
+            />
           )}
 
           {/* TAB 7: TIMELINE */}

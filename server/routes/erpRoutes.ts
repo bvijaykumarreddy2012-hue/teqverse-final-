@@ -590,6 +590,7 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
     student_id: studentData.student_id || studentData.studentId || id,
     roll_no: rollNo,
     first_name: firstName,
+    middle_name: String(studentData.middle_name || studentData.middleName || '').trim(),
     last_name: lastName,
     father_name: studentData.father_name || studentData.fatherName || parentName,
     father_phone: studentData.father_phone || studentData.fatherPhone || parentPhone,
@@ -605,6 +606,13 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
     parent_phone: parentPhone,
     parent_email: parentEmail,
     address,
+    city: String(studentData.city || '').trim(),
+    state: String(studentData.state || '').trim(),
+    pincode: String(studentData.pincode || '').trim(),
+    bus_route: String(studentData.bus_route || studentData.busRoute || '').trim(),
+    bus_route_no: String(studentData.bus_route_no || studentData.busRouteNo || '').trim(),
+    bus_stop: String(studentData.bus_stop || studentData.busStop || '').trim(),
+    medical_alerts: String(studentData.medical_alerts || studentData.medicalAlerts || '').trim(),
     commute_type: commuteType,
     status,
     photo_url: photoUrl,
@@ -680,22 +688,24 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
 
       await query(`
         INSERT INTO students (
-          id, institution_id, admission_no, student_id, roll_no, first_name, last_name,
+          id, institution_id, admission_no, student_id, roll_no, first_name, middle_name, last_name,
           father_name, father_phone, mother_name, mother_phone, emergency_contact,
           class_grade, section, gender, dob, blood_group, parent_name,
-          parent_phone, parent_email, address, commute_type, status, photo_url,
-          biometric_enrolled, biometric_template_id, fee_balance, version, created_at, updated_at
+          parent_phone, parent_email, address, city, state, pincode, bus_route, bus_route_no, bus_stop, medical_alerts,
+          commute_type, status, photo_url, biometric_enrolled, biometric_template_id, fee_balance, version, created_at, updated_at
         ) VALUES (
-          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-          $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, NOW(), NOW()
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
+          $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32,
+          $33, $34, $35, $36, NOW(), NOW()
         )
         ON CONFLICT (id) DO NOTHING
       `, [
-        id, user.institutionId, admissionNo, newStudent.student_id, rollNo, firstName, lastName,
+        id, user.institutionId, admissionNo, newStudent.student_id, rollNo, firstName, newStudent.middle_name, lastName,
         newStudent.father_name, newStudent.father_phone, newStudent.mother_name, newStudent.mother_phone,
         newStudent.emergency_contact, classGrade, section, gender, dob, bloodGroup, parentName,
-        parentPhone, parentEmail, address, commuteType, status, photoUrl,
-        biometricEnrolled, biometricTemplateId, feeBalance, 1
+        parentPhone, parentEmail, address, newStudent.city, newStudent.state, newStudent.pincode,
+        newStudent.bus_route, newStudent.bus_route_no, newStudent.bus_stop, newStudent.medical_alerts,
+        commuteType, status, photoUrl, biometricEnrolled, biometricTemplateId, feeBalance, 1
       ]);
 
       // Create/reuse one guardian profile per school and link it to this student.
@@ -1072,8 +1082,16 @@ router.put('/students/:id', authenticateToken, requirePermission('students', 'ed
           father_phone = CASE WHEN $4 THEN NULLIF($5, '') ELSE father_phone END,
           mother_name = CASE WHEN $6 THEN NULLIF($7, '') ELSE mother_name END,
           mother_phone = CASE WHEN $8 THEN NULLIF($9, '') ELSE mother_phone END,
-          emergency_contact = CASE WHEN $10 THEN NULLIF($11, '') ELSE emergency_contact END
-        WHERE id = $12 AND institution_id = $13
+          emergency_contact = CASE WHEN $10 THEN NULLIF($11, '') ELSE emergency_contact END,
+          middle_name = CASE WHEN $12 THEN NULLIF($13, '') ELSE middle_name END,
+          city = CASE WHEN $14 THEN NULLIF($15, '') ELSE city END,
+          state = CASE WHEN $16 THEN NULLIF($17, '') ELSE state END,
+          pincode = CASE WHEN $18 THEN NULLIF($19, '') ELSE pincode END,
+          bus_route = CASE WHEN $20 THEN NULLIF($21, '') ELSE bus_route END,
+          bus_route_no = CASE WHEN $22 THEN NULLIF($23, '') ELSE bus_route_no END,
+          bus_stop = CASE WHEN $24 THEN NULLIF($25, '') ELSE bus_stop END,
+          medical_alerts = CASE WHEN $26 THEN NULLIF($27, '') ELSE medical_alerts END
+        WHERE id = $28 AND institution_id = $29
       `, [
         updateData.studentId ?? updateData.student_id ?? null,
         Object.prototype.hasOwnProperty.call(updateData, 'fatherName') || Object.prototype.hasOwnProperty.call(updateData, 'father_name'),
@@ -1086,6 +1104,14 @@ router.put('/students/:id', authenticateToken, requirePermission('students', 'ed
         updateData.motherPhone ?? updateData.mother_phone ?? '',
         Object.prototype.hasOwnProperty.call(updateData, 'emergencyContact') || Object.prototype.hasOwnProperty.call(updateData, 'emergency_contact'),
         updateData.emergencyContact ?? updateData.emergency_contact ?? '',
+        has('middleName', 'middle_name'), updateData.middleName ?? updateData.middle_name ?? '',
+        has('city', 'city'), updateData.city ?? '',
+        has('state', 'state'), updateData.state ?? '',
+        has('pincode', 'pincode'), updateData.pincode ?? '',
+        has('busRoute', 'bus_route'), updateData.busRoute ?? updateData.bus_route ?? '',
+        has('busRouteNo', 'bus_route_no'), updateData.busRouteNo ?? updateData.bus_route_no ?? '',
+        has('busStop', 'bus_stop'), updateData.busStop ?? updateData.bus_stop ?? '',
+        has('medicalAlerts', 'medical_alerts'), updateData.medicalAlerts ?? updateData.medical_alerts ?? '',
         id,
         user.institutionId
       ]);
@@ -3918,6 +3944,392 @@ router.get('/students/:id/lifecycle', authenticateToken, requirePermission('stud
     certificates,
     attendance: []
   });
+});
+
+
+// Student behaviour and counselling records are authoritative PostgreSQL data.
+// Counselling is deliberately restricted to designated school leadership/counsellor roles;
+// parents, students and ordinary teaching roles cannot access confidential session notes.
+const behaviourStaffRoles = ['Super Admin', 'School Admin', 'Principal', 'Vice Principal', 'Teacher', 'Class Teacher'];
+const counsellingStaffRoles = ['Super Admin', 'School Admin', 'Principal', 'Vice Principal', 'Counsellor', 'Counselor', 'School Counsellor'];
+
+router.get('/students/:id/behaviour-records', authenticateToken, requirePermission('students', 'view'), requireRole(...behaviourStaffRoles), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const studentId = String(req.params.id || '').trim();
+  if (db.engine !== 'PostgreSQL') { res.status(503).json({ error: 'Behaviour records require PostgreSQL.', code: 'POSTGRESQL_REQUIRED' }); return; }
+  try {
+    const allowed = await getAllowedStudentIdsForCaller(user);
+    if (allowed !== null && !allowed.has(studentId)) { res.status(404).json({ error: 'Student not found.' }); return; }
+    const rows = await db.query(
+      `SELECT id, student_id, incident_date, category, severity, description, action_taken, follow_up_date, status, created_at, updated_at
+       FROM student_behaviour_records
+       WHERE institution_id = $1 AND student_id = $2 AND deleted_at IS NULL
+       ORDER BY incident_date DESC, created_at DESC`,
+      [user.institutionId, studentId]
+    );
+    res.json({ success: true, records: rows });
+  } catch (error: any) {
+    console.error('[ERP Routes] Behaviour records fetch failed:', error.message);
+    res.status(500).json({ error: 'Failed to load behaviour records.' });
+  }
+});
+
+router.post('/students/:id/behaviour-records', authenticateToken, requirePermission('students', 'edit'), requireRole(...behaviourStaffRoles), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const studentId = String(req.params.id || '').trim();
+  const body = req.body || {};
+  if (db.engine !== 'PostgreSQL') { res.status(503).json({ error: 'Behaviour records require PostgreSQL.', code: 'POSTGRESQL_REQUIRED' }); return; }
+  const clean = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
+  const incidentDate = clean(body.incidentDate, 10);
+  const category = clean(body.category, 64);
+  const severity = clean(body.severity || 'LOW', 16).toUpperCase();
+  const description = clean(body.description, 4000);
+  const actionTaken = clean(body.actionTaken, 4000);
+  const followUpDate = clean(body.followUpDate, 10) || null;
+  const status = clean(body.status || 'OPEN', 24).toUpperCase();
+  const validDate = (value: string | null) => !value || (/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)));
+  if (!studentId || !category || !description || !validDate(incidentDate) || !validDate(followUpDate) ||
+      !['LOW','MEDIUM','HIGH','CRITICAL'].includes(severity) || !['OPEN','FOLLOW_UP','RESOLVED'].includes(status)) {
+    res.status(400).json({ error: 'Valid incident date, category, description, severity, status and follow-up date are required.', code: 'INVALID_BEHAVIOUR_RECORD' }); return;
+  }
+  try {
+    const allowed = await getAllowedStudentIdsForCaller(user);
+    if (allowed !== null && !allowed.has(studentId)) { res.status(404).json({ error: 'Student not found.' }); return; }
+    const students = await db.query('SELECT id FROM students WHERE id = $1 AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE', [studentId, user.institutionId]);
+    if (!students.length) { res.status(404).json({ error: 'Student not found in this institution.' }); return; }
+    const id = `beh-${crypto.randomUUID()}`;
+    const saved = await db.query(
+      `INSERT INTO student_behaviour_records (id, institution_id, student_id, incident_date, category, severity, description, action_taken, follow_up_date, status, created_by, updated_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) RETURNING *`,
+      [id, user.institutionId, studentId, incidentDate, category, severity, description, actionTaken, followUpDate, status, user.id]
+    );
+    await db.query(
+      `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
+       VALUES ($1,$2,$3,'STUDENT_BEHAVIOUR_RECORD_CREATED',$3,$4,$5,$6::jsonb,$7)`,
+      [`aud-${crypto.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || 'Unknown', JSON.stringify({ studentId, recordId: id, category, severity }), req.ip || null]
+    );
+    res.status(201).json({ success: true, record: saved[0] });
+  } catch (error: any) {
+    console.error('[ERP Routes] Behaviour record create failed:', error.message);
+    res.status(500).json({ error: 'Failed to save behaviour record.' });
+  }
+});
+
+router.put('/students/:id/behaviour-records/:recordId', authenticateToken, requirePermission('students', 'edit'), requireRole(...behaviourStaffRoles), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const studentId = String(req.params.id || '').trim();
+  const recordId = String(req.params.recordId || '').trim();
+  const body = req.body || {};
+  if (db.engine !== 'PostgreSQL') { res.status(503).json({ error: 'Behaviour records require PostgreSQL.', code: 'POSTGRESQL_REQUIRED' }); return; }
+  const clean = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
+  const incidentDate = clean(body.incidentDate, 10);
+  const category = clean(body.category, 64);
+  const severity = clean(body.severity || 'LOW', 16).toUpperCase();
+  const description = clean(body.description, 4000);
+  const actionTaken = clean(body.actionTaken, 4000);
+  const followUpDate = clean(body.followUpDate, 10) || null;
+  const status = clean(body.status || 'OPEN', 24).toUpperCase();
+  const validDate = (value: string | null) => !value || (/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)));
+  if (!studentId || !recordId || !category || !description || !validDate(incidentDate) || !validDate(followUpDate) ||
+      !['LOW','MEDIUM','HIGH','CRITICAL'].includes(severity) || !['OPEN','FOLLOW_UP','RESOLVED'].includes(status)) {
+    res.status(400).json({ error: 'Invalid behaviour record.', code: 'INVALID_BEHAVIOUR_RECORD' }); return;
+  }
+  try {
+    const allowed = await getAllowedStudentIdsForCaller(user);
+    if (allowed !== null && !allowed.has(studentId)) { res.status(404).json({ error: 'Student not found.' }); return; }
+    const saved = await db.query(
+      `UPDATE student_behaviour_records SET incident_date=$1, category=$2, severity=$3, description=$4, action_taken=$5, follow_up_date=$6, status=$7, updated_by=$8, updated_at=NOW()
+       WHERE id=$9 AND student_id=$10 AND institution_id=$11 AND deleted_at IS NULL RETURNING *`,
+      [incidentDate, category, severity, description, actionTaken, followUpDate, status, user.id, recordId, studentId, user.institutionId]
+    );
+    if (!saved.length) { res.status(404).json({ error: 'Behaviour record not found.' }); return; }
+    await db.query(
+      `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
+       VALUES ($1,$2,$3,'STUDENT_BEHAVIOUR_RECORD_UPDATED',$3,$4,$5,$6::jsonb,$7)`,
+      [`aud-${crypto.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || 'Unknown', JSON.stringify({ studentId, recordId }), req.ip || null]
+    );
+    res.json({ success: true, record: saved[0] });
+  } catch (error: any) {
+    console.error('[ERP Routes] Behaviour record update failed:', error.message);
+    res.status(500).json({ error: 'Failed to update behaviour record.' });
+  }
+});
+
+router.delete('/students/:id/behaviour-records/:recordId', authenticateToken, requirePermission('students', 'edit'), requireRole(...behaviourStaffRoles), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  if (db.engine !== 'PostgreSQL') { res.status(503).json({ error: 'Behaviour records require PostgreSQL.', code: 'POSTGRESQL_REQUIRED' }); return; }
+  try {
+    const studentId = String(req.params.id || '').trim();
+    const recordId = String(req.params.recordId || '').trim();
+    const allowed = await getAllowedStudentIdsForCaller(user);
+    if (allowed !== null && !allowed.has(studentId)) { res.status(404).json({ error: 'Student not found.' }); return; }
+    const deleted = await db.query(
+      `UPDATE student_behaviour_records SET deleted_at=NOW(), updated_by=$1, updated_at=NOW()
+       WHERE id=$2 AND student_id=$3 AND institution_id=$4 AND deleted_at IS NULL RETURNING id`,
+      [user.id, recordId, studentId, user.institutionId]
+    );
+    if (!deleted.length) { res.status(404).json({ error: 'Behaviour record not found.' }); return; }
+    await db.query(
+      `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
+       VALUES ($1,$2,$3,'STUDENT_BEHAVIOUR_RECORD_ARCHIVED',$3,$4,$5,$6::jsonb,$7)`,
+      [`aud-${crypto.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || 'Unknown', JSON.stringify({ studentId, recordId }), req.ip || null]
+    );
+    res.json({ success: true });
+  } catch (error: any) {
+    console.error('[ERP Routes] Behaviour record archive failed:', error.message);
+    res.status(500).json({ error: 'Failed to archive behaviour record.' });
+  }
+});
+
+router.get('/students/:id/counselling-records', authenticateToken, requirePermission('students', 'view'), requireRole(...counsellingStaffRoles), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const studentId = String(req.params.id || '').trim();
+  if (db.engine !== 'PostgreSQL') { res.status(503).json({ error: 'Counselling records require PostgreSQL.', code: 'POSTGRESQL_REQUIRED' }); return; }
+  try {
+    const rows = await db.query(
+      `SELECT id, student_id, session_date, counsellor_name, reason, notes, outcome, next_review_date, confidentiality_level, created_at, updated_at
+       FROM student_counselling_records WHERE institution_id=$1 AND student_id=$2 AND deleted_at IS NULL
+       ORDER BY session_date DESC, created_at DESC`,
+      [user.institutionId, studentId]
+    );
+    res.json({ success: true, records: rows });
+  } catch (error: any) {
+    console.error('[ERP Routes] Counselling records fetch failed:', error.message);
+    res.status(500).json({ error: 'Failed to load counselling records.' });
+  }
+});
+
+router.post('/students/:id/counselling-records', authenticateToken, requirePermission('students', 'edit'), requireRole(...counsellingStaffRoles), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const studentId = String(req.params.id || '').trim();
+  const body = req.body || {};
+  if (db.engine !== 'PostgreSQL') { res.status(503).json({ error: 'Counselling records require PostgreSQL.', code: 'POSTGRESQL_REQUIRED' }); return; }
+  const clean = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
+  const sessionDate = clean(body.sessionDate, 10);
+  const reason = clean(body.reason, 240);
+  const notes = clean(body.notes, 8000);
+  const counsellorName = clean(body.counsellorName, 160);
+  const outcome = clean(body.outcome, 4000);
+  const nextReviewDate = clean(body.nextReviewDate, 10) || null;
+  const confidentiality = clean(body.confidentialityLevel || 'RESTRICTED', 24).toUpperCase();
+  const validDate = (value: string | null) => !value || (/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)));
+  if (!studentId || !reason || !notes || !validDate(sessionDate) || !validDate(nextReviewDate) || !['RESTRICTED','HIGHLY_RESTRICTED'].includes(confidentiality)) {
+    res.status(400).json({ error: 'Valid session date, reason and counselling notes are required.', code: 'INVALID_COUNSELLING_RECORD' }); return;
+  }
+  try {
+    const students = await db.query('SELECT id FROM students WHERE id=$1 AND institution_id=$2 AND COALESCE(is_deleted,FALSE)=FALSE', [studentId, user.institutionId]);
+    if (!students.length) { res.status(404).json({ error: 'Student not found in this institution.' }); return; }
+    const id = `cns-${crypto.randomUUID()}`;
+    const saved = await db.query(
+      `INSERT INTO student_counselling_records (id,institution_id,student_id,session_date,counsellor_name,reason,notes,outcome,next_review_date,confidentiality_level,created_by,updated_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) RETURNING *`,
+      [id,user.institutionId,studentId,sessionDate,counsellorName,reason,notes,outcome,nextReviewDate,confidentiality,user.id]
+    );
+    await db.query(
+      `INSERT INTO user_audit_events (id,institution_id,user_id,event_type,actor_id,actor_name,actor_role,details,ip_address)
+       VALUES ($1,$2,$3,'STUDENT_COUNSELLING_RECORD_CREATED',$3,$4,$5,$6::jsonb,$7)`,
+      [`aud-${crypto.randomUUID()}`,user.institutionId,user.id,user.fullName || user.id,user.role || 'Unknown',JSON.stringify({studentId,recordId:id,confidentialityLevel:confidentiality}),req.ip || null]
+    );
+    res.status(201).json({ success: true, record: saved[0] });
+  } catch (error: any) {
+    console.error('[ERP Routes] Counselling record create failed:', error.message);
+    res.status(500).json({ error: 'Failed to save counselling record.' });
+  }
+});
+
+router.put('/students/:id/counselling-records/:recordId', authenticateToken, requirePermission('students', 'edit'), requireRole(...counsellingStaffRoles), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const studentId = String(req.params.id || '').trim();
+  const recordId = String(req.params.recordId || '').trim();
+  const body = req.body || {};
+  if (db.engine !== 'PostgreSQL') { res.status(503).json({ error: 'Counselling records require PostgreSQL.', code: 'POSTGRESQL_REQUIRED' }); return; }
+  const clean = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
+  const sessionDate = clean(body.sessionDate, 10);
+  const reason = clean(body.reason, 240);
+  const notes = clean(body.notes, 8000);
+  const counsellorName = clean(body.counsellorName, 160);
+  const outcome = clean(body.outcome, 4000);
+  const nextReviewDate = clean(body.nextReviewDate, 10) || null;
+  const confidentiality = clean(body.confidentialityLevel || 'RESTRICTED', 24).toUpperCase();
+  const validDate = (value: string | null) => !value || (/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)));
+  if (!studentId || !recordId || !reason || !notes || !validDate(sessionDate) || !validDate(nextReviewDate) || !['RESTRICTED','HIGHLY_RESTRICTED'].includes(confidentiality)) {
+    res.status(400).json({ error: 'Invalid counselling record.', code: 'INVALID_COUNSELLING_RECORD' }); return;
+  }
+  try {
+    const saved = await db.query(
+      `UPDATE student_counselling_records SET session_date=$1,counsellor_name=$2,reason=$3,notes=$4,outcome=$5,next_review_date=$6,confidentiality_level=$7,updated_by=$8,updated_at=NOW()
+       WHERE id=$9 AND student_id=$10 AND institution_id=$11 AND deleted_at IS NULL RETURNING *`,
+      [sessionDate,counsellorName,reason,notes,outcome,nextReviewDate,confidentiality,user.id,recordId,studentId,user.institutionId]
+    );
+    if (!saved.length) { res.status(404).json({ error: 'Counselling record not found.' }); return; }
+    await db.query(
+      `INSERT INTO user_audit_events (id,institution_id,user_id,event_type,actor_id,actor_name,actor_role,details,ip_address)
+       VALUES ($1,$2,$3,'STUDENT_COUNSELLING_RECORD_UPDATED',$3,$4,$5,$6::jsonb,$7)`,
+      [`aud-${crypto.randomUUID()}`,user.institutionId,user.id,user.fullName || user.id,user.role || 'Unknown',JSON.stringify({studentId,recordId,confidentialityLevel:confidentiality}),req.ip || null]
+    );
+    res.json({ success: true, record: saved[0] });
+  } catch (error: any) {
+    console.error('[ERP Routes] Counselling record update failed:', error.message);
+    res.status(500).json({ error: 'Failed to update counselling record.' });
+  }
+});
+
+router.delete('/students/:id/counselling-records/:recordId', authenticateToken, requirePermission('students', 'edit'), requireRole(...counsellingStaffRoles), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  if (db.engine !== 'PostgreSQL') { res.status(503).json({ error: 'Counselling records require PostgreSQL.', code: 'POSTGRESQL_REQUIRED' }); return; }
+  try {
+    const studentId = String(req.params.id || '').trim();
+    const recordId = String(req.params.recordId || '').trim();
+    const deleted = await db.query(
+      `UPDATE student_counselling_records SET deleted_at=NOW(),updated_by=$1,updated_at=NOW()
+       WHERE id=$2 AND student_id=$3 AND institution_id=$4 AND deleted_at IS NULL RETURNING id`,
+      [user.id,recordId,studentId,user.institutionId]
+    );
+    if (!deleted.length) { res.status(404).json({ error: 'Counselling record not found.' }); return; }
+    await db.query(
+      `INSERT INTO user_audit_events (id,institution_id,user_id,event_type,actor_id,actor_name,actor_role,details,ip_address)
+       VALUES ($1,$2,$3,'STUDENT_COUNSELLING_RECORD_ARCHIVED',$3,$4,$5,$6::jsonb,$7)`,
+      [`aud-${crypto.randomUUID()}`,user.institutionId,user.id,user.fullName || user.id,user.role || 'Unknown',JSON.stringify({studentId,recordId}),req.ip || null]
+    );
+    res.json({ success: true });
+  } catch (error: any) {
+    console.error('[ERP Routes] Counselling record archive failed:', error.message);
+    res.status(500).json({ error: 'Failed to archive counselling record.' });
+  }
+});
+
+// Student medical records are stored separately from the general student roster.
+router.get('/students/medical-records', authenticateToken, requirePermission('students', 'view'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  if (db.engine !== 'PostgreSQL') {
+    res.status(503).json({ error: 'Student medical records require the authoritative PostgreSQL database.', code: 'POSTGRESQL_REQUIRED' });
+    return;
+  }
+  try {
+    const rows = await db.query(
+      `SELECT s.id AS student_id, s.blood_group, smr.record, smr.updated_at
+       FROM students s
+       LEFT JOIN student_medical_records smr
+         ON smr.student_id = s.id AND smr.institution_id = s.institution_id
+       WHERE s.institution_id = $1 AND COALESCE(s.is_deleted, FALSE) = FALSE
+       ORDER BY s.first_name, s.last_name`,
+      [user.institutionId]
+    );
+    const allowedStudentIds = await getAllowedStudentIdsForCaller(user);
+    const records = rows
+      .filter((row: any) => allowedStudentIds === null || allowedStudentIds.has(String(row.student_id)))
+      .map((row: any) => ({
+        studentId: String(row.student_id),
+        bloodGroup: row.blood_group || '',
+        record: row.record && typeof row.record === 'object' ? row.record : {},
+        updatedAt: row.updated_at || null
+      }));
+    res.json({ success: true, records });
+  } catch (err: any) {
+    console.error('[ERP Routes] Student medical records fetch failed:', err.message);
+    res.status(500).json({ error: 'Failed to load student medical records.' });
+  }
+});
+
+router.put('/students/:id/medical-record', authenticateToken, requirePermission('students', 'edit'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const studentId = String(req.params.id || '').trim();
+  const body = req.body?.record;
+  if (db.engine !== 'PostgreSQL') {
+    res.status(503).json({ error: 'Student medical records require the authoritative PostgreSQL database.', code: 'POSTGRESQL_REQUIRED' });
+    return;
+  }
+  if (!studentId || !body || typeof body !== 'object' || Array.isArray(body)) {
+    res.status(400).json({ error: 'A valid student ID and medical record are required.', code: 'INVALID_MEDICAL_RECORD' });
+    return;
+  }
+
+  const cleanText = (value: unknown, max: number): string => String(value ?? '').trim().slice(0, max);
+  const cleanList = (value: unknown): string[] => Array.isArray(value)
+    ? value.slice(0, 30).map(item => cleanText(item, 160)).filter(Boolean)
+    : [];
+  const bloodGroup = cleanText(body.bloodGroup, 4);
+  const allowedBloodGroups = ['O+', 'A+', 'B+', 'AB+', 'O-', 'A-', 'B-', 'AB-'];
+  const vaccinationStatus = cleanText(body.vaccinationStatus || 'Up to Date', 32);
+  const allowedVaccination = ['Up to Date', 'Partially Vaccinated', 'Pending Booster', 'Exempt'];
+  const checkupDate = cleanText(body.lastHealthCheckupDate, 10);
+  if (bloodGroup && !allowedBloodGroups.includes(bloodGroup)) {
+    res.status(400).json({ error: 'Invalid blood group.', code: 'INVALID_BLOOD_GROUP' });
+    return;
+  }
+  if (!allowedVaccination.includes(vaccinationStatus)) {
+    res.status(400).json({ error: 'Invalid vaccination status.', code: 'INVALID_VACCINATION_STATUS' });
+    return;
+  }
+  if (checkupDate && !/^\d{4}-\d{2}-\d{2}$/.test(checkupDate)) {
+    res.status(400).json({ error: 'Checkup date must use YYYY-MM-DD format.', code: 'INVALID_CHECKUP_DATE' });
+    return;
+  }
+
+  const record = {
+    allergies: cleanList(body.allergies),
+    medicalConditions: cleanList(body.medicalConditions),
+    regularMedications: cleanText(body.regularMedications, 1000),
+    dietaryRestrictions: cleanText(body.dietaryRestrictions, 500),
+    emergencyDoctorName: cleanText(body.emergencyDoctorName, 160),
+    emergencyDoctorPhone: cleanText(body.emergencyDoctorPhone, 64),
+    hasMedicalAlert: Boolean(body.hasMedicalAlert),
+    vaccinationStatus,
+    lastHealthCheckupDate: checkupDate || '',
+    medicalNotes: cleanText(body.medicalNotes, 2000),
+    bloodGroup
+  };
+
+  try {
+    const students = await db.query(
+      'SELECT id FROM students WHERE id = $1 AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE',
+      [studentId, user.institutionId]
+    );
+    if (!students.length) {
+      res.status(404).json({ error: 'Student not found in this institution.', code: 'STUDENT_NOT_FOUND' });
+      return;
+    }
+
+    const saved = await db.query(
+      `INSERT INTO student_medical_records
+         (id, institution_id, student_id, record, created_by, updated_by)
+       VALUES ($1, $2, $3, $4::jsonb, $5, $5)
+       ON CONFLICT (institution_id, student_id)
+       DO UPDATE SET record = EXCLUDED.record, updated_by = EXCLUDED.updated_by, updated_at = NOW()
+       RETURNING record, updated_at`,
+      [`med-${crypto.randomUUID()}`, user.institutionId, studentId, JSON.stringify(record), user.id]
+    );
+    if (bloodGroup) {
+      await db.query(
+        'UPDATE students SET blood_group = $1, version = version + 1, updated_at = NOW() WHERE id = $2 AND institution_id = $3',
+        [bloodGroup, studentId, user.institutionId]
+      );
+    }
+
+    try {
+      await db.query(
+        `INSERT INTO user_audit_events
+           (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
+         VALUES ($1, $2, $3, 'STUDENT_MEDICAL_RECORD_UPDATED', $3, $4, $5, $6::jsonb, $7)`,
+        [
+          `aud-${crypto.randomUUID()}`,
+          user.institutionId,
+          user.id,
+          user.fullName || user.id,
+          user.role || 'Unknown',
+          JSON.stringify({ studentId, fieldsUpdated: Object.keys(record).filter(key => key !== 'medicalNotes') }),
+          req.ip || null
+        ]
+      );
+    } catch (auditError: any) {
+      console.error('[ERP Routes] Medical record audit event failed:', auditError.message);
+    }
+
+    res.json({ success: true, studentId, record: saved[0]?.record || record, updatedAt: saved[0]?.updated_at || null });
+  } catch (err: any) {
+    console.error('[ERP Routes] Student medical record save failed:', err.message);
+    res.status(500).json({ error: 'Failed to save student medical record.' });
+  }
 });
 
 // Create Government Scheme Record for Student

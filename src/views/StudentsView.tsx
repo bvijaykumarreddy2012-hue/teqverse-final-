@@ -65,7 +65,6 @@ import { ModuleIcon } from '../components/common/ModuleIcon';
 import { PrintReportButton } from '../components/PrintReportButton';
 import { PrintableStudentDemographicsReport } from '../components/reports/PrintableStudentDemographicsReport';
 import { apiClient } from '../services/apiClient';
-import { syncEngine } from '../services/syncEngine';
 import { UserRole } from '../types';
 
 interface StudentsViewProps {
@@ -83,6 +82,70 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   onOpenLicense,
   currentRole = 'Super Admin'
 }) => {
+  const [apiStudents, setApiStudents] = useState<Student[]>([]);
+  const [studentsLoading, setStudentsLoading] = useState(true);
+  const [studentsLoadError, setStudentsLoadError] = useState<string | null>(null);
+
+  const refreshStudentsFromApi = React.useCallback(async () => {
+    try {
+      const response = await apiClient.fetchStudents();
+      if (response.status !== 200 || !Array.isArray(response.data?.students)) {
+        setApiStudents([]);
+        setStudentsLoadError(response.error || 'Unable to load students from the school server.');
+        return false;
+      }
+      setApiStudents(response.data.students as Student[]);
+      setStudentsLoadError(null);
+      return true;
+    } catch (error) {
+      setApiStudents([]);
+      setStudentsLoadError(error instanceof Error ? error.message : 'Unable to load students from the school server.');
+      return false;
+    }
+  }, []);
+
+  React.useEffect(() => {
+    let active = true;
+    const load = async () => {
+      setStudentsLoading(true);
+      try {
+        const response = await apiClient.fetchStudents();
+        if (!active) return;
+        if (response.status !== 200 || !Array.isArray(response.data?.students)) {
+          setApiStudents([]);
+          setStudentsLoadError(response.error || 'Unable to load students from the school server.');
+          return;
+        }
+        setApiStudents(response.data.students as Student[]);
+        setStudentsLoadError(null);
+      } catch (error) {
+        if (!active) return;
+        setApiStudents([]);
+        setStudentsLoadError(error instanceof Error ? error.message : 'Unable to load students from the school server.');
+      } finally {
+        if (active) setStudentsLoading(false);
+      }
+    };
+    void load();
+    const intervalId = window.setInterval(() => {
+      if (active) void refreshStudentsFromApi();
+    }, 15000);
+    const handleFocus = () => {
+      if (active) void refreshStudentsFromApi();
+    };
+    window.addEventListener('focus', handleFocus);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', handleFocus);
+    };
+  }, [refreshStudentsFromApi]);
+
+  const apiStore = React.useMemo(
+    () => ({ ...store, students: apiStudents }),
+    [store, apiStudents]
+  );
+
   const [searchTerm, setSearchTerm] = useState('');
   const [classFilter, setClassFilter] = useState('All');
   const [sectionFilter, setSectionFilter] = useState('All');
@@ -112,7 +175,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
   // Diagnostic tally of students with missing critical mandatory fields
   const missingMandatoryCount = React.useMemo(() => {
-    return (store.students || []).filter(s =>
+    return (apiStudents || []).filter(s =>
       !s.isDeleted && (
         !s.admissionNo?.trim() ||
         !s.parentPhone?.trim() ||
@@ -123,7 +186,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         !s.address?.trim()
       )
     ).length;
-  }, [store.students]);
+  }, [apiStudents]);
 
   React.useEffect(() => {
     const handleOpenDiagnostics = () => setActiveTab('diagnostics');
@@ -132,7 +195,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   }, []);
 
   const [behaviorForm, setBehaviorForm] = useState({
-    studentId: store.students[0]?.id || '',
+    studentId: apiStudents[0]?.id || '',
     category: 'Merit / Commendation' as 'Merit / Commendation' | 'Counseling Session' | 'Disciplinary Notice',
     title: '',
     remarks: '',
@@ -151,7 +214,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const canSms = hasFeature('sms', evaluatedPlan);
   const canOcr = hasFeature('advancedDocumentProcessing', evaluatedPlan);
 
-  const activeCount = countActiveStudents(store.students);
+  const activeCount = countActiveStudents(apiStudents);
   const planLimit = license.studentLimit || 50000;
   const isLimitReached = false; // Unrestricted admissions capacity
 
@@ -182,7 +245,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   };
 
   const handleOpenBulkSms = (template: 'Fee Reminder' | 'Custom Announcement') => {
-    const targets = store.students.filter(s => selectedStudentIds.includes(s.id));
+    const targets = apiStudents.filter(s => selectedStudentIds.includes(s.id));
     if (targets.length === 0) {
       alert('Please select one or more students using the checkboxes first.');
       return;
@@ -236,12 +299,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const currentClassObj = store.classes.find(c => c.name === classFilter);
   const availableSections = currentClassObj
     ? currentClassObj.sections
-    : Array.from(new Set(store.students.map(s => s.section))).filter(Boolean).sort();
+    : Array.from(new Set(apiStudents.map(s => s.section))).filter(Boolean).sort();
 
   // New Student Form State
   const [newStudent, setNewStudent] = useState<Partial<Student>>({
-    admissionNo: `TV-2026-${String(store.students.length + 101).padStart(4, '0')}`,
-    studentId: `STU${store.students.length + 1001}`,
+    admissionNo: `TV-2026-${String(apiStudents.length + 101).padStart(4, '0')}`,
+    studentId: `STU${apiStudents.length + 1001}`,
     rollNo: '10A-05',
     firstName: '',
     lastName: '',
@@ -276,7 +339,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
   // Pre-calculated lowercased search index for sub-millisecond filtering across large student rosters
   const indexedStudentList = React.useMemo(() => {
-    return store.students.map(s => {
+    return apiStudents.map(s => {
       const searchKey = [
         s.firstName,
         s.middleName,
@@ -303,7 +366,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         searchKey
       };
     });
-  }, [store.students]);
+  }, [apiStudents]);
 
   const filteredStudents = React.useMemo(() => {
     const qLower = (debouncedSearchTerm || '').trim().toLowerCase();
@@ -666,7 +729,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     e.preventDefault();
     if (!editingStudent) return;
 
-    const oldStudent = store.students.find(s => s.id === editingStudent.id);
+    const oldStudent = apiStudents.find(s => s.id === editingStudent.id);
 
     onUpdateStore(prev => ({
       ...prev,
@@ -692,7 +755,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   };
 
   const handleIssueTC = async (studentId: string) => {
-    const student = store.students.find(s => s.id === studentId);
+    const student = apiStudents.find(s => s.id === studentId);
     if (!student) return;
     if (!window.confirm('Issue Transfer Certificate (TC) to this student? The student will be marked as "TC Issued".')) return;
 
@@ -705,10 +768,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       return;
     }
 
-    onUpdateStore(prev => ({
-      ...prev,
-      students: prev.students.map(s => s.id === studentId ? { ...s, ...response.data.student, status: 'TC Issued' } : s)
-    }));
+    await refreshStudentsFromApi();
     recordAuditLog(
       store, onUpdateStore, 'usr-admin', 'Super Admin', currentRole,
       'UPDATE', 'students', studentId,
@@ -718,7 +778,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   };
 
   const handleDeleteStudent = (studentId: string) => {
-    const student = store.students.find(s => s.id === studentId);
+    const student = apiStudents.find(s => s.id === studentId);
     if (!student) return;
     setStudentToDelete(student);
   };
@@ -729,38 +789,15 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     setDeleteNotification(null);
 
     const target = studentToDelete;
-    const nowIso = new Date().toISOString();
 
     try {
       // 1. Authenticated server soft-delete request
       const res = await apiClient.delete(`/api/v1/students/${target.id}`);
       if (res.status === 200 || res.status === 204 || res.data?.success) {
-        // 2. Update local state
-        onUpdateStore(prev => ({
-          ...prev,
-          students: prev.students.map(s =>
-            s.id === target.id
-              ? {
-                  ...s,
-                  isDeleted: true,
-                  deletedAt: nowIso,
-                  deletedBy: currentRole,
-                  version: (s.version || 1) + 1
-                }
-              : s
-          )
-        }));
+        // Refresh the authoritative roster; do not mutate a local student snapshot.
+        await refreshStudentsFromApi();
 
-        // 3. Enqueue sync operation into syncEngine outbox
-        syncEngine.enqueueOperation(
-          'student',
-          'DELETE',
-          target.id,
-          { isDeleted: true, deletedAt: nowIso, deletedBy: currentRole },
-          target.version || 1
-        );
-
-        // 4. Record audit log
+        // Record audit log
         recordAuditLog(
           store,
           onUpdateStore,
@@ -772,7 +809,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           target.id,
           `${target.firstName} ${target.lastName}`,
           target,
-          { ...target, isDeleted: true, deletedAt: nowIso },
+          { ...target, isDeleted: true, deletedAt: new Date().toISOString() },
           true
         );
 
@@ -800,35 +837,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   };
 
   const handleRestoreStudent = async (studentId: string) => {
-    const student = store.students.find(s => s.id === studentId);
+    const student = apiStudents.find(s => s.id === studentId);
     if (!student) return;
     setDeleteNotification(null);
 
     try {
       const res = await apiClient.post(`/api/v1/students/${studentId}/restore`);
       if (res.status === 200 || res.status === 204 || res.data?.success) {
-        onUpdateStore(prev => ({
-          ...prev,
-          students: prev.students.map(s =>
-            s.id === studentId
-              ? {
-                  ...s,
-                  isDeleted: false,
-                  deletedAt: undefined,
-                  deletedBy: undefined,
-                  version: (s.version || 1) + 1
-                }
-              : s
-          )
-        }));
-
-        syncEngine.enqueueOperation(
-          'student',
-          'UPDATE',
-          student.id,
-          { isDeleted: false },
-          (student.version || 1) + 1
-        );
+        await refreshStudentsFromApi();
 
         recordAuditLog(
           store,
@@ -864,7 +880,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   };
 
   const handlePermanentPurgeStudent = (studentId: string) => {
-    const student = store.students.find(s => s.id === studentId);
+    const student = apiStudents.find(s => s.id === studentId);
     if (!student) return;
     setStudentToPurge(student);
   };
@@ -878,18 +894,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     try {
       const res = await apiClient.delete(`/api/v1/students/${target.id}?permanent=true`);
       if (res.status === 200 || res.status === 204 || res.data?.success) {
-        onUpdateStore(prev => ({
-          ...prev,
-          students: prev.students.filter(s => s.id !== target.id)
-        }));
-
-        syncEngine.enqueueOperation(
-          'student',
-          'DELETE',
-          target.id,
-          { permanent: true },
-          (target.version || 1) + 1
-        );
+        await refreshStudentsFromApi();
 
         recordAuditLog(
           store,
@@ -928,41 +933,79 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     }
   };
 
-  const handleBulkDelete = () => {
+  const handleBulkDelete = async () => {
     if (selectedStudentIds.length === 0) return;
-    if (window.confirm(`Move ${selectedStudentIds.length} selected students to Trash?`)) {
-      onUpdateStore(prev => ({
-        ...prev,
-        students: prev.students.map(s =>
-          selectedStudentIds.includes(s.id)
-            ? { ...s, isDeleted: true, deletedAt: new Date().toISOString(), deletedBy: 'Super Admin' }
-            : s
-        )
-      }));
-      setSelectedStudentIds([]);
+    const ids = [...selectedStudentIds];
+    if (!window.confirm(`Move ${ids.length} selected students to Trash?`)) return;
+
+    const results = await Promise.all(ids.map(async id => {
+      const response = await apiClient.delete(`/api/v1/students/${encodeURIComponent(id)}`);
+      return { id, ok: response.status === 200 && Boolean(response.data?.success), error: response.error };
+    }));
+    const succeeded = results.filter(result => result.ok).map(result => result.id);
+    if (succeeded.length > 0) {
+      await refreshStudentsFromApi();
     }
+    const failed = results.length - succeeded.length;
+    setSelectedStudentIds(failed ? results.filter(result => !result.ok).map(result => result.id) : []);
+    setDeleteNotification({
+      type: failed ? 'error' : 'success',
+      message: failed
+        ? `${succeeded.length} students moved to Trash; ${failed} failed. Failed records remain selected. ${results.find(result => !result.ok)?.error || ''}`
+        : `${succeeded.length} students moved to Trash successfully.`
+    });
   };
 
-  const handleBulkRestore = () => {
+  const handleBulkRestore = async () => {
     if (selectedStudentIds.length === 0) return;
-    onUpdateStore(prev => ({
-      ...prev,
-      students: prev.students.map(s =>
-        selectedStudentIds.includes(s.id)
-          ? { ...s, isDeleted: false, deletedAt: undefined, deletedBy: undefined }
-          : s
-      )
+    const ids = [...selectedStudentIds];
+    const results = await Promise.all(ids.map(async id => {
+      const response = await apiClient.post(`/api/v1/students/${encodeURIComponent(id)}/restore`);
+      return { id, ok: response.status === 200 && Boolean(response.data?.success), error: response.error };
     }));
-    setSelectedStudentIds([]);
+    const succeeded = results.filter(result => result.ok).map(result => result.id);
+    if (succeeded.length > 0) {
+      await refreshStudentsFromApi();
+    }
+    const failed = results.length - succeeded.length;
+    setSelectedStudentIds(failed ? results.filter(result => !result.ok).map(result => result.id) : []);
+    setDeleteNotification({
+      type: failed ? 'error' : 'success',
+      message: failed
+        ? `${succeeded.length} students restored; ${failed} failed. Failed records remain selected. ${results.find(result => !result.ok)?.error || ''}`
+        : `${succeeded.length} students restored successfully.`
+    });
+  };
+
+  const handleBulkPurge = async () => {
+    const ids = [...selectedStudentIds];
+    if (ids.length === 0 || !window.confirm(`Permanently purge ${ids.length} students from the database? This cannot be undone.`)) return;
+    const results = await Promise.all(ids.map(async id => {
+      const response = await apiClient.delete(`/api/v1/students/${encodeURIComponent(id)}?permanent=true`);
+      return { id, ok: response.status === 200 && Boolean(response.data?.success), error: response.error };
+    }));
+    const succeeded = results.filter(result => result.ok).map(result => result.id);
+    if (succeeded.length > 0) {
+      await refreshStudentsFromApi();
+      if (selectedStudent && succeeded.includes(selectedStudent.id)) setSelectedStudent(null);
+    }
+    const failed = results.length - succeeded.length;
+    setSelectedStudentIds(failed ? results.filter(result => !result.ok).map(result => result.id) : []);
+    setDeleteNotification({
+      type: failed ? 'error' : 'success',
+      message: failed
+        ? `${succeeded.length} students permanently deleted; ${failed} failed. Failed records remain selected. ${results.find(result => !result.ok)?.error || ''}`
+        : `${succeeded.length} students permanently deleted from the server.`
+    });
   };
 
   const getExportList = (mode: 'selected' | 'filtered' | 'all' | boolean) => {
     if (mode === 'selected' || (typeof mode === 'boolean' && mode && selectedStudentIds.length > 0)) {
-      const selectedList = store.students.filter(s => selectedStudentIds.includes(s.id));
+      const selectedList = apiStudents.filter(s => selectedStudentIds.includes(s.id));
       if (selectedList.length > 0) return selectedList;
     }
     if (mode === 'filtered' || mode === true) return filteredStudents;
-    return store.students;
+    return apiStudents;
   };
 
   const handleExportCsv = (mode: 'selected' | 'filtered' | 'all' | boolean = 'filtered') => {
@@ -1158,7 +1201,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     const targetEditStudent = editingStudent;
     return (
       <AdmissionApplicationForm
-        store={store}
+        store={apiStore}
         initialStudent={targetEditStudent}
         onBack={() => {
           setIsFullScreenApplicationOpen(false);
@@ -1166,7 +1209,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         }}
         onSaveStudent={async (savedStudent) => {
           if (targetEditStudent) {
-            const oldStudent = store.students.find(s => s.id === savedStudent.id);
+            const oldStudent = apiStudents.find(s => s.id === savedStudent.id);
             let finalStudent = {
               ...savedStudent,
               version: ((oldStudent as any)?.version || 1) + 1
@@ -1188,10 +1231,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               throw e;
             }
 
-            onUpdateStore((prev: SchoolStoreData) => ({
-              ...prev,
-              students: prev.students.map(s => (s.id === finalStudent.id ? finalStudent : s))
-            }));
+            await refreshStudentsFromApi();
 
             recordAuditLog(
               store,
@@ -1232,10 +1272,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               setExportBanner({ msg: (e as Error)?.message || 'Student creation failed. No local changes were applied.', type: 'error' });
               throw e;
             }
-            onUpdateStore((prev: SchoolStoreData) => ({
-              ...prev,
-              students: [finalCreated, ...prev.students]
-            }));
+            await refreshStudentsFromApi();
             setIsFullScreenApplicationOpen(false);
           }
         }}
@@ -1249,6 +1286,16 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   }
 
   return (
+    <>
+      {(studentsLoading || studentsLoadError) && (
+        <div className={`mx-4 mt-3 rounded-xl border px-4 py-3 text-xs font-semibold ${studentsLoadError ? 'border-rose-300 bg-rose-50 text-rose-700' : 'border-sky-200 bg-sky-50 text-sky-700'}`} role="status">
+          {studentsLoadError ? `Student data unavailable: ${studentsLoadError}` : 'Loading students from the school server…'}
+        </div>
+      )}
+      {!studentsLoading && studentsLoadError && (
+        <div className="mx-4 mt-2 text-xs text-rose-700">The directory is not showing locally cached student records. Check the connection and retry.</div>
+      )}
+      <div className={studentsLoadError ? 'pointer-events-none opacity-50' : ''}>
     <div className="tv-module-page tv-module-students space-y-5">
       {/* Header & Plan Meter */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 rounded-2xl shadow-xs">
@@ -1272,9 +1319,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               </span>
             </div>
             <div className="text-[10px] text-slate-500 dark:text-slate-400">
-              {filteredStudents.length !== store.students.length ? (
+              {filteredStudents.length !== apiStudents.length ? (
                 <span className="text-sky-600 dark:text-sky-400 font-semibold">
-                  Showing {filteredStudents.length} of {store.students.length} filtered
+                  Showing {filteredStudents.length} of {apiStudents.length} filtered
                 </span>
               ) : (
                 'Alumni & TC issued records do not count against limits.'
@@ -1366,7 +1413,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       onClick={() => handleExportCsv(false)}
                       className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer flex items-center justify-between text-slate-700 dark:text-slate-200 transition-colors"
                     >
-                      <span className="font-medium">All Students ({store.students.length})</span>
+                      <span className="font-medium">All Students ({apiStudents.length})</span>
                       <span className="text-[10px] text-emerald-600 font-mono">.csv</span>
                     </button>
                   </div>
@@ -1388,7 +1435,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       onClick={() => handleExportPdf(false)}
                       className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer flex items-center justify-between text-slate-700 dark:text-slate-200 transition-colors"
                     >
-                      <span className="font-medium">Complete Directory PDF ({store.students.length})</span>
+                      <span className="font-medium">Complete Directory PDF ({apiStudents.length})</span>
                       <span className="text-[10px] text-rose-600 font-mono">.pdf</span>
                     </button>
                   </div>
@@ -1549,7 +1596,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${
             activeTab === 'directory' ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
           }`}>
-            {store.students.length}
+            {apiStudents.length}
           </span>
         </button>
 
@@ -1593,9 +1640,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         >
           <HeartPulse className="w-4 h-4" />
           <span>Health & Emergency Medical Records</span>
-          {store.students.filter(s => s.hasMedicalAlert || (s.allergies && s.allergies.length > 0)).length > 0 && (
+          {apiStudents.filter(s => s.hasMedicalAlert || (s.allergies && s.allergies.length > 0)).length > 0 && (
             <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-rose-500 text-white animate-pulse">
-              {store.students.filter(s => s.hasMedicalAlert || (s.allergies && s.allergies.length > 0)).length} Alerts
+              {apiStudents.filter(s => s.hasMedicalAlert || (s.allergies && s.allergies.length > 0)).length} Alerts
             </span>
           )}
         </button>
@@ -1625,7 +1672,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${
             activeTab === 'alumni' ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
           }`}>
-            {store.students.filter(s => s.status === 'Graduated' || s.status === 'TC Issued').length}
+            {apiStudents.filter(s => s.status === 'Graduated' || s.status === 'TC Issued').length}
           </span>
         </button>
 
@@ -1639,11 +1686,11 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         >
           <RotateCcw className="w-4 h-4" />
           <span>Trash &amp; Deleted Archive</span>
-          {store.students.filter(s => s.isDeleted).length > 0 && (
+          {apiStudents.filter(s => s.isDeleted).length > 0 && (
             <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${
               activeTab === 'trash' ? 'bg-white/20 text-white' : 'bg-amber-500/20 text-amber-600 dark:text-amber-400 font-bold'
             }`}>
-              {store.students.filter(s => s.isDeleted).length}
+              {apiStudents.filter(s => s.isDeleted).length}
             </span>
           )}
         </button>
@@ -1710,8 +1757,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       {/* Main View Area: Medical Records, Behavior & Counseling, Alumni Network, OR Directory Table */}
       {activeTab === 'medical' ? (
         <StudentMedicalRecordsSection
-          store={store}
-          onUpdateStore={onUpdateStore}
+          store={apiStore}
           onSelectStudent={setSelectedStudent}
         />
       ) : activeTab === 'behavior' ? (
@@ -1725,7 +1771,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!behaviorForm.title.trim()) return;
-                const targetStu = store.students.find(s => s.id === behaviorForm.studentId) || store.students[0];
+                const targetStu = apiStudents.find(s => s.id === behaviorForm.studentId) || apiStudents[0];
                 if (!targetStu) return;
                 const entry = {
                   id: `beh-${Date.now()}`,
@@ -1755,7 +1801,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   onChange={e => setBehaviorForm({ ...behaviorForm, studentId: e.target.value })}
                   className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-semibold outline-none"
                 >
-                  {store.students.filter(s => !s.isDeleted).map(s => (
+                  {apiStudents.filter(s => !s.isDeleted).map(s => (
                     <option key={s.id} value={s.id}>
                       {s.firstName} {s.lastName} ({s.classGrade}-{s.section} • {s.admissionNo})
                     </option>
@@ -1879,14 +1925,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                {store.students.filter(s => s.status === 'Graduated' || s.status === 'TC Issued' || s.status === 'Transferred').length === 0 ? (
+                {apiStudents.filter(s => s.status === 'Graduated' || s.status === 'TC Issued' || s.status === 'Transferred').length === 0 ? (
                   <tr>
                     <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
                       No scholars are currently marked as Graduated / Alumni. Use Bulk Promotion or edit a student status to &quot;Graduated&quot; to add them to the Alumni Network.
                     </td>
                   </tr>
                 ) : (
-                  store.students
+                  apiStudents
                     .filter(s => s.status === 'Graduated' || s.status === 'TC Issued' || s.status === 'Transferred')
                     .map(alu => (
                       <tr key={alu.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
@@ -1919,7 +1965,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         </div>
       ) : activeTab === 'diagnostics' ? (
         <StudentDataQualityDiagnosticView
-          store={store}
+          store={apiStore}
           onUpdateStore={onUpdateStore}
           currentRole={currentRole}
           onClose={() => setActiveTab('directory')}
@@ -2026,15 +2072,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (window.confirm(`Permanently purge ${selectedStudentIds.length} students from the database? This cannot be undone.`)) {
-                      onUpdateStore(prev => ({
-                        ...prev,
-                        students: prev.students.filter(s => !selectedStudentIds.includes(s.id))
-                      }));
-                      setSelectedStudentIds([]);
-                    }
-                  }}
+                  onClick={handleBulkPurge}
                   className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold flex items-center gap-1.5 cursor-pointer shadow-sm text-xs transition-all"
                   title="Purge selected students permanently"
                 >
@@ -2356,7 +2394,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           student={selectedStudent}
           isOpen={!!selectedStudent}
           onClose={() => setSelectedStudent(null)}
-          store={store}
+          store={apiStore}
           currentRole={currentRole}
           onUpdateStore={onUpdateStore}
         />
@@ -2492,7 +2530,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       <BulkDataImportExportWizard
         isOpen={isBulkWizardOpen}
         onClose={() => setIsBulkWizardOpen(false)}
-        store={store}
+        store={apiStore}
         onUpdateStore={onUpdateStore}
         initialEntity="students"
         initialFlow="import"
@@ -2502,7 +2540,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       <BiometricAttendanceModal
         isOpen={isBiometricModalOpen}
         onClose={() => setIsBiometricModalOpen(false)}
-        store={store}
+        store={apiStore}
         onUpdateStore={onUpdateStore}
         initialMode="STUDENTS"
       />
@@ -2511,7 +2549,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       <DataImportExportModal
         isOpen={isImportModalOpen}
         onClose={() => setIsImportModalOpen(false)}
-        store={store}
+        store={apiStore}
         onUpdateStore={onUpdateStore}
         initialModule="students"
       />
@@ -2520,7 +2558,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       {isScannerOpen && (
         <StudentDocumentScannerModal
           isOpen={isScannerOpen}
-          store={store}
+          store={apiStore}
           initialStudent={scannerTargetStudent || selectedStudent}
           onClose={() => {
             setIsScannerOpen(false);
@@ -2605,10 +2643,10 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       {/* Quick Bulk Action Floating Menu */}
       <StudentQuickBulkActionMenu
         selectedStudentIds={selectedStudentIds}
-        allStudents={store.students}
+        allStudents={apiStudents}
         filteredStudents={filteredStudents}
         currentRole={currentRole}
-        store={store}
+        store={apiStore}
         onClearSelection={() => setSelectedStudentIds([])}
         onSelectAllFiltered={() => setSelectedStudentIds(filteredStudents.map(s => s.id))}
         onUpdateStore={onUpdateStore}
@@ -2623,7 +2661,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       <BulkStudentPromotionModal
         isOpen={isPromotionModalOpen}
         onClose={() => setIsPromotionModalOpen(false)}
-        store={store}
+        store={apiStore}
         onUpdateStore={onUpdateStore}
         initialSourceClass={classFilter !== 'All' ? classFilter : undefined}
         initialSourceSection={sectionFilter !== 'All' ? sectionFilter : undefined}
@@ -2636,7 +2674,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           setIsCommunicationModalOpen(false);
           setSmsTargetStudents(undefined);
         }}
-        store={store}
+        store={apiStore}
         onUpdateStore={onUpdateStore}
         initialTemplate={smsInitialTemplate}
         targetStudents={smsTargetStudents}
@@ -2791,7 +2829,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       <PrintableStudentDemographicsReport
         schoolProfile={store.profile}
         students={filteredStudents}
-        totalSchoolStudentsCount={store.students.length}
+        totalSchoolStudentsCount={apiStudents.length}
         filters={{
           classFilter,
           sectionFilter,
@@ -2801,5 +2839,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         }}
       />
     </div>
+      </div>
+    </>
   );
 };
