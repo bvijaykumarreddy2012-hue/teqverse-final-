@@ -56,7 +56,7 @@ export const QuickStatsCardWidget: React.FC<QuickStatsCardWidgetProps> = ({
   const totalFeesDemanded = totalFeesCollected + totalFeesPending;
   const realizationRate = totalFeesDemanded > 0
     ? Math.round((totalFeesCollected / totalFeesDemanded) * 100)
-    : 85;
+    : 0;
 
   const pendingDefaultersCount = useMemo(() => {
     return store.payments.filter(p => (p.dueAmount || 0) > 0).length;
@@ -68,8 +68,8 @@ export const QuickStatsCardWidget: React.FC<QuickStatsCardWidgetProps> = ({
   ], [totalFeesCollected, totalFeesPending]);
 
   // 2. DYNAMIC ATTENDANCE & TEACHER-STUDENT RATIO COMPUTATIONS
-  const totalStudents = store.students.length || 1;
-  const activeStudents = store.students.filter(s => s.status === 'Active').length || totalStudents;
+  const totalStudents = store.students.length;
+  const activeStudents = store.students.filter(s => s.status === 'Active').length;
 
   const teachingStaff = useMemo(() => {
     const list = (store.staff || []).filter(s =>
@@ -80,23 +80,35 @@ export const QuickStatsCardWidget: React.FC<QuickStatsCardWidgetProps> = ({
     return list.length > 0 ? list : (store.staff || []).length > 0 ? store.staff : [];
   }, [store.staff]);
 
-  const teacherCount = Math.max(1, teachingStaff.length > 0 ? teachingStaff.length : Math.max(8, Math.round(activeStudents / 20)));
-  const teacherStudentRatio = (activeStudents / teacherCount).toFixed(1);
-  
-  // Calculate simulated realistic today breakdown
-  const attendanceRate = 96.4;
-  const presentCount = Math.round(activeStudents * 0.964);
-  const absentCount = Math.max(1, Math.round(activeStudents * 0.026));
-  const lateCount = Math.max(0, activeStudents - presentCount - absentCount);
+  const teacherCount = teachingStaff.length;
+  const teacherStudentRatio = teacherCount > 0 ? (activeStudents / teacherCount).toFixed(1) : '—';
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const todayStudentRows = (store.attendanceRecords || []).filter((row: any) => String(row.date || row.attendance_date || row.attendanceDate || '').slice(0, 10) === todayKey);
+  const todayStaffRows = (store.staffAttendance || []).filter((row: any) => String(row.date || row.attendance_date || row.attendanceDate || '').slice(0, 10) === todayKey);
+  const presentCount = todayStudentRows.filter((row: any) => ['present','late','half day','half-day'].includes(String(row.status || row.attendance_status || row.attendanceStatus || '').toLowerCase())).length;
+  const absentCount = todayStudentRows.filter((row: any) => String(row.status || row.attendance_status || row.attendanceStatus || '').toLowerCase() === 'absent').length;
+  const lateCount = todayStudentRows.filter((row: any) => String(row.status || row.attendance_status || row.attendanceStatus || '').toLowerCase() === 'late').length;
+  const attendanceRate = todayStudentRows.length ? Number((presentCount / todayStudentRows.length * 100).toFixed(1)) : 0;
 
-  // 5-Day Attendance Trend & Ratio Data for Recharts
-  const attendanceTrendData = useMemo(() => [
-    { day: 'Mon', rate: 95.8, teacherRate: 96.5, ratio: Number(((activeStudents * 0.958) / Math.max(1, teacherCount * 0.965)).toFixed(1)), present: Math.round(activeStudents * 0.958) },
-    { day: 'Tue', rate: 97.2, teacherRate: 100.0, ratio: Number(((activeStudents * 0.972) / teacherCount).toFixed(1)), present: Math.round(activeStudents * 0.972) },
-    { day: 'Wed', rate: 96.4, teacherRate: 97.2, ratio: Number(((activeStudents * 0.964) / Math.max(1, teacherCount * 0.972)).toFixed(1)), present: Math.round(activeStudents * 0.964) },
-    { day: 'Thu', rate: 98.1, teacherRate: 97.2, ratio: Number(((activeStudents * 0.981) / Math.max(1, teacherCount * 0.972)).toFixed(1)), present: Math.round(activeStudents * 0.981) },
-    { day: 'Today', rate: 96.4, teacherRate: 97.8, ratio: Number((presentCount / Math.max(1, Math.round(teacherCount * 0.978))).toFixed(1)), present: presentCount }
-  ], [activeStudents, teacherCount, presentCount]);
+  // Only recorded attendance is charted. Empty days remain absent rather than being simulated.
+  const attendanceTrendData = useMemo(() => {
+    const byDate = new Map<string, {total:number;present:number}>();
+    for (const row of store.attendanceRecords || []) {
+      const date = String((row as any).date || (row as any).attendance_date || (row as any).attendanceDate || '').slice(0,10);
+      if (!date) continue;
+      const entry = byDate.get(date) || {total:0,present:0};
+      entry.total += 1;
+      if (['present','late','half day','half-day'].includes(String((row as any).status || (row as any).attendance_status || (row as any).attendanceStatus || '').toLowerCase())) entry.present += 1;
+      byDate.set(date,entry);
+    }
+    return [...byDate.entries()].sort((a,b)=>a[0].localeCompare(b[0])).slice(-5).map(([date,value])=>({
+      day:new Date(date+'T00:00:00').toLocaleDateString('en-IN',{weekday:'short'}),
+      rate:Number((value.present/value.total*100).toFixed(1)),
+      teacherRate:0,
+      ratio:0,
+      present:value.present
+    }));
+  }, [store.attendanceRecords]);
 
   // 3. UPCOMING EVENTS & EXAMINATIONS COMPUTATIONS
   const upcomingEventsList = useMemo(() => {
@@ -141,10 +153,10 @@ export const QuickStatsCardWidget: React.FC<QuickStatsCardWidgetProps> = ({
 
   // Category distribution for Events Recharts BarChart
   const eventDistributionData = useMemo(() => [
-    { name: 'Exams', count: store.exams?.length || 2, fill: '#38bdf8' },
-    { name: 'Events', count: store.events?.length || 3, fill: '#a855f7' },
-    { name: 'Meetings', count: store.meetings?.length || 2, fill: '#f43f5e' },
-    { name: 'Sports', count: 2, fill: '#10b981' }
+    { name: 'Exams', count: store.exams?.length || 0, fill: '#38bdf8' },
+    { name: 'Events', count: store.events?.length || 0, fill: '#a855f7' },
+    { name: 'Meetings', count: store.meetings?.length || 0, fill: '#f43f5e' },
+    { name: 'Sports', count: 0, fill: '#10b981' }
   ], [store.exams, store.events, store.meetings]);
 
   return (
