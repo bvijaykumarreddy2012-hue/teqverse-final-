@@ -2002,6 +2002,7 @@ router.post('/owner/backups/platform/:snapshotId/restore', requirePlatformOwner,
     const pk=await db.query(`SELECT tc.table_name FROM information_schema.table_constraints tc
       WHERE tc.table_schema='public' AND tc.constraint_type='PRIMARY KEY' AND tc.table_name=ANY($1::text[])`,[names]);
     const restorable=new Set(pk.map((x:any)=>String(x.table_name))),tables=names.filter(n=>restorable.has(n));
+    const skippedTablesWithoutPrimaryKey=names.length-tables.length;
     const fks=await db.query(`SELECT child.relname AS child_table,parent.relname AS parent_table FROM pg_constraint fk
       JOIN pg_class child ON child.oid=fk.conrelid JOIN pg_namespace cn ON cn.oid=child.relnamespace
       JOIN pg_class parent ON parent.oid=fk.confrelid JOIN pg_namespace pn ON pn.oid=parent.relnamespace
@@ -2031,7 +2032,7 @@ router.post('/owner/backups/platform/:snapshotId/restore', requirePlatformOwner,
     });
     await db.query("UPDATE developer_platform_backup_runs SET verified_at=CURRENT_TIMESTAMP WHERE snapshot_id=$1",[req.params.snapshotId]);
     await audit(req.user!.id,'PLATFORM_BACKUP_RESTORED','platform_backup',req.params.snapshotId,{restoredRows:restored,preRestoreSnapshot:pre.snapshotId});
-    res.json({success:true,snapshotId:req.params.snapshotId,restoredRows:restored,restoreMode:'MISSING_ROWS_ONLY',preRestoreSnapshot:pre.snapshotId});
+    res.json({success:true,snapshotId:req.params.snapshotId,restoredRows:restored,skippedTablesWithoutPrimaryKey,restoreMode:'MISSING_ROWS_ONLY',preRestoreSnapshot:pre.snapshotId});
   }catch(error:any){console.error('[Platform Backup Restore]',error?.message||error);res.status(500).json({success:false,code:error?.code||'PLATFORM_BACKUP_RESTORE_FAILED',error:error?.message||'Platform restore failed'});}
 });
 
