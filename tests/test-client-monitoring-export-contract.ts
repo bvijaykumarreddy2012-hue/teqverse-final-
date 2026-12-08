@@ -32,10 +32,11 @@ assert.ok(source.includes('recently_active_accounts'), 'Command-center directory
 assert.ok(source.includes('user_presence_heartbeats'), 'Developer presence must be sourced from authenticated device heartbeats');
 assert.ok(source.indexOf('CREATE TABLE IF NOT EXISTS user_presence_heartbeats') < source.indexOf('const summaryRows = await db.query'), 'Command center must initialize presence storage before aggregate queries');
 assert.ok(source.includes("INTERVAL '2 minutes'"), 'Online status must expire after two minutes without an active heartbeat');
-assert.ok(source.includes('us.session_id=p.session_id'), 'Presence must be bound to a valid server-issued session');
+assert.ok(source.includes('us.id=p.session_id'), 'Presence must join to the user_sessions primary key');
 const authSource = fs.readFileSync(path.join(process.cwd(), 'server', 'routes', 'authRoutes.ts'), 'utf8');
 assert.ok(authSource.includes("router.post('/presence/heartbeat', authenticateToken"), 'Heartbeat endpoint must require authentication');
 assert.ok(authSource.includes('req.user!.institutionId') && authSource.includes('req.user!.sessionId'), 'Heartbeat identity and tenant must come from the verified session');
+assert.ok(authSource.includes('us.id=$3'), 'Heartbeat validation must use the user_sessions primary key');
 const clientSource = fs.readFileSync(path.join(process.cwd(), 'src', 'main.tsx'), 'utf8');
 assert.ok(clientSource.includes('/api/auth/presence/heartbeat'), 'ERP clients must send presence heartbeats');
 assert.ok(clientSource.includes("document.visibilityState !== 'visible'"), 'Background tabs must not keep staff online');
