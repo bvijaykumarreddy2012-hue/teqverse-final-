@@ -482,7 +482,7 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
     const dobText = String(formData.dob || '').trim();
     const parsedDob = new Date(`${dobText}T00:00:00.000Z`);
     const todayUtc = new Date().toISOString().slice(0, 10);
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(dobText) ||
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dobText) ||
         Number.isNaN(parsedDob.getTime()) ||
         parsedDob.toISOString().slice(0, 10) !== dobText) {
       setSubmissionError('Enter a valid date of birth in YYYY-MM-DD format.');
