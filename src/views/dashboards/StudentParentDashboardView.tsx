@@ -117,6 +117,7 @@ export const StudentParentDashboardView: React.FC<Props> = ({
       linkedStudentIds:
         (Array.isArray(identity.linkedStudentIds) && identity.linkedStudentIds.length ? identity.linkedStudentIds : undefined) ||
         identity.linked_student_ids ||
+        identity.linkedStudentIds ||
         localAccount?.linkedStudentIds ||
         localAccount?.linked_student_ids ||
         localAccount?.studentIds ||
