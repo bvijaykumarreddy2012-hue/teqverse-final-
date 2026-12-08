@@ -330,19 +330,43 @@ async function main() {
     });
 
     await runTest('2.5 Principal cannot bypass granular delete or school-branding edit permissions', async () => {
-      const principalToken = makeToken('Principal', 'INST-ALPHA', 'disp-principal-alpha', 'disp_principal_alpha');
-      const deniedRequests = [
-        ['DELETE', '/api/v1/students/disp-student-delete'],
-        ['POST', '/api/v1/students/disp-student-restore/restore'],
-        ['DELETE', '/api/v1/staff/disp-staff-delete'],
-        ['DELETE', '/api/v1/classes/disp-class-delete'],
-        ['DELETE', '/api/v1/exams/disp-exam-delete'],
-        ['DELETE', '/api/v1/exam-marks/disp-exam-mark-delete'],
-        ['PUT', '/api/v1/institution']
-      ] as const;
-      for (const [method, endpoint] of deniedRequests) {
-        const response = await apiReq(method, endpoint, principalToken, method === 'PUT' ? { name: 'Must Not Update' } : undefined);
-        assert.strictEqual(response.status, 403, `Principal must be denied ${method} ${endpoint} without the matching granular permission`);
+      // Make the Principal role an explicit empty allow-list for this tenant.
+      // Without this fixture the built-in Principal defaults include students.edit,
+      // so restore correctly passes RBAC and then returns 404 for the absent test row.
+      const state = db.getLocalState();
+      const originalRoles = state.roles;
+      state.roles = [
+        ...(Array.isArray(originalRoles) ? originalRoles : []).filter((role: any) =>
+          !(String(role.name || '').trim().toLowerCase() === 'principal' &&
+            String(role.institution_id || role.institutionId || '') === 'INST-ALPHA')
+        ),
+        {
+          id: 'disp-principal-empty-permissions-alpha',
+          institution_id: 'INST-ALPHA',
+          name: 'Principal',
+          permissions: [],
+          is_active: true
+        }
+      ];
+
+      try {
+        const principalToken = makeToken('Principal', 'INST-ALPHA', 'disp-principal-alpha', 'disp_principal_alpha');
+        const deniedRequests = [
+          ['DELETE', '/api/v1/students/disp-student-delete'],
+          ['POST', '/api/v1/students/disp-student-restore/restore'],
+          ['DELETE', '/api/v1/staff/disp-staff-delete'],
+          ['DELETE', '/api/v1/classes/disp-class-delete'],
+          ['DELETE', '/api/v1/exams/disp-exam-delete'],
+          ['DELETE', '/api/v1/exam-marks/disp-exam-mark-delete'],
+          ['PUT', '/api/v1/institution']
+        ] as const;
+        for (const [method, endpoint] of deniedRequests) {
+          const response = await apiReq(method, endpoint, principalToken, method === 'PUT' ? { name: 'Must Not Update' } : undefined);
+          assert.strictEqual(response.status, 403, `Principal must be denied ${method} ${endpoint} without the matching granular permission`);
+          assert.strictEqual(response.data.code, 'FORBIDDEN_ACTION');
+        }
+      } finally {
+        state.roles = originalRoles;
       }
     });
 
