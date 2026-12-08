@@ -706,7 +706,6 @@ export const SubscriptionLicenseView: React.FC<SubscriptionLicenseViewProps> = (
             {adminKeyMessage && <p className="mt-2 text-[11px] text-slate-300">{adminKeyMessage}</p>}
           </div>
         )}
-      </div>
 
       {/* CONTACT TEQVERSE DIALOG */}
       {contactModalOpen && (
