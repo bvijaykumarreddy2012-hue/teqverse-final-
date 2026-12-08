@@ -33,7 +33,6 @@ import {
   UserRole
 } from '../types';
 import { useTheme } from '../context/ThemeContext';
-import { recordAuditLog } from '../services/auditService';
 import { apiClient } from '../services/apiClient';
 
 export type WizardEntity = 'students' | 'staff';
@@ -445,14 +444,6 @@ export const BulkDataImportExportWizard: React.FC<BulkDataImportExportWizardProp
   ): ValidatedRow[] => {
     const seenIdsInFile = new Set<string>();
 
-    const existingDbIds = new Set(
-      entityType === 'students'
-        ? store.students.map(s => s.admissionNo.toLowerCase())
-        : store.staff.map(s => s.empId.toLowerCase())
-    );
-
-    const existingClassNames = new Set(store.classes.map(c => c.name.toLowerCase()));
-
     return rows.map((rawRow, idx) => {
       const data: Record<string, any> = {};
       const errors: Record<string, string> = {};
@@ -512,9 +503,6 @@ export const BulkDataImportExportWizard: React.FC<BulkDataImportExportWizardProp
             seenIdsInFile.add(admNo);
           }
 
-          if (existingDbIds.has(admNo)) {
-            warnings.admissionNo = `Admission No '${data.admissionNo}' already exists in database (will be updated if Upsert is active).`;
-          }
         }
 
         // Phone check
@@ -524,10 +512,6 @@ export const BulkDataImportExportWizard: React.FC<BulkDataImportExportWizardProp
         }
 
         // Class validation
-        const classGrade = String(data.classGrade || '').trim().toLowerCase();
-        if (classGrade && !existingClassNames.has(classGrade)) {
-          warnings.classGrade = `Class '${data.classGrade}' does not exist in school yet (will be auto-created).`;
-        }
       } else {
         const empId = String(data.empId || '').trim().toLowerCase();
         if (empId) {
@@ -537,9 +521,6 @@ export const BulkDataImportExportWizard: React.FC<BulkDataImportExportWizardProp
             seenIdsInFile.add(empId);
           }
 
-          if (existingDbIds.has(empId)) {
-            warnings.empId = `Emp ID '${data.empId}' already exists in database (will be updated if Upsert is active).`;
-          }
         }
 
         // Phone check
