@@ -8,6 +8,7 @@ import { db } from '../db/connection';
 import { authenticateToken, AuthenticatedRequest, requireRole } from '../middleware/auth';
 import { ensureLicenseSchema } from '../services/licenseAuthority';
 import { DEFAULT_ROLE_PERMISSIONS } from '../../src/services/permissionService';
+import { ensurePlatformDataProtectionSchema } from '../services/platformDataProtection';
 
 const router = Router();
 
@@ -105,6 +106,19 @@ async function ensureControlCentreSchema(): Promise<void> {
       status varchar(24) NOT NULL DEFAULT 'COMPLETED', created_by varchar(128),
       created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP, verified_at timestamptz, error text)`);
     await db.query(`CREATE INDEX IF NOT EXISTS idx_dev_backup_runs_institution ON developer_backup_runs(institution_id, created_at DESC)`);
+    await db.query(`CREATE TABLE IF NOT EXISTS developer_platform_backup_schedules (
+      id varchar(16) PRIMARY KEY CHECK (id = 'platform'), enabled boolean NOT NULL DEFAULT true,
+      full_interval_hours integer NOT NULL DEFAULT 24, incremental_interval_minutes integer NOT NULL DEFAULT 60,
+      retention_days integer NOT NULL DEFAULT 36500, last_full_at timestamptz, last_incremental_at timestamptz,
+      updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP)`);
+    await db.query(`INSERT INTO developer_platform_backup_schedules(id) VALUES('platform') ON CONFLICT(id) DO NOTHING`);
+    await db.query(`CREATE TABLE IF NOT EXISTS developer_platform_backup_runs (
+      id varchar(64) PRIMARY KEY, snapshot_id varchar(180) NOT NULL UNIQUE, backup_type varchar(24) NOT NULL,
+      storage_key text NOT NULL, sha256 varchar(64) NOT NULL, size_bytes bigint NOT NULL,
+      table_count integer NOT NULL DEFAULT 0, record_count bigint NOT NULL DEFAULT 0,
+      status varchar(24) NOT NULL DEFAULT 'COMPLETED', created_by varchar(128),
+      created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP, verified_at timestamptz, error text)`);
+    await db.query('CREATE INDEX IF NOT EXISTS idx_dev_platform_backup_runs_created ON developer_platform_backup_runs(created_at DESC)');
     await db.query(`CREATE SEQUENCE IF NOT EXISTS developer_client_code_seq START WITH 1 INCREMENT BY 1`);
     await db.query(`CREATE TABLE IF NOT EXISTS developer_client_codes (
       institution_id varchar(128) PRIMARY KEY REFERENCES institutions(id) ON DELETE CASCADE,
@@ -440,19 +454,76 @@ async function createInstitutionBackup(institutionId: string, actorId: string, b
     VALUES($1,CURRENT_TIMESTAMP,NULL) ON CONFLICT(institution_id) DO UPDATE SET last_full_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP`, [institutionId]);
   if (backupType === 'INCREMENTAL') await db.query(`INSERT INTO developer_backup_schedules(institution_id,last_incremental_at)
     VALUES($1,CURRENT_TIMESTAMP) ON CONFLICT(institution_id) DO UPDATE SET last_incremental_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP`, [institutionId]);
-  const retention = await db.query('SELECT retention_days FROM developer_backup_schedules WHERE institution_id=$1 LIMIT 1',[institutionId]);
-  const retentionDays = Math.max(7, Math.min(365, Number(retention[0]?.retention_days || 30)));
-  const cutoff = Date.now() - retentionDays * 86400000;
-  const stored = await listBackupObjects(storage, `backups/${institutionId}/`);
-  for (const item of stored) {
-    if (item.key !== storageKey && item.lastModified.getTime() < cutoff) {
-      await deleteBackupObject(storage, item.key);
-      await db.query('DELETE FROM developer_backup_runs WHERE storage_key=$1',[item.key]);
-    }
-  }
+  // Recovery points are immutable: automatic retention deletion is disabled.
+  // Keep retention policy as metadata until an explicitly approved archival policy exists.
   return { snapshotId, storageKey, sha256: checksum, sizeBytes: payload.length, tableCount: Object.keys(data).length, recordCount, backupType };
   });
 }
+async function createPlatformBackup(actorId: string, backupType: 'FULL'|'INCREMENTAL'): Promise<any> {
+  await ensureControlCentreSchema();
+  const key = backupEncryptionKey();
+  const storage = backupStorageConfig();
+  if (storage.provider !== 'hostinger') await verifyBackupStorageTls(storage);
+  const schedules = await db.query("SELECT last_incremental_at FROM developer_platform_backup_schedules WHERE id='platform' LIMIT 1");
+  const watermark = backupType === 'INCREMENTAL' ? schedules[0]?.last_incremental_at : null;
+  const tables = await db.query(`
+    SELECT t.table_name,
+           BOOL_OR(c.column_name = 'institution_id') AS has_institution_id,
+           BOOL_OR(c.column_name = 'updated_at') AS has_updated_at,
+           BOOL_OR(c.column_name = 'created_at') AS has_created_at
+      FROM information_schema.tables t
+      JOIN information_schema.columns c ON c.table_schema=t.table_schema AND c.table_name=t.table_name
+     WHERE t.table_schema='public' AND t.table_type='BASE TABLE'
+       AND t.table_name NOT LIKE 'developer_backup_%'
+       AND t.table_name NOT LIKE 'developer_platform_backup_%'
+     GROUP BY t.table_name
+    HAVING NOT BOOL_OR(c.column_name='institution_id') OR t.table_name='teqverse_data_change_events'
+     ORDER BY t.table_name
+  `);
+  const data: Record<string, any[]> = {};
+  let recordCount = 0;
+  for (const table of tables) {
+    const tableName = String(table.table_name);
+    if (!/^[a-zA-Z0-9_]+$/.test(tableName)) continue;
+    const hasTimestamp = Boolean(table.has_updated_at || table.has_created_at);
+    const timestampColumn = table.has_updated_at ? 'updated_at' : 'created_at';
+    let rows: any[];
+    if (tableName === 'teqverse_data_change_events') {
+      rows = backupType === 'INCREMENTAL' && watermark
+        ? await db.query(`SELECT * FROM "${tableName}" WHERE institution_id IS NULL AND created_at >= $1 ORDER BY event_id`, [watermark])
+        : await db.query(`SELECT * FROM "${tableName}" WHERE institution_id IS NULL ORDER BY event_id`);
+    } else if (backupType === 'INCREMENTAL' && watermark && hasTimestamp) {
+      rows = await db.query(`SELECT * FROM "${tableName}" WHERE "${timestampColumn}" >= $1`, [watermark]);
+    } else {
+      rows = await db.query(`SELECT * FROM "${tableName}"`);
+    }
+    if (rows.length) { data[tableName] = rows; recordCount += rows.length; }
+  }
+  const snapshot = { formatVersion: 1, scope: 'PLATFORM', institutionId: null, backupType, createdAt: new Date().toISOString(), tables: data };
+  const plaintext = Buffer.from(JSON.stringify(snapshot));
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const payload = Buffer.concat([Buffer.from('TVB1'), iv, cipher.getAuthTag(), encrypted]);
+  const checksum = crypto.createHash('sha256').update(payload).digest('hex');
+  const snapshotId = `tvp-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+  const storageKey = `backups/platform/${snapshotId}.enc`;
+  await writeBackupObject(storage, storageKey, payload);
+  const storedPayload = await readBackupObject(storage, storageKey);
+  const storedChecksum = crypto.createHash('sha256').update(storedPayload).digest('hex');
+  if (storedChecksum !== checksum) throw Object.assign(new Error('Platform backup failed read-after-write SHA-256 verification.'), { code: 'PLATFORM_BACKUP_READBACK_CHECKSUM_MISMATCH' });
+  await db.query(`INSERT INTO developer_platform_backup_runs
+    (id,snapshot_id,backup_type,storage_key,sha256,size_bytes,table_count,record_count,status,created_by,verified_at)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'COMPLETED',$9,CURRENT_TIMESTAMP)`,
+    [crypto.randomUUID(),snapshotId,backupType,storageKey,checksum,payload.length,Object.keys(data).length,recordCount,actorId]);
+  if (backupType === 'FULL') {
+    await db.query("UPDATE developer_platform_backup_schedules SET last_full_at=CURRENT_TIMESTAMP,last_incremental_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE id='platform'");
+  } else {
+    await db.query("UPDATE developer_platform_backup_schedules SET last_incremental_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id='platform'");
+  }
+  return { snapshotId, storageKey, sha256: checksum, sizeBytes: payload.length, tableCount: Object.keys(data).length, recordCount, backupType, scope: 'PLATFORM' };
+}
+
 async function requireActiveDeveloper(userId: string): Promise<boolean> {
   const rows = await db.query(`SELECT id FROM platform_developers WHERE user_id=$1 AND status='ACTIVE'
     AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP) LIMIT 1`, [userId]);
@@ -1916,6 +1987,7 @@ router.post('/me/clients/:institutionId/backups/:snapshotId/restore', requireRol
 
 export async function runDueDeveloperBackups(shouldContinue: () => boolean = () => true): Promise<{ full: number; incremental: number; failed: number }> {
   await ensureControlCentreSchema();
+  await ensurePlatformDataProtectionSchema();
   if (!(process.env.TEQVERSE_BACKUP_ENCRYPTION_KEY || process.env.JWT_SECRET)) {
     console.warn('[Developer Backup Scheduler] Skipped: backup encryption configuration is required.');
     return { full: 0, incremental: 0, failed: 0 };
@@ -1961,6 +2033,24 @@ export async function runDueDeveloperBackups(shouldContinue: () => boolean = () 
     } catch (error: any) {
       failed++;
       console.error('[Developer Scheduled Backup]', institutionId, error?.message || error);
+    }
+  }
+  if (shouldContinue()) {
+    try {
+      const platformSchedules = await db.query("SELECT * FROM developer_platform_backup_schedules WHERE id='platform' AND enabled=TRUE LIMIT 1");
+      if (platformSchedules.length) {
+        const schedule = platformSchedules[0];
+        const now = Date.now();
+        const fullDue = !schedule.last_full_at || new Date(schedule.last_full_at).getTime() <= now - Number(schedule.full_interval_hours || 24) * 3600000;
+        const incrementalDue = !schedule.last_incremental_at || new Date(schedule.last_incremental_at).getTime() <= now - Number(schedule.incremental_interval_minutes || 60) * 60000;
+        if (fullDue || incrementalDue) {
+          const result = await createPlatformBackup('system', fullDue ? 'FULL' : 'INCREMENTAL');
+          if (result.backupType === 'FULL') full++; else incremental++;
+        }
+      }
+    } catch (error: any) {
+      failed++;
+      console.error('[Developer Scheduled Platform Backup] Failed:', error?.message || error);
     }
   }
   return { full, incremental, failed };
