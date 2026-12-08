@@ -46,7 +46,7 @@ export const DeveloperLicenseWorkspace: React.FC<Props> = ({ institutionId }) =>
     if(!window.confirm('Update the school subscription expiry date? This does not change the Developer access grant expiry.'))return;
     setSavingExpiry(true);setError('');setMessage('');
     try{
-      const response=await apiClient.patch<any>('/api/developer-crm/me/clients/'+encodeURIComponent(institutionId)+'/subscription',{plan:license.plan,status:license.status,expiresAt:expiryDate?expiryDate+'T23:59:59.999Z':null});
+      const response=await apiClient.patch<any>('/api/developer-crm/me/clients/'+encodeURIComponent(institutionId)+'/subscription',{plan:license.plan,status:license.status,expiresAt:expiryDate?new Date(expiryDate+'T23:59:59.999').toISOString():null});
       if(response.status!==200||!response.data?.success)throw new Error(response.error||response.data?.error||'Subscription expiry date could not be updated.');
       setMessage('School subscription expiry date updated successfully.');await load();
     }catch(err:any){setError(err?.message||'Subscription expiry date update failed.');}
