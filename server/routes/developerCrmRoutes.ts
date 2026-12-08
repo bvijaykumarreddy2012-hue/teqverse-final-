@@ -2178,6 +2178,16 @@ router.patch('/owner/licenses/:institutionId/:action',requirePlatformOwner,async
   try{const license=await updateManagedInstitutionLicense(String(req.params.institutionId),String(req.params.action).toLowerCase(),req.user!.id);res.json({success:true,license});}
   catch(error:any){const message=String(error?.message||'License update failed.');res.status(/not found/i.test(message)?404:400).json({success:false,error:message,code:'LICENSE_STATUS_UPDATE_FAILED'});}
 });
+router.get('/me/clients/:institutionId/license',requireRole('Developer'),async(req:AuthenticatedRequest,res:Response)=>{
+  await requireClientGrant(req,res,async()=>{
+    try{await ensureLicenseSchema();const rows=await db.queryWithTenantContext(String(req.params.institutionId),
+      `SELECT l.institution_id,l.license_id,l.plan,l.status,l.issued_at,l.expires_at,l.is_evaluation,l.updated_at,i.name AS institution_name
+         FROM teqverse_institution_licenses l JOIN institutions i ON i.id=l.institution_id
+        WHERE l.institution_id=$1 LIMIT 1`,[req.params.institutionId]);
+      res.json({success:true,license:rows[0]||null});
+    }catch(error:any){res.status(503).json({success:false,error:error?.message||'License details unavailable.',code:'LICENSE_DETAILS_UNAVAILABLE'});}
+  },'client.licenses.manage');
+});
 router.post('/me/clients/:institutionId/license/activate',requireRole('Developer'),async(req:AuthenticatedRequest,res:Response)=>{
   await requireClientGrant(req,res,async()=>{
     try{const license=await issueManagedInstitutionLicense(String(req.params.institutionId),String(req.body?.plan||'').toUpperCase(),Number(req.body?.durationMonths),req.user!.id);await audit(req.user!.id,'DEVELOPER_CLIENT_LICENSE_ACTIVATED','institution',req.params.institutionId,{plan:license.plan,durationMonths:Number(req.body?.durationMonths)});res.json({success:true,license});}
