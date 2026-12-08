@@ -5,6 +5,9 @@ import path from 'node:path';
 const dashboard = fs.readFileSync(path.join(process.cwd(), 'src', 'views', 'dashboards', 'DeveloperDashboardView.tsx'), 'utf8');
 const routes = fs.readFileSync(path.join(process.cwd(), 'server', 'routes', 'developerCrmRoutes.ts'), 'utf8');
 const ownerDashboard = fs.readFileSync(path.join(process.cwd(), 'src', 'views', 'dashboards', 'PlatformOwnerDashboardView.tsx'), 'utf8');
+// Shared aliases used by the consolidated platform-owner/developer acceptance assertions.
+const operationsRoutes = routes;
+const developerDashboard = dashboard;
 
 assert.ok(dashboard.includes("'/api/developer-crm/me/clients'"), 'Developer portal must load every client school with an active Developer grant');
 assert.ok(dashboard.includes('/api/developer-crm/me/clients/${encodeURIComponent(client.id)}/workspace'), 'Opening a workspace must use the server verification endpoint');
