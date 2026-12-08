@@ -353,7 +353,18 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
                 </div>
               </div>
             </section>
+            
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {[
+                {label:'Total students',value:commandCenter?.summary.totalStudents??'—'},
+                {label:'Total staff',value:commandCenter?.summary.totalStaff??'—'},
+                {label:'Recently active accounts',value:commandCenter?.summary.recentlyActiveAccounts??'—'},
+                {label:'Active sessions',value:commandCenter?.summary.activeSessions??'—'}
+              ].map(item=><article key={item.label} className="rounded-2xl border border-slate-800 bg-slate-900/90 p-4"><p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">{item.label}</p><p className="mt-3 text-2xl font-black tabular-nums text-white">{item.value}</p></article>)}
+            </div>
+            {commandCenterError&&<p role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">{commandCenterError}</p>}
+            <p className="text-[10px] text-slate-500">{commandCenter?.presenceDefinition||'Presence is based on recent successful sync activity, not a live browser connection.'}</p>
+<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <article className="rounded-2xl border border-slate-800 bg-slate-900/90 p-4 shadow-lg shadow-black/10"><div className="flex items-center justify-between"><p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Assigned schools</p><Building2 className="h-4 w-4 text-sky-300"/></div><p className="mt-3 text-3xl font-black tabular-nums text-white">{clients.length}</p><p className="mt-1 text-[10px] text-slate-500">Owner-granted client workspaces</p></article>
               <article className="rounded-2xl border border-slate-800 bg-slate-900/90 p-4 shadow-lg shadow-black/10"><div className="flex items-center justify-between"><p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Granted capabilities</p><ShieldCheck className="h-4 w-4 text-violet-300"/></div><p className="mt-3 text-3xl font-black tabular-nums text-white">{clients.reduce((sum, client) => sum + normalizePermissions(client.permissions).length, 0)}</p><p className="mt-1 text-[10px] text-slate-500">Across assigned institutions</p></article>
               <article className="rounded-2xl border border-slate-800 bg-slate-900/90 p-4 shadow-lg shadow-black/10"><div className="flex items-center justify-between"><p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Access model</p><ShieldCheck className="h-4 w-4 text-emerald-300"/></div><p className="mt-3 text-xl font-black text-white">Least privilege</p><p className="mt-1 text-[10px] text-slate-500">Permission checked per client</p></article>
