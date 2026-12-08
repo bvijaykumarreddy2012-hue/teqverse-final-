@@ -437,6 +437,15 @@ router.get('/', authenticateToken, async (req: AuthenticatedRequest, res: Respon
 // 3. UPLOAD NEW DOCUMENT (MULTI-TIER PERSISTENT STORAGE: R2 -> POSTGRES -> LOCAL)
 // ============================================================================
 router.post(['/upload', '/'], authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  // Do not accept or persist a document when a secure download URL cannot be issued.
+  if (!hasSigningSecret()) {
+    res.status(503).json({
+      error: 'Secure document signing is not configured.',
+      code: 'DOCUMENT_SIGNING_NOT_CONFIGURED'
+    });
+    return;
+  }
+
   const user = req.user!;
   const {
     title,
