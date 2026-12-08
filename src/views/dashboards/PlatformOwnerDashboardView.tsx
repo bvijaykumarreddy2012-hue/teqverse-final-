@@ -42,6 +42,7 @@ interface OwnerOverview {
 }
 interface ClientRow { id: string; code: string; name: string; city?: string | null; state?: string | null; active_developer_grants: number; }
 const DEVELOPER_PERMISSIONS = [
+  {id:'client.licenses.manage',label:'Activate, suspend, revoke and renew licenses for assigned schools'},
   {id:'client.view',label:'View assigned client workspace'},
   {id:'client.students.view',label:'View student counts and data tools'},
   {id:'client.staff.view',label:'View staff counts and data tools'},
@@ -84,6 +85,12 @@ export const PlatformOwnerDashboardView: React.FC<Props> = ({ fullName, email, o
   const [clients, setClients] = useState<ClientRow[]>([]);
   const [selectedDeveloper, setSelectedDeveloper] = useState('');
   const [selectedClient, setSelectedClient] = useState('');
+  const [licenseSchoolId, setLicenseSchoolId] = useState('');
+  const [licensePlan, setLicensePlan] = useState<'BASIC'|'PRO'|'PREMIUM'|'ENTERPRISE'>('PRO');
+  const [licenseMonths, setLicenseMonths] = useState<3|6|12>(12);
+  const [licenseBusy, setLicenseBusy] = useState(false);
+  const [licenseMessage, setLicenseMessage] = useState('');
+  const [licenseError, setLicenseError] = useState('');
   const [selectedPermissions, setSelectedPermissions] = useState<string[]>(['client.view']);
   const [grantBusy, setGrantBusy] = useState(false);
   const [bulkGrantBusy, setBulkGrantBusy] = useState(false);
@@ -234,6 +241,33 @@ export const PlatformOwnerDashboardView: React.FC<Props> = ({ fullName, email, o
     const intervalId = window.setInterval(() => void loadClientMonitoring(monitorClientId), 30000);
     return () => window.clearInterval(intervalId);
   }, [monitorClientId, loadClientMonitoring]);
+
+
+  useEffect(() => {
+    if (!licenseSchoolId && data?.schools?.length) setLicenseSchoolId(data.schools[0].id);
+  }, [data?.schools, licenseSchoolId]);
+
+  const manageSchoolLicense = async (action: 'activate'|'suspend'|'revoke'|'reactivate') => {
+    if (!licenseSchoolId) return;
+    const school = data?.schools?.find(item => item.id === licenseSchoolId);
+    const label = school?.name || 'selected school';
+    if (action === 'revoke' && !window.confirm('Revoke the license for ' + label + '? This blocks school access but does not delete school data.')) return;
+    if (action === 'suspend' && !window.confirm('Suspend the license for ' + label + '? School data will be preserved.')) return;
+    setLicenseBusy(true); setLicenseError(''); setLicenseMessage('');
+    try {
+      const response = action === 'activate'
+        ? await apiClient.post<any>('/api/developer-crm/owner/licenses/' + encodeURIComponent(licenseSchoolId) + '/activate', { plan: licensePlan, durationMonths: licenseMonths })
+        : await apiClient.patch<any>('/api/developer-crm/owner/licenses/' + encodeURIComponent(licenseSchoolId) + '/' + action, {});
+      if (response.status < 200 || response.status >= 300 || !response.data?.success) {
+        setLicenseError(response.error || response.data?.error || 'License action could not be completed.');
+        return;
+      }
+      setLicenseMessage(action === 'activate' ? licensePlan + ' license activated for ' + licenseMonths + ' months. Existing school data is preserved.' : 'License ' + action + ' completed. School data remains preserved.');
+      await load(true);
+    } catch (err: any) {
+      setLicenseError(err?.message || 'License action failed.');
+    } finally { setLicenseBusy(false); }
+  };
 
   const updateDeveloperStatus = async (developer: DeveloperRow, status: 'ACTIVE' | 'SUSPENDED' | 'REVOKED') => {
     const response = await apiClient.patch<{ success: boolean }>(`/api/developer-crm/owner/developers/${developer.id}/status`, { status });
@@ -391,8 +425,38 @@ export const PlatformOwnerDashboardView: React.FC<Props> = ({ fullName, email, o
                   </tbody>
                 </table>
               </div>
+
             </div>
 
+            <section className="space-y-4 rounded-xl border border-sky-500/20 bg-slate-900 p-5">
+              <div><h2 className="text-sm font-bold">Central license management</h2><p className="mt-1 text-xs text-slate-400">Only the configured TEQVERSE Platform Owner can issue, suspend, revoke or reactivate school licenses. These actions never delete institution records.</p></div>
+              <div className="grid gap-3 md:grid-cols-4">
+                <label className="space-y-1 text-[11px] text-slate-400 md:col-span-2">School institution
+                  <select value={licenseSchoolId} onChange={event=>setLicenseSchoolId(event.target.value)} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs text-white">
+                    <option value="">Select school</option>{(data?.schools||[]).map(school=><option key={school.id} value={school.id}>{school.name} · {school.code}</option>)}
+                  </select>
+                </label>
+                <label className="space-y-1 text-[11px] text-slate-400">Plan
+                  <select value={licensePlan} onChange={event=>setLicensePlan(event.target.value as typeof licensePlan)} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs text-white">
+                    {(['BASIC','PRO','PREMIUM','ENTERPRISE'] as const).map(plan=><option key={plan} value={plan}>{plan}</option>)}
+                  </select>
+                </label>
+                <label className="space-y-1 text-[11px] text-slate-400">Duration
+                  <select value={licenseMonths} onChange={event=>setLicenseMonths(Number(event.target.value) as 3|6|12)} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs text-white">
+                    <option value={3}>3 months</option><option value={6}>6 months</option><option value={12}>12 months</option>
+                  </select>
+                </label>
+              </div>
+              {(() => { const school=data?.schools?.find(item=>item.id===licenseSchoolId); return school ? <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-xs"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-semibold text-white">{school.name}</p><p className="mt-1 font-mono text-[10px] text-slate-500">{school.id}</p></div><span className="rounded-full border border-sky-500/20 bg-sky-500/10 px-2.5 py-1 text-[10px] font-bold text-sky-200">{school.license_status || 'NOT_INITIALIZED'} · {school.license_plan || 'No plan'}</span></div><p className="mt-2 text-[10px] text-slate-400">Expiry: {school.license_expires_at ? new Date(school.license_expires_at).toLocaleString() : 'Not set'} · {school.license_days_remaining ?? '—'} days remaining</p></div> : null; })()}
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={()=>void manageSchoolLicense('activate')} disabled={!licenseSchoolId||licenseBusy} className="rounded-lg bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">{licenseBusy?'Saving…':'Activate ' + licenseMonths + ' months'}</button>
+                <button type="button" onClick={()=>void manageSchoolLicense('suspend')} disabled={!licenseSchoolId||licenseBusy||data?.schools?.find(item=>item.id===licenseSchoolId)?.license_status!=='ACTIVE'} className="rounded-lg border border-amber-500/40 px-4 py-2.5 text-xs font-bold text-amber-200 disabled:opacity-40">Suspend</button>
+                <button type="button" onClick={()=>void manageSchoolLicense('revoke')} disabled={!licenseSchoolId||licenseBusy||!['ACTIVE','TRIAL','SUSPENDED'].includes(String(data?.schools?.find(item=>item.id===licenseSchoolId)?.license_status||''))} className="rounded-lg border border-rose-500/40 px-4 py-2.5 text-xs font-bold text-rose-200 disabled:opacity-40">Revoke</button>
+                <button type="button" onClick={()=>void manageSchoolLicense('reactivate')} disabled={!licenseSchoolId||licenseBusy||data?.schools?.find(item=>item.id===licenseSchoolId)?.license_status!=='SUSPENDED'} className="rounded-lg border border-sky-500/40 px-4 py-2.5 text-xs font-bold text-sky-200 disabled:opacity-40">Reactivate suspended license</button>
+              </div>
+              {licenseMessage&&<p role="status" className="text-xs text-emerald-300">{licenseMessage}</p>}
+              {licenseError&&<p role="alert" className="text-xs text-rose-300">{licenseError}</p>}
+            </section>
 
             <section className="space-y-4 rounded-xl border border-slate-800 bg-slate-900 p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -551,7 +615,7 @@ export const PlatformOwnerDashboardView: React.FC<Props> = ({ fullName, email, o
                 {(data?.duplicateAlerts?.schoolNames || []).length ? <ul className="mt-3 space-y-2 text-xs text-amber-200">{data!.duplicateAlerts.schoolNames.map((item, i) => <li key={i} className="rounded-lg bg-amber-500/10 p-3">{item.occurrences} matching records<p className="mt-1 text-[10px] text-slate-400">{item.school_names.join(', ')}</p></li>)}</ul> : <p className="mt-3 text-xs text-slate-500">No duplicate school names detected.</p>}
               </section>
             </div>
-            <p className="text-[10px] text-slate-500">Last refreshed: {data?.generatedAt ? new Date(data.generatedAt).toLocaleString() : '—'}. Plan, demo expiry, license actions and suspension controls are not included in this read-only first release.</p>
+            <p className="text-[10px] text-slate-500">Last refreshed: {data?.generatedAt ? new Date(data.generatedAt).toLocaleString() : '—'}. License changes are owner-audited; school records are retained.</p>
           </>
         )}
       </section>
