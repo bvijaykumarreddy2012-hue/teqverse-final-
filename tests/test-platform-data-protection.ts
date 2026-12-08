@@ -75,6 +75,8 @@ assert.match(developerRoutes, /router\.patch\('\/owner\/licenses\/:institutionId
 assert.match(developerRoutes, /\[3,6,12\]\.includes\(durationMonths\)/);
 assert.match(developerRoutes, /INSTITUTION_LICENSE_ACTIVATED/);
 assert.match(developerRoutes, /INSTITUTION_LICENSE_'\+action\.toUpperCase\(\)/);
+assert.match(developerRoutes, /UPDATE user_sessions SET is_revoked=TRUE WHERE institution_id=\$1/);
+assert.doesNotMatch(developerRoutes, /FULL_DEVELOPER_PERMISSIONS/);
 assert.match(globalLicenseRoutes, /Only the configured TEQVERSE Platform Owner can manage global licenses/);
 assert.doesNotMatch(globalLicenseRoutes, /Only institution administrators can activate/);
 assert.match(ownerDashboard, /Central license management/);
