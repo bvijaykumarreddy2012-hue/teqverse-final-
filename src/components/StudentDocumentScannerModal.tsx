@@ -33,7 +33,7 @@ export const StudentDocumentScannerModal: React.FC<StudentDocumentScannerModalPr
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const students = store.students || [];
-  const [selectedStudentId, setSelectedStudentId] = useState<string>(initialStudent?.id || students[0]?.id || '');
+  const [selectedStudentId, setSelectedStudentId] = useState<string>(String(initialStudent?.id || students[0]?.id || ''));
 
   // Reset transient state when modal opens
   useEffect(() => {
@@ -41,11 +41,11 @@ export const StudentDocumentScannerModal: React.FC<StudentDocumentScannerModalPr
       setErrorMessage(null);
       if (initialStudent?.id) {
         setSelectedStudentId(initialStudent.id);
-      } else if (students[0]?.id && !selectedStudentId) {
-        setSelectedStudentId(students[0].id);
+      } else if (students[0]?.id && !students.some(student => String(student.id) === String(selectedStudentId))) {
+        setSelectedStudentId(String(students[0].id));
       }
     }
-  }, [isOpen, initialStudent]);
+  }, [isOpen, initialStudent?.id, students, selectedStudentId]);
 
   const [diagnostics, setDiagnostics] = useState<{
     platform: string;
@@ -193,12 +193,17 @@ export const StudentDocumentScannerModal: React.FC<StudentDocumentScannerModalPr
   const handleConfirmSave = async () => {
     if (!capturedImage || !selectedStudentId || isProcessing) return;
 
-    const student = store.students.find(s => s.id === selectedStudentId);
+    const student = store.students.find(s => String(s.id) === String(selectedStudentId));
     if (!student) {
       setErrorMessage('Select a valid student before uploading this document.');
       return;
     }
 
+    const resolvedStudentId = String(student.id || '').trim();
+    if (!resolvedStudentId) {
+      setErrorMessage('The selected student has no valid server record ID. Refresh the student directory and try again.');
+      return;
+    }
     const studentName = `${student.firstName} ${student.lastName}`.trim();
     const className = student.classGrade || 'General';
     const automaticTitle = `${studentName} ${className} ${docType}`.trim();
@@ -229,7 +234,7 @@ export const StudentDocumentScannerModal: React.FC<StudentDocumentScannerModalPr
         title: automaticTitle,
         category,
         entityType: 'student',
-        entityId: selectedStudentId,
+        entityId: resolvedStudentId,
         fileName: `${student.admissionNo || selectedStudentId}_${docType.replace(/[^A-Za-z0-9]+/g, '_')}.${extension}`,
         mimeType,
         accessScope: 'PRIVATE',
@@ -260,7 +265,7 @@ export const StudentDocumentScannerModal: React.FC<StudentDocumentScannerModalPr
         notes: 'Stored in the institution document vault. Verification has not been performed.'
       };
 
-      await onSaveDocument(selectedStudentId, newDoc);
+      await onSaveDocument(resolvedStudentId, newDoc);
       onClose();
     } catch (error: any) {
       setErrorMessage(error?.message || 'Document upload failed. Your scan has not been marked as saved.');
