@@ -269,3 +269,21 @@ assert.ok(developerDashboard.includes('/monitoring'), 'Monitoring UI must call t
 assert.ok(developerDashboard.includes('Recent user activity timeline'), 'Monitoring UI must show the client user activity timeline');
 assert.ok(developerDashboard.includes('Staff directory · live activity'), 'Monitoring UI must show per-staff presence and login history');
 assert.ok(developerDashboard.includes('Sync activity · last 24 hours'), 'Monitoring UI must graph recent client sync activity');
+
+
+assert.ok(operationsRoutes.includes("router.get('/me/clients/:institutionId/diagnostics', requireRole('Developer')"), 'Developer diagnostics endpoint must be Developer-role guarded');
+assert.ok(operationsRoutes.includes("}, 'app.logs.view');"), 'Developer diagnostics must require the selected-client application logs permission');
+assert.ok(operationsRoutes.includes("DEVELOPER_CLIENT_DIAGNOSTICS_VIEWED"), 'Developer diagnostics access must be audit logged');
+assert.ok(operationsRoutes.includes('db.queryWithTenantContext(institutionId'), 'Developer diagnostics queries must use selected-client tenant context');
+assert.ok(operationsRoutes.includes('FROM sync_operations_log WHERE institution_id=$1'), 'Diagnostics must scope sync operation metrics to the selected institution');
+assert.ok(operationsRoutes.includes('FROM sync_conflicts WHERE institution_id=$1'), 'Diagnostics must list only the selected institution sync conflicts');
+assert.ok(operationsRoutes.includes('FROM service_requests WHERE institution_id=$1'), 'Developer client reports must be institution scoped');
+assert.ok(operationsRoutes.includes('hourlyTrend:trendRows'), 'Diagnostics API must return hourly operational trend data');
+assert.ok(operationsRoutes.includes('failures, conflicts, reports'), 'Diagnostics API must return technical failures, sync conflicts and client reports');
+assert.ok(developerDashboard.includes("id: 'diagnostics', label: 'Diagnostics & client reports'"), 'Developer navigation must expose diagnostics and client reports');
+assert.ok(developerDashboard.includes('<DeveloperClientDiagnosticsWorkspace institutionId={activeClient.client.id} />'), 'Developer dashboard must render the selected-client diagnostics workspace');
+assert.ok(developerDashboard.includes('/diagnostics'), 'Diagnostics workspace must load its selected-client API');
+assert.ok(developerDashboard.includes('Sync activity & failure trend · last 24 hours'), 'Diagnostics workspace must render the 24-hour graphical trend');
+assert.ok(developerDashboard.includes('Recent technical failures'), 'Diagnostics workspace must show recent sync failures');
+assert.ok(developerDashboard.includes('Sync conflict register'), 'Diagnostics workspace must show sync conflicts');
+assert.ok(developerDashboard.includes('School service requests & client reports'), 'Diagnostics workspace must show client reports');
