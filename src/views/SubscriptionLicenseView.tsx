@@ -52,6 +52,7 @@ export const SubscriptionLicenseView: React.FC<SubscriptionLicenseViewProps> = (
   const [isPlatformLicenseAdmin, setIsPlatformLicenseAdmin] = useState(false);
   const [isGeneratingKey, setIsGeneratingKey] = useState(false);
   const [adminKeyMessage, setAdminKeyMessage] = useState('');
+  const [licenseRefreshMessage, setLicenseRefreshMessage] = useState('');
   const [contactModalOpen, setContactModalOpen] = useState(false);
 
   // Active evaluated plan (handles Super Admin preview test mode)
@@ -104,9 +105,9 @@ export const SubscriptionLicenseView: React.FC<SubscriptionLicenseViewProps> = (
     if (result.status === 200 && result.data?.license) {
       const updated = { ...result.data.license, machineId: '' } as LicenseInfo;
       onUpdateLicense(updated);
-      setKeyResult({ success: true, message: 'License status refreshed from the TEQVERSE cloud authority.' });
+      setLicenseRefreshMessage('License status refreshed from the TEQVERSE cloud authority.');
     } else {
-      setKeyResult({ success: false, message: result.error || 'Unable to verify license status with the cloud authority.' });
+      setLicenseRefreshMessage(result.error || 'Unable to verify license status with the cloud authority.');
     }
   };
 
@@ -315,6 +316,7 @@ export const SubscriptionLicenseView: React.FC<SubscriptionLicenseViewProps> = (
             </button>
           </div>
         </div>
+        {licenseRefreshMessage && <p role="status" className="mt-3 text-[11px] text-sky-300">{licenseRefreshMessage}</p>}
 
         {/* Live Metrics Ribbon */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mt-6 pt-5 border-t border-slate-800">
