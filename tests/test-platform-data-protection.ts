@@ -58,4 +58,30 @@ assert.match(registration, /await db\.withTransaction/);
 assert.match(registration, /INSERT INTO institutions/);
 assert.match(startup, /await ensurePlatformDataProtectionSchema\(\)/);
 
+
+const developerRoutes = backup;
+const globalLicenseRoutes = read('server/routes/licenseRoutes.ts');
+const ownerDashboard = read('src/views/dashboards/PlatformOwnerDashboardView.tsx');
+const developerDashboard = read('src/views/dashboards/DeveloperDashboardView.tsx');
+const developerLicenseUi = read('src/components/DeveloperLicenseWorkspace.tsx');
+
+assert.match(developerRoutes, /JOIN developer_client_grants g ON g\.institution_id=i\.id AND g\.is_active=TRUE/i);
+assert.match(developerRoutes, /g\.permissions,g\.expires_at AS grant_expires_at/i);
+assert.match(developerRoutes, /grantedPermissions\.includes\(permission\)/);
+assert.match(developerRoutes, /client\.licenses\.manage/);
+assert.match(developerRoutes, /router\.get\('\/owner\/licenses',requirePlatformOwner/);
+assert.match(developerRoutes, /router\.post\('\/owner\/licenses\/:institutionId\/activate',requirePlatformOwner/);
+assert.match(developerRoutes, /router\.patch\('\/owner\/licenses\/:institutionId\/:action',requirePlatformOwner/);
+assert.match(developerRoutes, /\[3,6,12\]\.includes\(durationMonths\)/);
+assert.match(developerRoutes, /INSTITUTION_LICENSE_ACTIVATED/);
+assert.match(developerRoutes, /INSTITUTION_LICENSE_'\+action\.toUpperCase\(\)/);
+assert.match(globalLicenseRoutes, /Only the configured TEQVERSE Platform Owner can manage global licenses/);
+assert.doesNotMatch(globalLicenseRoutes, /Only institution administrators can activate/);
+assert.match(ownerDashboard, /Central license management/);
+assert.match(ownerDashboard, /Activate ' \+ licenseMonths \+ ' months/);
+assert.match(developerDashboard, /client\.licenses\.manage/);
+assert.match(developerDashboard, /DeveloperLicenseWorkspace/);
+assert.match(developerLicenseUi, /durationMonths:months/);
+assert.match(developerLicenseUi, /'suspend'\|'revoke'\|'reactivate'/);
+
 console.log('Platform-wide data protection contracts verified.');
