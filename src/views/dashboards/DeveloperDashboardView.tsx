@@ -429,6 +429,21 @@ const DeveloperLoginSecurityWorkspace: React.FC<{institutionId:string}> = ({inst
     }catch(err:any){setError(err?.message||'Unable to load security alerts.');setAlerts([]);}
     finally{setLoading(false);}
   },[institutionId]);
+  const resolveApplicationError=async(item:any)=>{
+    if(item.resolved_at)return;
+    const supplied=window.prompt('Describe the fix or verification performed (minimum 5 characters):');
+    if(supplied===null)return;
+    const resolutionNote=supplied.trim();
+    if(resolutionNote.length<5){setError('A resolution note of at least 5 characters is required.');return;}
+    setResolvingErrorId(String(item.id));
+    setError('');
+    try{
+      const response=await apiClient.patch<any>(`/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/application-errors/${encodeURIComponent(item.id)}/resolve`,{resolutionNote});
+      if(response.status!==200||!response.data?.success)throw new Error(response.error||response.data?.error||'Application error could not be resolved.');
+      await load(true);
+    }catch(err:any){setError(err?.message||'Application error could not be resolved.');}
+    finally{setResolvingErrorId('');}
+  };
   useEffect(()=>{void load();const timer=window.setInterval(()=>void load(),30000);return()=>window.clearInterval(timer);},[load]);
   return <div className="mt-6 space-y-4">
     <div className="flex items-center justify-between gap-3"><div><h3 className="text-sm font-bold">School login security alerts</h3><p className="mt-1 text-xs text-slate-400">Only failed attempts for this assigned institution. Includes attempted username, source IP and login path.</p></div><button onClick={()=>void load()} disabled={loading} className="rounded-lg border border-slate-700 px-3 py-2 text-xs">Refresh</button></div>
@@ -577,21 +592,6 @@ const DeveloperClientDiagnosticsWorkspace: React.FC<DeveloperClientDiagnosticsWo
   const [errorSummary,setErrorSummary]=useState<any>({});
   const [resolvingErrorId,setResolvingErrorId]=useState('');
   const load=useCallback(async(silent=false)=>{
-  const resolveApplicationError=async(item:any)=>{
-    if(item.resolved_at)return;
-    const supplied=window.prompt('Describe the fix or verification performed (minimum 5 characters):');
-    if(supplied===null)return;
-    const resolutionNote=supplied.trim();
-    if(resolutionNote.length<5){setError('A resolution note of at least 5 characters is required.');return;}
-    setResolvingErrorId(String(item.id));
-    setError('');
-    try{
-      const response=await apiClient.patch<any>(`/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/application-errors/${encodeURIComponent(item.id)}/resolve`,{resolutionNote});
-      if(response.status!==200||!response.data?.success)throw new Error(response.error||response.data?.error||'Application error could not be resolved.');
-      await load(true);
-    }catch(err:any){setError(err?.message||'Application error could not be resolved.');}
-    finally{setResolvingErrorId('');}
-  };
     if(!silent)setLoading(true);
     setError('');
     try{
