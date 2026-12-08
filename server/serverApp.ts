@@ -444,6 +444,30 @@ async function startServer() {
           tools: 'dynamic'
         });
       });
+      // Keep the HTML shell and service-worker script revalidated so open tabs
+      // cannot keep pointing at an obsolete hashed chunk after a deployment.
+      // Fingerprinted Vite JS/CSS assets are safe to cache for their full lifetime.
+      app.use((req: Request, res: Response, next: express.NextFunction) => {
+        const requestPath = req.path;
+        if (
+          requestPath === '/' ||
+          requestPath === '/index.html' ||
+          requestPath === '/sw.js' ||
+          requestPath === '/manifest.json' ||
+          requestPath === '/manifest.webmanifest'
+        ) {
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          res.setHeader('Pragma', 'no-cache');
+          res.setHeader('Expires', '0');
+        } else if (
+          requestPath.startsWith('/assets/') &&
+          /-[A-Za-z0-9_-]{8,}\.(?:js|css)$/.test(requestPath)
+        ) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        }
+        next();
+      });
+
       app.use(express.static(distPath, { index: false, extensions: ['html'] }));
       app.get('/', (_req: Request, res: Response) => {
         res.sendFile(path.join(distPath, 'index.html'));

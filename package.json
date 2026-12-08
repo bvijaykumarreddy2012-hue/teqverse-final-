@@ -28,7 +28,7 @@
     "test": "tsc --noEmit",
     "test:apk-integrity": "tsx tests/test-apk-downloader-integrity.ts",
     "test:stability": "tsx tests/test-stability-regression-gate.ts",
-    "test:integrity": "tsx tests/test-class-structure-validation.ts && tsx tests/test-hostinger-startup-readiness.ts && npm run test:sync-date-normalization && tsx tests/test-developer-portal-workspace.ts && tsx tests/test-platform-master-dual-role.ts && tsx tests/test-client-monitoring-export-contract.ts && tsx tests/test-tenant-database-context.ts && tsx tests/test-master-schema-and-backup-restore.ts && tsx tests/test-student-deletion-and-conflicts.ts && tsx tests/test-stability-regression-gate.ts && npm run test:platform-data-protection && tsx tests/test-security-rbac-tenant-isolation.ts && tsx tests/test-null-safety-regression.ts && tsx tests/test-students-directory-regression.ts && npm run test:tenant-store-isolation && npm run test:idle-timeout-policy && npm run test:canonical-role-bootstrap && npm run test:parent-family-linking && npm run test:db-fail-closed",
+    "test:integrity": "tsx tests/test-class-structure-validation.ts && tsx tests/test-hostinger-startup-readiness.ts && npm run test:sync-date-normalization && tsx tests/test-developer-portal-workspace.ts && tsx tests/test-platform-master-dual-role.ts && tsx tests/test-client-monitoring-export-contract.ts && tsx tests/test-tenant-database-context.ts && tsx tests/test-master-schema-and-backup-restore.ts && tsx tests/test-student-deletion-and-conflicts.ts && tsx tests/test-stability-regression-gate.ts && npm run test:platform-data-protection && tsx tests/test-security-rbac-tenant-isolation.ts && tsx tests/test-null-safety-regression.ts && tsx tests/test-students-directory-regression.ts && npm run test:tenant-store-isolation && npm run test:idle-timeout-policy && npm run test:vite-preload-recovery && npm run test:canonical-role-bootstrap && npm run test:parent-family-linking && npm run test:db-fail-closed",
     "lint": "tsc --noEmit",
     "build:apk:local": "vite build && node scripts/verify-dist.cjs && node scripts/package-android-apk.cjs",
     "test:db-fail-closed": "tsx tests/test-production-db-fail-closed.ts",
@@ -40,7 +40,8 @@
     "test:tenant-store-isolation": "tsx tests/test-tenant-store-isolation.ts",
     "test:parent-family-linking": "tsx tests/test-parent-family-linking.ts",
     "test:idle-timeout-policy": "tsx tests/test-idle-timeout-policy.ts",
-    "test:canonical-role-bootstrap": "tsx tests/test-canonical-role-bootstrap.ts"
+    "test:canonical-role-bootstrap": "tsx tests/test-canonical-role-bootstrap.ts",
+    "test:vite-preload-recovery": "tsx tests/test-vite-preload-recovery.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1156.0",

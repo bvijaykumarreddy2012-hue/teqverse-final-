@@ -246,11 +246,12 @@ router.post('/verify-email', async (req: Request, res: Response): Promise<void> 
   try {
     const rows = await db.query(
       `UPDATE users
-          SET status='Active', is_active=TRUE, activation_token=NULL,
+          SET status='Pending Developer Approval', is_active=FALSE, activation_token=NULL,
               activation_expires_at=NULL, updated_at=CURRENT_TIMESTAMP
         WHERE activation_token=$1
           AND activation_expires_at > CURRENT_TIMESTAMP
           AND LOWER(COALESCE(role,''))='school admin'
+          AND LOWER(COALESCE(status,''))='pending email verification'
         RETURNING username, email`,
       [token]
     );
@@ -258,7 +259,7 @@ router.post('/verify-email', async (req: Request, res: Response): Promise<void> 
       res.status(410).type('html').send('<!doctype html><html><body><h2>Verification link expired or already used</h2><p>If your account is already active, continue to login. Otherwise request a new link.</p></body></html>');
       return;
     }
-    res.status(200).type('html').send(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Email verified</title></head><body style="font-family:Arial,sans-serif;max-width:560px;margin:12vh auto;padding:24px;color:#172033"><h1>Email verified successfully</h1><p>Your TEQVERSE school administrator account is now active.</p><p>Username: <b>${escapeHtml(String(rows[0].username))}</b></p><p><a href="/">Continue to TEQVERSE login</a></p></body></html>`);
+    res.status(200).type('html').send(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Email verified</title></head><body style="font-family:Arial,sans-serif;max-width:560px;margin:12vh auto;padding:24px;color:#172033"><h1>Email verified successfully</h1><p>Your school registration is now waiting for TEQVERSE Developer approval. You can sign in after approval is granted.</p><p>Username: <b>${escapeHtml(String(rows[0].username))}</b></p><p><a href="/">Continue to TEQVERSE login</a></p></body></html>`);
   } catch (error: any) {
     console.error('[Email Verification]', error?.message || error);
     res.setHeader('Retry-After', '5');

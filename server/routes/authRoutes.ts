@@ -556,10 +556,22 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
     // School registration credentials are not usable until the mailbox owner follows
     // the single-use verification link. Keep this check before any legacy activation path.
     if (String(targetUser.status || '').toLowerCase() === 'pending email verification' ||
-        (targetUser.is_active === false && String(targetUser.role || '').toLowerCase() === 'school admin')) {
+        (targetUser.is_active === false &&
+         String(targetUser.role || '').toLowerCase() === 'school admin' &&
+         String(targetUser.status || '').toLowerCase() !== 'pending developer approval')) {
       res.status(403).json({
         error: 'Verify your registered email address using the link sent by TEQVERSE before signing in.',
         code: 'EMAIL_VERIFICATION_REQUIRED'
+      });
+      return;
+    }
+
+    // Email ownership and platform approval are separate gates. Verification alone
+    // must never activate a newly registered school administrator account.
+    if (String(targetUser.status || '').toLowerCase() === 'pending developer approval') {
+      res.status(403).json({
+        error: 'Your email is verified. Your school registration is awaiting TEQVERSE Developer approval.',
+        code: 'DEVELOPER_APPROVAL_REQUIRED'
       });
       return;
     }
