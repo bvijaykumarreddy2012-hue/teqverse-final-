@@ -317,6 +317,65 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
         continue;
       }
 
+      // Every sync entity/action must pass the same tenant-specific permission
+      // service used by REST routes. The legacy role allow-list below is an additional
+      // guard, never a substitute for explicit custom-role permissions.
+      const syncPermissionModule: Record<string, string> = {
+        student: 'students', staff: 'staff', attendance: 'attendance', fee_payment: 'fees',
+        class: 'classes', exam: 'exams', exam_mark: 'exams', permission_settings: 'roles',
+        admission_enquiry: 'admissions', homework_assignment: 'learning-hub',
+        support_ticket: ['parent', 'student'].includes(String(user.role || '').toLowerCase()) ? 'parent-portal' : 'requests',
+        library_book: 'library', library_circulation: 'library', transport_vehicle: 'transport',
+        hostel_allocation: 'hostel', hostel_leave: 'hostel', school_event: 'events',
+        campus_voucher: 'accounts', inventory_asset: 'inventory'
+      };
+      const permissionModule = syncPermissionModule[op.entityType];
+      const permissionAction = op.action === 'CREATE' ? 'create'
+        : op.action === 'UPDATE' ? 'edit'
+        : op.action === 'DELETE' ? 'delete' : null;
+      if (!permissionModule || !permissionAction) {
+        results.rejected.push({ operationId: op.operationId, recordId: op.recordId,
+          code: 'UNSUPPORTED_ENTITY_OR_ACTION', reason: 'The requested sync entity/action is not supported.' });
+        continue;
+      }
+      if (!await hasUserPermission(user, permissionModule, permissionAction)) {
+        results.rejected.push({ operationId: op.operationId, recordId: op.recordId,
+          code: 'FORBIDDEN_ACTION', module: permissionModule, action: permissionAction,
+          reason: `Role '${user.role}' lacks the required ${permissionModule}:${permissionAction} permission for sync.` });
+        continue;
+      }
+
+      // Portal accounts may only submit new support requests for their linked students.
+      if (['parent', 'student'].includes(String(user.role || '').trim().toLowerCase())) {
+        if (op.entityType !== 'support_ticket' || op.action !== 'CREATE') {
+          results.rejected.push({ operationId: op.operationId, recordId: op.recordId,
+            code: 'PORTAL_WRITE_RESTRICTED',
+            reason: 'Parent and Student accounts may only submit a new portal support request.' });
+          continue;
+        }
+        const linkedIds = new Set<string>((user.linkedStudentIds || []).map(value => String(value || '').trim()).filter(Boolean));
+        if (String(user.role || '').trim().toLowerCase() === 'student') {
+          const ownId = String(user.studentId || user.linkedEntityId || '').trim();
+          if (ownId) linkedIds.add(ownId);
+        } else {
+          const guardianId = String(user.linkedEntityId || '').trim();
+          if (guardianId && db.engine === 'PostgreSQL') {
+            const links = await db.query(
+              'SELECT student_id FROM student_guardians WHERE institution_id = $1 AND guardian_id = $2',
+              [user.institutionId, guardianId]
+            );
+            links.forEach((row: any) => linkedIds.add(String(row.student_id)));
+          }
+        }
+        const payloadStudentId = String(op.payload?.studentId || op.payload?.student_id || '').trim();
+        if (!payloadStudentId || !linkedIds.has(payloadStudentId)) {
+          results.rejected.push({ operationId: op.operationId, recordId: op.recordId,
+            code: 'PORTAL_STUDENT_LINK_REQUIRED',
+            reason: 'A portal support request must reference a student linked to the authenticated account.' });
+          continue;
+        }
+      }
+
       // DELETE operations must use the same granular permission matrix as REST endpoints.
       // This check runs before the legacy role allow-list so elevated job titles cannot
       // bypass an explicitly denied module.delete grant through offline sync.
