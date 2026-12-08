@@ -81,6 +81,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
   const [attendanceRecords, setAttendanceRecords] = useState<any[]>([]);
   const [certificates, setCertificates] = useState<any[]>([]);
   const [isLoadingData, setIsLoadingData] = useState(false);
+  const [lifecycleLoadError, setLifecycleLoadError] = useState<string | null>(null);
 
   // Fetch complete real student lifecycle data from backend
   useEffect(() => {
@@ -100,22 +101,35 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
       }>(`/api/v1/students/${student.id}/lifecycle?startDate=${startDate}&endDate=${endDate}`)
       .then(res => {
         const payload = res.data;
-        if (payload) {
-          setSchemes(payload.schemes || []);
-          setIssuedItems(payload.issuedItems || []);
-          setPayments(payload.payments || []);
-          setExamMarks(payload.examMarks || []);
-          setHallTickets(payload.hallTickets || []);
-          setAttendanceRecords(payload.attendance || []);
-          setCertificates(payload.certificates || []);
+        if (res.status !== 200 || !payload) {
+          setSchemes([]);
+          setIssuedItems([]);
+          setPayments([]);
+          setExamMarks([]);
+          setHallTickets([]);
+          setAttendanceRecords([]);
+          setCertificates([]);
+          setLifecycleLoadError(res.error || 'Unable to load this student profile from the school server.');
+          return;
         }
+        setSchemes(payload.schemes || []);
+        setIssuedItems(payload.issuedItems || []);
+        setPayments(payload.payments || []);
+        setExamMarks(payload.examMarks || []);
+        setHallTickets(payload.hallTickets || []);
+        setAttendanceRecords(payload.attendance || []);
+        setCertificates(payload.certificates || []);
+        setLifecycleLoadError(null);
       })
       .catch(() => {
-        // Fallback to local store filtering if offline or backend route initializing
-        const storePayments = (store.payments || []).filter(p => p.studentId === student.id || p.admissionNo === student.admissionNo);
-        setPayments(storePayments);
-        setAttendanceRecords((store.attendanceRecords || []).filter((row: any) => String(row.studentId || row.student_id || '') === String(student.id) || String(row.admissionNo || row.admission_no || '') === String(student.admissionNo)));
-        setExamMarks((store.marks || []).filter((row: any) => String(row.studentId || row.student_id || '') === String(student.id) || String(row.admissionNo || row.admission_no || '') === String(student.admissionNo)));
+        setSchemes([]);
+        setIssuedItems([]);
+        setPayments([]);
+        setExamMarks([]);
+        setHallTickets([]);
+        setAttendanceRecords([]);
+        setCertificates([]);
+        setLifecycleLoadError('Unable to load this student profile from the school server.');
       })
       .finally(() => setIsLoadingData(false));
   }, [isOpen, student?.id, startDate, endDate]);
