@@ -1749,6 +1749,87 @@ router.get('/me/clients/:institutionId/logs', requireRole('Developer'), async (r
 });
 
 
+
+/**
+ * Developer diagnostics and client reports. The endpoint deliberately returns
+ * operational metadata only: no sync payloads, student details, or report body text.
+ */
+router.get('/me/clients/:institutionId/diagnostics', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
+  const institutionId = String(req.params.institutionId || '').trim();
+  if (!institutionId) {
+    res.status(400).json({ success:false, error:'A client institution ID is required.', code:'CLIENT_ID_REQUIRED' });
+    return;
+  }
+  await requireClientGrant(req, res, async () => {
+    try {
+      const [summaryRows, trendRows, failures, conflicts, reports] = await Promise.all([
+        db.queryWithTenantContext(institutionId, `
+          SELECT
+            COUNT(*) FILTER (WHERE processed_at >= CURRENT_TIMESTAMP-INTERVAL '24 hours')::int AS operations_24h,
+            COUNT(*) FILTER (WHERE processed_at >= CURRENT_TIMESTAMP-INTERVAL '24 hours'
+              AND LOWER(COALESCE(status,'')) IN ('failed','error','rejected','dead_letter'))::int AS failures_24h,
+            COUNT(*) FILTER (WHERE processed_at >= CURRENT_TIMESTAMP-INTERVAL '7 days'
+              AND LOWER(COALESCE(status,'')) IN ('failed','error','rejected','dead_letter'))::int AS failures_7d,
+            MAX(processed_at) AS last_operation_at
+          FROM sync_operations_log WHERE institution_id=$1
+        `, [institutionId]),
+        db.queryWithTenantContext(institutionId, `
+          SELECT date_trunc('hour', processed_at) AS bucket,
+                 COUNT(*)::int AS operations,
+                 COUNT(*) FILTER (WHERE LOWER(COALESCE(status,'')) IN ('failed','error','rejected','dead_letter'))::int AS failures
+            FROM sync_operations_log
+           WHERE institution_id=$1 AND processed_at >= CURRENT_TIMESTAMP-INTERVAL '24 hours'
+           GROUP BY date_trunc('hour', processed_at)
+           ORDER BY bucket ASC
+        `, [institutionId]),
+        db.queryWithTenantContext(institutionId, `
+          SELECT operation_id, entity_type, record_id, action, actor_id, processed_at,
+                 client_version, server_version, status
+            FROM sync_operations_log
+           WHERE institution_id=$1
+             AND LOWER(COALESCE(status,'')) IN ('failed','error','rejected','dead_letter')
+           ORDER BY processed_at DESC NULLS LAST LIMIT 50
+        `, [institutionId]),
+        db.queryWithTenantContext(institutionId, `
+          SELECT id, operation_id, entity_type, record_id, conflict_reason,
+                 resolution_status, created_at, resolved_at
+            FROM sync_conflicts WHERE institution_id=$1
+           ORDER BY created_at DESC NULLS LAST LIMIT 50
+        `, [institutionId]),
+        db.queryWithTenantContext(institutionId, `
+          SELECT id, request_no, requester_name, requester_role, type, category,
+                 subject, priority, status, assigned_to_name, created_at, updated_at
+            FROM service_requests WHERE institution_id=$1
+           ORDER BY updated_at DESC NULLS LAST LIMIT 50
+        `, [institutionId])
+      ]);
+      const summary = summaryRows[0] || {};
+      summary.pending_conflicts = Number(conflicts.filter((item:any) =>
+        String(item.resolution_status || 'PENDING').toUpperCase() === 'PENDING'
+      ).length);
+      summary.total_conflicts = conflicts.length;
+      summary.open_client_reports = reports.filter((item:any) =>
+        !['resolved','closed','rejected'].includes(String(item.status || '').toLowerCase())
+      ).length;
+      await audit(req.user!.id, 'DEVELOPER_CLIENT_DIAGNOSTICS_VIEWED', 'institution', institutionId, {
+        failureCount: failures.length, conflictCount: conflicts.length, reportCount: reports.length
+      });
+      res.json({
+        success:true, generatedAt:new Date().toISOString(), summary,
+        hourlyTrend:trendRows, failures, conflicts, reports,
+        definitions:{
+          failures:'Sync operations whose recorded status is failed, error, rejected, or dead_letter.',
+          reports:'School service requests and complaints; report descriptions and attachments are intentionally excluded.',
+          trend:'Hourly sync operation totals and recorded failures for the last 24 hours.'
+        }
+      });
+    } catch (error:any) {
+      console.error('[Developer Client Diagnostics]', error?.message || error);
+      res.status(503).json({ success:false, error:'Client diagnostics are temporarily unavailable.', code:'CLIENT_DIAGNOSTICS_UNAVAILABLE' });
+    }
+  }, 'app.logs.view');
+});
+
 /**
  * Developer data console: institution-scoped aggregate counts, exports and
  * controlled student/staff imports. All requests revalidate a per-client grant.
