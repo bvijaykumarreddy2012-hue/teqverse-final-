@@ -64,8 +64,47 @@ export default defineConfig(({ command }) => {
           enabled: false
         },
         workbox: {
-          maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff2}'],
+          maximumFileSizeToCacheInBytes: 2 * 1024 * 1024,
+          // Precache only the application shell. The previous wildcard cached every
+          // lazy-loaded module (including AI, PDF, chart and spreadsheet engines),
+          // forcing a large download during first install and after every release.
+          // Optional chunks are cached on demand by the runtime rules below.
+          globPatterns: [
+            '**/*.html',
+            '**/index-*.{js,css}',
+            '**/pwa-*.png',
+            '**/favicon.ico',
+            '**/apple-touch-icon.png'
+          ],
+          runtimeCaching: [
+            {
+              urlPattern: ({ request, url }) =>
+                url.origin === self.location.origin &&
+                (request.destination === 'script' || request.destination === 'style'),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'teqverse-versioned-code',
+                expiration: {
+                  maxEntries: 180,
+                  maxAgeSeconds: 30 * 24 * 60 * 60
+                },
+                cacheableResponse: { statuses: [0, 200] }
+              }
+            },
+            {
+              urlPattern: ({ request, url }) =>
+                url.origin === self.location.origin && request.destination === 'image',
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'teqverse-images',
+                expiration: {
+                  maxEntries: 120,
+                  maxAgeSeconds: 30 * 24 * 60 * 60
+                },
+                cacheableResponse: { statuses: [0, 200] }
+              }
+            }
+          ],
           // API and download URLs must never be answered with the SPA's cached index.html.
           // This is especially important when a user opens /api/health directly in a browser.
           navigateFallbackDenylist: [
