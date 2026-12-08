@@ -1196,4 +1196,52 @@ router.get('/me', authenticateToken, async (req: AuthenticatedRequest, res: Resp
   });
 });
 
+
+/**
+ * Authenticated device heartbeat. A heartbeat is bound to the verified tenant,
+ * user and server-issued session; clients cannot submit another user's identity.
+ */
+router.post('/presence/heartbeat', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    if (db.engine !== 'PostgreSQL') {
+      res.status(503).json({ success:false, error:'Live presence requires the authoritative PostgreSQL database.', code:'PRESENCE_STORAGE_UNAVAILABLE' });
+      return;
+    }
+    await db.query(`CREATE TABLE IF NOT EXISTS user_presence_heartbeats (
+      institution_id varchar(128) NOT NULL,
+      user_id varchar(128) NOT NULL,
+      session_id varchar(128) NOT NULL,
+      client_type varchar(24) NOT NULL DEFAULT 'web',
+      last_seen_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (institution_id, user_id, session_id)
+    )`);
+    await db.query(`CREATE INDEX IF NOT EXISTS idx_user_presence_tenant_seen
+      ON user_presence_heartbeats(institution_id, last_seen_at DESC)`);
+    const clientType = ['web','android','windows','ios'].includes(String(req.body?.clientType||'').toLowerCase())
+      ? String(req.body.clientType).toLowerCase() : 'web';
+    const rows = await db.queryWithTenantContext(
+      req.user!.institutionId,
+      `INSERT INTO user_presence_heartbeats(institution_id,user_id,session_id,client_type,last_seen_at)
+       SELECT $1,$2,$3,$4,CURRENT_TIMESTAMP
+       WHERE EXISTS (
+         SELECT 1 FROM user_sessions us
+          WHERE us.institution_id=$1 AND us.user_id=$2 AND us.session_id=$3
+            AND COALESCE(us.is_revoked,FALSE)=FALSE AND us.expires_at>CURRENT_TIMESTAMP
+       )
+       ON CONFLICT(institution_id,user_id,session_id)
+       DO UPDATE SET client_type=EXCLUDED.client_type,last_seen_at=CURRENT_TIMESTAMP
+       RETURNING last_seen_at`,
+      [req.user!.institutionId,req.user!.id,req.user!.sessionId,clientType]
+    );
+    if (!rows.length) {
+      res.status(401).json({ success:false, error:'The authenticated session is no longer active.', code:'SESSION_REVOKED' });
+      return;
+    }
+    res.json({ success:true, lastSeenAt:rows[0].last_seen_at, intervalSeconds:60 });
+  } catch (error:any) {
+    console.error('[Presence Heartbeat]',error?.message||error);
+    res.status(503).json({ success:false,error:'Presence service temporarily unavailable.',code:'PRESENCE_HEARTBEAT_FAILED' });
+  }
+});
+
 export default router;
