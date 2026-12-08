@@ -42,7 +42,7 @@ interface RegistrationRow {
 }
 interface Props { fullName?: string; email?: string; onLogout: () => void; }
 interface ApiHealth { status: 'healthy' | 'degraded'; environment?: string; database?: { status: 'healthy' | 'degraded' | 'offline'; engine: 'PostgreSQL' | 'LocalPersistence'; latencyMs?: number; error?: string }; }
-type Section = 'overview' | 'licenses' | 'support' | 'tasks' | 'mail' | 'health' | 'monitoring' | 'logs' | 'releases' | 'access' | 'data' | 'roles' | 'finance' | 'backups' | 'administration' | 'security';
+type Section = 'overview' | 'diagnostics' | 'licenses' | 'support' | 'tasks' | 'mail' | 'health' | 'monitoring' | 'logs' | 'releases' | 'access' | 'data' | 'roles' | 'finance' | 'backups' | 'administration' | 'security';
 
 const PERMISSION_LABELS: Record<Permission, string> = {
   'client.view': 'View client workspace',
@@ -77,6 +77,7 @@ const NAV: Array<{ id: Section; label: string; description: string; permission?:
   { id: 'health', label: 'Application health', description: 'Service and sync health', permission: 'app.health.view', icon: Activity },
   { id: 'monitoring', label: 'Client & staff monitoring', description: 'Online activity, staff presence and account timelines', permission: 'app.health.view', icon: Activity },
   { id: 'logs', label: 'Application logs', description: 'Technical diagnostics', permission: 'app.logs.view', icon: FileText },
+  { id: 'diagnostics', label: 'Diagnostics & client reports', description: 'Sync failures, conflict trends and school service requests', permission: 'app.logs.view', icon: Activity },
   { id: 'releases', label: 'Release requests', description: 'Request application releases', permission: 'release.request', icon: Bell },
   { id: 'data', label: 'Students, staff & data', description: 'Institution records, import and export', permission: 'client.students.view', icon: Database },
   { id: 'roles', label: 'School roles & permissions', description: 'Manage institution role permission matrix', permission: 'client.roles.view', icon: ShieldCheck },
@@ -311,7 +312,8 @@ export const DeveloperDashboardView: React.FC<Props> = ({ fullName, email, onLog
                   {activeSection === 'security' && <DeveloperLoginSecurityWorkspace institutionId={activeClient.client.id} />}
                   {(activeSection === 'health' || activeSection === 'logs') && <DeveloperClientOperationalPanel institutionId={activeClient.client.id} section={activeSection} />}
                   {activeSection === 'monitoring' && <DeveloperClientMonitoringWorkspace institutionId={activeClient.client.id} />}
-                  {activeSection !== 'overview' && activeSection !== 'licenses' && activeSection !== 'access' && activeSection !== 'support' && activeSection !== 'tasks' && activeSection !== 'health' && activeSection !== 'monitoring' && activeSection !== 'logs' && activeSection !== 'data' && activeSection !== 'roles' && activeSection !== 'finance' && activeSection !== 'backups' && activeSection !== 'administration' && activeSection !== 'security' && <div className="mt-6 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4"><div className="flex items-center gap-2 text-amber-200"><Clock3 className="h-4 w-4" /><p className="text-xs font-bold">Permission available · workflow integration pending</p></div><p className="mt-2 text-xs leading-5 text-slate-400">Your current grant permits this area. The corresponding client-scoped operational API is not yet exposed in this release, so no school records or actions are loaded here. Access will be revalidated by the server when the workflow is connected.</p>{activeSection === 'mail' && <p className="mt-2 text-[11px] text-slate-500">Mail permissions: {mailPermissions.map(item => PERMISSION_LABELS[item]).join(', ') || 'Read access not granted'}</p>}</div>}
+                  {activeSection === 'diagnostics' && <DeveloperClientDiagnosticsWorkspace institutionId={activeClient.client.id} />}
+                  {activeSection !== 'overview' && activeSection !== 'licenses' && activeSection !== 'access' && activeSection !== 'support' && activeSection !== 'tasks' && activeSection !== 'health' && activeSection !== 'monitoring' && activeSection !== 'logs' && activeSection !== 'data' && activeSection !== 'roles' && activeSection !== 'finance' && activeSection !== 'backups' && activeSection !== 'administration' && activeSection !== 'security' && activeSection !== 'diagnostics' && <div className="mt-6 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4"><div className="flex items-center gap-2 text-amber-200"><Clock3 className="h-4 w-4" /><p className="text-xs font-bold">Permission available · workflow integration pending</p></div><p className="mt-2 text-xs leading-5 text-slate-400">Your current grant permits this area. The corresponding client-scoped operational API is not yet exposed in this release, so no school records or actions are loaded here. Access will be revalidated by the server when the workflow is connected.</p>{activeSection === 'mail' && <p className="mt-2 text-[11px] text-slate-500">Mail permissions: {mailPermissions.map(item => PERMISSION_LABELS[item]).join(', ') || 'Read access not granted'}</p>}</div>}
                 </div>
                 <div className="flex items-center justify-between text-[10px] text-slate-500"><span>Client data remains isolated by institution.</span><span>Server-verified grant · No cross-client access</span></div>
               </section>            </div>
@@ -562,6 +564,70 @@ const DeveloperClientOperationalPanel: React.FC<DeveloperClientOperationalPanelP
   }
   const logs = Array.isArray(data) ? data : [];
   return <div className="mt-6 space-y-3"><div className="flex items-center justify-between"><p className="text-xs text-slate-400">Latest {logs.length} sync operations for this institution</p><button onClick={() => void load()} className="rounded-lg border border-slate-700 px-3 py-2 text-xs hover:bg-slate-800">Refresh logs</button></div><div className="overflow-x-auto rounded-xl border border-slate-800"><table className="w-full min-w-[680px] text-left text-xs"><thead className="bg-slate-950 text-slate-400"><tr>{['Processed','Entity','Action','Actor','Status','Versions'].map(label => <th key={label} className="px-3 py-3 font-semibold">{label}</th>)}</tr></thead><tbody>{logs.length ? logs.map((log:any) => <tr key={log.operation_id} className="border-t border-slate-800"><td className="px-3 py-3 text-slate-400">{log.processed_at ? new Date(log.processed_at).toLocaleString() : '—'}</td><td className="px-3 py-3">{log.entity_type} / {log.record_id}</td><td className="px-3 py-3">{log.action}</td><td className="px-3 py-3 font-mono text-slate-400">{log.actor_id}</td><td className="px-3 py-3">{log.status}</td><td className="px-3 py-3">{log.client_version ?? '—'} → {log.server_version ?? '—'}</td></tr>) : <tr><td colSpan={6} className="px-3 py-8 text-center text-slate-500">No sync operations recorded for this institution.</td></tr>}</tbody></table></div><p className="text-[10px] text-slate-500">Payloads and sensitive student information are intentionally excluded from this diagnostics view.</p></div>;
+};
+
+
+interface DeveloperClientDiagnosticsWorkspaceProps { institutionId: string; }
+const DeveloperClientDiagnosticsWorkspace: React.FC<DeveloperClientDiagnosticsWorkspaceProps> = ({ institutionId }) => {
+  const [data,setData]=useState<any>(null);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState('');
+  const [updatedAt,setUpdatedAt]=useState('');
+  const load=useCallback(async(silent=false)=>{
+    if(!silent)setLoading(true);
+    setError('');
+    try{
+      const response=await apiClient.get<any>(`/api/developer-crm/me/clients/${encodeURIComponent(institutionId)}/diagnostics`,45000);
+      if(response.status!==200||!response.data?.success)throw new Error(response.error||'Client diagnostics could not be loaded.');
+      setData(response.data);
+      setUpdatedAt(response.data.generatedAt||new Date().toISOString());
+    }catch(err:any){setError(err?.message||'Client diagnostics could not be loaded.');}
+    finally{if(!silent)setLoading(false);}
+  },[institutionId]);
+  useEffect(()=>{void load();const timer=window.setInterval(()=>void load(true),60000);return()=>window.clearInterval(timer);},[load]);
+  const summary=data?.summary||{};
+  const trend=Array.isArray(data?.hourlyTrend)?data.hourlyTrend:[];
+  const failures=Array.isArray(data?.failures)?data.failures:[];
+  const conflicts=Array.isArray(data?.conflicts)?data.conflicts:[];
+  const reports=Array.isArray(data?.reports)?data.reports:[];
+  const maxOps=Math.max(1,...trend.map((item:any)=>Number(item.operations||0)));
+  const maxFailures=Math.max(1,...trend.map((item:any)=>Number(item.failures||0)));
+  const points=trend.map((item:any,index:number)=>{
+    const x=trend.length<=1?0:(index/(trend.length-1))*100;
+    const y=100-(Number(item.operations||0)/maxOps)*82;
+    return `${x},${y}`;
+  }).join(' ');
+  const failurePoints=trend.map((item:any,index:number)=>{
+    const x=trend.length<=1?0:(index/(trend.length-1))*100;
+    const y=100-(Number(item.failures||0)/maxFailures)*82;
+    return `${x},${y}`;
+  }).join(' ');
+  const formatTime=(value:any)=>value?new Date(value).toLocaleString():'—';
+  if(loading&&!data)return <div className="mt-6 rounded-xl border border-slate-800 bg-slate-950/70 p-8 text-center text-xs text-slate-400">Loading client diagnostics, sync failures and service requests…</div>;
+  return <div className="mt-6 space-y-5">
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-sm font-bold text-white">Technical diagnostics & client reports</h3><p className="mt-1 text-[10px] text-slate-400">Tenant-scoped PostgreSQL records · Auto-refreshes every 60 seconds · Updated {updatedAt?new Date(updatedAt).toLocaleTimeString():'—'}</p></div><button onClick={()=>void load()} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-[10px] font-semibold text-slate-200 hover:bg-slate-800 disabled:opacity-50"><RefreshCw className={`h-3.5 w-3.5 ${loading?'animate-spin':''}`}/>Refresh diagnostics</button></div>
+    {error&&<p role="alert" className="rounded-lg border border-rose-500/20 bg-rose-500/10 p-3 text-xs text-rose-200">{error}</p>}
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {[{label:'Sync operations · 24h',value:summary.operations_24h??0,hint:'Recorded operations'},{label:'Sync failures · 24h',value:summary.failures_24h??0,hint:'Failed, error, rejected or dead-letter'},{label:'Sync failures · 7d',value:summary.failures_7d??0,hint:'Recorded over seven days'},{label:'Open school reports',value:summary.open_client_reports??0,hint:`${summary.pending_conflicts??0} pending sync conflicts`}].map(item=><div key={item.label} className="rounded-xl border border-slate-800 bg-slate-950/70 p-4"><p className="text-[10px] text-slate-500">{item.label}</p><p className="mt-2 text-2xl font-black tabular-nums text-white">{String(item.value)}</p><p className="mt-1 text-[9px] text-slate-500">{item.hint}</p></div>)}
+    </div>
+    <section className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
+      <div className="flex flex-wrap items-start justify-between gap-2"><div><h4 className="text-xs font-bold text-white">Sync activity & failure trend · last 24 hours</h4><p className="mt-1 text-[10px] text-slate-500">Hourly counts from the selected institution's sync log</p></div><div className="flex gap-3 text-[9px] text-slate-400"><span className="flex items-center gap-1.5"><i className="h-2 w-2 rounded-full bg-sky-400"/>Operations</span><span className="flex items-center gap-1.5"><i className="h-2 w-2 rounded-full bg-rose-400"/>Failures</span></div></div>
+      {trend.length?<div className="mt-4"><svg viewBox="0 0 100 100" role="img" aria-label="Hourly sync operations and failures over the last 24 hours" className="h-44 w-full overflow-visible"><path d="M0 18H100 M0 50H100 M0 82H100" stroke="currentColor" opacity=".14" strokeDasharray="1 2" fill="none"/><polyline points={points} fill="none" stroke="#38bdf8" strokeWidth="1.8" vectorEffect="non-scaling-stroke"/><polyline points={failurePoints} fill="none" stroke="#fb7185" strokeWidth="1.8" vectorEffect="non-scaling-stroke"/></svg><div className="flex justify-between text-[9px] text-slate-500"><span>{formatTime(trend[0]?.bucket)}</span><span>{formatTime(trend[trend.length-1]?.bucket)}</span></div></div>:<p className="mt-5 rounded-lg border border-dashed border-slate-800 p-6 text-center text-xs text-slate-500">No sync activity recorded in the last 24 hours.</p>}
+    </section>
+    <section className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950/70">
+      <div className="border-b border-slate-800 px-4 py-3"><h4 className="text-xs font-bold text-white">Recent technical failures</h4><p className="mt-1 text-[10px] text-slate-500">Recorded sync failures only; raw request payloads are never displayed</p></div>
+      <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left text-xs"><thead className="bg-slate-900 text-[9px] uppercase tracking-wider text-slate-500"><tr>{['Time','Entity','Action','Actor','Status','Operation'].map(label=><th key={label} className="px-3 py-3">{label}</th>)}</tr></thead><tbody className="divide-y divide-slate-800">{failures.map((item:any)=><tr key={item.operation_id} className="text-slate-300"><td className="px-3 py-3 text-slate-400">{formatTime(item.processed_at)}</td><td className="px-3 py-3">{item.entity_type} / {item.record_id}</td><td className="px-3 py-3">{item.action}</td><td className="px-3 py-3 font-mono text-[10px]">{item.actor_id}</td><td className="px-3 py-3 text-rose-300">{item.status}</td><td className="px-3 py-3 font-mono text-[10px] text-slate-500">{item.operation_id}</td></tr>)}{!failures.length&&<tr><td colSpan={6} className="px-3 py-8 text-center text-slate-500">No failed sync operations are recorded for this client.</td></tr>}</tbody></table></div>
+    </section>
+    <section className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950/70">
+      <div className="border-b border-slate-800 px-4 py-3"><h4 className="text-xs font-bold text-white">Sync conflict register</h4><p className="mt-1 text-[10px] text-slate-500">Latest conflict records and their resolution state</p></div>
+      <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-xs"><thead className="bg-slate-900 text-[9px] uppercase tracking-wider text-slate-500"><tr>{['Created','Entity','Record','Reason','Resolution'].map(label=><th key={label} className="px-3 py-3">{label}</th>)}</tr></thead><tbody className="divide-y divide-slate-800">{conflicts.map((item:any)=><tr key={item.id} className="text-slate-300"><td className="px-3 py-3 text-slate-400">{formatTime(item.created_at)}</td><td className="px-3 py-3">{item.entity_type}</td><td className="px-3 py-3 font-mono text-[10px]">{item.record_id}</td><td className="max-w-sm px-3 py-3 text-slate-400">{item.conflict_reason}</td><td className="px-3 py-3">{item.resolution_status||'PENDING'}</td></tr>)}{!conflicts.length&&<tr><td colSpan={5} className="px-3 py-8 text-center text-slate-500">No sync conflicts have been recorded.</td></tr>}</tbody></table></div>
+    </section>
+    <section className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950/70">
+      <div className="border-b border-slate-800 px-4 py-3"><h4 className="text-xs font-bold text-white">School service requests & client reports</h4><p className="mt-1 text-[10px] text-slate-500">Client-submitted requests, complaints and inquiries · descriptions and attachments are hidden in this diagnostics view</p></div>
+      <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-xs"><thead className="bg-slate-900 text-[9px] uppercase tracking-wider text-slate-500"><tr>{['Request','Subject','Requester','Category','Priority','Status','Updated'].map(label=><th key={label} className="px-3 py-3">{label}</th>)}</tr></thead><tbody className="divide-y divide-slate-800">{reports.map((item:any)=><tr key={item.id} className="text-slate-300"><td className="px-3 py-3 font-mono text-[10px]">{item.request_no}</td><td className="px-3 py-3 font-semibold text-white">{item.subject}</td><td className="px-3 py-3">{item.requester_name}<p className="text-[9px] text-slate-500">{item.requester_role}</p></td><td className="px-3 py-3">{item.type} · {item.category}</td><td className="px-3 py-3">{item.priority}</td><td className="px-3 py-3">{item.status}</td><td className="px-3 py-3 text-slate-400">{formatTime(item.updated_at||item.created_at)}</td></tr>)}{!reports.length&&<tr><td colSpan={7} className="px-3 py-8 text-center text-slate-500">No client reports have been submitted.</td></tr>}</tbody></table></div>
+    </section>
+    <p className="text-[10px] text-slate-500">Diagnostics are read-only. Any error count reflects recorded sync statuses, not unhandled server exceptions. All returned data is scoped to the selected school and access is revalidated by the server.</p>
+  </div>;
 };
 
 
