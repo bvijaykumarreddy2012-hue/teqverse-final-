@@ -204,29 +204,65 @@ router.post('/register-school', registrationLimiter, async (req: Request, res: R
   }
 });
 
-// Direct email link confirmation. The token is single-use and expires after 48 hours.
+// GET only displays a confirmation page. Mail security scanners may prefetch links;
+// account activation happens only after the user explicitly submits the POST form.
 router.get('/verify-email', async (req: Request, res: Response): Promise<void> => {
   const token = clean(req.query.token, 128);
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
   if (!/^[a-f0-9]{64}$/i.test(token)) {
-    res.status(400).type('text/plain').send('Invalid verification link. Request a new verification email.');
+    res.status(400).type('html').send('<!doctype html><html><body><h2>Invalid verification link</h2><p>Please request a new verification email.</p></body></html>');
     return;
   }
   try {
     const rows = await db.query(
-      `UPDATE users SET status='Active', is_active=TRUE, activation_token=NULL, activation_expires_at=NULL, updated_at=CURRENT_TIMESTAMP
-       WHERE activation_token=$1 AND activation_expires_at > CURRENT_TIMESTAMP
-         AND LOWER(COALESCE(role,''))='school admin'
-       RETURNING username, email`,
+      `SELECT username, email, activation_expires_at
+         FROM users
+        WHERE activation_token=$1
+          AND activation_expires_at > CURRENT_TIMESTAMP
+          AND LOWER(COALESCE(role,''))='school admin'
+        LIMIT 1`,
       [token]
     );
     if (!rows.length) {
-      res.status(410).type('text/html').send('<h2>Verification link expired or already used</h2><p>Please contact TEQVERSE support to request a new link.</p>');
+      res.status(410).type('html').send('<!doctype html><html><body><h2>Verification link expired or already used</h2><p>Please contact TEQVERSE support to request a new link.</p></body></html>');
       return;
     }
-    res.status(200).type('text/html').send(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Email verified</title></head><body style="font-family:Arial,sans-serif;max-width:560px;margin:12vh auto;padding:24px;color:#172033"><h1>Email verified successfully</h1><p>Your TEQVERSE school administrator account is now active.</p><p>Username: <b>${escapeHtml(String(rows[0].username))}</b></p><p><a href="/">Continue to TEQVERSE login</a></p></body></html>`);
+    const safeToken = escapeHtml(token);
+    res.status(200).type('html').send(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Confirm TEQVERSE email</title></head><body style="font-family:Arial,sans-serif;max-width:560px;margin:12vh auto;padding:24px;color:#172033"><h1>Confirm your email address</h1><p>Click the button below to activate the school administrator account for <b>${escapeHtml(String(rows[0].email))}</b>.</p><form method="post" action="/api/auth/verify-email"><input type="hidden" name="token" value="${safeToken}"><button type="submit" style="padding:12px 20px;background:#2563eb;color:#fff;border:0;border-radius:8px;font-size:16px">Confirm email and activate account</button></form></body></html>`);
+  } catch (error: any) {
+    console.error('[Email Verification Page]', error?.message || error);
+    res.setHeader('Retry-After', '5');
+    res.status(503).type('html').send('<!doctype html><html><head><meta http-equiv="refresh" content="5"></head><body><h2>Verification service is temporarily unavailable</h2><p>Your link has not been used. This page will retry in 5 seconds.</p></body></html>');
+  }
+});
+
+router.post('/verify-email', async (req: Request, res: Response): Promise<void> => {
+  const token = clean(req.body?.token, 128);
+  res.setHeader('Cache-Control', 'no-store');
+  if (!/^[a-f0-9]{64}$/i.test(token)) {
+    res.status(400).type('html').send('<!doctype html><html><body><h2>Invalid verification request</h2><p>Please open the latest verification email.</p></body></html>');
+    return;
+  }
+  try {
+    const rows = await db.query(
+      `UPDATE users
+          SET status='Active', is_active=TRUE, activation_token=NULL,
+              activation_expires_at=NULL, updated_at=CURRENT_TIMESTAMP
+        WHERE activation_token=$1
+          AND activation_expires_at > CURRENT_TIMESTAMP
+          AND LOWER(COALESCE(role,''))='school admin'
+        RETURNING username, email`,
+      [token]
+    );
+    if (!rows.length) {
+      res.status(410).type('html').send('<!doctype html><html><body><h2>Verification link expired or already used</h2><p>If your account is already active, continue to login. Otherwise request a new link.</p></body></html>');
+      return;
+    }
+    res.status(200).type('html').send(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Email verified</title></head><body style="font-family:Arial,sans-serif;max-width:560px;margin:12vh auto;padding:24px;color:#172033"><h1>Email verified successfully</h1><p>Your TEQVERSE school administrator account is now active.</p><p>Username: <b>${escapeHtml(String(rows[0].username))}</b></p><p><a href="/">Continue to TEQVERSE login</a></p></body></html>`);
   } catch (error: any) {
     console.error('[Email Verification]', error?.message || error);
-    res.status(503).type('text/plain').send('Verification service is temporarily unavailable. Please try again.');
+    res.setHeader('Retry-After', '5');
+    res.status(503).type('html').send('<!doctype html><html><head><meta http-equiv="refresh" content="5"></head><body><h2>Verification service is temporarily unavailable</h2><p>Your link has not been used. Please retry in a few seconds.</p></body></html>');
   }
 });
 
