@@ -45,13 +45,11 @@ export const AttendanceDefaultersAlertWidget: React.FC<AttendanceDefaultersAlert
   const isDark = theme === 'dark';
 
   const [defaulters, setDefaulters] = useState<DefaulterScholar[]>([]);
-  const [loading, setLoading] = useState(false);
   const [isExpanded, setIsExpanded] = useState(true);
   const [reEvaluating, setReEvaluating] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   const fetchDefaulters = async () => {
-    setLoading(true);
     try {
       const res = await apiClient.get<{ success: boolean; defaulters: DefaulterScholar[] }>('/api/attendance/defaulters');
       if (res.data?.defaulters && Array.isArray(res.data.defaulters)) {
@@ -62,7 +60,7 @@ export const AttendanceDefaultersAlertWidget: React.FC<AttendanceDefaultersAlert
     } catch {
       computeOfflineDefaulters();
     } finally {
-      setLoading(false);
+      // Empty results stay hidden; only confirmed defaulters render the banner.
     }
   };
 
@@ -125,7 +123,7 @@ export const AttendanceDefaultersAlertWidget: React.FC<AttendanceDefaultersAlert
 
   useEffect(() => {
     fetchDefaulters();
-  }, [store.attendanceRecords]);
+  }, [store.attendanceRecords, store.students]);
 
   const handleManualReEvaluate = async () => {
     setReEvaluating(true);
@@ -148,7 +146,7 @@ export const AttendanceDefaultersAlertWidget: React.FC<AttendanceDefaultersAlert
     }
   };
 
-  if (defaulters.length === 0 && !loading) {
+  if (defaulters.length === 0) {
     return null; // When 100% compliant, keep dashboard clean without clutter
   }
 
@@ -163,7 +161,7 @@ export const AttendanceDefaultersAlertWidget: React.FC<AttendanceDefaultersAlert
       {/* Banner Top Header */}
       <div className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-start sm:items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-rose-500/20 text-rose-500 border border-rose-500/30 shrink-0 animate-pulse">
+          <div className="p-2.5 rounded-xl bg-rose-500/20 text-rose-500 border border-rose-500/30 shrink-0">
             <AlertTriangle className="w-5 h-5" />
           </div>
           <div>
