@@ -154,7 +154,12 @@ function AppContent() {
 
   // 15-minute Inactivity Auto-Logout Security System
   const handleAutoLogout = React.useCallback(() => {
-    // Deactivate the current FCM token before the session is cleared.
+    // Revoke the server session before clearing the browser token so refresh
+    // cannot silently restore a session that was explicitly locked for inactivity.
+    void apiClient.post('/api/auth/logout', {}).catch((error) => {
+      console.warn('[Auth] Automatic logout server revocation notice:', error);
+    });
+    apiClient.setToken(null);
     void fcmService.deactivateCurrentDevice().catch((error) => {
       console.warn('[FCM] Automatic logout token cleanup notice:', error);
     });
