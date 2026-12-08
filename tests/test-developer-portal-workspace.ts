@@ -372,3 +372,11 @@ assert.ok(developerDashboard.includes("'client.profile.manage'"), 'Client direct
 assert.ok(developerDashboard.includes("'client.grants.manage'"), 'Client directory must understand grant-administration permission');
 assert.ok(developerDashboard.includes('canEditProfile&&'), 'Profile edit action must be hidden without profile-management permission');
 assert.ok(developerDashboard.includes('canManageGrant&&'), 'Grant administration actions must be hidden without grant-management permission');
+
+
+// Expiry register must open the existing tenant-scoped subscription editor directly.
+assert.ok(developerDashboard.includes('Edit subscription expiry'), 'Expiry register must expose a direct subscription expiry edit action');
+assert.ok(developerDashboard.includes("setAdminInitialArea('subscription')"), 'Expiry edit action must open the subscription editor');
+assert.ok(developerDashboard.includes("initialArea={adminInitialArea}"), 'Institution administration must accept the requested initial section');
+assert.ok(developerDashboard.includes("area==='subscription'?'Edit the school subscription expiry date."), 'Subscription editor must clarify which expiry is being changed');
+assert.ok(developerDashboard.includes("expiresAt:subExpires?new Date(subExpires+'T23:59:59').toISOString():null"), 'Subscription editor must submit the selected expiry date');
