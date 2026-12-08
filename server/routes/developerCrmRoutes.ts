@@ -451,7 +451,7 @@ async function createInstitutionBackup(institutionId: string, actorId: string, b
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'COMPLETED',$10,CURRENT_TIMESTAMP)`,
     [crypto.randomUUID(), institutionId, snapshotId, backupType, storageKey, checksum, payload.length, Object.keys(data).length, recordCount, actorId]);
   if (backupType === 'FULL') await db.query(`INSERT INTO developer_backup_schedules(institution_id,last_full_at,last_incremental_at)
-    VALUES($1,CURRENT_TIMESTAMP,NULL) ON CONFLICT(institution_id) DO UPDATE SET last_full_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP`, [institutionId]);
+    VALUES($1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(institution_id) DO UPDATE SET last_full_at=CURRENT_TIMESTAMP,last_incremental_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP`, [institutionId]);
   if (backupType === 'INCREMENTAL') await db.query(`INSERT INTO developer_backup_schedules(institution_id,last_incremental_at)
     VALUES($1,CURRENT_TIMESTAMP) ON CONFLICT(institution_id) DO UPDATE SET last_incremental_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP`, [institutionId]);
   // Recovery points are immutable: automatic retention deletion is disabled.
@@ -517,7 +517,7 @@ async function createPlatformBackup(actorId: string, backupType: 'FULL'|'INCREME
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'COMPLETED',$9,CURRENT_TIMESTAMP)`,
     [crypto.randomUUID(),snapshotId,backupType,storageKey,checksum,payload.length,Object.keys(data).length,recordCount,actorId]);
   if (backupType === 'FULL') {
-    await db.query("UPDATE developer_platform_backup_schedules SET last_full_at=CURRENT_TIMESTAMP,last_incremental_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE id='platform'");
+    await db.query("UPDATE developer_platform_backup_schedules SET last_full_at=CURRENT_TIMESTAMP,last_incremental_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id='platform'");
   } else {
     await db.query("UPDATE developer_platform_backup_schedules SET last_incremental_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id='platform'");
   }
@@ -2009,9 +2009,8 @@ export async function runDueDeveloperBackups(shouldContinue: () => boolean = () 
 
   // Enumerate the global institution directory, then read/write each schedule
   // under that institution's database context so tenant RLS remains enforced.
-  const institutions = await db.query(`SELECT id FROM institutions
-    WHERE id <> 'teqverse-platform' AND UPPER(COALESCE(code,'')) <> 'TEQVERSE-PLATFORM'
-    ORDER BY id`);
+  // Include every institution, including the platform/root institution and all trial/demo tenants.
+  const institutions = await db.query('SELECT id FROM institutions ORDER BY id');
   let full = 0, incremental = 0, failed = 0;
   for (const institution of institutions) {
     if (!shouldContinue()) break;
