@@ -1836,6 +1836,24 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
     } else if (!permittedModules.students) {
       scoped.authoritativeCounts = { totalStudents: 0, nonDeletedStudents: 0, activeStudents: 0 };
     }
+
+    // A regular Staff login is a self-service identity, not an HR administrator.
+    // The shared attendance delta is student attendance, so never expose it to Staff.
+    // Payroll and requests are limited to the linked employee/user; missing linkage
+    // fails closed rather than returning the entire school's payroll or ticket queue.
+    if (normalizedRole === 'staff') {
+      const ownIds = new Set([user.linkedEntityId, user.id].map(value => String(value || '').trim()).filter(Boolean));
+      scoped.attendance = [];
+      scoped.payrollRecords = (scoped.payrollRecords || []).filter((row: any) =>
+        [row.staff_id, row.staffId, row.employee_id, row.employeeId, row.user_id, row.userId]
+          .some(value => value != null && ownIds.has(String(value).trim()))
+      );
+      const ownsRequest = (row: any) =>
+        [row.requester_id, row.requesterId, row.created_by, row.createdBy, row.created_by_id, row.user_id, row.userId, row.staff_id, row.staffId]
+          .some(value => value != null && ownIds.has(String(value).trim()));
+      scoped.serviceRequests = (scoped.serviceRequests || []).filter(ownsRequest);
+      scoped.supportTickets = (scoped.supportTickets || []).filter(ownsRequest);
+    }
     return scoped;
   };
 
