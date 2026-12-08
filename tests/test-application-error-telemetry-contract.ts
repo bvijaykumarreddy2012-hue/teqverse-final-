@@ -15,7 +15,8 @@ assert.ok(routes.includes('developer_application_errors'), 'Application error hi
 assert.ok(routes.includes("router.get('/me/clients/:institutionId/application-errors', requireRole('Developer')"), 'Developer error history endpoint must require Developer role');
 assert.ok(routes.includes("}, 'app.logs.view');"), 'Developer error history must require app.logs.view permission');
 assert.ok(routes.includes("INTERVAL '1 minute'"), 'Error ingestion must be rate limited');
-assert.ok(routes.includes('ORDER BY created_at DESC LIMIT $2'), 'Error history must be bounded and newest-first');
+assert.ok(routes.includes('ORDER BY created_at DESC LIMIT $7 OFFSET $8'), 'Error history must be bounded, newest-first and server-paginated');
+assert.ok(routes.includes('COUNT(*)::int AS total FROM developer_application_errors WHERE institution_id=$1'), 'Error history must report the complete matching record count');
 assert.ok(reporter.includes('Authorization: \'Bearer \' + token'), 'Client telemetry must send the authenticated session token');
 assert.ok(reporter.includes('split(\'?\')[0]'), 'Client telemetry must remove URL query strings');
 assert.ok(boundary.includes("source: 'error_boundary'"), 'React error boundaries must report component crashes');

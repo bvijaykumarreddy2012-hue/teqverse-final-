@@ -2193,20 +2193,42 @@ router.post('/telemetry/errors', authenticateToken, async (req: AuthenticatedReq
 // Developer error history is always scoped to the selected client and a live grant.
 router.get('/me/clients/:institutionId/application-errors', requireRole('Developer'), async (req: AuthenticatedRequest, res: Response) => {
   const institutionId = String(req.params.institutionId || '').trim();
-  const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query.limit || '50'), 10) || 50));
+  const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query.limit || '25'), 10) || 25));
+  const page = Math.max(1, Number.parseInt(String(req.query.page || '1'), 10) || 1);
+  const offset = (page - 1) * limit;
+  const source = String(req.query.source || 'ALL').slice(0, 32);
+  const severity = String(req.query.severity || 'ALL').toUpperCase();
+  const search = String(req.query.search || '').trim().slice(0, 160);
+  const from = String(req.query.from || '').trim();
+  const to = String(req.query.to || '').trim();
+  const validDate = (value:string) => !value || (Number.isFinite(Date.parse(value)) && value.length <= 40);
+  if (!validDate(from) || !validDate(to) || !['ALL','OPEN','FATAL'].includes(severity)) {
+    res.status(400).json({success:false,error:'Invalid application log filters.',code:'INVALID_LOG_FILTERS'}); return;
+  }
   await requireClientGrant(req, res, async () => {
     try {
-      const rows = await db.queryWithTenantContext(institutionId,
-        `SELECT id,source,severity,error_code,message,stack,route,method,status_code,app_version,created_at,resolved_at,resolution_note
-           FROM developer_application_errors WHERE institution_id=$1
-          ORDER BY created_at DESC LIMIT $2`, [institutionId, limit]);
-      const summary = await db.queryWithTenantContext(institutionId,
-        `SELECT COUNT(*)::int AS total,
-                COUNT(*) FILTER (WHERE resolved_at IS NULL)::int AS unresolved,
-                COUNT(*) FILTER (WHERE created_at >= CURRENT_TIMESTAMP-INTERVAL '24 hours')::int AS last_24h
-           FROM developer_application_errors WHERE institution_id=$1`, [institutionId]);
-      await audit(req.user!.id,'DEVELOPER_APPLICATION_ERRORS_VIEWED','institution',institutionId,{returned:rows.length});
-      res.json({success:true,errors:rows,summary:summary[0]||{total:0,unresolved:0,last_24h:0},generatedAt:new Date().toISOString()});
+      const filterSql = ` AND ($2::timestamptz IS NULL OR created_at >= $2::timestamptz)
+        AND ($3::timestamptz IS NULL OR created_at <= $3::timestamptz)
+        AND ($4='ALL' OR source=$4)
+        AND ($5='ALL' OR ($5='OPEN' AND resolved_at IS NULL) OR ($5='FATAL' AND LOWER(severity) IN ('fatal','error')))
+        AND ($6='' OR CONCAT_WS(' ',message,route,error_code,source,method,status_code::text) ILIKE '%'||$6||'%')`;
+      const filterValues = [institutionId, from || null, to || null, source, severity, search];
+      const [rows, countRows, summary] = await Promise.all([
+        db.queryWithTenantContext(institutionId,
+          `SELECT id,source,severity,error_code,message,stack,route,method,status_code,app_version,created_at,resolved_at,resolution_note
+             FROM developer_application_errors WHERE institution_id=$1 ${filterSql}
+            ORDER BY created_at DESC LIMIT $7 OFFSET $8`, [...filterValues, limit, offset]),
+        db.queryWithTenantContext(institutionId,
+          `SELECT COUNT(*)::int AS total FROM developer_application_errors WHERE institution_id=$1 ${filterSql}`, filterValues),
+        db.queryWithTenantContext(institutionId,
+          `SELECT COUNT(*)::int AS total,
+                  COUNT(*) FILTER (WHERE resolved_at IS NULL)::int AS unresolved,
+                  COUNT(*) FILTER (WHERE created_at >= CURRENT_TIMESTAMP-INTERVAL '24 hours')::int AS last_24h
+             FROM developer_application_errors WHERE institution_id=$1`, [institutionId])
+      ]);
+      const total = Number(countRows[0]?.total || 0);
+      await audit(req.user!.id,'DEVELOPER_APPLICATION_ERRORS_VIEWED','institution',institutionId,{page,limit,total,source,severity,hasSearch:!!search});
+      res.json({success:true,errors:rows,summary:summary[0]||{total:0,unresolved:0,last_24h:0},pagination:{page,limit,total,pages:Math.ceil(total/limit)},generatedAt:new Date().toISOString()});
     } catch (error:any) {
       console.error('[Developer Application Errors]',error?.message||error);
       res.status(503).json({success:false,error:'Application error history is temporarily unavailable.',code:'APPLICATION_ERRORS_UNAVAILABLE'});
