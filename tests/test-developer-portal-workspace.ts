@@ -255,3 +255,17 @@ assert.ok(developerDashboard.includes('Grant full access'), 'Developer must gran
 assert.ok(developerDashboard.includes('Pending review') && developerDashboard.includes('Rejected schools'), 'Global registration panel must distinguish pending, approved and rejected schools');
 assert.ok(developerDashboard.includes('reviewSchoolRegistration'), 'Developer dashboard must submit approval and rejection decisions');
 assert.ok(developerDashboard.includes('grantExistingSchoolAccess'), 'Developer dashboard must support granting an existing approved school');
+
+
+assert.ok(operationsRoutes.includes("router.get('/me/clients/:institutionId/monitoring', requireRole('Developer')"), 'Developer monitoring endpoint must be available for the selected client');
+assert.ok(operationsRoutes.includes("}, 'app.health.view');"), 'Client monitoring must require the app health permission after server-side grant validation');
+assert.ok(operationsRoutes.includes('db.queryWithTenantContext(institutionId'), 'Developer monitoring reads must use the selected institution tenant context');
+assert.ok(operationsRoutes.includes('DEVELOPER_CLIENT_MONITORING_VIEWED'), 'Developer monitoring views must be audit logged');
+assert.ok(operationsRoutes.includes('presence_status'), 'Monitoring must expose per-staff and per-account presence classifications');
+assert.ok(operationsRoutes.includes('activeSessions'), 'Monitoring must distinguish active login sessions from actual online presence');
+assert.ok(developerDashboard.includes("id: 'monitoring', label: 'Client & staff monitoring'"), 'Developer workspace must expose client and staff monitoring navigation');
+assert.ok(developerDashboard.includes("activeSection === 'monitoring' && <DeveloperClientMonitoringWorkspace"), 'Monitoring navigation must render the monitoring workspace');
+assert.ok(developerDashboard.includes('/monitoring'), 'Monitoring UI must call the selected-client monitoring API');
+assert.ok(developerDashboard.includes('Recent user activity timeline'), 'Monitoring UI must show the client user activity timeline');
+assert.ok(developerDashboard.includes('Staff directory · live activity'), 'Monitoring UI must show per-staff presence and login history');
+assert.ok(developerDashboard.includes('Sync activity · last 24 hours'), 'Monitoring UI must graph recent client sync activity');
