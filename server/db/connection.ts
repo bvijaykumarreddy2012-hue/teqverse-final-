@@ -128,6 +128,14 @@ class DatabaseAdapter {
         });
 
         this.engine = 'PostgreSQL';
+        // Log only the configured database hostname for deployment diagnostics.
+        // Never log the connection string, username, password, or query parameters.
+        try {
+          const configuredDatabaseHost = new URL(dbUrl).hostname;
+          console.log(`[DB] PostgreSQL configured host: ${configuredDatabaseHost}`);
+        } catch {
+          console.warn('[DB] PostgreSQL configured host could not be parsed.');
+        }
         console.log('[DB] Configured PostgreSQL database engine (authoritative cloud pool)');
         return;
       } catch (err) {
