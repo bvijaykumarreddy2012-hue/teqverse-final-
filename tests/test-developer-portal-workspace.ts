@@ -214,14 +214,15 @@ assert.ok(workspaceRoute.includes('JOIN developer_client_codes c ON c.institutio
 console.log('Developer Portal administration, finance, backup, tenant-isolation and audit contract tests passed');
 
 assert.ok(dashboard.includes('Client directory'), 'Developer Portal must render the redesigned client directory');
-assert.ok(dashboard.includes('Open client workspace'), 'Each assigned client card must open only the selected workspace');
-assert.ok(dashboard.includes('client.code'), 'Client cards must display the permanent client code');
+assert.ok(dashboard.includes('Open client workspace'), 'Each assigned client row must expose a workspace action');
+assert.ok(dashboard.includes('onClick={()=>void openWorkspace(client)}'), 'A client row must open only the workspace belonging to that selected client');
+assert.ok(dashboard.includes('client.code'), 'Client rows must display the permanent client code');
 assert.ok(dashboard.includes('rounded-3xl border border-sky-400/20'), 'Developer home must use the redesigned operations hero');
 assert.ok(dashboard.includes('Assigned schools'), 'Developer home must summarize owner-granted schools');
 assert.ok(dashboard.includes('Granted capabilities'), 'Developer home must summarize granted capabilities');
-assert.ok(dashboard.includes('No assigned client workspaces'), 'Developer home must explain when no owner-granted clients are available');
-assert.ok(dashboard.includes('Use Global client registrations above to review verified school applications'), 'Developer home must direct unassigned Developers to the global onboarding queue');
-assert.ok(dashboard.includes('GRANTED') && dashboard.includes('EXPIRING') && dashboard.includes('EXPIRED'), 'Client cards must distinguish grant validity states');
+assert.ok(dashboard.includes('No assigned institutions'), 'Client directory must explain when no owner-granted institutions are available');
+assert.ok(dashboard.includes('Global client registrations'), 'Developer home must expose the global school onboarding queue');
+assert.ok(dashboard.includes('Granted') && dashboard.includes('Expiring soon') && dashboard.includes('Expired'), 'Client rows must distinguish grant validity states');
 assert.ok(dashboard.includes('Search school name, client code or location'), 'Client directory must provide searchable school identification');
 assert.ok(routes.includes('CREATE TABLE IF NOT EXISTS developer_client_codes'), 'Client codes must be stored in a dedicated table, separate from the institution code');
 assert.ok(routes.includes("'TEQ-CL-' || LPAD(nextval('developer_client_code_seq')::text, 6, '0')"), 'Every registered institution must receive a generated permanent client code');
