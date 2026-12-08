@@ -1815,7 +1815,7 @@ export async function runMigrations(force = false): Promise<void> {
         // generated checksum to the first deployed snapshot incorrectly blocks startup.
         // Keep the original ledger value for auditability; reconcile the current schema
         // below and fail only if required schema verification actually detects a gap.
-        console.warn(
+        console.info(
           `[Migrations] Legacy bootstrap checksum differs for ${version}; retaining the recorded checksum and reconciling the current schema.`
         );
       }
