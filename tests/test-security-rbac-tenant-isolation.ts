@@ -346,7 +346,30 @@ async function main() {
       }
     });
 
-    await runTest('2.6 Unauthorized roles are blocked server-side across protected ERP endpoints (HTTP 403)', async () => {
+    await runTest('2.6 Principal cannot bypass granular delete permissions through offline sync', async () => {
+      const principalToken = makeToken('Principal', 'INST-ALPHA', 'disp-principal-alpha', 'disp_principal_alpha');
+      const entityTypes = ['student', 'staff', 'class', 'exam', 'exam_mark'] as const;
+      const operations = entityTypes.map((entityType) => ({
+        operationId: `disp-sync-delete-${entityType}-${Date.now()}`,
+        idempotencyKey: `disp-sync-delete-key-${entityType}-${Date.now()}`,
+        entityType,
+        action: 'DELETE' as const,
+        recordId: `disp-sync-delete-record-${entityType}`,
+        clientTimestamp: new Date().toISOString(),
+        payload: {}
+      }));
+
+      const response = await apiReq('POST', '/api/v1/sync/push', principalToken, { operations });
+      assert.strictEqual(response.status, 200, 'Sync should return a batch result when individual operations are denied');
+      assert.strictEqual(response.data.rejected.length, entityTypes.length, 'Every protected delete must be rejected');
+      assert.strictEqual(response.data.committed.length, 0, 'No protected delete may be committed');
+      for (const rejected of response.data.rejected) {
+        assert.strictEqual(rejected.code, 'FORBIDDEN_ACTION');
+        assert.strictEqual(rejected.action, 'delete');
+      }
+    });
+
+    await runTest('2.7 Unauthorized roles are blocked server-side across protected ERP endpoints (HTTP 403)', async () => {
       // Teacher cannot collect fees
       const teacherToken = makeToken('Teacher', 'INST-ALPHA');
       const feeRes = await apiReq('POST', '/api/v1/fees/collect', teacherToken, {
