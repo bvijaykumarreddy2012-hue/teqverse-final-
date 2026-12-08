@@ -1027,6 +1027,47 @@ router.get('/me/command-center', requireRole('Developer'), async (req: Authentic
           OR ($3='OFFLINE' AND EXISTS(SELECT 1 FROM user_presence_heartbeats p WHERE p.institution_id=i.id) AND NOT EXISTS(SELECT 1 FROM user_presence_heartbeats p JOIN user_sessions us ON us.institution_id=p.institution_id AND us.user_id=p.user_id AND us.id=p.session_id AND COALESCE(us.is_revoked,FALSE)=FALSE AND us.expires_at>CURRENT_TIMESTAMP WHERE p.institution_id=i.id AND p.last_seen_at>=CURRENT_TIMESTAMP-INTERVAL '2 minutes'))
           OR ($3='NEVER_SYNCED' AND NOT EXISTS(SELECT 1 FROM user_presence_heartbeats p WHERE p.institution_id=i.id)))
     `, [req.user!.id,search,status]);
+    const [onlinePeopleRows,offlinePeopleRows,syncTrendRows] = await Promise.all([
+      db.query(`
+        SELECT DISTINCT ON (u.id,i.id) u.id AS user_id,COALESCE(NULLIF(u.full_name,''),u.username) AS full_name,
+          u.username,u.role,i.id AS institution_id,i.name AS institution_name,p.client_type,p.last_seen_at,TRUE AS is_online
+        FROM user_presence_heartbeats p
+        JOIN user_sessions us ON us.institution_id=p.institution_id AND us.user_id=p.user_id AND us.id=p.session_id
+          AND COALESCE(us.is_revoked,FALSE)=FALSE AND us.expires_at>CURRENT_TIMESTAMP
+        JOIN users u ON u.id=p.user_id AND u.institution_id=p.institution_id AND COALESCE(u.is_active,TRUE)=TRUE
+        JOIN institutions i ON i.id=p.institution_id
+        JOIN developer_client_grants g ON g.institution_id=i.id AND g.is_active=TRUE
+          AND (g.expires_at IS NULL OR g.expires_at>CURRENT_TIMESTAMP)
+        JOIN platform_developers d ON d.id=g.developer_id AND d.user_id=$1 AND d.status='ACTIVE'
+          AND (d.expires_at IS NULL OR d.expires_at>CURRENT_TIMESTAMP)
+        WHERE p.last_seen_at>=CURRENT_TIMESTAMP-INTERVAL '2 minutes'
+        ORDER BY u.id,i.id,p.last_seen_at DESC LIMIT 50
+      `,[req.user!.id]),
+      db.query(`
+        SELECT u.id AS user_id,COALESCE(NULLIF(u.full_name,''),u.username) AS full_name,u.username,u.role,
+          i.id AS institution_id,i.name AS institution_name,p.last_seen_at,FALSE AS is_online
+        FROM users u JOIN institutions i ON i.id=u.institution_id
+        JOIN developer_client_grants g ON g.institution_id=i.id AND g.is_active=TRUE
+          AND (g.expires_at IS NULL OR g.expires_at>CURRENT_TIMESTAMP)
+        JOIN platform_developers d ON d.id=g.developer_id AND d.user_id=$1 AND d.status='ACTIVE'
+          AND (d.expires_at IS NULL OR d.expires_at>CURRENT_TIMESTAMP)
+        LEFT JOIN LATERAL (SELECT last_seen_at FROM user_presence_heartbeats ph
+          WHERE ph.institution_id=i.id AND ph.user_id=u.id ORDER BY last_seen_at DESC LIMIT 1) p ON TRUE
+        WHERE COALESCE(u.is_active,TRUE)=TRUE
+          AND (p.last_seen_at IS NULL OR p.last_seen_at<CURRENT_TIMESTAMP-INTERVAL '2 minutes')
+        ORDER BY p.last_seen_at DESC NULLS LAST,u.full_name LIMIT 50
+      `,[req.user!.id]),
+      db.query(`
+        SELECT date_trunc('hour',sol.processed_at) AS hour,COUNT(*)::int AS operations
+        FROM sync_operations_log sol
+        JOIN developer_client_grants g ON g.institution_id=sol.institution_id AND g.is_active=TRUE
+          AND (g.expires_at IS NULL OR g.expires_at>CURRENT_TIMESTAMP)
+        JOIN platform_developers d ON d.id=g.developer_id AND d.user_id=$1 AND d.status='ACTIVE'
+          AND (d.expires_at IS NULL OR d.expires_at>CURRENT_TIMESTAMP)
+        WHERE sol.processed_at>=CURRENT_TIMESTAMP-INTERVAL '24 hours'
+        GROUP BY date_trunc('hour',sol.processed_at) ORDER BY hour
+      `,[req.user!.id])
+    ]);
     const summary=summaryRows[0]||{};
     const total=Number(countRows[0]?.total||0);
     await audit(req.user!.id,'DEVELOPER_COMMAND_CENTER_VIEWED','platform','assigned_clients',{page,limit,status,searchLength:search.length});
@@ -1034,8 +1075,13 @@ router.get('/me/command-center', requireRole('Developer'), async (req: Authentic
       totalSchools:Number(summary.total_schools||0),totalStudents:Number(summary.total_students||0),
       totalStaff:Number(summary.total_staff||0),totalAccounts:Number(summary.total_accounts||0),
       recentlyActiveAccounts:Number(summary.recently_active_accounts||0),activeSessions:Number(summary.active_sessions||0),
-      syncEvents5m:Number(summary.sync_events_5m||0)
-    },clients:rows.map((row:any)=>({id:row.id,code:row.client_code||row.code,name:row.name,city:row.city,state:row.state,country:row.country,
+      syncEvents5m:Number(summary.sync_events_5m||0),
+      onlinePeople:Number(summary.recently_active_accounts||0),
+      notCurrentlyOnlinePeople:Math.max(0,Number(summary.total_accounts||0)-Number(summary.recently_active_accounts||0))
+    },onlinePeople:onlinePeopleRows.map((row:any)=>({...row,is_online:true})),
+      offlinePeople:offlinePeopleRows.map((row:any)=>({...row,is_online:false})),
+      syncTrend:syncTrendRows.map((row:any)=>({hour:row.hour,operations:Number(row.operations||0)})),
+      clients:rows.map((row:any)=>({id:row.id,code:row.client_code||row.code,name:row.name,city:row.city,state:row.state,country:row.country,
       permissions:row.permissions,grant_expires_at:row.expires_at,created_at:row.created_at,is_active:row.is_active===true,student_count:Number(row.student_count||0),staff_count:Number(row.staff_count||0),
       account_count:Number(row.account_count||0),recently_active_accounts:Number(row.recently_active_accounts||0),
       active_sessions:Number(row.active_sessions||0),last_sync_at:row.last_sync_at,connectivity_status:row.connectivity_status})),
