@@ -775,6 +775,17 @@ CREATE INDEX IF NOT EXISTS idx_staff_leaves_date ON staff_leaves(institution_id,
 `;
 
 const NEW_TABLE_DDLS = [
+  `CREATE TABLE IF NOT EXISTS student_medical_records (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    student_id VARCHAR(64) NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    record JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_by VARCHAR(64) NOT NULL REFERENCES users(id),
+    updated_by VARCHAR(64) NOT NULL REFERENCES users(id),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_student_medical_record UNIQUE (institution_id, student_id)
+  )`,
   `CREATE TABLE IF NOT EXISTS platform_developers (
     id VARCHAR(64) PRIMARY KEY,
     user_id VARCHAR(64) NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
@@ -1669,6 +1680,7 @@ export const REQUIRED_ERP_TABLES = [
   'roles',
   'classes',
   'students',
+  'student_medical_records',
   'staff',
   'student_attendance',
   'biometric_punches',
