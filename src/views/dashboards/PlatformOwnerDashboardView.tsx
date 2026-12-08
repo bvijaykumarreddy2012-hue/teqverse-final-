@@ -99,6 +99,10 @@ export const PlatformOwnerDashboardView: React.FC<Props> = ({ fullName, email, o
   const [grantMessage, setGrantMessage] = useState('');
   const [securityAlerts, setSecurityAlerts] = useState<Array<{id:string;institution_id?:string|null;institution_name?:string|null;institution_code?:string|null;attempted_identifier:string;reason:string;request_path:string;ip_address?:string|null;created_at:string}>>([]);
   const [securityAlertsError, setSecurityAlertsError] = useState('');
+  const [schoolTarget,setSchoolTarget]=useState('');
+  const [targetSaving,setTargetSaving]=useState(false);
+  const [targetMessage,setTargetMessage]=useState('');
+  const [targetError,setTargetError]=useState('');
   const [monitorClientId, setMonitorClientId] = useState('');
   const [monitorData, setMonitorData] = useState<any>(null);
   const [monitorLoading, setMonitorLoading] = useState(false);
@@ -150,6 +154,24 @@ export const PlatformOwnerDashboardView: React.FC<Props> = ({ fullName, email, o
     catch { setDeveloperError('Client directory could not be loaded.'); }
   }, []);
 
+
+  const loadSchoolTarget = useCallback(async () => {
+    try {
+      const response=await apiClient.get<{success:boolean;target:{target_value:number}|null}>('/api/developer-crm/owner/targets');
+      if(response.status===200&&response.data?.success) setSchoolTarget(response.data.target ? String(response.data.target.target_value) : '');
+    } catch { setTargetError('Monthly registration target could not be loaded.'); }
+  }, []);
+  const saveSchoolTarget = async () => {
+    const value=Number(schoolTarget);
+    if(!Number.isInteger(value)||value<0){setTargetError('Enter a whole-number target of zero or more.');return;}
+    setTargetSaving(true);setTargetError('');setTargetMessage('');
+    try{
+      const response=await apiClient.put<{success:boolean;target:{target_value:number}}>('/api/developer-crm/owner/targets',{monthlySchoolRegistrations:value});
+      if(response.status!==200||!response.data?.success){setTargetError(response.error||'Target could not be saved.');return;}
+      setSchoolTarget(String(response.data.target.target_value));setTargetMessage('Monthly school registration target saved.');
+    }catch(err:any){setTargetError(err?.message||'Target could not be saved.');}
+    finally{setTargetSaving(false);}
+  };
 
   const loadSecurityAlerts = useCallback(async () => {
     setSecurityAlertsError('');
@@ -344,6 +366,7 @@ export const PlatformOwnerDashboardView: React.FC<Props> = ({ fullName, email, o
   useEffect(() => { void load(); void loadDevelopers(); void loadClients(); }, [load, loadDevelopers, loadClients]);
   useEffect(() => { void loadOwnerTasks(); }, [loadOwnerTasks]);
   useEffect(() => { void loadSecurityAlerts(); const timer=window.setInterval(()=>void loadSecurityAlerts(),30000); return ()=>window.clearInterval(timer); }, [loadSecurityAlerts]);
+  useEffect(() => { void loadSchoolTarget(); }, [loadSchoolTarget]);
 
   const visibleOwnerTasks = ownerTasks.filter(task => {
     const query = taskSearch.trim().toLowerCase();
@@ -466,7 +489,14 @@ export const PlatformOwnerDashboardView: React.FC<Props> = ({ fullName, email, o
                   <div className="rounded-lg bg-slate-950 p-3"><p className="text-[10px] text-slate-500">Expiring within 7 days</p><p className="mt-1 text-2xl font-black text-orange-300">{lifecycle.expiring}</p></div>
                   <div className="rounded-lg bg-slate-950 p-3"><p className="text-[10px] text-slate-500">Expired licenses</p><p className="mt-1 text-2xl font-black text-rose-300">{lifecycle.expired}</p></div>
                 </div>
-                <p className="mt-4 text-[10px] text-slate-500">Sales target: Not configured. No target or forecast is fabricated.</p>
+                <div className="mt-4 border-t border-slate-800 pt-4">
+                  <label className="block text-[10px] font-semibold text-slate-400">Monthly school registration target</label>
+                  <div className="mt-2 flex gap-2"><input type="number" min="0" max="1000000" step="1" value={schoolTarget} onChange={event=>setSchoolTarget(event.target.value)} placeholder="Set target" className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"/><button onClick={()=>void saveSchoolTarget()} disabled={targetSaving} className="rounded-lg bg-sky-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">{targetSaving?'Saving…':'Save target'}</button></div>
+                  {targetError&&<p role="alert" className="mt-2 text-[10px] text-rose-300">{targetError}</p>}
+                  {targetMessage&&<p role="status" className="mt-2 text-[10px] text-emerald-300">{targetMessage}</p>}
+                  <p className="mt-2 text-[10px] text-slate-500">Current month registrations: {schoolRows.filter(s=>s.created_at && new Date(s.created_at).getFullYear()===new Date().getFullYear() && new Date(s.created_at).getMonth()===new Date().getMonth()).length} / {schoolTarget === '' ? 'Target not set' : schoolTarget}</p>
+                  {Number(schoolTarget)>0&&<div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-800"><div className="h-full rounded-full bg-sky-500" style={{width:Math.min(100,(schoolRows.filter(s=>s.created_at && new Date(s.created_at).getFullYear()===new Date().getFullYear() && new Date(s.created_at).getMonth()===new Date().getMonth()).length/Number(schoolTarget))*100)+'%'}}/></div>}
+                </div>
               </article>
             </section>
 
