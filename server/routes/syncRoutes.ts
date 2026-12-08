@@ -1767,10 +1767,10 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
         db.query('SELECT * FROM fee_payments WHERE institution_id = $1 AND student_id = ANY($2::varchar[]) AND updated_at > $3', [user.institutionId, ownedStudentIds, sinceTimestamp]),
         db.query('SELECT * FROM exam_marks WHERE institution_id = $1 AND student_id = ANY($2::varchar[]) AND updated_at > $3', [user.institutionId, ownedStudentIds, sinceTimestamp]),
         classNames.length
-          ? db.query(`SELECT * FROM exams WHERE institution_id = $1 AND updated_at > $2 AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(COALESCE(applicable_classes, '[]'::jsonb)) AS class_item WHERE class_item = ANY($3::text[]))`, [user.institutionId, sinceTimestamp, classNames])
+          ? db.query(`SELECT * FROM exams WHERE institution_id = $1 AND updated_at > $2 AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(COALESCE(applicable_classes, '[]'::jsonb)) AS class_item(value) WHERE class_item.value = ANY($3::text[]))`, [user.institutionId, sinceTimestamp, classNames])
           : Promise.resolve([]),
         classNames.length && sections.length
-          ? db.query(`SELECT ct.id, ct.class_id, c.name AS class_name, ct.section, ct.schedule, ct.updated_at FROM class_timetables ct JOIN classes c ON c.id = ct.class_id AND c.institution_id = ct.institution_id WHERE ct.institution_id = $1 AND c.name = ANY($2::varchar[]) AND ct.section = ANY($3::varchar[]) AND ct.updated_at > $4`, [user.institutionId, classNames, sections, sinceTimestamp])
+          ? db.query(`SELECT ct.id, ct.institution_id, ct.class_id, c.name AS class_name, ct.section, ct.schedule, ct.updated_at FROM class_timetables ct JOIN classes c ON c.id = ct.class_id AND c.institution_id = ct.institution_id WHERE ct.institution_id = $1 AND c.name = ANY($2::varchar[]) AND ct.section = ANY($3::varchar[]) AND ct.updated_at > $4`, [user.institutionId, classNames, sections, sinceTimestamp])
           : Promise.resolve([]),
         db.query(`SELECT * FROM school_events WHERE institution_id = $1 AND updated_at > $2 AND LOWER(status) = 'published' AND (audience ILIKE '%all%' OR audience ILIKE '%student%' OR audience ILIKE '%parent%')`, [user.institutionId, sinceTimestamp]).catch(() => []),
         db.query(`SELECT entity_type, record_id FROM sync_operations_log WHERE institution_id = $1 AND action = 'DELETE' AND entity_type = 'student' AND record_id = ANY($2::varchar[]) AND processed_at > $3`, [user.institutionId, requestedStudentIds, sinceTimestamp])
