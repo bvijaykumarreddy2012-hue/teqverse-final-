@@ -35,6 +35,7 @@
     "test:platform-data-protection": "tsx tests/test-platform-data-protection.ts",
     "build:hostinger": "node scripts/build-hostinger.cjs",
     "start:hostinger": "node dist-server/server.js",
+    "backup:run": "tsx scripts/run-developer-backups.ts",
     "build:security-ci": "vite build && node scripts/verify-dist.cjs",
     "test:platform-data-protection-postgres": "tsx tests/test-platform-data-protection-postgres.ts",
     "test:tenant-store-isolation": "tsx tests/test-tenant-store-isolation.ts",
