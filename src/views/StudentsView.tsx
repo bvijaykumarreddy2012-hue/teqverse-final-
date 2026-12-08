@@ -146,6 +146,41 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     [store, apiStudents]
   );
 
+  React.useEffect(() => {
+    const studentId = selectedStudent?.id;
+    if (!studentId) return;
+    let active = true;
+    const loadStudentDocuments = async () => {
+      try {
+        const response = await apiClient.get<{ documents?: any[] }>(
+          `/api/v1/documents?entityType=student&entityId=${encodeURIComponent(studentId)}`
+        );
+        if (!active || response.status !== 200 || !Array.isArray(response.data?.documents)) return;
+        const documents: StudentDocument[] = response.data.documents.map((item: any) => ({
+          id: String(item.id),
+          title: String(item.title || item.file_name || 'Student document'),
+          category: item.category || 'Other',
+          type: item.mime_type || item.mimeType || 'application/octet-stream',
+          fileType: item.mime_type || item.mimeType || 'application/octet-stream',
+          mimeType: item.mime_type || item.mimeType || 'application/octet-stream',
+          fileName: item.file_name || item.original_filename || 'document',
+          fileSizeBytes: Number(item.size_bytes || 0),
+          url: item.downloadUrl,
+          downloadUrl: item.downloadUrl,
+          uploadedAt: item.created_at || item.uploaded_at || '',
+          uploadDate: item.created_at ? new Date(item.created_at).toISOString().slice(0, 10) : '',
+          isVerified: false
+        }));
+        setSelectedStudent(current => current?.id === studentId ? { ...current, documents } : current);
+        setApiStudents(current => current.map(student => student.id === studentId ? { ...student, documents } : student));
+      } catch (error) {
+        console.warn('[StudentsView] Unable to load student documents from the document vault:', error);
+      }
+    };
+    void loadStudentDocuments();
+    return () => { active = false; };
+  }, [selectedStudent?.id]);
+
   const [searchTerm, setSearchTerm] = useState('');
   const [classFilter, setClassFilter] = useState('All');
   const [sectionFilter, setSectionFilter] = useState('All');
@@ -1142,58 +1177,56 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     window.print();
   };
 
-  const handleSaveDocument = (studentId: string, doc: StudentDocument) => {
+  const handleSaveDocument = async (studentId: string, doc: StudentDocument) => {
+    // The scanner calls this only after the document API confirms the durable upload.
     onUpdateStore(prev => ({
       ...prev,
-      students: prev.students.map(s => {
-        if (s.id !== studentId) return s;
-        const existingDocs = s.documents || [];
-        const updatedDocs = [doc, ...existingDocs];
-        return { ...s, documents: updatedDocs };
+      students: prev.students.map(s => s.id !== studentId ? s : {
+        ...s,
+        documents: [doc, ...(s.documents || []).filter(existing => existing.id !== doc.id)]
       })
     }));
 
-    if (selectedStudent && selectedStudent.id === studentId) {
-      setSelectedStudent(prev =>
-        prev
-          ? {
-              ...prev,
-              documents: [doc, ...(prev.documents || [])]
-            }
-          : null
-      );
-    }
+    setApiStudents(prev => prev.map(s => s.id !== studentId ? s : {
+      ...s,
+      documents: [doc, ...(s.documents || []).filter(existing => existing.id !== doc.id)]
+    }));
+    setSelectedStudent(prev => prev?.id === studentId
+      ? { ...prev, documents: [doc, ...(prev.documents || []).filter(existing => existing.id !== doc.id)] }
+      : prev);
 
     setExportBanner({
-      msg: `Document "${doc.title}" (${doc.category}) successfully digitized and attached to scholar dossier.`,
+      msg: `Document "${doc.title}" (${doc.category}) uploaded to the secure student document vault.`,
       type: 'success'
     });
     setTimeout(() => setExportBanner(null), 4500);
   };
 
-  const handleDeleteDocument = (studentId: string, docId: string) => {
+  const handleDeleteDocument = async (studentId: string, docId: string) => {
     if (!window.confirm('Are you sure you want to delete this digitized document?')) return;
+    try {
+      const response = await apiClient.delete(`/api/v1/documents/${encodeURIComponent(docId)}`);
+      if (response.status < 200 || response.status >= 300) {
+        throw new Error(response.error || 'The server did not confirm document deletion.');
+      }
 
-    onUpdateStore(prev => ({
-      ...prev,
-      students: prev.students.map(s => {
-        if (s.id !== studentId) return s;
-        return {
+      onUpdateStore(prev => ({
+        ...prev,
+        students: prev.students.map(s => s.id !== studentId ? s : {
           ...s,
           documents: (s.documents || []).filter(d => d.id !== docId)
-        };
-      })
-    }));
-
-    if (selectedStudent && selectedStudent.id === studentId) {
-      setSelectedStudent(prev =>
-        prev
-          ? {
-              ...prev,
-              documents: (prev.documents || []).filter(d => d.id !== docId)
-            }
-          : null
-      );
+        })
+      }));
+      setApiStudents(prev => prev.map(s => s.id !== studentId ? s : {
+        ...s,
+        documents: (s.documents || []).filter(d => d.id !== docId)
+      }));
+      setSelectedStudent(prev => prev?.id === studentId
+        ? { ...prev, documents: (prev.documents || []).filter(d => d.id !== docId) }
+        : prev);
+    } catch (error: any) {
+      setExportBanner({ msg: error?.message || 'Document deletion failed. The document was not removed.', type: 'error' });
+      setTimeout(() => setExportBanner(null), 5000);
     }
   };
 
