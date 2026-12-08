@@ -12,6 +12,8 @@ export interface AuthenticatedUser {
   role: string;
   sessionId: string;
   linkedEntityId?: string;
+  linkedEntityType?: string;
+  linkedStudentIds?: string[];
   studentId?: string;
   classGrade?: string;
 }
@@ -251,6 +253,18 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
     ) ? 'Platform Owner' : String(dbUser.role || '').trim(),
     sessionId: payload.sessionId,
     linkedEntityId: dbUser.linked_entity_id || dbUser.linkedEntityId || payload.linkedEntityId,
+    linkedEntityType: dbUser.linked_entity_type || dbUser.linkedEntityType || payload.linkedEntityType,
+    linkedStudentIds: (() => {
+      const raw = dbUser.linked_student_ids || dbUser.linkedStudentIds || payload.linkedStudentIds;
+      if (Array.isArray(raw)) return raw.map((value: any) => String(value?.studentId || value?.student_id || value?.id || value || '').trim()).filter(Boolean);
+      if (typeof raw === 'string') {
+        try {
+          const parsed = JSON.parse(raw);
+          return Array.isArray(parsed) ? parsed.map((value: any) => String(value?.studentId || value?.student_id || value?.id || value || '').trim()).filter(Boolean) : [];
+        } catch { return []; }
+      }
+      return [];
+    })(),
     studentId: dbUser.student_id || dbUser.studentId || payload.studentId,
     classGrade: dbUser.class_grade || dbUser.classGrade || payload.classGrade
   } as any;
