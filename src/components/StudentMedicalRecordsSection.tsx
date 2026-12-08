@@ -28,13 +28,11 @@ import { apiClient } from '../services/apiClient';
 
 interface StudentMedicalRecordsSectionProps {
   store: SchoolStoreData;
-  onUpdateStore: (updater: (prev: SchoolStoreData) => SchoolStoreData) => void;
   onSelectStudent?: (student: Student) => void;
 }
 
 export const StudentMedicalRecordsSection: React.FC<StudentMedicalRecordsSectionProps> = ({
   store,
-  onUpdateStore,
   onSelectStudent
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
