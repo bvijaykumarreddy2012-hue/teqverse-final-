@@ -1636,7 +1636,13 @@ $function$;
 
 -- Do not leave the default PUBLIC execute grant on this internal helper.
 REVOKE ALL ON FUNCTION public.teqverse_current_institution_id() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.teqverse_current_institution_id() TO teqverse_app;
+DO $function_grants$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'teqverse_app') THEN
+    GRANT EXECUTE ON FUNCTION public.teqverse_current_institution_id() TO teqverse_app;
+  END IF;
+END
+$function_grants$;
 
 -- Reconcile the named policy every time. The previous implementation created
 -- it only when absent, which silently preserved stale or weakened definitions.
