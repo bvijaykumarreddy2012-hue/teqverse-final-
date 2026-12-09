@@ -1647,7 +1647,11 @@ $function_grants$;
 -- Reconcile the named policy every time. The previous implementation created
 -- it only when absent, which silently preserved stale or weakened definitions.
 DO $policies$
-DECLARE tenant_table RECORD;
+DECLARE
+  tenant_table RECORD;
+  existing_policy RECORD;
+  expected_qual TEXT := '(institution_id)::text = teqverse_current_institution_id()';
+  expected_check TEXT := '(institution_id)::text = teqverse_current_institution_id()';
 BEGIN
   FOR tenant_table IN
     SELECT c.table_name
@@ -1657,14 +1661,33 @@ BEGIN
     WHERE c.table_schema = 'public' AND c.column_name = 'institution_id'
       AND t.table_type = 'BASE TABLE'
   LOOP
-    EXECUTE format(
-      'DROP POLICY IF EXISTS teqverse_tenant_isolation ON public.%I',
-      tenant_table.table_name
-    );
-    EXECUTE format(
-      'CREATE POLICY teqverse_tenant_isolation ON public.%I USING (institution_id::text = public.teqverse_current_institution_id()) WITH CHECK (institution_id::text = public.teqverse_current_institution_id())',
-      tenant_table.table_name
-    );
+    SELECT qual, with_check
+      INTO existing_policy
+      FROM pg_policies
+     WHERE schemaname = 'public'
+       AND tablename = tenant_table.table_name
+       AND policyname = 'teqverse_tenant_isolation';
+
+    -- Preserve a correct policy on every startup. Replace it only when missing
+    -- or when its USING/WITH CHECK expressions have drifted from the contract.
+    IF NOT FOUND THEN
+      EXECUTE format(
+        'CREATE POLICY teqverse_tenant_isolation ON public.%I USING (institution_id::text = public.teqverse_current_institution_id()) WITH CHECK (institution_id::text = public.teqverse_current_institution_id())',
+        tenant_table.table_name
+      );
+    ELSIF regexp_replace(coalesce(existing_policy.qual, ''), '[()[:space:]]', '', 'g')
+            <> regexp_replace(expected_qual, '[()[:space:]]', '', 'g')
+       OR regexp_replace(coalesce(existing_policy.with_check, ''), '[()[:space:]]', '', 'g')
+            <> regexp_replace(expected_check, '[()[:space:]]', '', 'g') THEN
+      EXECUTE format(
+        'DROP POLICY teqverse_tenant_isolation ON public.%I',
+        tenant_table.table_name
+      );
+      EXECUTE format(
+        'CREATE POLICY teqverse_tenant_isolation ON public.%I USING (institution_id::text = public.teqverse_current_institution_id()) WITH CHECK (institution_id::text = public.teqverse_current_institution_id())',
+        tenant_table.table_name
+      );
+    END IF;
   END LOOP;
 END
 $policies$;
