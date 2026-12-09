@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 import type { PoolClient } from 'pg';
-import { db } from './connection';
+import { getMigrationDb } from './connection';
 
 const COMPLETE_SCHEMA_DDL = `
 -- 1. Institutions
@@ -1893,7 +1893,8 @@ async function verifyRequiredSchema(query: MigrationQuery): Promise<void> {
 let schemaBootstrapPromise: Promise<void> | null = null;
 
 export async function runMigrations(force = false): Promise<void> {
-  if (db.engine !== 'PostgreSQL') return;
+  const migrationDb = getMigrationDb();
+  if (migrationDb.engine !== 'PostgreSQL') return;
   // Coalesce concurrent callers even when one requests a forced reconciliation.
   // The transaction below always verifies/reconciles the current schema; it must
   // never launch a second overlapping DDL transaction in the same process.
@@ -1904,7 +1905,7 @@ export async function runMigrations(force = false): Promise<void> {
     let migrationError: any = null;
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       try {
-        await db.withTransaction(async (client: PoolClient) => {
+        await migrationDb.withTransaction(async (client: PoolClient) => {
       const query: MigrationQuery = async (sql, params = []) => {
         const result = await client.query(sql, params);
         return result.rows as any[];
