@@ -1818,7 +1818,8 @@ export async function verifySchemaCompleteness(): Promise<{
   requiredCount: number;
   missingTables: string[];
 }> {
-  if (db.engine !== 'PostgreSQL') {
+  const migrationDb = getMigrationDb();
+  if (migrationDb.engine !== 'PostgreSQL') {
     return {
       complete: true,
       verifiedCount: REQUIRED_ERP_TABLES.length,
@@ -1826,7 +1827,7 @@ export async function verifySchemaCompleteness(): Promise<{
       missingTables: []
     };
   }
-  const existingRows = await db.query(
+  const existingRows = await migrationDb.query(
     `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`
   );
   const presentSet = new Set(existingRows.map((r: any) => String(r.table_name)));
