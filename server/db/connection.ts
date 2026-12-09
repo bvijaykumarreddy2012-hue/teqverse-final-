@@ -85,13 +85,13 @@ class DatabaseAdapter {
   private localState: LocalStoreState | null = null;
   public engine: 'PostgreSQL' | 'LocalPersistence' = 'LocalPersistence';
 
-  constructor() {
-    this.init();
+  constructor(connectionStringOverride?: string, requirePostgres = false) {
+    this.init(connectionStringOverride, requirePostgres);
   }
 
-  private init() {
-    const dbUrl = String(process.env.DATABASE_URL || '').trim();
-    const mustUsePostgres =
+  private init(connectionStringOverride?: string, requirePostgres = false) {
+    const dbUrl = String(connectionStringOverride ?? process.env.DATABASE_URL ?? '').trim();
+    const mustUsePostgres = requirePostgres ||
       Boolean(process.env.VERCEL) ||
       (process.env.NODE_ENV === 'production' && process.env.ALLOW_LOCAL_FALLBACK !== 'true');
     const isPostgresUrl = /^postgres(?:ql)?:\/\//i.test(dbUrl);
@@ -484,3 +484,34 @@ class DatabaseAdapter {
 }
 
 export const db = new DatabaseAdapter();
+
+
+// The privileged migration pool is created lazily so importing the runtime database
+// does not require migration credentials. Production never falls back to DATABASE_URL.
+let migrationDatabase: DatabaseAdapter | null = null;
+
+export function getMigrationDb(): DatabaseAdapter {
+  if (migrationDatabase) return migrationDatabase;
+  const migrationUrl = String(process.env.MIGRATION_DATABASE_URL || '').trim();
+  const productionRequiresMigrationUrl =
+    Boolean(process.env.VERCEL) ||
+    (process.env.NODE_ENV === 'production');
+
+  if (!migrationUrl && productionRequiresMigrationUrl) {
+    throw new Error(
+      'MIGRATION_DATABASE_URL is required in production for schema migrations. Configure a privileged migration-only PostgreSQL credential; DATABASE_URL is reserved for the restricted application role.'
+    );
+  }
+
+  // Development/test environments may reuse DATABASE_URL for backwards-compatible
+  // local setup. Production intentionally has no such fallback.
+  migrationDatabase = migrationUrl ? new DatabaseAdapter(migrationUrl, true) : db;
+  return migrationDatabase;
+}
+
+export async function closeMigrationDb(): Promise<void> {
+  if (migrationDatabase && migrationDatabase !== db) {
+    await migrationDatabase.close();
+    migrationDatabase = null;
+  }
+}

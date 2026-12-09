@@ -1,15 +1,16 @@
 import crypto from 'crypto';
-import { db } from '../db/connection';
+import { db, getMigrationDb } from '../db/connection';
 
 export type TeqversePlan = 'BASIC' | 'PRO' | 'PREMIUM' | 'ENTERPRISE';
 
 let schemaPromise: Promise<void> | null = null;
 
 export async function ensureLicenseSchema(): Promise<void> {
-  if (db.engine !== 'PostgreSQL') throw new Error('Central licensing requires the authoritative PostgreSQL database.');
+  const migrationDb = getMigrationDb();
+  if (migrationDb.engine !== 'PostgreSQL') throw new Error('Central licensing requires the authoritative PostgreSQL database.');
   if (!schemaPromise) {
     schemaPromise = (async () => {
-      await db.withTransaction(async (client) => {
+      await migrationDb.withTransaction(async (client) => {
         // Serialize license DDL across concurrently starting app instances.
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['teqverse_license_schema']);
       await client.query(`

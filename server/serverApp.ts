@@ -4,7 +4,7 @@ import http from 'http';
 import path from 'path';
 import fs from 'fs';
 import dotenv from 'dotenv';
-import { db } from './db/connection';
+import { db, closeMigrationDb } from './db/connection';
 import authRoutes from './routes/authRoutes';
 import publicRegistrationRoutes from './routes/publicRegistrationRoutes';
 import licenseRoutes from './routes/licenseRoutes';
@@ -601,6 +601,7 @@ async function startServer() {
         if (db && typeof db.close === 'function') {
           await db.close();
         }
+        await closeMigrationDb();
       } catch (err: any) {
         console.error('[Server] Error while closing database pool:', err.message);
       } finally {
