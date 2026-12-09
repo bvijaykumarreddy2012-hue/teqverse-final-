@@ -62,11 +62,27 @@ assert(
   'the migration advisory lock must be acquired before any schema DDL to avoid cross-instance lock-order deadlocks'
 );
 const licenseSource = fs.readFileSync(path.join(root, 'server/services/licenseAuthority.ts'), 'utf8');
+const connectionSource = fs.readFileSync(path.join(root, 'server/db/connection.ts'), 'utf8');
+const protectionSource = fs.readFileSync(path.join(root, 'server/services/platformDataProtection.ts'), 'utf8');
 assert(
-  licenseSource.includes("db.withTransaction(async (client)") &&
+  connectionSource.includes('MIGRATION_DATABASE_URL is required in production') &&
+    connectionSource.includes('new DatabaseAdapter(migrationUrl, true)') &&
+    connectionSource.includes('migrationDatabase = migrationUrl ? new DatabaseAdapter(migrationUrl, true) : db'),
+  'production migrations must use a separate privileged URL and never silently reuse the runtime URL'
+);
+assert(
+  migrationSource.includes('getMigrationDb()') &&
+    migrationSource.includes('migrationDb.withTransaction') &&
+    protectionSource.includes('getMigrationDb()') &&
+    protectionSource.includes('migrationDb.query('),
+  'all startup schema DDL must execute through the migration database adapter'
+);
+
+assert(
+  licenseSource.includes("migrationDb.withTransaction(async (client)") &&
     licenseSource.indexOf("pg_advisory_xact_lock(hashtext($1))") <
       licenseSource.indexOf("CREATE TABLE IF NOT EXISTS teqverse_global_license_keys"),
-  'license schema DDL must be serialized in a transaction before creating licensing objects'
+  'license schema DDL must use the privileged migration connection and be serialized before creating licensing objects'
 );
 
 assert(
