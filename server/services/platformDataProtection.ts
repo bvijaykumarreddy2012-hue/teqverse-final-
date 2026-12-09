@@ -1,4 +1,4 @@
-import { db } from '../db/connection';
+import { getMigrationDb } from '../db/connection';
 
 /**
  * Transactional change journal for every public application table.
@@ -8,11 +8,12 @@ import { db } from '../db/connection';
  * fails the originating write instead of silently losing the recovery event.
  */
 export async function ensurePlatformDataProtectionSchema(): Promise<void> {
-  if (db.engine !== 'PostgreSQL') {
+  const migrationDb = getMigrationDb();
+  if (migrationDb.engine !== 'PostgreSQL') {
     throw new Error('Platform data protection requires the authoritative PostgreSQL database.');
   }
 
-  await db.query(`
+  await migrationDb.query(`
     CREATE TABLE IF NOT EXISTS teqverse_data_change_events (
       event_id BIGSERIAL PRIMARY KEY,
       table_schema VARCHAR(128) NOT NULL,
@@ -25,10 +26,10 @@ export async function ensurePlatformDataProtectionSchema(): Promise<void> {
       created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
     )
   `);
-  await db.query('CREATE INDEX IF NOT EXISTS idx_teqverse_change_events_tenant_created ON teqverse_data_change_events(institution_id, created_at)');
-  await db.query('CREATE INDEX IF NOT EXISTS idx_teqverse_change_events_created ON teqverse_data_change_events(created_at)');
+  await migrationDb.query('CREATE INDEX IF NOT EXISTS idx_teqverse_change_events_tenant_created ON teqverse_data_change_events(institution_id, created_at)');
+  await migrationDb.query('CREATE INDEX IF NOT EXISTS idx_teqverse_change_events_created ON teqverse_data_change_events(created_at)');
 
-  await db.query(`
+  await migrationDb.query(`
     CREATE OR REPLACE FUNCTION public.teqverse_capture_data_change() RETURNS trigger AS $$
     DECLARE
       v_old JSONB;
@@ -67,7 +68,7 @@ export async function ensurePlatformDataProtectionSchema(): Promise<void> {
 
   // Institution removal would cascade into users, students, fees, documents, and licenses.
   // Expiration/suspension must be represented as state changes, never physical deletion.
-  await db.query(`
+  await migrationDb.query(`
     CREATE OR REPLACE FUNCTION public.teqverse_block_institution_hard_delete() RETURNS trigger AS $function$
     BEGIN
       RAISE EXCEPTION 'Institution hard deletion is disabled; archive or deactivate the institution instead.'
@@ -75,7 +76,7 @@ export async function ensurePlatformDataProtectionSchema(): Promise<void> {
     END;
     $function$ LANGUAGE plpgsql
   `);
-  await db.query(`
+  await migrationDb.query(`
     DO $do$
     BEGIN
       IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_teqverse_block_institution_delete' AND tgrelid='public.institutions'::regclass) THEN
@@ -94,7 +95,7 @@ export async function ensurePlatformDataProtectionSchema(): Promise<void> {
 
   // TRUNCATE bypasses row-level change capture. Block it for every table so bulk
   // wipes cannot bypass the transactional journal or silently destroy recovery history.
-  await db.query(`
+  await migrationDb.query(`
     CREATE OR REPLACE FUNCTION public.teqverse_block_unjournaled_truncate() RETURNS trigger AS $function$
     BEGIN
       RAISE EXCEPTION 'TRUNCATE is disabled for protected TEQVERSE data tables.'
@@ -102,7 +103,7 @@ export async function ensurePlatformDataProtectionSchema(): Promise<void> {
     END;
     $function$ LANGUAGE plpgsql
   `);
-  await db.query(`
+  await migrationDb.query(`
     DO $do$
     DECLARE item RECORD;
     BEGIN
@@ -128,7 +129,7 @@ export async function ensurePlatformDataProtectionSchema(): Promise<void> {
 
   // Reconcile triggers on every startup so tables introduced by later releases
   // are automatically protected without maintaining a fragile manual list.
-  await db.query(`
+  await migrationDb.query(`
     DO $$
     DECLARE
       item RECORD;
