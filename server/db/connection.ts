@@ -495,7 +495,7 @@ export function getMigrationDb(): DatabaseAdapter {
   const migrationUrl = String(process.env.MIGRATION_DATABASE_URL || '').trim();
   const productionRequiresMigrationUrl =
     Boolean(process.env.VERCEL) ||
-    (process.env.NODE_ENV === 'production' && process.env.ALLOW_LOCAL_FALLBACK !== 'true');
+    (process.env.NODE_ENV === 'production');
 
   if (!migrationUrl && productionRequiresMigrationUrl) {
     throw new Error(
