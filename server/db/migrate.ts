@@ -1622,12 +1622,36 @@ CREATE INDEX IF NOT EXISTS idx_financial_ledger_date ON financial_ledger (instit
 `;
 
 const TENANT_RLS_POLICY_DDL = `
+-- The tenant context function is deliberately SECURITY INVOKER. It reads only
+-- the transaction-local setting installed by DatabaseAdapter.withTransaction.
 CREATE OR REPLACE FUNCTION public.teqverse_current_institution_id()
-RETURNS TEXT LANGUAGE SQL STABLE AS $function$
+RETURNS TEXT
+LANGUAGE SQL
+STABLE
+SECURITY INVOKER
+SET search_path = pg_catalog
+AS $function$
   SELECT NULLIF(current_setting('app.institution_id', true), '')
 $function$;
+
+-- Do not leave the default PUBLIC execute grant on this internal helper.
+REVOKE ALL ON FUNCTION public.teqverse_current_institution_id() FROM PUBLIC;
+DO $function_grants$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'teqverse_app') THEN
+    GRANT EXECUTE ON FUNCTION public.teqverse_current_institution_id() TO teqverse_app;
+  END IF;
+END
+$function_grants$;
+
+-- Reconcile the named policy every time. The previous implementation created
+-- it only when absent, which silently preserved stale or weakened definitions.
 DO $policies$
-DECLARE tenant_table RECORD;
+DECLARE
+  tenant_table RECORD;
+  existing_policy RECORD;
+  expected_qual TEXT := '(institution_id)::text = teqverse_current_institution_id()';
+  expected_check TEXT := '(institution_id)::text = teqverse_current_institution_id()';
 BEGIN
   FOR tenant_table IN
     SELECT c.table_name
@@ -1637,13 +1661,28 @@ BEGIN
     WHERE c.table_schema = 'public' AND c.column_name = 'institution_id'
       AND t.table_type = 'BASE TABLE'
   LOOP
-    IF NOT EXISTS (
-      SELECT 1
+    SELECT qual, with_check
+      INTO existing_policy
       FROM pg_policies
-      WHERE schemaname = 'public'
-        AND tablename = tenant_table.table_name
-        AND policyname = 'teqverse_tenant_isolation'
-    ) THEN
+     WHERE schemaname = 'public'
+       AND tablename = tenant_table.table_name
+       AND policyname = 'teqverse_tenant_isolation';
+
+    -- Preserve a correct policy on every startup. Replace it only when missing
+    -- or when its USING/WITH CHECK expressions have drifted from the contract.
+    IF NOT FOUND THEN
+      EXECUTE format(
+        'CREATE POLICY teqverse_tenant_isolation ON public.%I USING (institution_id::text = public.teqverse_current_institution_id()) WITH CHECK (institution_id::text = public.teqverse_current_institution_id())',
+        tenant_table.table_name
+      );
+    ELSIF regexp_replace(coalesce(existing_policy.qual, ''), '[()[:space:]]', '', 'g')
+            <> regexp_replace(expected_qual, '[()[:space:]]', '', 'g')
+       OR regexp_replace(coalesce(existing_policy.with_check, ''), '[()[:space:]]', '', 'g')
+            <> regexp_replace(expected_check, '[()[:space:]]', '', 'g') THEN
+      EXECUTE format(
+        'DROP POLICY teqverse_tenant_isolation ON public.%I',
+        tenant_table.table_name
+      );
       EXECUTE format(
         'CREATE POLICY teqverse_tenant_isolation ON public.%I USING (institution_id::text = public.teqverse_current_institution_id()) WITH CHECK (institution_id::text = public.teqverse_current_institution_id())',
         tenant_table.table_name
