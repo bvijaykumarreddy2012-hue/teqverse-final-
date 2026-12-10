@@ -18,7 +18,6 @@ import { hasPermission } from './services/permissionService';
 const DashboardView = React.lazy(() => import('./views/DashboardView').then(module => ({ default: module.DashboardView })));
 const DashboardRouter = React.lazy(() => import('./views/dashboards/DashboardRouter').then(module => ({ default: module.DashboardRouter })));
 const TodayDashboardView = React.lazy(() => import('./views/TodayDashboardView').then(module => ({ default: module.TodayDashboardView })));
-const AiDocumentIntelligenceView = React.lazy(() => import('./views/AiDocumentIntelligenceView').then(module => ({ default: module.AiDocumentIntelligenceView })));
 const StudentsView = React.lazy(() => import('./views/StudentsView').then(module => ({ default: module.StudentsView })));
 const ClassesView = React.lazy(() => import('./views/ClassesView').then(module => ({ default: module.ClassesView })));
 const AttendanceView = React.lazy(() => import('./views/AttendanceView').then(module => ({ default: module.AttendanceView })));
@@ -555,13 +554,6 @@ function AppContent() {
       if (isCmdOrCtrl && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setIsSearchOpen(prev => !prev);
-        return;
-      }
-
-      // Ctrl/Cmd + Shift + D: AI Document Intelligence
-      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'd') {
-        e.preventDefault();
-        setCurrentTab('ai-intelligence');
         return;
       }
 
@@ -2027,26 +2019,6 @@ function AppContent() {
           />
         );
 
-      case 'ai-intelligence':
-      case 'ai-document-intelligence':
-        if (!canAccess('PREMIUM')) {
-          return (
-            <PlanGate
-              featureName="TEQVERSE AI Document Intelligence"
-              requiredPlan="PREMIUM"
-              currentPlan={evaluatedPlan}
-              onUpgradeClick={() => setCurrentTab('subscription-license')}
-            />
-          );
-        }
-        return (
-          <AiDocumentIntelligenceView
-            store={store}
-            onUpdateStore={handleUpdateStore}
-            currentRole={currentRole}
-            onNavigate={tab => setCurrentTab(tab)}
-          />
-        );
 
       case 'teqverse-ai':
         if (!canAccess('PREMIUM')) {
@@ -2184,24 +2156,7 @@ function AppContent() {
         );
 
       case 'ai-reports':
-        if (!canAccess('PREMIUM')) {
-          return (
-            <PlanGate
-              featureName="AI Executive Operational Briefing & Anomaly Reports"
-              requiredPlan="PREMIUM"
-              currentPlan={evaluatedPlan}
-              onUpgradeClick={() => setCurrentTab('subscription-license')}
-            />
-          );
-        }
-        return (
-          <AiDocumentIntelligenceView
-            store={store}
-            onUpdateStore={handleUpdateStore}
-            currentRole={currentRole}
-            onNavigate={tab => setCurrentTab(tab)}
-          />
-        );
+        return <BasicReportsView store={store} onNavigate={tab => setCurrentTab(tab)} />;
 
       case 'sms':
         if (!canAccess('PROFESSIONAL')) {
