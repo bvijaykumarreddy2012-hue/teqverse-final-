@@ -59,8 +59,6 @@ import { CartoonModuleIcon } from './common/CartoonModuleIcon';
 export type NavItemKey =
   | 'today'
   | 'dashboard'
-  | 'ai-intelligence'
-  | 'ai-document-intelligence'
   | 'students'
   | 'admissions'
   | 'parent-portal'
@@ -136,7 +134,6 @@ const KEYTIP_MAP: Record<string, string> = {
   classes: 'Alt+C',
   transport: 'Alt+T',
   hostel: 'Alt+L',
-  'ai-intelligence': 'Shift+D',
   inventory: 'Alt+M',
   fees: 'Alt+F',
   admissions: 'Alt+A',
@@ -182,7 +179,7 @@ const NAV_PERMISSION_ALIASES: Partial<Record<NavItemKey, readonly string[]>> = {
   fees: ['fee-history', 'fee-statement', 'fee-reports'],
   events: ['invitations'],
   meetings: ['sms', 'whatsapp'],
-  'teqverse-ai': ['ai-intelligence', 'ai-document-intelligence', 'ai-reports'],
+  'teqverse-ai': [],
   'backup-data': ['advanced-backup'],
   'school-branding': ['multi-campus']
 };
