@@ -120,7 +120,7 @@ export const QuickActionsFloatingMenu: React.FC<QuickActionsFloatingMenuProps> =
         glow: 'shadow-indigo-500/20'
       }
     },
-    // Universal OCR & Document Intelligence
+
     {
       id: 'ocr-doc-intelligence',
       title: 'Universal OCR & Doc AI',
