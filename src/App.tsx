@@ -2893,11 +2893,7 @@ function AppContent() {
           setCurrentTab('students');
           setTimeout(() => window.dispatchEvent(new CustomEvent('open-add-student')), 60);
         }}
-        onOpenOcrModal={() => {
-          setIsAltShortcutsOpen(false);
-          setIsOcrModalOpen(true);
-        }}
-        onOpenAiAssistant={() => {
+onOpenAiAssistant={() => {
           setIsAltShortcutsOpen(false);
           setIsAiAssistantOpen(true);
         }}
