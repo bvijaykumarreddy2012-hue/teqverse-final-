@@ -115360,9 +115360,30 @@ router.post("/login", loginLimiter, async (req, res) => {
       return;
     }
     const isRootRecoveryAdmin = targetUser.id === "usr-root-admin" || String(targetUser.username || "").trim().toLowerCase() === "admin";
+    const lockoutMinutes = Math.max(1, Number(process.env.ACCOUNT_LOCKOUT_MINUTES || 15) || 15);
+    const lockoutWindowMs = lockoutMinutes * 60 * 1e3;
     if (targetUser.is_locked && !isRootRecoveryAdmin) {
-      res.status(403).json({ error: "Account is temporarily locked due to excessive failed attempts. Contact Super Admin.", code: "ACCOUNT_LOCKED" });
-      return;
+      const failedAttemptsCount = Number(targetUser.failed_attempts || 0);
+      const lockedTimestampMs = targetUser.updated_at ? new Date(targetUser.updated_at).getTime() : NaN;
+      const isAutoFailedAttemptLock = failedAttemptsCount >= 5;
+      const elapsedLockMs = Number.isFinite(lockedTimestampMs) ? Date.now() - lockedTimestampMs : 0;
+      const lockoutExpired = isAutoFailedAttemptLock && Number.isFinite(lockedTimestampMs) && elapsedLockMs >= lockoutWindowMs;
+      if (!lockoutExpired) {
+        if (isAutoFailedAttemptLock) {
+          const remainingMinutes = Number.isFinite(lockedTimestampMs) ? Math.max(1, Math.ceil((lockoutWindowMs - Math.max(0, elapsedLockMs)) / 6e4)) : lockoutMinutes;
+          res.status(403).json({
+            error: `Account is temporarily locked due to excessive failed attempts. Try again in ${remainingMinutes} minute${remainingMinutes === 1 ? "" : "s"} or contact Super Admin.`,
+            code: "ACCOUNT_LOCKED",
+            retryAfterMinutes: remainingMinutes
+          });
+          return;
+        }
+        res.status(403).json({
+          error: "Account is temporarily locked due to excessive failed attempts. Contact Super Admin.",
+          code: "ACCOUNT_LOCKED"
+        });
+        return;
+      }
     }
     const storedInstitutionId = String(targetUser.institution_id || targetUser.institutionId || "").trim();
     const effectiveInstitutionId = storedInstitutionId || String(targetInstitution?.id || "teqverse-platform");
@@ -115376,6 +115397,7 @@ router.post("/login", loginLimiter, async (req, res) => {
       } else if (isRootRecoveryAdmin) {
         targetUser.is_locked = false;
       }
+      targetUser.updated_at = (/* @__PURE__ */ new Date()).toISOString();
       const auditId = `aud-${Date.now()}-${crypto3.randomBytes(3).toString("hex")}`;
       const eventType = targetUser.is_locked ? "LOCKED" : "LOGIN_FAILED";
       if (db.engine === "PostgreSQL") {
@@ -115416,6 +115438,7 @@ router.post("/login", loginLimiter, async (req, res) => {
       if (localUsr2) {
         localUsr2.failed_attempts = targetUser.failed_attempts;
         localUsr2.is_locked = targetUser.is_locked;
+        localUsr2.updated_at = targetUser.updated_at;
       }
       state2.user_audit_events = state2.user_audit_events || [];
       state2.user_audit_events.push({

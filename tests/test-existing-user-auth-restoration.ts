@@ -546,8 +546,11 @@ async function run(): Promise<void> {
       assert.equal(b3.user.role, 'Accountant');
     });
 
-    // 9. Locked account behavior
-    await test('09. Locked account returns 403 ACCOUNT_LOCKED and 5 consecutive wrong passwords lock an account', async () => {
+    // 9. Locked account behavior & temporary lockout cooldown
+    await test('09. Locked account returns 403 ACCOUNT_LOCKED, 5 failures trigger cooldown, cooldown expires after 15m, and manual admin lock remains locked', async () => {
+      // Fresh failed-attempt lockout returns 403 with retryAfterMinutes
+      const lockedAccount = state.users.find((u: any) => u.id === 'usr-alpha-locked');
+      lockedAccount.updated_at = new Date().toISOString();
       const lockedRes = await fetch(`${baseUrl}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': nextTestIp() },
@@ -556,7 +559,9 @@ async function run(): Promise<void> {
       const lockedBody = await lockedRes.json();
       assert.equal(lockedRes.status, 403);
       assert.equal(lockedBody.code, 'ACCOUNT_LOCKED');
+      assert.ok(typeof lockedBody.retryAfterMinutes === 'number' && lockedBody.retryAfterMinutes >= 1);
 
+      // 5 consecutive wrong passwords lock an account
       for (let attempt = 1; attempt <= 5; attempt++) {
         const failRes = await fetch(`${baseUrl}/api/auth/login`, {
           method: 'POST',
@@ -573,6 +578,31 @@ async function run(): Promise<void> {
       const afterLockBody = await afterLockRes.json();
       assert.equal(afterLockRes.status, 403);
       assert.equal(afterLockBody.code, 'ACCOUNT_LOCKED');
+
+      // After 15-minute cooldown expires, valid password logs in cleanly and clears is_locked/failed_attempts
+      const targetRecord = state.users.find((u: any) => u.id === 'usr-alpha-lockout-target');
+      assert.ok(targetRecord, 'Expected usr-alpha-lockout-target fixture');
+      targetRecord.updated_at = new Date(Date.now() - 16 * 60 * 1000).toISOString();
+      const afterCooldownRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': nextTestIp() },
+        body: JSON.stringify({ identifier: 'alpha.locktarget', password: 'LockoutTarget@2026!' })
+      });
+      assert.equal(afterCooldownRes.status, 200);
+      assert.equal(targetRecord.is_locked, false);
+      assert.equal(targetRecord.failed_attempts, 0);
+
+      // Manual admin lock (is_locked=true, failed_attempts=0) does NOT auto-expire after 15+ minutes
+      lockedAccount.failed_attempts = 0;
+      lockedAccount.is_locked = true;
+      lockedAccount.updated_at = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+      const adminLockedRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': nextTestIp() },
+        body: JSON.stringify({ identifier: 'alpha.locked', password: 'LockedUser@2026!' })
+      });
+      assert.equal(adminLockedRes.status, 403);
+      assert.equal((await adminLockedRes.json()).code, 'ACCOUNT_LOCKED');
     });
 
     // 10. Missing password hash behavior

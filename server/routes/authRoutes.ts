@@ -748,9 +748,34 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
     const isRootRecoveryAdmin =
       targetUser.id === 'usr-root-admin' || String(targetUser.username || '').trim().toLowerCase() === 'admin';
 
+    const lockoutMinutes = Math.max(1, Number(process.env.ACCOUNT_LOCKOUT_MINUTES || 15) || 15);
+    const lockoutWindowMs = lockoutMinutes * 60 * 1000;
+
     if (targetUser.is_locked && !isRootRecoveryAdmin) {
-      res.status(403).json({ error: 'Account is temporarily locked due to excessive failed attempts. Contact Super Admin.', code: 'ACCOUNT_LOCKED' });
-      return;
+      const failedAttemptsCount = Number(targetUser.failed_attempts || 0);
+      const lockedTimestampMs = targetUser.updated_at ? new Date(targetUser.updated_at).getTime() : NaN;
+      const isAutoFailedAttemptLock = failedAttemptsCount >= 5;
+      const elapsedLockMs = Number.isFinite(lockedTimestampMs) ? Date.now() - lockedTimestampMs : 0;
+      const lockoutExpired = isAutoFailedAttemptLock && Number.isFinite(lockedTimestampMs) && elapsedLockMs >= lockoutWindowMs;
+
+      if (!lockoutExpired) {
+        if (isAutoFailedAttemptLock) {
+          const remainingMinutes = Number.isFinite(lockedTimestampMs)
+            ? Math.max(1, Math.ceil((lockoutWindowMs - Math.max(0, elapsedLockMs)) / 60000))
+            : lockoutMinutes;
+          res.status(403).json({
+            error: `Account is temporarily locked due to excessive failed attempts. Try again in ${remainingMinutes} minute${remainingMinutes === 1 ? '' : 's'} or contact Super Admin.`,
+            code: 'ACCOUNT_LOCKED',
+            retryAfterMinutes: remainingMinutes
+          });
+          return;
+        }
+        res.status(403).json({
+          error: 'Account is temporarily locked due to excessive failed attempts. Contact Super Admin.',
+          code: 'ACCOUNT_LOCKED'
+        });
+        return;
+      }
     }
 
     // Verify Password
@@ -766,6 +791,7 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
       } else if (isRootRecoveryAdmin) {
         targetUser.is_locked = false;
       }
+      targetUser.updated_at = new Date().toISOString();
 
       const auditId = `aud-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
       const eventType = targetUser.is_locked ? 'LOCKED' : 'LOGIN_FAILED';
@@ -810,6 +836,7 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
       if (localUsr) {
         localUsr.failed_attempts = targetUser.failed_attempts;
         localUsr.is_locked = targetUser.is_locked;
+        localUsr.updated_at = targetUser.updated_at;
       }
       state.user_audit_events = state.user_audit_events || [];
       state.user_audit_events.push({

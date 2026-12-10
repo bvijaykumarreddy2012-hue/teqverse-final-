@@ -513,7 +513,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
       if (apiRes?.code === 'ACCOUNT_LOCKED') {
         setIsLoading(false);
-        setErrorMessage('Account is temporarily locked due to excessive failed attempts. Contact Super Admin.');
+        setErrorMessage(
+          sanitizeLoginError(apiRes.error) ||
+            'Account is temporarily locked due to excessive failed attempts. Contact Super Admin.'
+        );
         return;
       }
 

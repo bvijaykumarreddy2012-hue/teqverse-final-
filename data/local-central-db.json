@@ -789,8 +789,8 @@
       "institution_id": "inst-teqverse-main",
       "username": "admin",
       "email": "admin@teqverse.in",
-      "password_hash": "scrypt$f15a7cb88abe5ae3fab1ca546b4974d4254538eb9ad0ec12731313e8101bb13c769330899582b7ed48ef8d919b65263af734e55efc5da91d75a06e0c51e9f277",
-      "password_salt": "db0c8266380754691a015c79bfd07f46",
+      "password_hash": "scrypt$8e0d55adff09544d8643f71018caa6bb41170dd83828b45a761680f740c52ef79b868d11142cddd3441a2a6b1c8f45dfe7a72fa9fd50a4e7405eaec43499d899",
+      "password_salt": "49c9ea9080228d5ade5c76c5e0948ed8",
       "full_name": "Principal Dr. Rajesh Sharma",
       "role": "Super Admin",
       "phone": "+91 98765 43210",
@@ -798,7 +798,7 @@
       "status": "Active",
       "is_locked": false,
       "failed_attempts": 0,
-      "created_at": "2026-12-10T05:58:18.558Z",
+      "created_at": "2026-12-10T06:07:57.566Z",
       "last_login_at": "2026-11-05T01:00:28.914Z"
     },
     {
@@ -13374,6 +13374,60 @@
       "status": "COMMITTED",
       "payload": {
         "id": "std-test-del-1796882305456",
+        "isDeleted": false
+      }
+    },
+    {
+      "operation_id": "op-del-03ad3ba8-05c8-44a5-a59e-8638bb51ba6e",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1796883020512-DELETE-1796883020638",
+      "entity_type": "student",
+      "record_id": "std-test-del-1796883020512",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-12-10T06:10:20.638Z",
+      "processed_at": "2026-12-10T06:10:20.639Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1796883020512",
+        "isDeleted": true
+      }
+    },
+    {
+      "operation_id": "op-del-db5d0101-1ec8-4774-8c63-d8c425352271",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1796883020512-DELETE-1796883020668",
+      "entity_type": "student",
+      "record_id": "std-test-del-1796883020512",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-12-10T06:10:20.668Z",
+      "processed_at": "2026-12-10T06:10:20.668Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1796883020512",
+        "isDeleted": true
+      }
+    },
+    {
+      "operation_id": "op-del-5ea982f0-df19-4eca-81b5-fd160be35a68",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1796883020512-DELETE-1796883020713",
+      "entity_type": "student",
+      "record_id": "std-test-del-1796883020512",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-12-10T06:10:20.713Z",
+      "processed_at": "2026-12-10T06:10:20.713Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1796883020512",
         "isDeleted": false
       }
     }
@@ -26908,6 +26962,23 @@
       },
       "ip_address": "127.0.0.1",
       "timestamp": "2026-12-10T05:58:25.851Z"
+    },
+    {
+      "id": "aud-1796883020921-6f7b92",
+      "institution_id": "inst-001",
+      "user_id": "usr-6641a2dc-944f-49b5-ad78-6a079de7af48",
+      "username": "stu.optional.5356",
+      "event_type": "CREATED",
+      "actor_id": "usr-superadmin-test",
+      "actor_name": "Master Super Admin",
+      "actor_role": "Super Admin",
+      "details": {
+        "autoProvisionedFromAdmission": true,
+        "studentId": "std-api-regression-1796883020800",
+        "admissionNo": "TV-API-1796883020800"
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-12-10T06:10:20.922Z"
     }
   ],
   "documents": [
@@ -27724,5 +27795,28 @@
   "hostel_leaves": [],
   "admission_enquiries": [],
   "homework_assignments": [],
-  "school_events": []
+  "school_events": [],
+  "notifications": [
+    {
+      "id": "notif-2931dddb-ed67-487d-b487-b9838e354043",
+      "institution_id": "inst-001",
+      "recipient_user_id": "usr-6641a2dc-944f-49b5-ad78-6a079de7af48",
+      "recipient_role": "Student",
+      "title": "Your student account invitation is ready",
+      "body": "Your TEQVERSE student login for Optional Fields has been created. Use the activation email to verify your account and set your password.",
+      "category": "INVITATION",
+      "priority": "NORMAL",
+      "data_payload": {
+        "accountUserId": "usr-6641a2dc-944f-49b5-ad78-6a079de7af48",
+        "role": "Student",
+        "username": "stu.optional.5356",
+        "invitationSent": false
+      },
+      "action_url": "/?activate-account=true",
+      "is_read": false,
+      "push_status": "SKIPPED",
+      "created_at": "2026-12-10T06:10:20.904Z"
+    }
+  ],
+  "student_certificates": []
 }
