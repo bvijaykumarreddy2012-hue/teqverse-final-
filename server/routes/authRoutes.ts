@@ -558,7 +558,7 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
             error: isSharedMobile
               ? 'Multiple accounts share this mobile number. Please sign in using your unique Username or Email address.'
               : 'Multiple accounts are associated with this identifier. Please log in using your unique Username.',
-            code: isSharedMobile ? 'AMBIGUOUS_MOBILE_IDENTITY' : 'AMBIGUOUS_IDENTITY',
+            code: 'AMBIGUOUS_IDENTITY',
             identifierType: parsed.type,
             requiresUniqueIdentifier: true
           });
@@ -674,7 +674,7 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
           error: isSharedMobile
             ? 'Multiple accounts share this mobile number. Please sign in using your unique Username or Email address.'
             : 'Multiple accounts are associated with this identifier. Please log in using your unique Username.',
-          code: isSharedMobile ? 'AMBIGUOUS_MOBILE_IDENTITY' : 'AMBIGUOUS_IDENTITY',
+          code: 'AMBIGUOUS_IDENTITY',
           identifierType: parsed.type,
           requiresUniqueIdentifier: true
         });
