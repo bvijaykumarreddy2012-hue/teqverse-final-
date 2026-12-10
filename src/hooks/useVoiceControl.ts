@@ -31,7 +31,6 @@ export interface VoiceParsedIntent {
     | 'lan-offline'
     | 'lock'
     | 'ai-assistant'
-    | 'ocr-modal'
     | 'ai-control';
   searchQuery?: string;
   dataPayload?: Record<string, string>;
@@ -55,7 +54,6 @@ export interface VoiceControlOptions {
   onOpenVoiceModal?: () => void;
   onOpenLicense?: () => void;
   onOpenAiAssistant?: () => void;
-  onOpenOcrModal?: () => void;
   onOpenAiControl?: () => void;
   onToggleTheme?: (targetTheme?: 'light' | 'dark') => void;
   onLockSession?: () => void;
@@ -343,7 +341,6 @@ export function useVoiceControl(options: VoiceControlOptions = {}) {
         };
       }
 
-      // Universal OCR & Document Intelligence Engine
       if (
         normalized.includes('open ocr') ||
         normalized.includes('document ocr') ||
