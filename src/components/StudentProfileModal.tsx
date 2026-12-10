@@ -59,7 +59,6 @@ interface StudentProfileModalProps {
   onEditStudent?: (student: Student) => void;
   onDeleteStudent?: (student: Student) => void;
   onPrintStudent?: (student: Student) => void;
-  onOpenScanner?: (student: Student) => void;
   onDeleteDocument?: (studentId: string, docId: string) => void;
 }
 
@@ -76,7 +75,6 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
   onEditStudent,
   onDeleteStudent,
   onPrintStudent,
-  onOpenScanner,
   onDeleteDocument
 }) => {
   const [activeTab, setActiveTab] = useState<TabType>('overview');
@@ -371,16 +369,6 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                     >
                       <Edit3 className="w-3.5 h-3.5" />
                       <span>Modify / Edit</span>
-                    </button>
-                  )}
-                  {onOpenScanner && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenScanner(student)}
-                      className="px-3 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-[11px] flex items-center gap-1.5 cursor-pointer transition-colors"
-                    >
-                      <Camera className="w-3.5 h-3.5" />
-                      <span>Scan Document</span>
                     </button>
                   )}
                   {onPrintStudent && (

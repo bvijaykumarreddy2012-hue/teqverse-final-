@@ -583,21 +583,6 @@ export const Header: React.FC<HeaderProps> = ({
                     </button>
                   )}
 
-                  {onOpenOcrModal && (
-                    <button
-                      onClick={() => handleQuickAction(onOpenOcrModal)}
-                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-left text-xs font-semibold cursor-pointer transition-colors ${
-                        isDark ? 'hover:bg-slate-900 text-slate-200' : 'hover:bg-slate-100 text-slate-800'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 truncate">
-                        <FileText className="w-4 h-4 text-sky-400 shrink-0" />
-                        <span>Universal Document OCR</span>
-                      </div>
-                      <span className="text-[9px] font-mono text-slate-400">Scan</span>
-                    </button>
-                  )}
-
                   {/* Quick Action Item 1: Admit New Scholar */}
                   {hasPermission(store, currentRole, 'students', 'create') && (
                     <button
