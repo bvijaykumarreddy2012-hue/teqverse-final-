@@ -1443,7 +1443,7 @@ router.post('/:id/end', authenticateToken, async (req: AuthenticatedRequest, res
 
   if (db.engine === 'PostgreSQL') {
     await db.query(
-      "UPDATE virtual_meetings SET status = 'COMPLETED', ended_at = NOW(), updated_at = NOW() WHERE id = $1 AND institution_id = $2",
+      "UPDATE virtual_meetings SET status = 'ENDED', ended_at = NOW(), updated_at = NOW() WHERE id = $1 AND institution_id = $2",
       [meetingId, user.institutionId]
     );
   }
@@ -1453,7 +1453,7 @@ router.post('/:id/end', authenticateToken, async (req: AuthenticatedRequest, res
     (m: any) => m.id === meetingId && m.institution_id === user.institutionId
   );
   if (idx !== -1) {
-    state.virtual_meetings[idx].status = 'COMPLETED';
+    state.virtual_meetings[idx].status = 'ENDED';
     state.virtual_meetings[idx].ended_at = nowIso;
     state.virtual_meetings[idx].updated_at = nowIso;
     db.saveLocalState();
@@ -1462,7 +1462,7 @@ router.post('/:id/end', authenticateToken, async (req: AuthenticatedRequest, res
   res.json({
     success: true,
     meetingId,
-    status: 'COMPLETED',
+    status: 'ENDED',
     endedAt: nowIso,
     endedBy: user.fullName || user.username
   });
