@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import {
   ResponsiveContainer,
   PieChart,
@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { SchoolStoreData } from '../types';
 import { useTheme } from '../context/ThemeContext';
+import { apiClient } from '../services/apiClient';
 
 interface QuickStatsCardWidgetProps {
   store: SchoolStoreData;
@@ -44,27 +45,59 @@ export const QuickStatsCardWidget: React.FC<QuickStatsCardWidgetProps> = ({
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
-  // 1. DYNAMIC PENDING FEES COMPUTATIONS
-  const totalFeesCollected = useMemo(() => {
-    return store.payments.reduce((acc, p) => acc + (p.paidAmount || 0), 0);
-  }, [store.payments]);
+  // Financial KPIs are sourced only from the tenant-scoped PostgreSQL fee ledger.
+  // Never infer assessed fees by summing payment rows: that can double-count installments
+  // and cannot represent unpaid invoices that have no payment row yet.
+  const [feeSummary, setFeeSummary] = useState<{
+    assessed: number;
+    collected: number;
+    outstanding: number;
+    realizationRate: number;
+    source: string;
+  } | null>(null);
+  const [feeSummaryStatus, setFeeSummaryStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
 
-  const totalFeesPending = useMemo(() => {
-    return store.payments.reduce((acc, p) => acc + (p.dueAmount || 0), 0);
-  }, [store.payments]);
+  useEffect(() => {
+    let active = true;
+    setFeeSummaryStatus('loading');
+    apiClient.get<any>('/api/v1/fees/ledger/summary').then(response => {
+      if (!active) return;
+      const data = response.data;
+      if (
+        response.status === 200 &&
+        data?.source === 'postgresql_fee_invoices_and_payment_allocations' &&
+        Number.isFinite(Number(data.assessed)) &&
+        Number.isFinite(Number(data.collected)) &&
+        Number.isFinite(Number(data.outstanding))
+      ) {
+        setFeeSummary({
+          assessed: Number(data.assessed),
+          collected: Number(data.collected),
+          outstanding: Number(data.outstanding),
+          realizationRate: Number(data.realizationRate || 0),
+          source: data.source
+        });
+        setFeeSummaryStatus('ready');
+      } else {
+        setFeeSummary(null);
+        setFeeSummaryStatus('unavailable');
+      }
+    }).catch(() => {
+      if (active) {
+        setFeeSummary(null);
+        setFeeSummaryStatus('unavailable');
+      }
+    });
+    return () => { active = false; };
+  }, [store.profile?.academicYear]);
 
-  const totalFeesDemanded = totalFeesCollected + totalFeesPending;
-  const realizationRate = totalFeesDemanded > 0
-    ? Math.round((totalFeesCollected / totalFeesDemanded) * 100)
-    : 0;
-
-  const pendingDefaultersCount = useMemo(() => {
-    return store.payments.filter(p => (p.dueAmount || 0) > 0).length;
-  }, [store.payments]);
-
+  const totalFeesCollected = feeSummary?.collected ?? 0;
+  const totalFeesPending = feeSummary?.outstanding ?? 0;
+  const totalFeesDemanded = feeSummary?.assessed ?? 0;
+  const realizationRate = feeSummary?.realizationRate ?? 0;
   const feeChartData = useMemo(() => [
-    { name: 'Collected', value: totalFeesCollected, color: '#10b981' }, // Emerald 500
-    { name: 'Pending Dues', value: totalFeesPending, color: '#f59e0b' } // Amber 500
+    { name: 'Collected', value: totalFeesCollected, color: '#10b981' },
+    { name: 'Pending Dues', value: totalFeesPending, color: '#f59e0b' }
   ], [totalFeesCollected, totalFeesPending]);
 
   // 2. DYNAMIC ATTENDANCE & TEACHER-STUDENT RATIO COMPUTATIONS
@@ -214,7 +247,7 @@ export const QuickStatsCardWidget: React.FC<QuickStatsCardWidgetProps> = ({
                     Pending Fees Realization
                   </h4>
                   <span className="text-[10px] text-amber-500 font-bold">
-                    {pendingDefaultersCount} Invoices Due
+                    {feeSummaryStatus === 'loading' ? 'Loading ledger…' : feeSummaryStatus === 'ready' ? 'Verified PostgreSQL ledger' : 'Ledger unavailable'}
                   </span>
                 </div>
               </div>
@@ -230,46 +263,42 @@ export const QuickStatsCardWidget: React.FC<QuickStatsCardWidgetProps> = ({
                   Total Outstanding Dues
                 </div>
                 <div className="text-2xl font-black text-amber-500 font-['Outfit'] tracking-tight">
-                  ₹{totalFeesPending.toLocaleString()}
+                  {feeSummaryStatus === 'ready' ? `₹${totalFeesPending.toLocaleString()}` : '—'}
                 </div>
                 <div className={`text-[10.5px] ${isDark ? 'text-slate-400' : 'text-slate-600'} mt-0.5`}>
-                  Realized: <strong className="text-emerald-500">₹{totalFeesCollected.toLocaleString()}</strong>
+                  Realized: <strong className="text-emerald-500">{feeSummaryStatus === 'ready' ? `₹${totalFeesCollected.toLocaleString()}` : '—'}</strong>
                 </div>
               </div>
 
-              {/* Mini Recharts Donut Pie */}
+              {/* Render a financial chart only after authoritative ledger reconciliation. */}
               <div className="w-20 h-20 shrink-0 relative flex items-center justify-center">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Tooltip
-                      formatter={(val: any) => [`₹${Number(val).toLocaleString()}`, 'Amount']}
-                      contentStyle={{
-                        backgroundColor: isDark ? '#041226' : '#ffffff',
-                        borderColor: isDark ? '#1e293b' : '#cbd5e1',
-                        borderRadius: '8px',
-                        fontSize: '11px'
-                      }}
-                    />
-                    <Pie
-                      data={feeChartData}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={22}
-                      outerRadius={36}
-                      paddingAngle={3}
-                      dataKey="value"
-                    >
-                      {feeChartData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={entry.color} />
-                      ))}
-                    </Pie>
-                  </PieChart>
-                </ResponsiveContainer>
-                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                  <span className="text-[10px] font-black text-emerald-400 font-mono">
-                    {realizationRate}%
-                  </span>
-                </div>
+                {feeSummaryStatus === 'ready' && totalFeesDemanded > 0 ? (
+                  <>
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Tooltip
+                          formatter={(val: any) => [`₹${Number(val).toLocaleString()}`, 'Amount']}
+                          contentStyle={{
+                            backgroundColor: isDark ? '#041226' : '#ffffff',
+                            borderColor: isDark ? '#1e293b' : '#cbd5e1',
+                            borderRadius: '8px',
+                            fontSize: '11px'
+                          }}
+                        />
+                        <Pie data={feeChartData} cx="50%" cy="50%" innerRadius={22} outerRadius={36} paddingAngle={3} dataKey="value">
+                          {feeChartData.map((entry, index) => <Cell key={`cell-${index}`} fill={entry.color} />)}
+                        </Pie>
+                      </PieChart>
+                    </ResponsiveContainer>
+                    <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                      <span className="text-[10px] font-black text-emerald-400 font-mono">{realizationRate}%</span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="text-center text-[9px] leading-tight text-slate-400 px-1">
+                    {feeSummaryStatus === 'loading' ? 'Loading' : feeSummaryStatus === 'ready' ? 'No fee data' : 'Unavailable'}
+                  </div>
+                )}
               </div>
             </div>
           </div>
