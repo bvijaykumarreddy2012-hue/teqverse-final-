@@ -53,7 +53,6 @@ interface AltShortcutsOverlayModalProps {
   onNavigate: (tab: NavItemKey) => void;
   onOpenSearch?: () => void;
   onOpenAddStudent?: () => void;
-  onOpenOcrModal?: () => void;
   onOpenAiAssistant?: () => void;
   onToggleTheme?: () => void;
   isDark?: boolean;
@@ -65,7 +64,6 @@ export const AltShortcutsOverlayModal: React.FC<AltShortcutsOverlayModalProps> =
   onNavigate,
   onOpenSearch,
   onOpenAddStudent,
-  onOpenOcrModal,
   onOpenAiAssistant,
   onToggleTheme,
   isDark = false
@@ -286,15 +284,6 @@ export const AltShortcutsOverlayModal: React.FC<AltShortcutsOverlayModalProps> =
 
     // --- AI & GOVERNANCE ---
     {
-      id: 'sc-doc',
-      category: 'AI & Governance',
-      keys: ['Ctrl', 'Shift', 'D'],
-      label: 'AI Document Intelligence',
-      description: 'Open AI document vault, marksheets & verification',
-      targetTab: 'ai-intelligence',
-      actionType: 'navigate'
-    },
-    {
       id: 'sc-brd',
       category: 'AI & Governance',
       keys: ['Ctrl', 'Shift', 'S'],
@@ -396,15 +385,6 @@ export const AltShortcutsOverlayModal: React.FC<AltShortcutsOverlayModalProps> =
       actionType: 'modal'
     },
     {
-      id: 'sc-ocr',
-      category: 'Tools & Actions',
-      keys: ['Alt', 'O'],
-      label: 'Universal Document OCR',
-      description: 'Scan & extract data from Aadhaar, marksheet & TC',
-      action: onOpenOcrModal,
-      actionType: 'modal'
-    },
-    {
       id: 'sc-theme',
       category: 'Tools & Actions',
       keys: ['Ctrl', 'Shift', 'D'],
@@ -422,7 +402,7 @@ export const AltShortcutsOverlayModal: React.FC<AltShortcutsOverlayModalProps> =
       action: () => window.print(),
       actionType: 'system'
     }
-  ], [onNavigate, onOpenSearch, onOpenAddStudent, onOpenAiAssistant, onOpenOcrModal, onToggleTheme]);
+  ], [onNavigate, onOpenSearch, onOpenAddStudent, onOpenAiAssistant, onToggleTheme]);
 
   // Categories list
   const categories = ['All', 'Core Modules', 'Finance & HR', 'Logistics & Campus', 'AI & Governance', 'Tools & Actions'];
