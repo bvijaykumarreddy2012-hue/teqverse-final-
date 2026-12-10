@@ -7,6 +7,7 @@ import { db } from '../db/connection';
 import { authenticateToken, AuthenticatedRequest, requireRole, hasUserPermission } from '../middleware/auth';
 
 const router = Router();
+let cachedSyncPublicTables: Set<string> | null = null;
 function createBackupObjectClient(): S3Client | null {
   const { R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY } = process.env;
   if (!R2_ACCOUNT_ID || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY) return null;
@@ -1960,63 +1961,78 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
 
   if (db.engine === 'PostgreSQL') {
     try {
-      const [
-        students,
-        staff,
-        attendance,
-        feePayments,
-        classes,
-        exams,
-        examMarks,
-        documents,
-        virtualMeetings,
-        serviceRequests,
-        documentRequests,
-        payrollRecords,
-        libraryBooks,
-        libraryCirculations,
-        transportVehicles,
-        hostelAllocations,
-        hostelLeaves,
-        admissionEnquiriesTbl,
-        homeworkAssignmentsTbl,
-        schoolEvents,
-        campusVouchers,
-        inventoryAssets,
-        deletedOps,
-        studentCounts
-      ] = await Promise.all([
-        db.query('SELECT * FROM students WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]),
-        db.query('SELECT * FROM staff WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]),
-        db.query('SELECT * FROM student_attendance WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]),
-        db.query('SELECT * FROM fee_payments WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]),
-        db.query('SELECT * FROM classes WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]),
-        db.query('SELECT * FROM exams WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]),
-        db.query('SELECT * FROM exam_marks WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]),
-        db.query('SELECT * FROM documents WHERE institution_id = $1 AND updated_at > $2 AND is_deleted = FALSE', [user.institutionId, sinceTimestamp]),
-        db.query('SELECT * FROM virtual_meetings WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]),
-        db.query('SELECT * FROM service_requests WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]),
-        db.query('SELECT * FROM document_requests WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]),
-        db.query('SELECT * FROM payroll_records WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]),
-        db.query('SELECT * FROM library_books WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]).catch(() => []),
-        db.query('SELECT * FROM library_circulations WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]).catch(() => []),
-        db.query('SELECT * FROM transport_vehicles WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]).catch(() => []),
-        db.query('SELECT * FROM hostel_allocations WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]).catch(() => []),
-        db.query('SELECT * FROM hostel_leaves WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]).catch(() => []),
-        db.query('SELECT * FROM admission_enquiries WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]).catch(() => []),
-        db.query('SELECT * FROM homework_assignments WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]).catch(() => []),
-        db.query('SELECT * FROM school_events WHERE institution_id = $1 AND updated_at > $2', [user.institutionId, sinceTimestamp]).catch(() => []),
-        db.query('SELECT * FROM campus_vouchers WHERE institution_id = $1 AND created_at > $2', [user.institutionId, sinceTimestamp]).catch(() => []),
-        db.query('SELECT * FROM inventory_assets WHERE institution_id = $1 AND created_at > $2', [user.institutionId, sinceTimestamp]).catch(() => []),
-        db.query(
-          "SELECT entity_type, record_id FROM sync_operations_log WHERE institution_id = $1 AND action = 'DELETE' AND processed_at > $2",
-          [user.institutionId, sinceTimestamp]
-        ),
-        db.query(
-          "SELECT COUNT(*)::int as total, COUNT(*) FILTER (WHERE COALESCE(is_deleted, FALSE) = FALSE AND status = 'Active')::int as active, COUNT(*) FILTER (WHERE COALESCE(is_deleted, FALSE) = FALSE)::int as non_deleted FROM students WHERE institution_id = $1",
-          [user.institutionId]
-        )
-      ]);
+      const snapshot = await db.withTransaction(async (client) => {
+        if (!cachedSyncPublicTables) {
+          const tblRes = await client.query(
+            `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`
+          );
+          cachedSyncPublicTables = new Set<string>(tblRes.rows.map((r: any) => String(r.table_name)));
+        }
+        const has = (table: string) => cachedSyncPublicTables!.has(table);
+        const agg = (table: string, sql: string) =>
+          has(table) ? `COALESCE((SELECT json_agg(t) FROM (${sql}) t), '[]'::json)` : `'[]'::json`;
+
+        const batchedSql = `
+          SELECT json_build_object(
+            'students', ${agg('students', 'SELECT * FROM students WHERE institution_id = $1 AND updated_at > $2')},
+            'staff', ${agg('staff', 'SELECT * FROM staff WHERE institution_id = $1 AND updated_at > $2')},
+            'attendance', ${agg('student_attendance', 'SELECT * FROM student_attendance WHERE institution_id = $1 AND updated_at > $2')},
+            'feePayments', ${agg('fee_payments', 'SELECT * FROM fee_payments WHERE institution_id = $1 AND updated_at > $2')},
+            'classes', ${agg('classes', 'SELECT * FROM classes WHERE institution_id = $1 AND updated_at > $2')},
+            'exams', ${agg('exams', 'SELECT * FROM exams WHERE institution_id = $1 AND updated_at > $2')},
+            'examMarks', ${agg('exam_marks', 'SELECT * FROM exam_marks WHERE institution_id = $1 AND updated_at > $2')},
+            'documents', ${agg('documents', 'SELECT * FROM documents WHERE institution_id = $1 AND updated_at > $2 AND is_deleted = FALSE')},
+            'virtualMeetings', ${agg('virtual_meetings', 'SELECT * FROM virtual_meetings WHERE institution_id = $1 AND updated_at > $2')},
+            'serviceRequests', ${agg('service_requests', 'SELECT * FROM service_requests WHERE institution_id = $1 AND updated_at > $2')},
+            'documentRequests', ${agg('document_requests', 'SELECT * FROM document_requests WHERE institution_id = $1 AND updated_at > $2')},
+            'payrollRecords', ${agg('payroll_records', 'SELECT * FROM payroll_records WHERE institution_id = $1 AND updated_at > $2')},
+            'libraryBooks', ${agg('library_books', 'SELECT * FROM library_books WHERE institution_id = $1 AND updated_at > $2')},
+            'libraryCirculations', ${agg('library_circulations', 'SELECT * FROM library_circulations WHERE institution_id = $1 AND updated_at > $2')},
+            'transportVehicles', ${agg('transport_vehicles', 'SELECT * FROM transport_vehicles WHERE institution_id = $1 AND updated_at > $2')},
+            'hostelAllocations', ${agg('hostel_allocations', 'SELECT * FROM hostel_allocations WHERE institution_id = $1 AND updated_at > $2')},
+            'hostelLeaves', ${agg('hostel_leaves', 'SELECT * FROM hostel_leaves WHERE institution_id = $1 AND updated_at > $2')},
+            'admissionEnquiriesTbl', ${agg('admission_enquiries', 'SELECT * FROM admission_enquiries WHERE institution_id = $1 AND updated_at > $2')},
+            'homeworkAssignmentsTbl', ${agg('homework_assignments', 'SELECT * FROM homework_assignments WHERE institution_id = $1 AND updated_at > $2')},
+            'schoolEvents', ${agg('school_events', 'SELECT * FROM school_events WHERE institution_id = $1 AND updated_at > $2')},
+            'campusVouchers', ${agg('campus_vouchers', 'SELECT * FROM campus_vouchers WHERE institution_id = $1 AND created_at > $2')},
+            'inventoryAssets', ${agg('inventory_assets', 'SELECT * FROM inventory_assets WHERE institution_id = $1 AND created_at > $2')},
+            'deletedOps', ${agg('sync_operations_log', "SELECT entity_type, record_id FROM sync_operations_log WHERE institution_id = $1 AND action = 'DELETE' AND processed_at > $2")},
+            'syncExtRows', ${agg('sync_operations_log', "SELECT entity_type, record_id, payload, processed_at FROM sync_operations_log WHERE institution_id = $1 AND entity_type IN ('permission_settings', 'admission_enquiry', 'homework_assignment', 'support_ticket') AND processed_at > $2 ORDER BY processed_at DESC")},
+            'timetableRows', ${has('class_timetables') && has('classes') ? `COALESCE((SELECT json_agg(t) FROM (SELECT ct.id, ct.class_id, c.name AS class_name, ct.section, ct.schedule, ct.updated_at FROM class_timetables ct JOIN classes c ON c.id = ct.class_id AND c.institution_id = ct.institution_id WHERE ct.institution_id = $1 AND ct.updated_at > $2) t), '[]'::json)` : `'[]'::json`},
+            'studentCounts', ${has('students') ? `(SELECT json_build_object('total', COUNT(*)::int, 'active', COUNT(*) FILTER (WHERE COALESCE(is_deleted, FALSE) = FALSE AND status = 'Active')::int, 'non_deleted', COUNT(*) FILTER (WHERE COALESCE(is_deleted, FALSE) = FALSE)::int) FROM students WHERE institution_id = $1)` : `json_build_object('total', 0, 'active', 0, 'non_deleted', 0)`}
+          ) AS snapshot
+        `;
+
+        const result = await client.query(batchedSql, [user.institutionId, sinceTimestamp]);
+        return result.rows[0]?.snapshot || {};
+      }, user.institutionId);
+
+      const students = Array.isArray(snapshot.students) ? snapshot.students : [];
+      const staff = Array.isArray(snapshot.staff) ? snapshot.staff : [];
+      const attendance = Array.isArray(snapshot.attendance) ? snapshot.attendance : [];
+      const feePayments = Array.isArray(snapshot.feePayments) ? snapshot.feePayments : [];
+      const classes = Array.isArray(snapshot.classes) ? snapshot.classes : [];
+      const exams = Array.isArray(snapshot.exams) ? snapshot.exams : [];
+      const examMarks = Array.isArray(snapshot.examMarks) ? snapshot.examMarks : [];
+      const documents = Array.isArray(snapshot.documents) ? snapshot.documents : [];
+      const virtualMeetings = Array.isArray(snapshot.virtualMeetings) ? snapshot.virtualMeetings : [];
+      const serviceRequests = Array.isArray(snapshot.serviceRequests) ? snapshot.serviceRequests : [];
+      const documentRequests = Array.isArray(snapshot.documentRequests) ? snapshot.documentRequests : [];
+      const payrollRecords = Array.isArray(snapshot.payrollRecords) ? snapshot.payrollRecords : [];
+      const libraryBooks = Array.isArray(snapshot.libraryBooks) ? snapshot.libraryBooks : [];
+      const libraryCirculations = Array.isArray(snapshot.libraryCirculations) ? snapshot.libraryCirculations : [];
+      const transportVehicles = Array.isArray(snapshot.transportVehicles) ? snapshot.transportVehicles : [];
+      const hostelAllocations = Array.isArray(snapshot.hostelAllocations) ? snapshot.hostelAllocations : [];
+      const hostelLeaves = Array.isArray(snapshot.hostelLeaves) ? snapshot.hostelLeaves : [];
+      const admissionEnquiriesTbl = Array.isArray(snapshot.admissionEnquiriesTbl) ? snapshot.admissionEnquiriesTbl : [];
+      const homeworkAssignmentsTbl = Array.isArray(snapshot.homeworkAssignmentsTbl) ? snapshot.homeworkAssignmentsTbl : [];
+      const schoolEvents = Array.isArray(snapshot.schoolEvents) ? snapshot.schoolEvents : [];
+      const campusVouchers = Array.isArray(snapshot.campusVouchers) ? snapshot.campusVouchers : [];
+      const inventoryAssets = Array.isArray(snapshot.inventoryAssets) ? snapshot.inventoryAssets : [];
+      const deletedOps = Array.isArray(snapshot.deletedOps) ? snapshot.deletedOps : [];
+      const syncExtRows = Array.isArray(snapshot.syncExtRows) ? snapshot.syncExtRows : [];
+      const timetableRows = Array.isArray(snapshot.timetableRows) ? snapshot.timetableRows : [];
+      const studentCountObj = snapshot.studentCounts || {};
 
       const deletedIds = {
         students: deletedOps.filter((d: any) => d.entity_type === 'student').map((d: any) => d.record_id),
@@ -2026,29 +2042,15 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
       };
 
       const authoritativeCounts = {
-        totalStudents: Number(studentCounts[0]?.total || 0),
-        nonDeletedStudents: Number(studentCounts[0]?.non_deleted || 0),
-        activeStudents: Number(studentCounts[0]?.active || 0)
+        totalStudents: Number(studentCountObj.total || 0),
+        nonDeletedStudents: Number(studentCountObj.non_deleted || 0),
+        activeStudents: Number(studentCountObj.active || 0)
       };
-
-      const [syncExtRows] = await Promise.all([
-        db
-          .query(
-            `SELECT entity_type, record_id, payload, processed_at
-             FROM sync_operations_log
-             WHERE institution_id = $1
-               AND entity_type IN ('permission_settings', 'admission_enquiry', 'homework_assignment', 'support_ticket')
-               AND processed_at > $2
-             ORDER BY processed_at DESC`,
-            [user.institutionId, sinceTimestamp]
-          )
-          .catch(() => [] as any[])
-      ]);
 
       const extractLatestByType = (t: string) => {
         const seen = new Set<string>();
         const out: any[] = [];
-        for (const r of syncExtRows || []) {
+        for (const r of syncExtRows) {
           if (r.entity_type === t && !seen.has(r.record_id)) {
             seen.add(r.record_id);
             const p = typeof r.payload === 'string' ? JSON.parse(r.payload) : r.payload;
@@ -2057,14 +2059,6 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
         }
         return out;
       };
-
-      const timetableRows = await db.query(
-        `SELECT ct.id, ct.class_id, c.name AS class_name, ct.section, ct.schedule, ct.updated_at
-         FROM class_timetables ct
-         JOIN classes c ON c.id = ct.class_id AND c.institution_id = ct.institution_id
-         WHERE ct.institution_id = $1 AND ct.updated_at > $2`,
-        [user.institutionId, sinceTimestamp]
-      ).catch(() => [] as any[]);
 
       const deltaPayload = {
         students: students.map(mapDeltaStudent),

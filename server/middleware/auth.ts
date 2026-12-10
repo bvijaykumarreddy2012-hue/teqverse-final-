@@ -20,6 +20,11 @@ export interface AuthenticatedUser {
   linkedStudentIds?: string[];
   studentId?: string;
   classGrade?: string;
+  _resolvedPermissions?: {
+    userPermissions: any[];
+    roleDefinitionFound: boolean;
+    rolePermissions: any[];
+  };
 }
 
 export interface AuthenticatedRequest extends Request {
@@ -202,62 +207,90 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
     return;
   }
 
-  // PostgreSQL is authoritative in production: database failures must fail closed.
-  if (db.engine === 'PostgreSQL') {
-    try {
-      const rows = await db.queryWithTenantContext(
-        payload.institutionId,
-        'SELECT is_revoked, expires_at FROM user_sessions WHERE token_hash = $1 AND user_id = $2 AND institution_id = $3 LIMIT 1',
-        [tokenHash, payload.id, payload.institutionId]
-      );
-      if (
-        rows.length === 0 ||
-        rows[0].is_revoked ||
-        (rows[0].expires_at && new Date(rows[0].expires_at).getTime() <= Date.now())
-      ) {
-        res.status(401).json({ error: 'Session is not active', code: 'SESSION_REVOKED' });
-        return;
-      }
-    } catch (error: any) {
-      console.error('[AUTH] PostgreSQL session verification failed:', error?.message || error);
-      res.status(503).json({ error: 'Authentication service temporarily unavailable', code: 'AUTH_SESSION_LOOKUP_FAILED' });
-      return;
-    }
-  } else if (
-    localSession &&
-    (localSession.is_revoked || (localSession.expires_at && new Date(localSession.expires_at).getTime() <= Date.now()))
-  ) {
-    res.status(401).json({ error: 'Session is not active', code: 'SESSION_REVOKED' });
-    return;
-  }
-
-  // Load the current account from its tenant-scoped authoritative record.
   const payloadRoleLower = String(payload.role || '').trim().toLowerCase();
   const isPlatformContextToken =
     String(payload.institutionId || '') === 'teqverse-platform' &&
     (payloadRoleLower === 'developer' || payloadRoleLower === 'platform owner');
 
   let dbUser: any = null;
+  let resolvedPermissions: { userPermissions: any[]; roleDefinitionFound: boolean; rolePermissions: any[] } | undefined;
+
+  // PostgreSQL is authoritative in production: verify session, load user, and load
+  // role permissions inside ONE tenant-scoped transaction (1 pooled connection instead of 4).
   if (db.engine === 'PostgreSQL') {
     try {
-      const uRows = isPlatformContextToken
-        ? await db.queryWithTenantContext(
-            payload.institutionId,
-            "SELECT * FROM users WHERE id = $1 AND (institution_id = $2 OR institution_id IS NULL OR institution_id = '') LIMIT 1",
-            [payload.id, payload.institutionId]
-          )
-        : await db.queryWithTenantContext(
-            payload.institutionId,
-            'SELECT * FROM users WHERE id = $1 AND institution_id = $2 LIMIT 1',
-            [payload.id, payload.institutionId]
+      const authSnapshot = await db.withTransaction(async (client) => {
+        const joinCondition = isPlatformContextToken
+          ? "u.id = us.user_id AND (u.institution_id = us.institution_id OR u.institution_id IS NULL OR u.institution_id = '')"
+          : 'u.id = us.user_id AND u.institution_id = us.institution_id';
+        const rowsRes = await client.query(
+          `SELECT
+             us.is_revoked AS "__session_is_revoked",
+             us.expires_at AS "__session_expires_at",
+             row_to_json(u) AS "__user_row"
+           FROM user_sessions us
+           LEFT JOIN users u ON ${joinCondition}
+           WHERE us.token_hash = $1 AND us.user_id = $2 AND us.institution_id = $3
+           LIMIT 1`,
+          [tokenHash, payload.id, payload.institutionId]
+        );
+        const row = rowsRes.rows[0] || null;
+        if (!row) return { sessionActive: false, userRow: null, roleRow: null };
+        const expired = row.__session_expires_at && new Date(row.__session_expires_at).getTime() <= Date.now();
+        if (row.__session_is_revoked || expired) {
+          return { sessionActive: false, userRow: null, roleRow: null };
+        }
+        const userRow = row.__user_row || null;
+        if (!userRow) return { sessionActive: true, userRow: null, roleRow: null };
+
+        const userPerms = parsePermissionList(userRow.permissions);
+        let roleRow: any = null;
+        if (userPerms.length === 0) {
+          const effRole = resolveEffectiveUserRole(userRow, payload.institutionId);
+          const roleRes = await client.query(
+            `SELECT permissions
+             FROM roles
+             WHERE institution_id = $1
+               AND COALESCE(is_active, TRUE) = TRUE
+               AND (($2::text IS NOT NULL AND $2::text <> '' AND id = $2)
+                    OR LOWER(TRIM(name)) = LOWER(TRIM($3)))
+             ORDER BY CASE WHEN ($2::text IS NOT NULL AND $2::text <> '' AND id = $2) THEN 0 ELSE 1 END,
+                      is_system DESC,
+                      created_at ASC
+             LIMIT 1`,
+            [payload.institutionId, userRow.role_id || '', effRole]
           );
-      dbUser = uRows[0] || null;
+          roleRow = roleRes.rows[0] || null;
+        }
+        return { sessionActive: true, userRow, roleRow };
+      }, payload.institutionId);
+
+      if (!authSnapshot.sessionActive) {
+        res.status(401).json({ error: 'Session is not active', code: 'SESSION_REVOKED' });
+        return;
+      }
+      dbUser = authSnapshot.userRow;
+      if (dbUser) {
+        const uPerms = parsePermissionList(dbUser.permissions);
+        resolvedPermissions = {
+          userPermissions: uPerms,
+          roleDefinitionFound: Boolean(authSnapshot.roleRow),
+          rolePermissions: parsePermissionList(authSnapshot.roleRow?.permissions)
+        };
+      }
     } catch (error: any) {
-      console.error('[AUTH] PostgreSQL user verification failed:', error?.message || error);
-      res.status(503).json({ error: 'Authentication service temporarily unavailable', code: 'AUTH_USER_LOOKUP_FAILED' });
+      console.error('[AUTH] PostgreSQL session/user verification failed:', error?.message || error);
+      res.status(503).json({ error: 'Authentication service temporarily unavailable', code: 'AUTH_SESSION_LOOKUP_FAILED' });
       return;
     }
   } else {
+    if (
+      localSession &&
+      (localSession.is_revoked || (localSession.expires_at && new Date(localSession.expires_at).getTime() <= Date.now()))
+    ) {
+      res.status(401).json({ error: 'Session is not active', code: 'SESSION_REVOKED' });
+      return;
+    }
     dbUser = (state.users || []).find((u: any) => {
       if (String(u.id) !== String(payload.id)) return false;
       const uInst = String(u.institution_id || u.institutionId || '').trim();
@@ -343,7 +376,8 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
       return [];
     })(),
     studentId: dbUser.student_id || dbUser.studentId || payload.studentId,
-    classGrade: dbUser.class_grade || dbUser.classGrade || payload.classGrade
+    classGrade: dbUser.class_grade || dbUser.classGrade || payload.classGrade,
+    ...(resolvedPermissions ? { _resolvedPermissions: resolvedPermissions } : {})
   } as any;
 
   // All downstream async route handlers inherit this tenant context. DatabaseAdapter
@@ -431,7 +465,11 @@ export function requirePermission(moduleKey: string, action: 'view' | 'create' |
       String(req.user.institutionId || '') === 'teqverse-platform' &&
       (roleLower === 'developer' || roleLower === 'platform owner');
 
-    if (db.engine === 'PostgreSQL') {
+    if (req.user._resolvedPermissions) {
+      userPermissions = req.user._resolvedPermissions.userPermissions;
+      roleDefinitionFound = req.user._resolvedPermissions.roleDefinitionFound;
+      rolePermissions = req.user._resolvedPermissions.rolePermissions;
+    } else if (db.engine === 'PostgreSQL') {
       try {
         const users = isPlatformContextUser
           ? await db.query(

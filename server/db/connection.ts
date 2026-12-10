@@ -116,8 +116,10 @@ class DatabaseAdapter {
         this.pgPool = new Pool({
           connectionString: secureDbUrl,
           max: process.env.VERCEL ? 5 : 20,
-          idleTimeoutMillis: 30000,
+          idleTimeoutMillis: 60000,
           connectionTimeoutMillis: 8000,
+          keepAlive: true,
+          keepAliveInitialDelayMillis: 10000,
           ssl: useSsl ? { rejectUnauthorized: true } : undefined
         });
 

@@ -133,6 +133,8 @@ class SyncEngine {
   private eventSource: EventSource | null = null;
   private reconnectTimeout: any = null;
   private reconnectAttempts = 0;
+  private lastBackgroundPollAt = 0;
+  private lastHealthCheckAt = 0;
 
   constructor() {
     this.loadOutbox();
@@ -274,15 +276,32 @@ class SyncEngine {
     if (typeof window === 'undefined') return;
     if (this.syncTimer) clearInterval(this.syncTimer);
 
-    // Check the durable outbox every second. A network request is made only when queued changes exist or the realtime stream is unavailable.
+    // Flush pending local outbox edits within 1s, but throttle background delta polling
+    // to 30s when realtime SSE is disabled (production) to prevent nonstop sync storms.
+    const BACKGROUND_POLL_INTERVAL_MS = 30000;
     this.syncTimer = setInterval(() => {
-      if (!this.isSyncing) {
-        const navOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
-        if (navOnline && (this.outbox.length > 0 || !this.isRealtimeConnected || !this.isOnline)) {
-          this.triggerSync(false);
-        } else if (navOnline) {
-          this.checkAndRunDailyR2Backup().catch(() => {});
-        }
+      if (this.isSyncing) return;
+      const navOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+      if (!navOnline) return;
+
+      const hasPendingOutbox = this.outbox.some(op => op.status === 'PENDING');
+      if (hasPendingOutbox) {
+        this.triggerSync(false);
+        return;
+      }
+
+      const isVisible = typeof document === 'undefined' || document.visibilityState !== 'hidden';
+      const hasSession = Boolean(apiClient.getToken() || this.institutionId);
+      if (
+        isVisible &&
+        hasSession &&
+        (!this.isRealtimeConnected || !this.isOnline) &&
+        Date.now() - this.lastBackgroundPollAt >= BACKGROUND_POLL_INTERVAL_MS
+      ) {
+        this.lastBackgroundPollAt = Date.now();
+        this.triggerSync(false);
+      } else if (this.isRealtimeConnected) {
+        this.checkAndRunDailyR2Backup().catch(() => {});
       }
     }, 1000);
   }
@@ -596,23 +615,28 @@ class SyncEngine {
     let totalCloudStudents: number | undefined = undefined;
 
     try {
-      // Step 1: Healthcheck probe against authoritative cloud backend
-      const cloudHealth = await apiClient.checkCloudHealth();
-      if (!cloudHealth.isOnline) {
-        this.isOnline = false;
-        this.lastHttpStatus = 0;
-        this.lastErrorCode = cloudHealth.isLocalStandalone ? 'STANDALONE_LOCAL_DB' : 'CLOUD_UNREACHABLE';
-        this.lastError = cloudHealth.isLocalStandalone
-          ? 'Standalone desktop server active. Connect to authoritative cloud API for sync.'
-          : (cloudHealth.error || 'Authoritative cloud backend unreachable. Check internet connection.');
-        this.lastSyncMessage = null;
-        return {
-          success: false,
-          pushed: 0,
-          pulled: 0,
-          conflicts: 0,
-          error: this.lastError
-        };
+      // Step 1: Healthcheck probe against authoritative cloud backend (skip if recently verified online)
+      const shouldProbeHealth =
+        forceFull || !this.isOnline || Date.now() - this.lastHealthCheckAt >= 45000;
+      if (shouldProbeHealth) {
+        const cloudHealth = await apiClient.checkCloudHealth();
+        if (!cloudHealth.isOnline) {
+          this.isOnline = false;
+          this.lastHttpStatus = 0;
+          this.lastErrorCode = cloudHealth.isLocalStandalone ? 'STANDALONE_LOCAL_DB' : 'CLOUD_UNREACHABLE';
+          this.lastError = cloudHealth.isLocalStandalone
+            ? 'Standalone desktop server active. Connect to authoritative cloud API for sync.'
+            : (cloudHealth.error || 'Authoritative cloud backend unreachable. Check internet connection.');
+          this.lastSyncMessage = null;
+          return {
+            success: false,
+            pushed: 0,
+            pulled: 0,
+            conflicts: 0,
+            error: this.lastError
+          };
+        }
+        this.lastHealthCheckAt = Date.now();
       }
 
       this.isOnline = true;
@@ -870,33 +894,48 @@ class SyncEngine {
           ? Number(serverAuthCounts.nonDeletedStudents)
           : undefined;
 
-      // Step 5: Fetch authoritative student list from /api/v1/students when:
-      // - forceFull is requested
-      // - initial verification has not completed in this session
-      // - zero records have been verified so far
-      // - server authoritative student count differs from client's last verified authoritative count
-      let authoritativeStudents: any[] | undefined = undefined;
-      const needsAuthoritativeFetch =
-        forceFull ||
-        !this.hasCompletedInitialVerification ||
-        (serverNonDeletedCount !== undefined && this.authoritativeStudentCount !== serverNonDeletedCount);
+      this.lastHealthCheckAt = Date.now();
+      this.lastBackgroundPollAt = Date.now();
 
-      if (needsAuthoritativeFetch) {
-        const studentsRes = await apiClient.fetchStudents();
-        this.lastHttpStatus = studentsRes.status;
-        if (studentsRes.status === 200 && Array.isArray(studentsRes.data?.students)) {
-          authoritativeStudents = studentsRes.data.students;
-          const nonDeleted = authoritativeStudents.filter((s: any) => !s.is_deleted && !s.isDeleted);
-          totalCloudStudents = nonDeleted.length;
-          this.authoritativeStudentCount = nonDeleted.length;
-          this.hasCompletedInitialVerification = true;
+      // Step 5: Reuse full epoch pull students when they already match server authoritative counts,
+      // avoiding a redundant second /api/v1/students round trip on initial sync.
+      const delta = pullResponse.data.delta;
+      let authoritativeStudents: any[] | undefined = undefined;
+      const epochStudents = shouldForceEpochPull && Array.isArray(delta.students) ? delta.students : null;
+      const epochNonDeletedCount = epochStudents
+        ? epochStudents.filter((s: any) => !s.is_deleted && !s.isDeleted).length
+        : null;
+
+      if (
+        epochStudents &&
+        (serverNonDeletedCount === undefined || epochNonDeletedCount === serverNonDeletedCount)
+      ) {
+        authoritativeStudents = epochStudents;
+        totalCloudStudents = epochNonDeletedCount ?? 0;
+        this.authoritativeStudentCount = epochNonDeletedCount ?? 0;
+        this.hasCompletedInitialVerification = true;
+      } else {
+        const needsAuthoritativeFetch =
+          forceFull ||
+          !this.hasCompletedInitialVerification ||
+          (serverNonDeletedCount !== undefined && this.authoritativeStudentCount !== serverNonDeletedCount);
+
+        if (needsAuthoritativeFetch) {
+          const studentsRes = await apiClient.fetchStudents();
+          this.lastHttpStatus = studentsRes.status;
+          if (studentsRes.status === 200 && Array.isArray(studentsRes.data?.students)) {
+            authoritativeStudents = studentsRes.data.students;
+            const nonDeleted = authoritativeStudents.filter((s: any) => !s.is_deleted && !s.isDeleted);
+            totalCloudStudents = nonDeleted.length;
+            this.authoritativeStudentCount = nonDeleted.length;
+            this.hasCompletedInitialVerification = true;
+          }
+        } else if (serverNonDeletedCount !== undefined) {
+          totalCloudStudents = serverNonDeletedCount;
+          this.authoritativeStudentCount = serverNonDeletedCount;
         }
-      } else if (serverNonDeletedCount !== undefined) {
-        totalCloudStudents = serverNonDeletedCount;
-        this.authoritativeStudentCount = serverNonDeletedCount;
       }
 
-      const delta = pullResponse.data.delta;
       const verifiedTimestamp = pullResponse.data.serverTimestamp || new Date().toISOString();
       this.pullCursor = verifiedTimestamp;
       this.lastSyncTimestamp = verifiedTimestamp;

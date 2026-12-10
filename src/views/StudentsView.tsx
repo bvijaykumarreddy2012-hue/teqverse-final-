@@ -124,10 +124,10 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     };
     void load();
     const intervalId = window.setInterval(() => {
-      if (active) void refreshStudentsFromApi();
-    }, 15000);
+      if (active && document.visibilityState !== 'hidden') void refreshStudentsFromApi();
+    }, 45000);
     const handleFocus = () => {
-      if (active) void refreshStudentsFromApi();
+      if (active && document.visibilityState !== 'hidden') void refreshStudentsFromApi();
     };
     window.addEventListener('focus', handleFocus);
     return () => {
@@ -729,7 +729,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       busRoute: commute === 'Day Scholar (Bus)' ? (newStudent.busRoute || 'Route 04') : undefined,
       busRouteNo: commute === 'Day Scholar (Bus)' ? (newStudent.busRouteNo || 'Route 04') : undefined,
       busStop: commute === 'Day Scholar (Bus)' ? (newStudent.busStop || 'Main Gate') : undefined,
-      hostelBlock: commute === 'Hosteler' ? (newStudent.hostelBlock || 'Aravali Senior Boys Block') : undefined,
+      hostelBlock: commute === 'Hosteler' ? (newStudent.hostelBlock || '') : undefined,
       hostelRoomNo: commute === 'Hosteler' ? (newStudent.hostelRoomNo || '101') : undefined,
       hostelBedNo: commute === 'Hosteler' ? (newStudent.hostelBedNo || 'Bed 1') : undefined
     };

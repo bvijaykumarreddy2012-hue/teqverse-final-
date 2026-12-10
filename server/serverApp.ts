@@ -3,6 +3,7 @@ import express, { Request, Response } from 'express';
 import http from 'http';
 import path from 'path';
 import fs from 'fs';
+import zlib from 'zlib';
 import dotenv from 'dotenv';
 import { db, closeMigrationDb } from './db/connection';
 import authRoutes from './routes/authRoutes';
@@ -77,6 +78,34 @@ const isProduction =
 // Body Parser with generous limit for biometric templates & bulk batches
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+
+// Lightweight built-in gzip compression for API JSON payloads >= 1KB (zero external dependency)
+app.use('/api', (req, res, next) => {
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  if (!/\bgzip\b/i.test(acceptEncoding) || req.path.endsWith('/events')) {
+    next();
+    return;
+  }
+  const origJson = res.json.bind(res);
+  res.json = ((body: any) => {
+    try {
+      if (res.headersSent) return origJson(body);
+      const serialized = JSON.stringify(body);
+      if (typeof serialized !== 'string' || serialized.length < 1024) {
+        return origJson(body);
+      }
+      const compressed = zlib.gzipSync(Buffer.from(serialized, 'utf-8'), { level: 6 });
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('Content-Length', String(compressed.length));
+      return res.send(compressed);
+    } catch {
+      return origJson(body);
+    }
+  }) as any;
+  next();
+});
 
 // Explicit Trusted-Origin Allowlist for Credentialed CORS
 const DEFAULT_TRUSTED_ORIGINS = [

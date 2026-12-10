@@ -137,13 +137,8 @@ export const VoiceAssistantModal: React.FC<VoiceAssistantModalProps> = ({
   }, [isOpen]);
 
   // Dictation test state
-  const [dictationText, setDictationText] = useState('Aarav Sharma Grade 10 Section A Phone 9876543210');
-  const [extractedData, setExtractedData] = useState<Record<string, string>>({
-    name: 'Aarav Sharma',
-    classGrade: 'Grade 10',
-    section: 'A',
-    phone: '9876543210'
-  });
+  const [dictationText, setDictationText] = useState('');
+  const [extractedData, setExtractedData] = useState<Record<string, string>>({});
 
   if (!isOpen) return null;
 

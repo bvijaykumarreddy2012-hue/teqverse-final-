@@ -35,44 +35,7 @@ export interface SupportTicketItem {
   notes?: string;
 }
 
-const DEFAULT_TICKETS: SupportTicketItem[] = [
-  {
-    id: 'tkt-1',
-    ticketNo: '#1',
-    subject: 'Fee module configuration',
-    type: 'Support',
-    status: 'Resolved',
-    date: '2026-06-20',
-    notes: 'Term 1 & Term 2 installment slabs verified.'
-  },
-  {
-    id: 'tkt-2',
-    ticketNo: '#2',
-    subject: 'Biometric device setup (ZKTeco / eSSL)',
-    type: 'Technical',
-    status: 'In Progress',
-    date: '2026-06-19',
-    notes: 'Real-time push listener active on port 3000.'
-  },
-  {
-    id: 'tkt-3',
-    ticketNo: '#3',
-    subject: 'SMS integration DLT template registration',
-    type: 'Support',
-    status: 'Resolved',
-    date: '2026-06-18',
-    notes: 'DLT sender ID TEQVRS approved.'
-  },
-  {
-    id: 'tkt-4',
-    ticketNo: '#4',
-    subject: 'Report card customization with school crest',
-    type: 'Customization',
-    status: 'Open',
-    date: '2026-06-17',
-    notes: 'CBSE Term-wise grading scale applied.'
-  }
-];
+const DEFAULT_TICKETS: SupportTicketItem[] = [];
 
 interface IntegrationsSupportViewProps {
   store: SchoolStoreData;

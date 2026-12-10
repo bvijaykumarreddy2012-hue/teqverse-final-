@@ -1443,10 +1443,12 @@ router.get('/me', authenticateToken, async (req: AuthenticatedRequest, res: Resp
     };
   }
 
+  const { _resolvedPermissions: _internalPerms, ...publicUser } = (req.user || {}) as any;
+
   res.json({
     authenticated: true,
     user: {
-      ...req.user,
+      ...publicUser,
       institutionName: institution?.name ?? req.user?.institutionName,
       institutionCode: institution?.code ?? req.user?.institutionCode,
       academicYear: institution?.academicYear ?? req.user?.academicYear

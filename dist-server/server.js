@@ -8632,7 +8632,7 @@ var require_read = __commonJS({
     var iconv = require_lib2();
     var onFinished = require_on_finished();
     var unpipe = require_unpipe();
-    var zlib4 = __require("zlib");
+    var zlib5 = __require("zlib");
     module.exports = read;
     function read(req, res, next, parse3, debug, options) {
       var length;
@@ -8728,12 +8728,12 @@ var require_read = __commonJS({
       }
       switch (encoding) {
         case "deflate":
-          stream = zlib4.createInflate();
+          stream = zlib5.createInflate();
           debug("inflate body");
           req.pipe(stream);
           break;
         case "gzip":
-          stream = zlib4.createGunzip();
+          stream = zlib5.createGunzip();
           debug("gunzip body");
           req.pipe(stream);
           break;
@@ -103587,7 +103587,7 @@ var require_limiter = __commonJS({
 var require_permessage_deflate = __commonJS({
   "node_modules/ws/lib/permessage-deflate.js"(exports, module) {
     "use strict";
-    var zlib4 = __require("zlib");
+    var zlib5 = __require("zlib");
     var bufferUtil = require_buffer_util();
     var Limiter = require_limiter();
     var { kStatusCode } = require_constants();
@@ -103853,8 +103853,8 @@ var require_permessage_deflate = __commonJS({
         const endpoint = this._isServer ? "client" : "server";
         if (!this._inflate) {
           const key = `${endpoint}_max_window_bits`;
-          const windowBits = typeof this.params[key] !== "number" ? zlib4.Z_DEFAULT_WINDOWBITS : this.params[key];
-          this._inflate = zlib4.createInflateRaw({
+          const windowBits = typeof this.params[key] !== "number" ? zlib5.Z_DEFAULT_WINDOWBITS : this.params[key];
+          this._inflate = zlib5.createInflateRaw({
             ...this._options.zlibInflateOptions,
             windowBits
           });
@@ -103902,8 +103902,8 @@ var require_permessage_deflate = __commonJS({
         const endpoint = this._isServer ? "server" : "client";
         if (!this._deflate) {
           const key = `${endpoint}_max_window_bits`;
-          const windowBits = typeof this.params[key] !== "number" ? zlib4.Z_DEFAULT_WINDOWBITS : this.params[key];
-          this._deflate = zlib4.createDeflateRaw({
+          const windowBits = typeof this.params[key] !== "number" ? zlib5.Z_DEFAULT_WINDOWBITS : this.params[key];
+          this._deflate = zlib5.createDeflateRaw({
             ...this._options.zlibDeflateOptions,
             windowBits
           });
@@ -103913,7 +103913,7 @@ var require_permessage_deflate = __commonJS({
         }
         this._deflate[kCallback] = callback;
         this._deflate.write(data);
-        this._deflate.flush(zlib4.Z_SYNC_FLUSH, () => {
+        this._deflate.flush(zlib5.Z_SYNC_FLUSH, () => {
           if (!this._deflate) {
             return;
           }
@@ -109727,7 +109727,7 @@ var require_lib8 = __commonJS({
     var Url = _interopDefault(__require("url"));
     var whatwgUrl = _interopDefault(require_public_api());
     var https3 = _interopDefault(__require("https"));
-    var zlib4 = _interopDefault(__require("zlib"));
+    var zlib5 = _interopDefault(__require("zlib"));
     var Readable9 = Stream6.Readable;
     var BUFFER = /* @__PURE__ */ Symbol("buffer");
     var TYPE = /* @__PURE__ */ Symbol("type");
@@ -110871,11 +110871,11 @@ var require_lib8 = __commonJS({
             return;
           }
           const zlibOptions = {
-            flush: zlib4.Z_SYNC_FLUSH,
-            finishFlush: zlib4.Z_SYNC_FLUSH
+            flush: zlib5.Z_SYNC_FLUSH,
+            finishFlush: zlib5.Z_SYNC_FLUSH
           };
           if (codings == "gzip" || codings == "x-gzip") {
-            body = body.pipe(zlib4.createGunzip(zlibOptions));
+            body = body.pipe(zlib5.createGunzip(zlibOptions));
             response = new Response23(body, response_options);
             resolve(response);
             return;
@@ -110884,9 +110884,9 @@ var require_lib8 = __commonJS({
             const raw = res.pipe(new PassThrough$1());
             raw.once("data", function(chunk) {
               if ((chunk[0] & 15) === 8) {
-                body = body.pipe(zlib4.createInflate());
+                body = body.pipe(zlib5.createInflate());
               } else {
-                body = body.pipe(zlib4.createInflateRaw());
+                body = body.pipe(zlib5.createInflateRaw());
               }
               response = new Response23(body, response_options);
               resolve(response);
@@ -110899,8 +110899,8 @@ var require_lib8 = __commonJS({
             });
             return;
           }
-          if (codings == "br" && typeof zlib4.createBrotliDecompress === "function") {
-            body = body.pipe(zlib4.createBrotliDecompress());
+          if (codings == "br" && typeof zlib5.createBrotliDecompress === "function") {
+            body = body.pipe(zlib5.createBrotliDecompress());
             response = new Response23(body, response_options);
             resolve(response);
             return;
@@ -111582,6 +111582,7 @@ var import_dotenv2 = __toESM(require_main(), 1);
 import http5 from "http";
 import path7 from "path";
 import fs8 from "fs";
+import zlib4 from "zlib";
 
 // node_modules/pg/esm/index.mjs
 var import_lib = __toESM(require_lib5(), 1);
@@ -111627,8 +111628,10 @@ var DatabaseAdapter = class {
         this.pgPool = new Pool({
           connectionString: secureDbUrl,
           max: process.env.VERCEL ? 5 : 20,
-          idleTimeoutMillis: 3e4,
+          idleTimeoutMillis: 6e4,
           connectionTimeoutMillis: 8e3,
+          keepAlive: true,
+          keepAliveInitialDelayMillis: 1e4,
           ssl: useSsl ? { rejectUnauthorized: true } : void 0
         });
         this.pgPool.on("error", (err) => {
@@ -114199,47 +114202,77 @@ async function authenticateToken(req, res, next) {
     });
     return;
   }
-  if (db.engine === "PostgreSQL") {
-    try {
-      const rows = await db.queryWithTenantContext(
-        payload.institutionId,
-        "SELECT is_revoked, expires_at FROM user_sessions WHERE token_hash = $1 AND user_id = $2 AND institution_id = $3 LIMIT 1",
-        [tokenHash, payload.id, payload.institutionId]
-      );
-      if (rows.length === 0 || rows[0].is_revoked || rows[0].expires_at && new Date(rows[0].expires_at).getTime() <= Date.now()) {
-        res.status(401).json({ error: "Session is not active", code: "SESSION_REVOKED" });
-        return;
-      }
-    } catch (error3) {
-      console.error("[AUTH] PostgreSQL session verification failed:", error3?.message || error3);
-      res.status(503).json({ error: "Authentication service temporarily unavailable", code: "AUTH_SESSION_LOOKUP_FAILED" });
-      return;
-    }
-  } else if (localSession && (localSession.is_revoked || localSession.expires_at && new Date(localSession.expires_at).getTime() <= Date.now())) {
-    res.status(401).json({ error: "Session is not active", code: "SESSION_REVOKED" });
-    return;
-  }
   const payloadRoleLower = String(payload.role || "").trim().toLowerCase();
   const isPlatformContextToken = String(payload.institutionId || "") === "teqverse-platform" && (payloadRoleLower === "developer" || payloadRoleLower === "platform owner");
   let dbUser = null;
+  let resolvedPermissions;
   if (db.engine === "PostgreSQL") {
     try {
-      const uRows = isPlatformContextToken ? await db.queryWithTenantContext(
-        payload.institutionId,
-        "SELECT * FROM users WHERE id = $1 AND (institution_id = $2 OR institution_id IS NULL OR institution_id = '') LIMIT 1",
-        [payload.id, payload.institutionId]
-      ) : await db.queryWithTenantContext(
-        payload.institutionId,
-        "SELECT * FROM users WHERE id = $1 AND institution_id = $2 LIMIT 1",
-        [payload.id, payload.institutionId]
-      );
-      dbUser = uRows[0] || null;
+      const authSnapshot = await db.withTransaction(async (client) => {
+        const joinCondition = isPlatformContextToken ? "u.id = us.user_id AND (u.institution_id = us.institution_id OR u.institution_id IS NULL OR u.institution_id = '')" : "u.id = us.user_id AND u.institution_id = us.institution_id";
+        const rowsRes = await client.query(
+          `SELECT
+             us.is_revoked AS "__session_is_revoked",
+             us.expires_at AS "__session_expires_at",
+             row_to_json(u) AS "__user_row"
+           FROM user_sessions us
+           LEFT JOIN users u ON ${joinCondition}
+           WHERE us.token_hash = $1 AND us.user_id = $2 AND us.institution_id = $3
+           LIMIT 1`,
+          [tokenHash, payload.id, payload.institutionId]
+        );
+        const row = rowsRes.rows[0] || null;
+        if (!row) return { sessionActive: false, userRow: null, roleRow: null };
+        const expired = row.__session_expires_at && new Date(row.__session_expires_at).getTime() <= Date.now();
+        if (row.__session_is_revoked || expired) {
+          return { sessionActive: false, userRow: null, roleRow: null };
+        }
+        const userRow = row.__user_row || null;
+        if (!userRow) return { sessionActive: true, userRow: null, roleRow: null };
+        const userPerms = parsePermissionList(userRow.permissions);
+        let roleRow = null;
+        if (userPerms.length === 0) {
+          const effRole = resolveEffectiveUserRole(userRow, payload.institutionId);
+          const roleRes = await client.query(
+            `SELECT permissions
+             FROM roles
+             WHERE institution_id = $1
+               AND COALESCE(is_active, TRUE) = TRUE
+               AND (($2::text IS NOT NULL AND $2::text <> '' AND id = $2)
+                    OR LOWER(TRIM(name)) = LOWER(TRIM($3)))
+             ORDER BY CASE WHEN ($2::text IS NOT NULL AND $2::text <> '' AND id = $2) THEN 0 ELSE 1 END,
+                      is_system DESC,
+                      created_at ASC
+             LIMIT 1`,
+            [payload.institutionId, userRow.role_id || "", effRole]
+          );
+          roleRow = roleRes.rows[0] || null;
+        }
+        return { sessionActive: true, userRow, roleRow };
+      }, payload.institutionId);
+      if (!authSnapshot.sessionActive) {
+        res.status(401).json({ error: "Session is not active", code: "SESSION_REVOKED" });
+        return;
+      }
+      dbUser = authSnapshot.userRow;
+      if (dbUser) {
+        const uPerms = parsePermissionList(dbUser.permissions);
+        resolvedPermissions = {
+          userPermissions: uPerms,
+          roleDefinitionFound: Boolean(authSnapshot.roleRow),
+          rolePermissions: parsePermissionList(authSnapshot.roleRow?.permissions)
+        };
+      }
     } catch (error3) {
-      console.error("[AUTH] PostgreSQL user verification failed:", error3?.message || error3);
-      res.status(503).json({ error: "Authentication service temporarily unavailable", code: "AUTH_USER_LOOKUP_FAILED" });
+      console.error("[AUTH] PostgreSQL session/user verification failed:", error3?.message || error3);
+      res.status(503).json({ error: "Authentication service temporarily unavailable", code: "AUTH_SESSION_LOOKUP_FAILED" });
       return;
     }
   } else {
+    if (localSession && (localSession.is_revoked || localSession.expires_at && new Date(localSession.expires_at).getTime() <= Date.now())) {
+      res.status(401).json({ error: "Session is not active", code: "SESSION_REVOKED" });
+      return;
+    }
     dbUser = (state2.users || []).find((u) => {
       if (String(u.id) !== String(payload.id)) return false;
       const uInst = String(u.institution_id || u.institutionId || "").trim();
@@ -114319,7 +114352,8 @@ async function authenticateToken(req, res, next) {
       return [];
     })(),
     studentId: dbUser.student_id || dbUser.studentId || payload.studentId,
-    classGrade: dbUser.class_grade || dbUser.classGrade || payload.classGrade
+    classGrade: dbUser.class_grade || dbUser.classGrade || payload.classGrade,
+    ...resolvedPermissions ? { _resolvedPermissions: resolvedPermissions } : {}
   };
   db.runWithTenantContext(payload.institutionId, () => next());
 }
@@ -114388,7 +114422,11 @@ function requirePermission(moduleKey, action = "view") {
     let roleDefinitionFound = false;
     const roleLower = role.toLowerCase();
     const isPlatformContextUser = String(req.user.institutionId || "") === "teqverse-platform" && (roleLower === "developer" || roleLower === "platform owner");
-    if (db.engine === "PostgreSQL") {
+    if (req.user._resolvedPermissions) {
+      userPermissions = req.user._resolvedPermissions.userPermissions;
+      roleDefinitionFound = req.user._resolvedPermissions.roleDefinitionFound;
+      rolePermissions = req.user._resolvedPermissions.rolePermissions;
+    } else if (db.engine === "PostgreSQL") {
       try {
         const users = isPlatformContextUser ? await db.query(
           `SELECT permissions, role_id
@@ -115962,10 +116000,11 @@ router.get("/me", authenticateToken, async (req, res) => {
       academicYear: "2026-2027"
     };
   }
+  const { _resolvedPermissions: _internalPerms, ...publicUser } = req.user || {};
   res.json({
     authenticated: true,
     user: {
-      ...req.user,
+      ...publicUser,
       institutionName: institution?.name ?? req.user?.institutionName,
       institutionCode: institution?.code ?? req.user?.institutionCode,
       academicYear: institution?.academicYear ?? req.user?.academicYear
@@ -116727,6 +116766,7 @@ import crypto8 from "crypto";
 import fs2 from "fs";
 import path2 from "path";
 var router4 = (0, import_express4.Router)();
+var cachedSyncPublicTables = null;
 function createBackupObjectClient() {
   const { R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY } = process.env;
   if (!R2_ACCOUNT_ID || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY) return null;
@@ -118645,63 +118685,74 @@ router4.get("/pull", authenticateToken, async (req, res) => {
   }
   if (db.engine === "PostgreSQL") {
     try {
-      const [
-        students,
-        staff,
-        attendance,
-        feePayments,
-        classes,
-        exams,
-        examMarks,
-        documents,
-        virtualMeetings,
-        serviceRequests,
-        documentRequests,
-        payrollRecords,
-        libraryBooks,
-        libraryCirculations,
-        transportVehicles,
-        hostelAllocations,
-        hostelLeaves,
-        admissionEnquiriesTbl,
-        homeworkAssignmentsTbl,
-        schoolEvents,
-        campusVouchers,
-        inventoryAssets,
-        deletedOps,
-        studentCounts
-      ] = await Promise.all([
-        db.query("SELECT * FROM students WHERE institution_id = $1 AND updated_at > $2", [user.institutionId, sinceTimestamp]),
-        db.query("SELECT * FROM staff WHERE institution_id = $1 AND updated_at > $2", [user.institutionId, sinceTimestamp]),
-        db.query("SELECT * FROM student_attendance WHERE institution_id = $1 AND updated_at > $2", [user.institutionId, sinceTimestamp]),
-        db.query("SELECT * FROM fee_payments WHERE institution_id = $1 AND updated_at > $2", [user.institutionId, sinceTimestamp]),
-        db.query("SELECT * FROM classes WHERE institution_id = $1 AND updated_at > $2", [user.institutionId, sinceTimestamp]),
-        db.query("SELECT * FROM exams WHERE institution_id = $1 AND updated_at > $2", [user.institutionId, sinceTimestamp]),
-        db.query("SELECT * FROM exam_marks WHERE institution_id = $1 AND updated_at > $2", [user.institutionId, sinceTimestamp]),
-        db.query("SELECT * FROM documents WHERE institution_id = $1 AND updated_at > $2 AND is_deleted = FALSE", [user.institutionId, sinceTimestamp]),
-        db.query("SELECT * FROM virtual_meetings WHERE institution_id = $1 AND updated_at > $2", [user.institutionId, sinceTimestamp]),
-        db.query("SELECT * FROM service_requests WHERE institution_id = $1 AND updated_at > $2", [user.institutionId, sinceTimestamp]),
-        db.query("SELECT * FROM document_requests WHERE institution_id = $1 AND updated_at > $2", [user.institutionId, sinceTimestamp]),
-        db.query("SELECT * FROM payroll_records WHERE institution_id = $1 AND updated_at > $2", [user.institutionId, sinceTimestamp]),
-        db.query("SELECT * FROM library_books WHERE institution_id = $1 AND updated_at > $2", [user.institutionId, sinceTimestamp]).catch(() => []),
-        db.query("SELECT * FROM library_circulations WHERE institution_id = $1 AND updated_at > $2", [user.institutionId, sinceTimestamp]).catch(() => []),
-        db.query("SELECT * FROM transport_vehicles WHERE institution_id = $1 AND updated_at > $2", [user.institutionId, sinceTimestamp]).catch(() => []),
-        db.query("SELECT * FROM hostel_allocations WHERE institution_id = $1 AND updated_at > $2", [user.institutionId, sinceTimestamp]).catch(() => []),
-        db.query("SELECT * FROM hostel_leaves WHERE institution_id = $1 AND updated_at > $2", [user.institutionId, sinceTimestamp]).catch(() => []),
-        db.query("SELECT * FROM admission_enquiries WHERE institution_id = $1 AND updated_at > $2", [user.institutionId, sinceTimestamp]).catch(() => []),
-        db.query("SELECT * FROM homework_assignments WHERE institution_id = $1 AND updated_at > $2", [user.institutionId, sinceTimestamp]).catch(() => []),
-        db.query("SELECT * FROM school_events WHERE institution_id = $1 AND updated_at > $2", [user.institutionId, sinceTimestamp]).catch(() => []),
-        db.query("SELECT * FROM campus_vouchers WHERE institution_id = $1 AND created_at > $2", [user.institutionId, sinceTimestamp]).catch(() => []),
-        db.query("SELECT * FROM inventory_assets WHERE institution_id = $1 AND created_at > $2", [user.institutionId, sinceTimestamp]).catch(() => []),
-        db.query(
-          "SELECT entity_type, record_id FROM sync_operations_log WHERE institution_id = $1 AND action = 'DELETE' AND processed_at > $2",
-          [user.institutionId, sinceTimestamp]
-        ),
-        db.query(
-          "SELECT COUNT(*)::int as total, COUNT(*) FILTER (WHERE COALESCE(is_deleted, FALSE) = FALSE AND status = 'Active')::int as active, COUNT(*) FILTER (WHERE COALESCE(is_deleted, FALSE) = FALSE)::int as non_deleted FROM students WHERE institution_id = $1",
-          [user.institutionId]
-        )
-      ]);
+      const snapshot = await db.withTransaction(async (client) => {
+        if (!cachedSyncPublicTables) {
+          const tblRes = await client.query(
+            `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`
+          );
+          cachedSyncPublicTables = new Set(tblRes.rows.map((r6) => String(r6.table_name)));
+        }
+        const has = (table) => cachedSyncPublicTables.has(table);
+        const agg = (table, sql) => has(table) ? `COALESCE((SELECT json_agg(t) FROM (${sql}) t), '[]'::json)` : `'[]'::json`;
+        const batchedSql = `
+          SELECT json_build_object(
+            'students', ${agg("students", "SELECT * FROM students WHERE institution_id = $1 AND updated_at > $2")},
+            'staff', ${agg("staff", "SELECT * FROM staff WHERE institution_id = $1 AND updated_at > $2")},
+            'attendance', ${agg("student_attendance", "SELECT * FROM student_attendance WHERE institution_id = $1 AND updated_at > $2")},
+            'feePayments', ${agg("fee_payments", "SELECT * FROM fee_payments WHERE institution_id = $1 AND updated_at > $2")},
+            'classes', ${agg("classes", "SELECT * FROM classes WHERE institution_id = $1 AND updated_at > $2")},
+            'exams', ${agg("exams", "SELECT * FROM exams WHERE institution_id = $1 AND updated_at > $2")},
+            'examMarks', ${agg("exam_marks", "SELECT * FROM exam_marks WHERE institution_id = $1 AND updated_at > $2")},
+            'documents', ${agg("documents", "SELECT * FROM documents WHERE institution_id = $1 AND updated_at > $2 AND is_deleted = FALSE")},
+            'virtualMeetings', ${agg("virtual_meetings", "SELECT * FROM virtual_meetings WHERE institution_id = $1 AND updated_at > $2")},
+            'serviceRequests', ${agg("service_requests", "SELECT * FROM service_requests WHERE institution_id = $1 AND updated_at > $2")},
+            'documentRequests', ${agg("document_requests", "SELECT * FROM document_requests WHERE institution_id = $1 AND updated_at > $2")},
+            'payrollRecords', ${agg("payroll_records", "SELECT * FROM payroll_records WHERE institution_id = $1 AND updated_at > $2")},
+            'libraryBooks', ${agg("library_books", "SELECT * FROM library_books WHERE institution_id = $1 AND updated_at > $2")},
+            'libraryCirculations', ${agg("library_circulations", "SELECT * FROM library_circulations WHERE institution_id = $1 AND updated_at > $2")},
+            'transportVehicles', ${agg("transport_vehicles", "SELECT * FROM transport_vehicles WHERE institution_id = $1 AND updated_at > $2")},
+            'hostelAllocations', ${agg("hostel_allocations", "SELECT * FROM hostel_allocations WHERE institution_id = $1 AND updated_at > $2")},
+            'hostelLeaves', ${agg("hostel_leaves", "SELECT * FROM hostel_leaves WHERE institution_id = $1 AND updated_at > $2")},
+            'admissionEnquiriesTbl', ${agg("admission_enquiries", "SELECT * FROM admission_enquiries WHERE institution_id = $1 AND updated_at > $2")},
+            'homeworkAssignmentsTbl', ${agg("homework_assignments", "SELECT * FROM homework_assignments WHERE institution_id = $1 AND updated_at > $2")},
+            'schoolEvents', ${agg("school_events", "SELECT * FROM school_events WHERE institution_id = $1 AND updated_at > $2")},
+            'campusVouchers', ${agg("campus_vouchers", "SELECT * FROM campus_vouchers WHERE institution_id = $1 AND created_at > $2")},
+            'inventoryAssets', ${agg("inventory_assets", "SELECT * FROM inventory_assets WHERE institution_id = $1 AND created_at > $2")},
+            'deletedOps', ${agg("sync_operations_log", "SELECT entity_type, record_id FROM sync_operations_log WHERE institution_id = $1 AND action = 'DELETE' AND processed_at > $2")},
+            'syncExtRows', ${agg("sync_operations_log", "SELECT entity_type, record_id, payload, processed_at FROM sync_operations_log WHERE institution_id = $1 AND entity_type IN ('permission_settings', 'admission_enquiry', 'homework_assignment', 'support_ticket') AND processed_at > $2 ORDER BY processed_at DESC")},
+            'timetableRows', ${has("class_timetables") && has("classes") ? `COALESCE((SELECT json_agg(t) FROM (SELECT ct.id, ct.class_id, c.name AS class_name, ct.section, ct.schedule, ct.updated_at FROM class_timetables ct JOIN classes c ON c.id = ct.class_id AND c.institution_id = ct.institution_id WHERE ct.institution_id = $1 AND ct.updated_at > $2) t), '[]'::json)` : `'[]'::json`},
+            'studentCounts', ${has("students") ? `(SELECT json_build_object('total', COUNT(*)::int, 'active', COUNT(*) FILTER (WHERE COALESCE(is_deleted, FALSE) = FALSE AND status = 'Active')::int, 'non_deleted', COUNT(*) FILTER (WHERE COALESCE(is_deleted, FALSE) = FALSE)::int) FROM students WHERE institution_id = $1)` : `json_build_object('total', 0, 'active', 0, 'non_deleted', 0)`}
+          ) AS snapshot
+        `;
+        const result = await client.query(batchedSql, [user.institutionId, sinceTimestamp]);
+        return result.rows[0]?.snapshot || {};
+      }, user.institutionId);
+      const students = Array.isArray(snapshot.students) ? snapshot.students : [];
+      const staff = Array.isArray(snapshot.staff) ? snapshot.staff : [];
+      const attendance = Array.isArray(snapshot.attendance) ? snapshot.attendance : [];
+      const feePayments = Array.isArray(snapshot.feePayments) ? snapshot.feePayments : [];
+      const classes = Array.isArray(snapshot.classes) ? snapshot.classes : [];
+      const exams = Array.isArray(snapshot.exams) ? snapshot.exams : [];
+      const examMarks = Array.isArray(snapshot.examMarks) ? snapshot.examMarks : [];
+      const documents = Array.isArray(snapshot.documents) ? snapshot.documents : [];
+      const virtualMeetings = Array.isArray(snapshot.virtualMeetings) ? snapshot.virtualMeetings : [];
+      const serviceRequests = Array.isArray(snapshot.serviceRequests) ? snapshot.serviceRequests : [];
+      const documentRequests = Array.isArray(snapshot.documentRequests) ? snapshot.documentRequests : [];
+      const payrollRecords = Array.isArray(snapshot.payrollRecords) ? snapshot.payrollRecords : [];
+      const libraryBooks = Array.isArray(snapshot.libraryBooks) ? snapshot.libraryBooks : [];
+      const libraryCirculations = Array.isArray(snapshot.libraryCirculations) ? snapshot.libraryCirculations : [];
+      const transportVehicles = Array.isArray(snapshot.transportVehicles) ? snapshot.transportVehicles : [];
+      const hostelAllocations = Array.isArray(snapshot.hostelAllocations) ? snapshot.hostelAllocations : [];
+      const hostelLeaves = Array.isArray(snapshot.hostelLeaves) ? snapshot.hostelLeaves : [];
+      const admissionEnquiriesTbl = Array.isArray(snapshot.admissionEnquiriesTbl) ? snapshot.admissionEnquiriesTbl : [];
+      const homeworkAssignmentsTbl = Array.isArray(snapshot.homeworkAssignmentsTbl) ? snapshot.homeworkAssignmentsTbl : [];
+      const schoolEvents = Array.isArray(snapshot.schoolEvents) ? snapshot.schoolEvents : [];
+      const campusVouchers = Array.isArray(snapshot.campusVouchers) ? snapshot.campusVouchers : [];
+      const inventoryAssets = Array.isArray(snapshot.inventoryAssets) ? snapshot.inventoryAssets : [];
+      const deletedOps = Array.isArray(snapshot.deletedOps) ? snapshot.deletedOps : [];
+      const syncExtRows = Array.isArray(snapshot.syncExtRows) ? snapshot.syncExtRows : [];
+      const timetableRows = Array.isArray(snapshot.timetableRows) ? snapshot.timetableRows : [];
+      const studentCountObj = snapshot.studentCounts || {};
       const deletedIds = {
         students: deletedOps.filter((d5) => d5.entity_type === "student").map((d5) => d5.record_id),
         staff: deletedOps.filter((d5) => d5.entity_type === "staff").map((d5) => d5.record_id),
@@ -118709,25 +118760,14 @@ router4.get("/pull", authenticateToken, async (req, res) => {
         exams: deletedOps.filter((d5) => d5.entity_type === "exam").map((d5) => d5.record_id)
       };
       const authoritativeCounts = {
-        totalStudents: Number(studentCounts[0]?.total || 0),
-        nonDeletedStudents: Number(studentCounts[0]?.non_deleted || 0),
-        activeStudents: Number(studentCounts[0]?.active || 0)
+        totalStudents: Number(studentCountObj.total || 0),
+        nonDeletedStudents: Number(studentCountObj.non_deleted || 0),
+        activeStudents: Number(studentCountObj.active || 0)
       };
-      const [syncExtRows] = await Promise.all([
-        db.query(
-          `SELECT entity_type, record_id, payload, processed_at
-             FROM sync_operations_log
-             WHERE institution_id = $1
-               AND entity_type IN ('permission_settings', 'admission_enquiry', 'homework_assignment', 'support_ticket')
-               AND processed_at > $2
-             ORDER BY processed_at DESC`,
-          [user.institutionId, sinceTimestamp]
-        ).catch(() => [])
-      ]);
       const extractLatestByType = (t8) => {
         const seen = /* @__PURE__ */ new Set();
         const out = [];
-        for (const r6 of syncExtRows || []) {
+        for (const r6 of syncExtRows) {
           if (r6.entity_type === t8 && !seen.has(r6.record_id)) {
             seen.add(r6.record_id);
             const p3 = typeof r6.payload === "string" ? JSON.parse(r6.payload) : r6.payload;
@@ -118736,13 +118776,6 @@ router4.get("/pull", authenticateToken, async (req, res) => {
         }
         return out;
       };
-      const timetableRows = await db.query(
-        `SELECT ct.id, ct.class_id, c.name AS class_name, ct.section, ct.schedule, ct.updated_at
-         FROM class_timetables ct
-         JOIN classes c ON c.id = ct.class_id AND c.institution_id = ct.institution_id
-         WHERE ct.institution_id = $1 AND ct.updated_at > $2`,
-        [user.institutionId, sinceTimestamp]
-      ).catch(() => []);
       const deltaPayload = {
         students: students.map(mapDeltaStudent),
         staff,
@@ -194703,6 +194736,32 @@ var PORT = getPort();
 var isProduction = process.env.NODE_ENV === "production" && process.env.FORCE_DEV !== "true";
 app.use(import_express19.default.json({ limit: "50mb" }));
 app.use(import_express19.default.urlencoded({ extended: true, limit: "50mb" }));
+app.use("/api", (req, res, next) => {
+  const acceptEncoding = String(req.headers["accept-encoding"] || "");
+  if (!/\bgzip\b/i.test(acceptEncoding) || req.path.endsWith("/events")) {
+    next();
+    return;
+  }
+  const origJson = res.json.bind(res);
+  res.json = ((body) => {
+    try {
+      if (res.headersSent) return origJson(body);
+      const serialized = JSON.stringify(body);
+      if (typeof serialized !== "string" || serialized.length < 1024) {
+        return origJson(body);
+      }
+      const compressed = zlib4.gzipSync(Buffer.from(serialized, "utf-8"), { level: 6 });
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.setHeader("Content-Encoding", "gzip");
+      res.setHeader("Vary", "Accept-Encoding");
+      res.setHeader("Content-Length", String(compressed.length));
+      return res.send(compressed);
+    } catch {
+      return origJson(body);
+    }
+  });
+  next();
+});
 var DEFAULT_TRUSTED_ORIGINS = [
   "https://teqverse-school-management-software.vercel.app",
   "https://school-management-software-bice.vercel.app",

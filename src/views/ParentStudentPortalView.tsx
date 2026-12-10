@@ -35,56 +35,7 @@ export interface HomeworkAssignmentItem {
   resourceType: 'Homework' | 'E-Book / Notes' | 'Worksheet';
 }
 
-const DEFAULT_HOMEWORK: HomeworkAssignmentItem[] = [
-  {
-    id: 'hw-001',
-    title: 'Quadratic Equations & Polynomials Practice Set 4',
-    subject: 'Mathematics',
-    classGrade: 'Grade 10',
-    section: 'A',
-    assignedBy: 'S. Lakshmi (Mathematics)',
-    dueDate: '2026-06-25',
-    status: 'Completed',
-    description: 'Solve Q1 to Q15 from NCERT Exemplar Chapter 4 and upload notebook scan.',
-    resourceType: 'Homework'
-  },
-  {
-    id: 'hw-002',
-    title: 'Light: Reflection & Refraction Ray Diagrams Lab Sheet',
-    subject: 'Science',
-    classGrade: 'Grade 10',
-    section: 'A',
-    assignedBy: 'P. Reddy (Science)',
-    dueDate: '2026-06-27',
-    status: 'Pending',
-    description: 'Complete concave mirror ray diagrams for 6 object positions.',
-    resourceType: 'Worksheet'
-  },
-  {
-    id: 'hw-003',
-    title: 'First Flight: Nelson Mandela Long Walk to Freedom Notes',
-    subject: 'English',
-    classGrade: 'Grade 10',
-    section: 'A',
-    assignedBy: 'M. Farheen (English)',
-    dueDate: '2026-06-28',
-    status: 'Pending',
-    description: 'Read annotated summary PDF and prepare 5 comprehension answers.',
-    resourceType: 'E-Book / Notes'
-  },
-  {
-    id: 'hw-004',
-    title: 'Python Functions & File Handling Lab Exercise',
-    subject: 'Computer Science',
-    classGrade: 'Grade 10',
-    section: 'A',
-    assignedBy: 'Dr. R. Subramanian',
-    dueDate: '2026-06-30',
-    status: 'Completed',
-    description: 'Write a Python program to read student marks from CSV and compute grade distribution.',
-    resourceType: 'Homework'
-  }
-];
+const DEFAULT_HOMEWORK: HomeworkAssignmentItem[] = [];
 
 interface ParentStudentPortalViewProps {
   store: SchoolStoreData;
