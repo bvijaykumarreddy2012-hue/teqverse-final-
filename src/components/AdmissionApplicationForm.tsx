@@ -286,6 +286,7 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
   const [inspectStudentModal, setInspectStudentModal] = useState<Student | null>(null);
   const [submissionSuccess, setSubmissionSuccess] = useState(false);
   const [submissionError, setSubmissionError] = useState('');
+  const submissionErrorRef = useRef<HTMLDivElement>(null);
   const [provisionedResult, setProvisionedResult] = useState<{
     studentAccount?: any;
     parentAccount?: any;
@@ -601,37 +602,42 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
     setDocuments(prev => prev.filter(d => d.id !== id));
   };
 
+  // Keep validation and API failures visible even when the user is editing a lower dossier section.
+  const showSubmissionError = (message: string, section?: FormSection) => {
+    setSubmissionError(message);
+    if (section) setActiveSection(section);
+    window.setTimeout(() => {
+      submissionErrorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 0);
+  };
+
   // Handle Form Submission (supports both New Admission and Full Student Edit)
   const commitStudentSave = async () => {
     if (isSubmitting) return;
     setSubmissionError('');
     if (!isEditMode && duplicateMatch) {
-      setSubmissionError('Duplicate student record detected. Please inspect the existing student record before continuing.');
+      showSubmissionError('Duplicate student record detected. Please inspect the existing student record before continuing.', 'review');
       return;
     }
 
     if (!formData.firstName.trim() || !formData.lastName.trim()) {
-      setSubmissionError('Student first name and last name are required.');
-      setActiveSection('personal');
+      showSubmissionError('Student first name and last name are required.', 'personal');
       return;
     }
 
     if (!formData.appliedClassGrade.trim()) {
-      setSubmissionError('Please select a target class / grade before saving.');
-      setActiveSection('academic');
+      showSubmissionError('Please select a target class / grade before saving.', 'academic');
       return;
     }
 
     const dobText = normalizeDobToIso(formData.dob);
     const todayUtc = new Date().toISOString().slice(0, 10);
     if (!dobText) {
-      setSubmissionError('Enter date of birth as DD-MM-YYYY (day-month-year).');
-      setActiveSection('personal');
+      showSubmissionError('Enter a valid date of birth (DD-MM-YYYY). Please complete the day, month and year.', 'personal');
       return;
     }
     if (dobText > todayUtc) {
-      setSubmissionError('Date of birth cannot be in the future. Please correct the date.');
-      setActiveSection('personal');
+      showSubmissionError('Date of birth cannot be in the future. Please correct the date.', 'personal');
       return;
     }
 
@@ -639,8 +645,7 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
       const primaryGuardianName = (formData.fatherName || formData.motherName || formData.guardianName || '').trim();
       const primaryGuardianMobile = cleanPhone(formData.fatherPhone || formData.motherPhone || formData.guardianPhone || formData.candidateMobile);
       if (!primaryGuardianName || primaryGuardianMobile.length < 10) {
-        setSubmissionError('Parent/guardian full name and a valid 10-digit primary mobile number are required for admission.');
-        setActiveSection('parent');
+        showSubmissionError('Parent/guardian full name and a valid 10-digit primary mobile number are required for admission.', 'parent');
         return;
       }
     }
@@ -754,7 +759,7 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
         setSubmissionSuccess(true);
       }
     } catch (error: any) {
-      setSubmissionError(error?.message || 'Student could not be saved to the school database. Please try again.');
+      showSubmissionError(error?.message || 'Student could not be saved to the school database. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -813,10 +818,12 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
               <button
                 type="button"
                 onClick={commitStudentSave}
+                disabled={isSubmitting}
+                aria-busy={isSubmitting}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition-colors cursor-pointer shadow-sm shadow-emerald-600/20"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                <span>Save All Changes</span>
+                <span>{isSubmitting ? 'Saving…' : 'Save All Changes'}</span>
               </button>
             )}
 
@@ -924,7 +931,7 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
         {/* Content Panel */}
         <section className="flex-1 min-w-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm p-6 sm:p-8 flex flex-col justify-between">
           {submissionError && (
-            <div role="alert" className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm font-semibold text-rose-600 dark:text-rose-300">
+            <div ref={submissionErrorRef} role="alert" aria-live="assertive" className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm font-semibold text-rose-600 dark:text-rose-300">
               <div className="flex items-center gap-2.5">
                 <AlertTriangle className="w-4 h-4 shrink-0 text-rose-500" />
                 <span>{submissionError}</span>
@@ -1882,10 +1889,12 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
                   <button
                     type="button"
                     onClick={commitStudentSave}
+                    disabled={isSubmitting}
+                    aria-busy={isSubmitting}
                     className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer shadow-md shadow-emerald-600/20 transition-all flex items-center gap-1.5"
                   >
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>Save All Changes</span>
+                    <span>{isSubmitting ? 'Saving…' : 'Save All Changes'}</span>
                   </button>
                 )}
                 {activeSection !== 'review' ? (
