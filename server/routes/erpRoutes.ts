@@ -3776,14 +3776,22 @@ router.post('/fees/collect', authenticateToken, requireRole('Super Admin', 'Scho
             remainingAmount = Math.round((remainingAmount - allocationAmount) * 100) / 100;
           }
 
-          afterFeeSummary = await getStudentFeeSummary({ institutionId: user.institutionId, studentId, pgClient: client });
-          const nextStudentBalance = afterFeeSummary ? afterFeeSummary.remainingBalance : computedDueAfter;
+          // Derive the new outstanding balance from the snapshot captured before
+          // inserting this receipt. Re-reading first would combine the stale legacy
+          // balance with the new payment and fail to deduct the collected amount.
+          const nextStudentBalance = Math.max(
+            0,
+            Math.round(((preSummary?.remainingBalance ?? computedDueAfter) - amountPaid) * 100) / 100
+          );
 
           await client.query(`
             UPDATE students
             SET fee_balance = $1, updated_at = NOW()
             WHERE id = $2 AND institution_id = $3
           `, [nextStudentBalance, studentId, user.institutionId]);
+
+          // Re-read after persisting the reduced balance so downstream totals agree.
+          afterFeeSummary = await getStudentFeeSummary({ institutionId: user.institutionId, studentId, pgClient: client });
 
           await client.query(
             `UPDATE fee_invoices
@@ -3841,12 +3849,16 @@ router.post('/fees/collect', authenticateToken, requireRole('Super Admin', 'Scho
     db.saveLocalState();
 
     if (studentId) {
-      afterFeeSummary = await getStudentFeeSummary({ institutionId: user.institutionId, studentId });
-      const nextBalance = afterFeeSummary ? afterFeeSummary.remainingBalance : computedDueAfter;
+      // Calculate from the pre-payment outstanding amount before re-reading summary.
+      const nextBalance = Math.max(
+        0,
+        Math.round(((preSummary?.remainingBalance ?? computedDueAfter) - amountPaid) * 100) / 100
+      );
       if (student) {
         student.fee_balance = nextBalance;
         student.feeBalance = nextBalance;
       }
+      afterFeeSummary = await getStudentFeeSummary({ institutionId: user.institutionId, studentId });
       const assignInv = (state.fee_invoices || []).find(
         (i: any) => String(i.id) === `inv-assign-${studentId}` && String(i.institution_id) === String(user.institutionId)
       );
