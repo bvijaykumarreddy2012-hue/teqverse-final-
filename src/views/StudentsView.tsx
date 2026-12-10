@@ -1426,47 +1426,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             </button>
 
             <button
-              onClick={() => {
-                if (!canOcr) {
-                  window.dispatchEvent(
-                    new CustomEvent('open-feature-locked-modal', {
-                      detail: {
-                        featureKey: 'advancedDocumentProcessing',
-                        featureName: 'Universal OCR & Doc Intelligence',
-                        requiredPlan: 'PREMIUM',
-                        currentPlan: evaluatedPlan
-                      }
-                    })
-                  );
-                  return;
-                }
-                window.dispatchEvent(new CustomEvent('open-ocr-modal'));
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white font-bold text-xs shadow-md shadow-sky-600/20 cursor-pointer transition-all"
-              title="Universal OCR: Extract Aadhaar, Marksheets, TC & auto-fill fields"
-            >
-              <Sparkles className="w-4 h-4 text-amber-300" />
-              <span>Universal OCR</span>
-              {!canOcr && (
-                <span className="text-[9px] font-mono px-1.5 py-0.2 rounded font-black bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                  🔒 PREMIUM
-                </span>
-              )}
-            </button>
-
-            <button
-              onClick={() => {
-                setScannerTargetStudent(null);
-                setIsScannerOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs shadow-md shadow-purple-600/20 cursor-pointer transition-all"
-              title="Scan student birth certificates, TC, or national IDs with device camera"
-            >
-              <Camera className="w-4 h-4" />
-              <span>Document Scanner</span>
-            </button>
-
-            <button
               onClick={() => setIsBiometricModalOpen(true)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs shadow-md shadow-emerald-600/20 cursor-pointer transition-all"
               title="Biometric Fingerprint Scanner: Interface with external USB scanners for student gate attendance & enrollment"
