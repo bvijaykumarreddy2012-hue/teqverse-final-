@@ -801,16 +801,8 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
       return;
     }
 
-    // Transparently upgrade legacy PBKDF2 hash to scrypt on authenticated login
-    let upgradedSalt = targetUser.password_salt;
-    let upgradedHash = targetUser.password_hash;
-    if (typeof targetUser.password_hash === 'string' && !targetUser.password_hash.trim().startsWith('scrypt$')) {
-      const upgraded = hashPassword(password);
-      upgradedSalt = upgraded.salt;
-      upgradedHash = upgraded.hash;
-      targetUser.password_salt = upgradedSalt;
-      targetUser.password_hash = upgradedHash;
-    }
+    // Existing credentials are immutable during login. Password hashes and salts
+    // may only change through the verified activation or password-reset workflows.
 
     const effectiveRole = resolveEffectiveUserRole(targetUser, targetUser.institution_id);
     const { token, sessionId, expiresAt } = generateToken({
@@ -831,8 +823,8 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
       try {
         await db.withTransaction(async (client) => {
           await client.query(
-            `UPDATE users SET failed_attempts = 0, is_locked = FALSE, password_salt = $1, password_hash = $2, last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $3 AND institution_id = $4`,
-            [upgradedSalt, upgradedHash, targetUser.id, targetUser.institution_id]
+            `UPDATE users SET failed_attempts = 0, is_locked = FALSE, last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND institution_id = $2`,
+            [targetUser.id, targetUser.institution_id]
           );
           await client.query(
             `INSERT INTO user_sessions (id, user_id, institution_id, token_hash, device_info, ip_address, is_revoked, expires_at)
@@ -872,8 +864,6 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
     if (localUsr) {
       localUsr.failed_attempts = 0;
       localUsr.is_locked = false;
-      localUsr.password_salt = upgradedSalt;
-      localUsr.password_hash = upgradedHash;
       localUsr.last_login_at = targetUser.last_login_at;
     }
 
