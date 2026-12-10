@@ -12,7 +12,9 @@ import {
   Copy,
   Check,
   FileCheck2,
-  Shield
+  Shield,
+  Mail,
+  X
 } from 'lucide-react';
 import { identityService } from '../services/identityService';
 
@@ -35,6 +37,26 @@ export const IdentityOnboardingHub: React.FC = () => {
     activationChannel: string;
   } | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
+  const [sendCredTarget, setSendCredTarget] = useState<{
+    userId: string;
+    username: string;
+    fullName: string;
+    role: string;
+    email: string;
+  } | null>(null);
+  const [sendCredEmail, setSendCredEmail] = useState('');
+  const [sendCredBusy, setSendCredBusy] = useState(false);
+  const [sendCredError, setSendCredError] = useState<string | null>(null);
+  const [sendCredResult, setSendCredResult] = useState<{
+    username: string;
+    email: string;
+    emailSent: boolean;
+    emailStatus: string;
+    initialPassword?: string;
+    fullName: string;
+    role: string;
+  } | null>(null);
+  const [copiedPassword, setCopiedPassword] = useState(false);
 
   const loadOverview = async () => {
     setLoading(true);
@@ -125,6 +147,65 @@ export const IdentityOnboardingHub: React.FC = () => {
       setError(err?.message || 'Handover activation issuance failed.');
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const openSendCredentialsDialog = (target: {
+    userId: string;
+    username: string;
+    fullName: string;
+    role: string;
+    email?: string;
+  }) => {
+    setSendCredTarget({
+      userId: target.userId,
+      username: target.username,
+      fullName: target.fullName,
+      role: target.role,
+      email: target.email || ''
+    });
+    setSendCredEmail(target.email || '');
+    setSendCredError(null);
+    setSendCredResult(null);
+    setCopiedPassword(false);
+  };
+
+  const handleConfirmSendCredentials = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sendCredTarget) return;
+    const cleanEmail = sendCredEmail.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setSendCredError('Please enter a valid recipient email address.');
+      return;
+    }
+
+    setSendCredBusy(true);
+    setSendCredError(null);
+    try {
+      const res = await identityService.sendCredentials(sendCredTarget.userId, cleanEmail);
+      if (res.data?.success) {
+        setSendCredResult({
+          username: res.data.username,
+          email: res.data.email,
+          emailSent: res.data.emailSent,
+          emailStatus: res.data.emailStatus,
+          initialPassword: res.data.initialPassword,
+          fullName: sendCredTarget.fullName,
+          role: sendCredTarget.role
+        });
+        setNotice(
+          res.data.emailSent
+            ? `Login credentials emailed to ${res.data.email} for @${res.data.username}.`
+            : `Account @${res.data.username} activated. Copy the one-time temporary password from the confirmation card.`
+        );
+        await loadOverview();
+      } else {
+        setSendCredError(res.error || 'Failed to send login credentials.');
+      }
+    } catch (err: any) {
+      setSendCredError(err?.message || 'Could not generate and send credentials.');
+    } finally {
+      setSendCredBusy(false);
     }
   };
 
@@ -343,27 +424,47 @@ export const IdentityOnboardingHub: React.FC = () => {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        {!stu.accountUserId ? (
-                          <button
-                            type="button"
-                            disabled={busyId === stu.id}
-                            onClick={() => handleRetryProvisioning('student', stu.id)}
-                            className="px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold cursor-pointer"
-                          >
-                            {busyId === stu.id ? 'Provisioning...' : 'Provision Login'}
-                          </button>
-                        ) : stu.accountStatus === 'Pending Activation' ? (
-                          <button
-                            type="button"
-                            disabled={busyId === stu.accountUserId}
-                            onClick={() => handleIssueHandover(stu.accountUserId)}
-                            className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold cursor-pointer"
-                          >
-                            Activation Handover
-                          </button>
-                        ) : (
-                          <span className="text-[11px] text-emerald-600 font-semibold">Ready</span>
-                        )}
+                        <div className="inline-flex items-center justify-end gap-1.5 flex-wrap">
+                          {!stu.accountUserId ? (
+                            <button
+                              type="button"
+                              disabled={busyId === stu.id}
+                              onClick={() => handleRetryProvisioning('student', stu.id)}
+                              className="px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold cursor-pointer"
+                            >
+                              {busyId === stu.id ? 'Provisioning...' : 'Provision Login'}
+                            </button>
+                          ) : (
+                            <>
+                              {stu.accountStatus === 'Pending Activation' && (
+                                <button
+                                  type="button"
+                                  disabled={busyId === stu.accountUserId}
+                                  onClick={() => handleIssueHandover(stu.accountUserId)}
+                                  className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold cursor-pointer"
+                                >
+                                  Handover
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openSendCredentialsDialog({
+                                    userId: stu.accountUserId,
+                                    username: stu.username || stu.publicId || stu.admissionNo,
+                                    fullName: stu.name,
+                                    role: 'Student',
+                                    email: stu.email || stu.parentEmail || ''
+                                  })
+                                }
+                                className="px-2.5 py-1 rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 text-sky-700 dark:text-sky-300 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Mail className="w-3 h-3" />
+                                <span>Send Credentials</span>
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -430,16 +531,34 @@ export const IdentityOnboardingHub: React.FC = () => {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        {par.status === 'Pending Activation' && (
+                        <div className="inline-flex items-center justify-end gap-1.5 flex-wrap">
+                          {par.status === 'Pending Activation' && (
+                            <button
+                              type="button"
+                              disabled={busyId === par.userId}
+                              onClick={() => handleIssueHandover(par.userId)}
+                              className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold cursor-pointer"
+                            >
+                              Issue Handover
+                            </button>
+                          )}
                           <button
                             type="button"
-                            disabled={busyId === par.userId}
-                            onClick={() => handleIssueHandover(par.userId)}
-                            className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold cursor-pointer"
+                            onClick={() =>
+                              openSendCredentialsDialog({
+                                userId: par.userId,
+                                username: par.username,
+                                fullName: par.fullName,
+                                role: 'Parent',
+                                email: par.email || ''
+                              })
+                            }
+                            className="px-2.5 py-1 rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 text-sky-700 dark:text-sky-300 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                           >
-                            Issue Handover
+                            <Mail className="w-3 h-3" />
+                            <span>Send Credentials</span>
                           </button>
-                        )}
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -500,27 +619,47 @@ export const IdentityOnboardingHub: React.FC = () => {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        {!st.accountUserId ? (
-                          <button
-                            type="button"
-                            disabled={busyId === st.id}
-                            onClick={() => handleRetryProvisioning('staff', st.id)}
-                            className="px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold cursor-pointer"
-                          >
-                            {busyId === st.id ? 'Provisioning...' : 'Provision Login'}
-                          </button>
-                        ) : st.accountStatus === 'Pending Activation' ? (
-                          <button
-                            type="button"
-                            disabled={busyId === st.accountUserId}
-                            onClick={() => handleIssueHandover(st.accountUserId)}
-                            className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold cursor-pointer"
-                          >
-                            Activation Handover
-                          </button>
-                        ) : (
-                          <span className="text-[11px] text-emerald-600 font-semibold">Ready</span>
-                        )}
+                        <div className="inline-flex items-center justify-end gap-1.5 flex-wrap">
+                          {!st.accountUserId ? (
+                            <button
+                              type="button"
+                              disabled={busyId === st.id}
+                              onClick={() => handleRetryProvisioning('staff', st.id)}
+                              className="px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold cursor-pointer"
+                            >
+                              {busyId === st.id ? 'Provisioning...' : 'Provision Login'}
+                            </button>
+                          ) : (
+                            <>
+                              {st.accountStatus === 'Pending Activation' && (
+                                <button
+                                  type="button"
+                                  disabled={busyId === st.accountUserId}
+                                  onClick={() => handleIssueHandover(st.accountUserId)}
+                                  className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold cursor-pointer"
+                                >
+                                  Handover
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openSendCredentialsDialog({
+                                    userId: st.accountUserId,
+                                    username: st.username || st.publicId || st.empId,
+                                    fullName: st.name,
+                                    role: st.role || 'Staff',
+                                    email: st.email || ''
+                                  })
+                                }
+                                className="px-2.5 py-1 rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 text-sky-700 dark:text-sky-300 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Mail className="w-3 h-3" />
+                                <span>Send Credentials</span>
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -616,15 +755,33 @@ export const IdentityOnboardingHub: React.FC = () => {
                       <td className="px-4 py-3">{u.role}</td>
                       <td className="px-4 py-3 font-mono text-[11px]">{u.activationChannel}</td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          disabled={busyId === u.userId}
-                          onClick={() => handleIssueHandover(u.userId)}
-                          className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <KeyRound className="w-3 h-3" />
-                          Issue One-Time Activation Token
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1.5 flex-wrap">
+                          <button
+                            type="button"
+                            disabled={busyId === u.userId}
+                            onClick={() => handleIssueHandover(u.userId)}
+                            className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <KeyRound className="w-3 h-3" />
+                            <span>Handover Token</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openSendCredentialsDialog({
+                                userId: u.userId,
+                                username: u.username,
+                                fullName: u.fullName,
+                                role: u.role,
+                                email: u.email || ''
+                              })
+                            }
+                            className="px-2.5 py-1 rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 text-sky-700 dark:text-sky-300 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Mail className="w-3 h-3" />
+                            <span>Send Credentials</span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -734,6 +891,131 @@ export const IdentityOnboardingHub: React.FC = () => {
             <div className="text-[11px] text-slate-400">
               Channel: {handoverModal.activationChannel} • Expires: {new Date(handoverModal.expiresAt).toLocaleString()}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Email Username & Temporary Password Modal */}
+      {sendCredTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <Mail className="w-5 h-5 text-sky-500" />
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                    {sendCredResult ? 'Login Credentials Ready' : 'Send Login Credentials by Email'}
+                  </h4>
+                  <p className="text-[11px] text-slate-500">
+                    {sendCredTarget.fullName} ({sendCredTarget.role}) • @{sendCredTarget.username}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSendCredTarget(null);
+                  setSendCredResult(null);
+                }}
+                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {sendCredResult ? (
+              <div className="space-y-3 text-xs">
+                <div className={`p-3 rounded-xl border ${sendCredResult.emailSent ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300' : 'bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-300'}`}>
+                  {sendCredResult.emailSent
+                    ? `Credentials sent to ${sendCredResult.email}. User must change password on first login.`
+                    : `Account activated for @${sendCredResult.username}. Email service is not configured here — share the temporary password below securely.`}
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Username:</span>
+                    <span className="font-mono font-bold text-sky-600 dark:text-sky-400">{sendCredResult.username}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Recipient Email:</span>
+                    <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">{sendCredResult.email}</span>
+                  </div>
+                  {sendCredResult.initialPassword && (
+                    <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[10px] uppercase font-bold text-slate-400">One-Time Temporary Password</div>
+                        <div className="font-mono font-bold text-amber-600 dark:text-amber-400">{sendCredResult.initialPassword}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(
+                            `TEQVERSE Login — Username: ${sendCredResult.username} | Password: ${sendCredResult.initialPassword}`
+                          );
+                          setCopiedPassword(true);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-sky-600 text-white font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                      >
+                        {copiedPassword ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                        {copiedPassword ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSendCredTarget(null);
+                    setSendCredResult(null);
+                  }}
+                  className="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold cursor-pointer"
+                >
+                  Done
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleConfirmSendCredentials} className="space-y-3 text-xs">
+                {sendCredError && (
+                  <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-300 font-semibold">
+                    {sendCredError}
+                  </div>
+                )}
+                <p className="text-slate-500">
+                  Issues a new temporary password for <strong>@{sendCredTarget.username}</strong> only, activates login access with first-login password change, and emails credentials to the recipient address below.
+                </p>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Recipient Email Address *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={sendCredEmail}
+                    onChange={e => setSendCredEmail(e.target.value)}
+                    placeholder="user@school.edu"
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 outline-none focus:border-sky-500"
+                  />
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setSendCredTarget(null)}
+                    className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={sendCredBusy}
+                    className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    <Mail className="w-3.5 h-3.5" />
+                    {sendCredBusy ? 'Sending...' : 'Issue & Send Credentials'}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

@@ -36,6 +36,13 @@ import { APP_VERSION } from '../../src/version';
 import serviceRequestRoutes, { createInAppNotification } from './serviceRequestRoutes';
 import { getAttendanceDefaulters, evaluateAttendanceAlerts } from '../services/attendanceAlertService';
 import { getOrCreateInstitutionTrial, serializeInstitutionLicense, checkInstitutionCapacity } from '../services/licenseAuthority';
+import {
+  assignStudentCustomFee,
+  getStudentFeeSummary,
+  normalizeFeeBreakdown,
+  notifyParentAndStudentOnFeePayment
+} from '../services/studentFeeService';
+import { isValidEmailAddress, sendAccountCredentialsEmail } from '../services/emailService';
 
 const router = Router();
 
@@ -120,6 +127,11 @@ export function mapPgStudentToClient(raw: any): any {
     medicalAlerts: raw.medical_alerts || raw.medicalAlerts || '',
     photoUrl: raw.photo_url || raw.photoUrl || '',
     feeBalance: raw.fee_balance !== undefined ? Number(raw.fee_balance) : (raw.feeBalance !== undefined ? Number(raw.feeBalance) : 0),
+    feeTotalAssigned: raw.fee_total_assigned !== null && raw.fee_total_assigned !== undefined && raw.fee_total_assigned !== '' ? Number(raw.fee_total_assigned) : (raw.feeTotalAssigned !== null && raw.feeTotalAssigned !== undefined && raw.feeTotalAssigned !== '' ? Number(raw.feeTotalAssigned) : undefined),
+    feeConcession: raw.fee_concession !== null && raw.fee_concession !== undefined && raw.fee_concession !== '' ? Number(raw.fee_concession) : (raw.feeConcession !== null && raw.feeConcession !== undefined && raw.feeConcession !== '' ? Number(raw.feeConcession) : 0),
+    feeBreakdown: normalizeFeeBreakdown(raw.fee_breakdown ?? raw.feeBreakdown),
+    feeNotes: raw.fee_notes || raw.feeNotes || '',
+    feeUpdatedAt: raw.fee_updated_at || raw.feeUpdatedAt || null,
     isDeleted: Boolean(raw.is_deleted || raw.isDeleted || false),
     createdAt: raw.created_at || raw.createdAt || new Date().toISOString().split('T')[0],
     institutionId: raw.institution_id || raw.institutionId || ''
@@ -760,7 +772,17 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
   const photoUrl = studentData.photo_url || studentData.photoUrl || '';
   const biometricEnrolled = Boolean(studentData.biometric_enrolled || studentData.biometricEnrolled);
   const biometricTemplateId = studentData.biometric_template_id || studentData.biometricTemplateId || null;
-  const feeBalance = studentData.fee_balance !== undefined ? Number(studentData.fee_balance) : (studentData.feeBalance !== undefined ? Number(studentData.feeBalance) : 0);
+  const rawFeeBreakdown = normalizeFeeBreakdown(studentData.feeBreakdown ?? studentData.fee_breakdown);
+  const feeBreakdownSum = Object.values(rawFeeBreakdown).reduce((a, b) => a + Number(b || 0), 0);
+  const rawAssignedFee = studentData.feeTotalAssigned ?? studentData.fee_total_assigned;
+  const hasFeeTotalAssigned = rawAssignedFee !== undefined && rawAssignedFee !== null && rawAssignedFee !== '' && Number.isFinite(Number(rawAssignedFee));
+  const feeTotalAssigned = hasFeeTotalAssigned ? Math.max(0, Number(rawAssignedFee)) : (feeBreakdownSum > 0 ? feeBreakdownSum : null);
+  const feeConcession = Math.max(0, Number(studentData.feeConcession ?? studentData.fee_concession ?? 0) || 0);
+  const feeNotes = String(studentData.feeNotes ?? studentData.fee_notes ?? '').trim().slice(0, 1000);
+  const rawFeeBalanceInput = studentData.fee_balance !== undefined ? Number(studentData.fee_balance) : (studentData.feeBalance !== undefined ? Number(studentData.feeBalance) : undefined);
+  const feeBalance = rawFeeBalanceInput !== undefined && Number.isFinite(rawFeeBalanceInput)
+    ? rawFeeBalanceInput
+    : (feeTotalAssigned !== null ? Math.max(0, Math.round((feeTotalAssigned - feeConcession) * 100) / 100) : 0);
 
   // Aadhaar / Alternative Identity processing (AES-256-GCM + keyed HMAC for duplicate prevention ONLY — NOT UIDAI verification)
   const rawAadhaar = studentData.aadhaarNo ?? studentData.aadhaar_no ?? null;
@@ -965,6 +987,11 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
     biometric_enrolled: biometricEnrolled,
     biometric_template_id: biometricTemplateId,
     fee_balance: feeBalance,
+    fee_total_assigned: feeTotalAssigned,
+    fee_concession: feeConcession,
+    fee_breakdown: rawFeeBreakdown,
+    fee_notes: feeNotes || null,
+    fee_updated_at: feeTotalAssigned !== null ? new Date().toISOString() : null,
     version: 1,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString()
@@ -1103,6 +1130,23 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
           );
         } catch {
           // Schema migration not yet applied for additive columns; base row remains committed
+        }
+
+        if (feeTotalAssigned !== null || feeConcession > 0 || feeNotes) {
+          try {
+            await query(
+              `UPDATE students
+                  SET fee_total_assigned = $1,
+                      fee_concession = $2,
+                      fee_breakdown = $3::jsonb,
+                      fee_notes = $4,
+                      fee_updated_at = NOW()
+                WHERE id = $5 AND institution_id = $6`,
+              [feeTotalAssigned, feeConcession, JSON.stringify(rawFeeBreakdown), feeNotes || null, id, user.institutionId]
+            );
+          } catch {
+            // Additive fee columns pending migration
+          }
         }
 
         // Link any admission_draft documents uploaded before the student record existed
@@ -1260,9 +1304,13 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
       const studentUsername = await generateGuaranteedUniqueUsername(user.institutionId, 'Student', firstName);
       const studentUserId = `usr-${crypto.randomUUID()}`;
       const studentEmail = String(studentData.student_email || studentData.studentEmail || '').trim().toLowerCase();
+      const hasStudentEmail = isValidEmailAddress(studentEmail);
       const studentPhone = String(studentData.phone || parentPhone || '').trim();
       const activationChannel = resolveActivationChannel({ email: studentEmail, phone: studentPhone, role: 'Student' });
       const credMaterial = buildInitialCredentialMaterial(policy.activation_token_expiry_hours || 48);
+      const studentTempPassword = hasStudentEmail ? generateSecureTempPassword() : null;
+      const studentHashSalt = studentTempPassword ? hashPassword(studentTempPassword) : { hash: credMaterial.hash, salt: credMaterial.salt };
+      const studentAccountStatus = hasStudentEmail ? 'Active' : 'Pending Activation';
 
       const studentUser: any = {
         id: studentUserId,
@@ -1270,14 +1318,15 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
         institution_id: user.institutionId,
         username: studentUsername,
         email: studentEmail,
-        password_hash: credMaterial.hash,
-        password_salt: credMaterial.salt,
+        password_hash: studentHashSalt.hash,
+        password_salt: studentHashSalt.salt,
         full_name: studentName,
         role: 'Student',
         permissions: [],
         designation: `Scholar (Class ${classGrade}-${section})`,
         phone: studentPhone,
-        status: 'Pending Activation',
+        status: studentAccountStatus,
+        is_active: true,
         is_locked: false,
         failed_attempts: 0,
         linked_entity_type: 'Student',
@@ -1303,14 +1352,14 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
             ON CONFLICT (id) DO NOTHING
           `, [
             studentUserId, user.institutionId, studentUsername, studentEmail,
-            credMaterial.hash, credMaterial.salt, studentName, 'Student', `Scholar (Class ${classGrade}-${section})`,
-            studentPhone, 'Pending Activation',
+            studentHashSalt.hash, studentHashSalt.salt, studentName, 'Student', `Scholar (Class ${classGrade}-${section})`,
+            studentPhone, studentAccountStatus,
             false, 0, 'Student', id, credMaterial.activationToken, credMaterial.activationExpiresAt
           ]);
 
           try {
             await db.query(
-              `UPDATE users SET public_id = COALESCE($1, public_id), activation_channel = $2, must_change_password = TRUE WHERE id = $3`,
+              `UPDATE users SET public_id = COALESCE($1, public_id), activation_channel = $2, must_change_password = TRUE, is_active = TRUE WHERE id = $3`,
               [publicId, activationChannel, studentUserId]
             );
           } catch {
@@ -1334,26 +1383,30 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
 
       state.users.push(studentUser);
       newStudent.provisioning_status = 'PROVISIONED';
-      const studentInvitation = studentEmail
-        ? await sendAccountActivationEmail({
+      const studentInvitation = hasStudentEmail
+        ? await sendAccountCredentialsEmail({
             email: studentEmail,
             fullName: studentName,
             username: studentUsername,
+            temporaryPassword: studentTempPassword || undefined,
             role: 'Student',
             institutionId: user.institutionId,
             activationToken: credMaterial.activationToken,
-            expiryHours: policy.activation_token_expiry_hours
+            expiryHours: policy.activation_token_expiry_hours,
+            studentName
           })
         : { sent: false, reason: activationChannel === 'MOBILE_OTP' ? 'MOBILE_OTP_ACTIVATION_READY' : 'ADMIN_HANDOVER_ACTIVATION_READY' };
       await createInAppNotification({
         institutionId: user.institutionId,
         recipientUserId: studentUserId,
         recipientRole: 'Student',
-        title: 'Your student account invitation is ready',
-        body: `Your TEQVERSE student login (${studentUsername}) for ${studentName} has been created. Complete activation to set your private password.`,
+        title: hasStudentEmail ? 'Your student login credentials are ready' : 'Your student account invitation is ready',
+        body: hasStudentEmail
+          ? `Your TEQVERSE student login (${studentUsername}) for ${studentName} is active. Check your email (${studentEmail}) for your temporary password.`
+          : `Your TEQVERSE student login (${studentUsername}) for ${studentName} has been created. Complete activation to set your private password.`,
         category: 'INVITATION',
         priority: 'NORMAL',
-        actionUrl: '/?activate-account=true',
+        actionUrl: hasStudentEmail ? '/' : '/?activate-account=true',
         sendPush: false,
         dataPayload: { accountUserId: studentUserId, role: 'Student', username: studentUsername, activationChannel, invitationSent: studentInvitation.sent }
       });
@@ -1362,10 +1415,13 @@ router.post('/students', authenticateToken, requirePermission('students', 'creat
         username: studentUsername,
         publicId,
         role: 'Student',
+        email: studentEmail || undefined,
         status: studentUser.status,
         activationChannel,
         invitationSent: studentInvitation.sent,
-        invitationStatus: studentInvitation.sent ? 'SENT' : studentInvitation.reason
+        emailSent: studentInvitation.sent,
+        invitationStatus: studentInvitation.sent ? 'SENT' : studentInvitation.reason,
+        ...(hasStudentEmail && studentTempPassword && !studentInvitation.sent ? { initialPassword: studentTempPassword } : {})
       };
 
       if (!state.user_audit_events) state.user_audit_events = [];
@@ -1840,6 +1896,28 @@ router.put('/students/:id', authenticateToken, requirePermission('students', 'ed
         has('emergencyContactRelation', 'emergency_contact_relation'), updateData.emergencyContactRelation ?? updateData.emergency_contact_relation ?? ''
       ]);
 
+      if (
+        has('feeTotalAssigned', 'fee_total_assigned') ||
+        has('feeConcession', 'fee_concession') ||
+        has('feeBreakdown', 'fee_breakdown') ||
+        has('feeNotes', 'fee_notes')
+      ) {
+        try {
+          await assignStudentCustomFee({
+            institutionId: user.institutionId,
+            studentId: id,
+            breakdown: updateData.feeBreakdown ?? updateData.fee_breakdown,
+            totalFee: updateData.feeTotalAssigned ?? updateData.fee_total_assigned,
+            concession: updateData.feeConcession ?? updateData.fee_concession,
+            notes: updateData.feeNotes ?? updateData.fee_notes,
+            academicYear: updateData.academicYear ?? updateData.academic_year,
+            actor: { id: user.id, fullName: user.fullName, username: user.username, role: user.role }
+          });
+        } catch (feeAssignErr: any) {
+          console.warn('[ERP Routes] Student fee assignment sync warning:', feeAssignErr?.message || feeAssignErr);
+        }
+      }
+
       const updated = await db.query('SELECT * FROM students WHERE id = $1 AND institution_id = $2', [id, user.institutionId]);
       broadcastSyncEvent(user.institutionId, {
         type: 'RECORD_COMMITTED',
@@ -1926,16 +2004,40 @@ router.put('/students/:id', authenticateToken, requirePermission('students', 'ed
 
   state.students[idx] = mergedLocal;
   db.saveLocalState();
+
+  const hasFeeAssignUpdate =
+    updateData.feeTotalAssigned !== undefined || updateData.fee_total_assigned !== undefined ||
+    updateData.feeConcession !== undefined || updateData.fee_concession !== undefined ||
+    updateData.feeBreakdown !== undefined || updateData.fee_breakdown !== undefined ||
+    updateData.feeNotes !== undefined || updateData.fee_notes !== undefined;
+  if (hasFeeAssignUpdate) {
+    try {
+      await assignStudentCustomFee({
+        institutionId: user.institutionId,
+        studentId: id,
+        breakdown: updateData.feeBreakdown ?? updateData.fee_breakdown,
+        totalFee: updateData.feeTotalAssigned ?? updateData.fee_total_assigned,
+        concession: updateData.feeConcession ?? updateData.fee_concession,
+        notes: updateData.feeNotes ?? updateData.fee_notes,
+        academicYear: updateData.academicYear ?? updateData.academic_year,
+        actor: { id: user.id, fullName: user.fullName, username: user.username, role: user.role }
+      });
+    } catch (feeAssignErr: any) {
+      console.warn('[ERP Routes] Local student fee assignment sync warning:', feeAssignErr?.message || feeAssignErr);
+    }
+  }
+
+  const latestLocalStudent = db.getLocalState().students.find((s: any) => s.id === id && (s.institution_id || s.institutionId) === user.institutionId) || state.students[idx];
   broadcastSyncEvent(user.institutionId, {
     type: 'RECORD_COMMITTED',
     entityType: 'student',
     recordId: id,
     action: 'UPDATE',
-    version: state.students[idx].version,
+    version: latestLocalStudent.version || 2,
     actorId: user.id,
     actorName: user.fullName
   });
-  res.json({ success: true, student: mapPgStudentToClient(state.students[idx]) });
+  res.json({ success: true, student: mapPgStudentToClient(latestLocalStudent) });
 });
 
 router.delete('/students/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), requirePermission('students', 'delete'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
@@ -2521,24 +2623,29 @@ router.post('/staff', authenticateToken, requirePermission('staff', 'create'), a
       const prefixType = isTeacherRole ? 'Teacher' : 'Staff';
       const staffUsername = await generateGuaranteedUniqueUsername(user.institutionId, prefixType, name);
       const staffUserId = `usr-${crypto.randomUUID()}`;
-      const activationChannel = resolveActivationChannel({ email, phone, role });
+      const cleanStaffEmail = String(email || '').trim().toLowerCase();
+      const hasStaffEmail = isValidEmailAddress(cleanStaffEmail);
+      const activationChannel = resolveActivationChannel({ email: cleanStaffEmail, phone, role });
       const credMaterial = buildInitialCredentialMaterial(policy.activation_token_expiry_hours || 48);
-      const userStatus = 'Pending Activation';
+      const staffTempPassword = hasStaffEmail ? generateSecureTempPassword() : null;
+      const staffHashSalt = staffTempPassword ? hashPassword(staffTempPassword) : { hash: credMaterial.hash, salt: credMaterial.salt };
+      const userStatus = hasStaffEmail ? 'Active' : 'Pending Activation';
 
       const staffUser: any = {
         id: staffUserId,
         public_id: publicId,
         institution_id: user.institutionId,
         username: staffUsername,
-        email: email || '',
-        password_hash: credMaterial.hash,
-        password_salt: credMaterial.salt,
+        email: cleanStaffEmail,
+        password_hash: staffHashSalt.hash,
+        password_salt: staffHashSalt.salt,
         full_name: name,
         role,
         permissions: [],
         designation: designation || role,
         phone: phone || '',
         status: userStatus,
+        is_active: true,
         is_locked: false,
         failed_attempts: 0,
         linked_entity_type: prefixType,
@@ -2565,9 +2672,9 @@ router.post('/staff', authenticateToken, requirePermission('staff', 'create'), a
               staffUserId,
               user.institutionId,
               staffUsername,
-              email || '',
-              credMaterial.hash,
-              credMaterial.salt,
+              cleanStaffEmail,
+              staffHashSalt.hash,
+              staffHashSalt.salt,
               name,
               role,
               designation || role,
@@ -2582,7 +2689,7 @@ router.post('/staff', authenticateToken, requirePermission('staff', 'create'), a
           );
           try {
             await db.query(
-              `UPDATE users SET public_id = COALESCE($1, public_id), activation_channel = $2, must_change_password = TRUE WHERE id = $3`,
+              `UPDATE users SET public_id = COALESCE($1, public_id), activation_channel = $2, must_change_password = TRUE, is_active = TRUE WHERE id = $3`,
               [publicId, activationChannel, staffUserId]
             );
           } catch {
@@ -2610,11 +2717,12 @@ router.post('/staff', authenticateToken, requirePermission('staff', 'create'), a
         timestamp: new Date().toISOString()
       });
 
-      const staffInvitation = email
-        ? await sendAccountActivationEmail({
-            email,
+      const staffInvitation = hasStaffEmail
+        ? await sendAccountCredentialsEmail({
+            email: cleanStaffEmail,
             fullName: name,
             username: staffUsername,
+            temporaryPassword: staffTempPassword || undefined,
             role,
             institutionId: user.institutionId,
             activationToken: credMaterial.activationToken,
@@ -2625,11 +2733,13 @@ router.post('/staff', authenticateToken, requirePermission('staff', 'create'), a
         institutionId: user.institutionId,
         recipientUserId: staffUserId,
         recipientRole: role,
-        title: 'Your staff account invitation is ready',
-        body: `Your TEQVERSE ${role} account (${staffUsername}) has been created. Complete activation to set your private password.`,
+        title: hasStaffEmail ? 'Your staff login credentials are ready' : 'Your staff account invitation is ready',
+        body: hasStaffEmail
+          ? `Your TEQVERSE ${role} account (${staffUsername}) is active. Check your email (${cleanStaffEmail}) for your login credentials.`
+          : `Your TEQVERSE ${role} account (${staffUsername}) has been created. Complete activation to set your private password.`,
         category: 'INVITATION',
         priority: 'NORMAL',
-        actionUrl: '/?activate-account=true',
+        actionUrl: hasStaffEmail ? '/' : '/?activate-account=true',
         sendPush: false,
         dataPayload: { accountUserId: staffUserId, role, username: staffUsername, activationChannel, invitationSent: staffInvitation.sent }
       });
@@ -2638,10 +2748,13 @@ router.post('/staff', authenticateToken, requirePermission('staff', 'create'), a
         username: staffUsername,
         publicId,
         role,
+        email: cleanStaffEmail || undefined,
         status: userStatus,
         activationChannel,
         invitationSent: staffInvitation.sent,
-        invitationStatus: staffInvitation.sent ? 'SENT' : staffInvitation.reason
+        emailSent: staffInvitation.sent,
+        invitationStatus: staffInvitation.sent ? 'SENT' : staffInvitation.reason,
+        ...(hasStaffEmail && staffTempPassword && !staffInvitation.sent ? { initialPassword: staffTempPassword } : {})
       };
     }
   }
@@ -3557,6 +3670,16 @@ router.post('/fees/collect', authenticateToken, requireRole('Super Admin', 'Scho
     if (!classGrade) classGrade = localStudent.class_grade || localStudent.classGrade || '';
   }
 
+  const preSummary = studentId
+    ? await getStudentFeeSummary({ institutionId: user.institutionId, studentId }).catch(() => null)
+    : null;
+  const totalFeeSnapshot = Number(paymentData.totalFee ?? paymentData.total_fee ?? preSummary?.netFee ?? 0);
+  const alreadyPaidBefore = preSummary?.alreadyPaid ?? 0;
+  const computedDueAfter = totalFeeSnapshot > 0
+    ? Math.max(0, Math.round((totalFeeSnapshot - (alreadyPaidBefore + amountPaid)) * 100) / 100)
+    : Math.max(0, Math.round(((preSummary?.remainingBalance ?? Number(paymentData.dueAmount ?? paymentData.due_amount ?? 0)) - amountPaid) * 100) / 100);
+  const resolvedFeeHead = String(paymentData.feeHead || paymentData.fee_head || paymentData.category || 'Tuition Fee').trim();
+
   const newPayment = {
     id,
     institution_id: user.institutionId,
@@ -3565,17 +3688,25 @@ router.post('/fees/collect', authenticateToken, requireRole('Super Admin', 'Scho
     student_name: studentName,
     admission_no: admissionNo,
     class_grade: classGrade,
+    fee_head: resolvedFeeHead,
+    category: paymentData.category || resolvedFeeHead,
+    total_fee: totalFeeSnapshot > 0 ? totalFeeSnapshot : amountPaid,
     amount_paid: amountPaid,
+    due_amount: computedDueAfter,
     payment_mode: paymentMode,
     payment_date: paymentDate,
     transaction_ref: transactionRef,
     fee_heads_breakdown: feeHeadsBreakdown,
     collected_by: user.fullName,
+    status: 'PAID',
     is_cancelled: false,
     version: 1,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString()
   };
+
+  let afterFeeSummary = preSummary;
+  let notificationResult: { notificationsSent: number; emailsSent: number } = { notificationsSent: 0, emailsSent: 0 };
 
   if (db.engine === 'PostgreSQL') {
     try {
@@ -3594,20 +3725,21 @@ router.post('/fees/collect', authenticateToken, requireRole('Super Admin', 'Scho
         await client.query(`
           INSERT INTO fee_payments (
             id, institution_id, receipt_no, student_id, student_name, admission_no,
-            class_grade, amount_paid, payment_mode, payment_date, transaction_ref,
-            fee_heads_breakdown, collected_by, is_cancelled, version, created_at, updated_at
+            class_grade, fee_head, category, total_fee, amount_paid, due_amount, payment_mode, payment_date, transaction_ref,
+            fee_heads_breakdown, collected_by, status, is_cancelled, version, created_at, updated_at
           ) VALUES (
-            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW(), NOW()
+            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+            $16, $17, 'PAID', $18, $19, NOW(), NOW()
           )
         `, [
           id, user.institutionId, receiptNo, studentId, studentName, admissionNo,
-          classGrade, amountPaid, paymentMode, paymentDate, transactionRef,
+          classGrade, resolvedFeeHead, paymentData.category || resolvedFeeHead,
+          newPayment.total_fee, amountPaid, computedDueAfter, paymentMode, paymentDate, transactionRef,
           JSON.stringify(feeHeadsBreakdown), user.fullName, false, 1
         ]);
 
         if (studentId) {
           // Allocate this newly persisted receipt against the student's oldest open invoices.
-          // Any excess remains explicitly unallocated; it is never applied to another student.
           let remainingAmount = amountPaid;
           const openInvoices = await client.query(`
             SELECT i.id, i.invoice_number, i.total_amount,
@@ -3643,11 +3775,23 @@ router.post('/fees/collect', authenticateToken, requireRole('Super Admin', 'Scho
             ]);
             remainingAmount = Math.round((remainingAmount - allocationAmount) * 100) / 100;
           }
+
+          afterFeeSummary = await getStudentFeeSummary({ institutionId: user.institutionId, studentId, pgClient: client });
+          const nextStudentBalance = afterFeeSummary ? afterFeeSummary.remainingBalance : computedDueAfter;
+
           await client.query(`
             UPDATE students
-            SET fee_balance = GREATEST(0, COALESCE(fee_balance, 0) - $1), updated_at = NOW()
+            SET fee_balance = $1, updated_at = NOW()
             WHERE id = $2 AND institution_id = $3
-          `, [amountPaid, studentId, user.institutionId]);
+          `, [nextStudentBalance, studentId, user.institutionId]);
+
+          await client.query(
+            `UPDATE fee_invoices
+                SET status = CASE WHEN $1 <= 0 THEN 'PAID' ELSE 'PARTIALLY_PAID' END,
+                    updated_at = CURRENT_TIMESTAMP
+              WHERE id = $2 AND institution_id = $3`,
+            [nextStudentBalance, `inv-assign-${studentId}`, user.institutionId]
+          ).catch(() => {});
         }
 
         await client.query(`
@@ -3657,45 +3801,21 @@ router.post('/fees/collect', authenticateToken, requireRole('Super Admin', 'Scho
         `, [
           `audit-${crypto.randomUUID()}`, user.institutionId, 'FEE_PAYMENT_COLLECTED', 'Finance',
           user.id, user.fullName, user.role,
-          `Collected ₹${amountPaid} from student ${studentName} (${admissionNo}). Receipt #${receiptNo}`
+          `Collected ₹${amountPaid} from student ${studentName} (${admissionNo}). Receipt #${receiptNo}. Remaining Balance: ₹${afterFeeSummary?.remainingBalance ?? computedDueAfter}`
         ]);
       });
 
-      // Trigger durable fee payment notifications to Parent and Student accounts
       if (studentId) {
-        try {
-          const uRows = await db.query(
-            `SELECT id, role FROM users 
-             WHERE institution_id = $1 AND is_active = TRUE
-               AND (
-                 (role = 'Student' AND (student_id = $2 OR linked_entity_id = $2))
-                 OR (role = 'Parent' AND (linked_entity_id = $2 OR linked_student_ids ? $2))
-               )`,
-            [user.institutionId, studentId]
-          );
-          for (const rec of uRows) {
-            await createInAppNotification({
-              institutionId: user.institutionId,
-              recipientUserId: rec.id,
-              recipientRole: rec.role,
-              title: `Fee Payment Confirmed — Receipt #${receiptNo}`,
-              body: `Payment of ₹${amountPaid.toLocaleString()} for ${studentName} (${classGrade}) via ${paymentMode} on ${paymentDate} is confirmed.`,
-              category: 'FEES',
-              actionUrl: `/fees/receipt/${receiptNo}`,
-              dataPayload: {
-                paymentId: id,
-                receiptNo,
-                studentId,
-                studentName,
-                amountPaid,
-                paymentMode,
-                paymentDate,
-                status: 'CONFIRMED'
-              }
-            });
-          }
-        } catch (notifErr: any) {
-          console.warn('[ERP Routes] Fee notification warning:', notifErr.message);
+        if (!afterFeeSummary) {
+          afterFeeSummary = await getStudentFeeSummary({ institutionId: user.institutionId, studentId }).catch(() => null);
+        }
+        if (afterFeeSummary) {
+          notificationResult = await notifyParentAndStudentOnFeePayment({
+            institutionId: user.institutionId,
+            studentId,
+            payment: { id, receiptNo, amountPaid, paymentMode, paymentDate },
+            feeSummary: afterFeeSummary
+          });
         }
       }
     } catch (feeErr: any) {
@@ -3715,53 +3835,48 @@ router.post('/fees/collect', authenticateToken, requireRole('Super Admin', 'Scho
   }
 
   if (db.engine !== 'PostgreSQL' && state) {
+    state.fee_payments = state.fee_payments || [];
     state.fee_payments.push(newPayment);
     const student = (state.students || []).find((s: any) => s.id === studentId && (s.institution_id || s.institutionId) === user.institutionId);
-    if (student && student.fee_balance !== undefined) student.fee_balance = Math.max(0, Number(student.fee_balance) - amountPaid);
-    state.audit_logs.push({ id: `audit-${crypto.randomUUID()}`, institution_id: user.institutionId, action: 'FEE_PAYMENT_COLLECTED', category: 'Finance', actor_id: user.id, actor_name: user.fullName, actor_role: user.role, details: `Collected ₹${amountPaid} from student ${studentName} (${admissionNo}). Receipt #${receiptNo}`, timestamp: new Date().toISOString() });
     db.saveLocalState();
 
-    // Offline/local mode must deliver the same fee-paid event as PostgreSQL.
     if (studentId) {
-      const recipients = (state.users || []).filter((candidate: any) => {
-        const linked = String(candidate.student_id || candidate.studentId || candidate.linked_entity_id || candidate.linkedEntityId || '');
-        let linkedMany = candidate.linked_student_ids || candidate.linkedStudentIds || [];
-        if (typeof linkedMany === 'string') {
-          try { linkedMany = JSON.parse(linkedMany); } catch { linkedMany = []; }
-        }
-        return String(candidate.institution_id || candidate.institutionId) === String(user.institutionId) &&
-          candidate.is_active !== false && candidate.isActive !== false &&
-          ((candidate.role === 'Student' && linked === String(studentId)) ||
-           (candidate.role === 'Parent' && (linked === String(studentId) || linkedMany.includes(String(studentId)))));
-      });
-      for (const recipient of recipients) {
-        const alreadyNotified = ((state.notifications || [])).some((notification: any) =>
-          String(notification.institution_id || notification.institutionId) === String(user.institutionId) &&
-          String(notification.recipient_user_id || notification.recipientUserId) === String(recipient.id) &&
-          notification.category === 'FEES' &&
-          String((notification.data_payload || notification.dataPayload || {}).paymentId || '') === String(id)
-        );
-        if (alreadyNotified) continue;
-        await createInAppNotification({
-          institutionId: user.institutionId,
-          recipientUserId: recipient.id,
-          recipientRole: recipient.role,
-          title: `Fee Payment Confirmed — Receipt #${receiptNo}`,
-          body: `Payment of ₹${amountPaid.toLocaleString()} for ${studentName} (${classGrade}) via ${paymentMode} on ${paymentDate} is confirmed.`,
-          category: 'FEES',
-          actionUrl: `/fees/receipt/${receiptNo}`,
-          dataPayload: {
-            paymentId: id,
-            receiptNo,
-            studentId,
-            studentName,
-            amountPaid,
-            paymentMode,
-            paymentDate,
-            status: 'CONFIRMED'
-          }
-        });
+      afterFeeSummary = await getStudentFeeSummary({ institutionId: user.institutionId, studentId });
+      const nextBalance = afterFeeSummary ? afterFeeSummary.remainingBalance : computedDueAfter;
+      if (student) {
+        student.fee_balance = nextBalance;
+        student.feeBalance = nextBalance;
       }
+      const assignInv = (state.fee_invoices || []).find(
+        (i: any) => String(i.id) === `inv-assign-${studentId}` && String(i.institution_id) === String(user.institutionId)
+      );
+      if (assignInv) {
+        assignInv.status = nextBalance <= 0 && (afterFeeSummary?.netFee || 0) > 0 ? 'PAID' : 'PARTIALLY_PAID';
+        assignInv.updated_at = new Date().toISOString();
+      }
+      newPayment.due_amount = nextBalance;
+    }
+
+    state.audit_logs.push({
+      id: `audit-${crypto.randomUUID()}`,
+      institution_id: user.institutionId,
+      action: 'FEE_PAYMENT_COLLECTED',
+      category: 'Finance',
+      actor_id: user.id,
+      actor_name: user.fullName,
+      actor_role: user.role,
+      details: `Collected ₹${amountPaid} from student ${studentName} (${admissionNo}). Receipt #${receiptNo}. Remaining Balance: ₹${afterFeeSummary?.remainingBalance ?? computedDueAfter}`,
+      timestamp: new Date().toISOString()
+    });
+    db.saveLocalState();
+
+    if (studentId && afterFeeSummary) {
+      notificationResult = await notifyParentAndStudentOnFeePayment({
+        institutionId: user.institutionId,
+        studentId,
+        payment: { id, receiptNo, amountPaid, paymentMode, paymentDate },
+        feeSummary: afterFeeSummary
+      });
     }
   }
 
@@ -3776,7 +3891,12 @@ router.post('/fees/collect', authenticateToken, requireRole('Super Admin', 'Scho
     actorName: user.fullName
   });
 
-  res.status(201).json({ success: true, payment: newPayment });
+  res.status(201).json({
+    success: true,
+    payment: newPayment,
+    feeSummary: afterFeeSummary,
+    notificationResult
+  });
 });
 
 // ==========================================

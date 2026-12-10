@@ -18,6 +18,7 @@ import {
   findGlobalIdentityByAadhaar,
   computeAadhaarHmac
 } from '../services/identityProvisioningService';
+import { isValidEmailAddress, sendAccountCredentialsEmail } from '../services/emailService';
 
 const router = Router();
 
@@ -29,52 +30,15 @@ export async function sendAccountActivationEmail(params: {
   email?: string;
   fullName: string;
   username: string;
+  temporaryPassword?: string;
   role: string;
   institutionId: string;
   activationToken: string;
   expiryHours?: number;
+  studentName?: string;
+  isPasswordReset?: boolean;
 }): Promise<{ sent: boolean; reason?: string }> {
-  const email = String(params.email || '').trim().toLowerCase();
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return { sent: false, reason: 'MISSING_OR_INVALID_EMAIL' };
-  }
-  const resendKey = process.env.RESEND_API_KEY;
-  const fromEmail = process.env.RESEND_FROM_EMAIL;
-  if (!resendKey || !fromEmail) {
-    console.error('[Account Invitation] RESEND_API_KEY or RESEND_FROM_EMAIL is not configured.');
-    return { sent: false, reason: 'EMAIL_PROVIDER_NOT_CONFIGURED' };
-  }
-  const baseUrl = (process.env.PUBLIC_APP_URL || 'https://teqverse.in').replace(/\/$/, '');
-  const activationUrl = `${baseUrl}/?activate=${encodeURIComponent(params.activationToken)}`;
-  const safe = (value: string) => value.replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[char] || ''));
-  const schoolRows = db.engine === 'PostgreSQL'
-    ? await db.query('SELECT name FROM institutions WHERE id = $1 LIMIT 1', [params.institutionId]).catch(() => [])
-    : [];
-  const school = String(schoolRows[0]?.name ||
-    (db.getLocalState().institutions || []).find((item: any) => String(item.id) === String(params.institutionId))?.name ||
-    'Your TEQVERSE School').trim();
-  const expiryHours = Math.max(1, Number(params.expiryHours || 48));
-  try {
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from: fromEmail,
-        to: [email],
-        subject: `Set up your ${params.role} account — ${school}`,
-        html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#172033"><h2>Welcome to ${safe(school)}</h2><p>Hello ${safe(params.fullName)},</p><p>Your ${safe(params.role)} account has been created.</p><p><b>Username:</b> ${safe(params.username)}</p><p>Verify this email and set your password using the secure one-time link below.</p><p><a href="${activationUrl}" style="display:inline-block;padding:12px 20px;background:#2563eb;color:#fff;text-decoration:none;border-radius:8px">Verify email &amp; set password</a></p><p>This link expires in ${expiryHours} hours and can be used only once. If you were not expecting this account, contact your school administrator.</p></div>`
-      })
-    });
-    if (!response.ok) {
-      const detail = await response.text().catch(() => '');
-      console.error('[Account Invitation] Resend failed:', response.status, detail.slice(0, 300));
-      return { sent: false, reason: 'EMAIL_DELIVERY_FAILED' };
-    }
-    return { sent: true };
-  } catch (error: any) {
-    console.error('[Account Invitation] Resend request failed:', error?.message || 'Network error');
-    return { sent: false, reason: 'EMAIL_DELIVERY_FAILED' };
-  }
+  return sendAccountCredentialsEmail(params);
 }
 
 export function generateUniqueUsername(institutionId: string, role: string, baseName?: string): string {
@@ -187,10 +151,14 @@ export async function provisionOrLinkParentAccount(params: {
   userId: string;
   publicId?: string | null;
   username: string;
+  email?: string;
+  status?: string;
   linkedStudentIds: string[];
   activationChannel?: string;
   invitationSent?: boolean;
+  emailSent?: boolean;
   invitationStatus?: string;
+  initialPassword?: string;
   createdNew: boolean;
   existingAccountLinked?: boolean;
   crossSchoolLinked?: boolean;
@@ -198,7 +166,7 @@ export async function provisionOrLinkParentAccount(params: {
   const { institutionId, studentId, parentName, parentPhone, parentEmail, parentAadhaar, actorId } = params;
   const cleanPhone = normalizeMobileNumber(parentPhone || '');
   const cleanEmail = (parentEmail || '').trim().toLowerCase();
-  const hasValidEmail = Boolean(cleanEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail));
+  const hasValidEmail = isValidEmailAddress(cleanEmail);
   const hasValidPhone = Boolean(cleanPhone && cleanPhone.length === 10);
   const cleanStudentId = String(studentId || '').trim();
 
@@ -229,7 +197,12 @@ export async function provisionOrLinkParentAccount(params: {
   const fullName = (parentName || 'Parent Guardian').trim();
   const expiryHours = Math.max(1, Math.min(168, Number(params.expiryHours || 48)));
   const now = new Date();
-  const { salt, hash, activationToken, activationExpiresAt: expiresAt } = buildInitialCredentialMaterial(expiryHours);
+  const initialMat = buildInitialCredentialMaterial(expiryHours);
+  const parentTempPassword = hasValidEmail ? generateSecureTempPassword() : null;
+  const { salt, hash } = parentTempPassword ? hashPassword(parentTempPassword) : { salt: initialMat.salt, hash: initialMat.hash };
+  const activationToken = initialMat.activationToken;
+  const expiresAt = initialMat.activationExpiresAt;
+  const initialParentStatus = hasValidEmail ? 'Active' : 'Pending Activation';
   const newUserId = `usr-par-${crypto.randomUUID()}`;
   const username = await generateGuaranteedUniqueUsername(institutionId, 'Parent', fullName);
   const activationChannel = resolveActivationChannel({ email: cleanEmail, phone: cleanPhone, role: 'Parent' });
@@ -363,14 +336,17 @@ export async function provisionOrLinkParentAccount(params: {
           full_name, role, designation, status, is_active, student_id, linked_student_ids, linked_children_meta,
           linked_entity_type, linked_entity_id, activation_token, activation_expires_at,
           activation_channel, recovery_channel, created_by
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'Parent', $10, 'Pending Activation', TRUE, $11, $12::jsonb, $13::jsonb, 'Parent', $11, $14, $15, $16, $16, $17)`,
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'Parent', $10, $18, TRUE, $11, $12::jsonb, $13::jsonb, 'Parent', $11, $14, $15, $16, $16, $17)`,
         [
           newUserId, parentPublicId, institutionId, username, hasValidEmail ? cleanEmail : '', cleanPhone, hash, salt,
           fullName, params.relationship ? `${params.relationship} / Guardian` : 'Parent / Guardian',
           cleanStudentId, JSON.stringify([cleanStudentId]), JSON.stringify([childMetaEntry]),
-          activationToken, expiresAt, activationChannel, actorId || 'system'
+          activationToken, expiresAt, activationChannel, actorId || 'system', initialParentStatus
         ]
       );
+      if (hasValidEmail) {
+        await client.query(`UPDATE users SET must_change_password = TRUE WHERE id = $1`, [newUserId]).catch(() => {});
+      }
       return { userId: newUserId, publicId: parentPublicId, username, linkedStudentIds: [cleanStudentId], createdNew: true, crossSchoolLinked: false };
     }, institutionId);
   } else {
@@ -434,7 +410,8 @@ export async function provisionOrLinkParentAccount(params: {
           email: hasValidEmail ? cleanEmail : '', phone: cleanPhone,
           password_hash: hash, password_salt: salt, full_name: fullName, role: 'Parent',
           designation: params.relationship ? `${params.relationship} / Guardian` : 'Parent / Guardian',
-          status: 'Pending Activation', is_active: true,
+          status: initialParentStatus, is_active: true,
+          must_change_password: hasValidEmail,
           student_id: cleanStudentId, linked_student_ids: [cleanStudentId],
           linked_children_meta: [childMetaEntry],
           linked_entity_type: 'Parent',
@@ -486,22 +463,30 @@ export async function provisionOrLinkParentAccount(params: {
     : { sent: true, reason: 'MOBILE_ACTIVATION_READY' };
   if (hasValidEmail) {
     try {
-      invitation = await sendAccountActivationEmail({
-        email: cleanEmail, fullName, username, role: 'Parent', institutionId, activationToken, expiryHours
+      invitation = await sendAccountCredentialsEmail({
+        email: cleanEmail,
+        fullName,
+        username,
+        temporaryPassword: parentTempPassword || undefined,
+        role: 'Parent',
+        institutionId,
+        activationToken,
+        expiryHours,
+        studentName: params.studentName
       });
     } catch (deliveryError: any) {
-      console.error('[Identity] Parent activation email delivery failed:', deliveryError?.message || deliveryError);
+      console.error('[Identity] Parent credential email delivery failed:', deliveryError?.message || deliveryError);
       invitation = { sent: false, reason: 'EMAIL_DELIVERY_FAILED' };
     }
   }
   try {
     await createInAppNotification({
       institutionId, recipientUserId: account.userId, recipientRole: 'Parent',
-      title: 'Your parent account invitation is ready',
+      title: hasValidEmail ? 'Your parent login credentials are ready' : 'Your parent account invitation is ready',
       body: hasValidEmail
-        ? 'Your parent portal account has been created. Use the activation email to verify your account and set your password.'
+        ? `Your parent portal account (${username}) is active. Check your email (${cleanEmail}) for your username and temporary password.`
         : 'Your parent portal account has been created for mobile activation. Complete first-time password setup using your one-time activation code.',
-      category: 'INVITATION', priority: 'NORMAL', actionUrl: '/?activate-account=true',
+      category: 'INVITATION', priority: 'NORMAL', actionUrl: hasValidEmail ? '/' : '/?activate-account=true',
       sendPush: false,
       dataPayload: { accountUserId: account.userId, role: 'Parent', username, studentId: cleanStudentId, activationChannel, invitationSent: invitation.sent }
     });
@@ -510,9 +495,13 @@ export async function provisionOrLinkParentAccount(params: {
   }
   return {
     ...account,
+    email: hasValidEmail ? cleanEmail : undefined,
+    status: initialParentStatus,
     activationChannel,
     invitationSent: invitation.sent,
+    emailSent: invitation.sent,
     invitationStatus: invitation.sent ? (hasValidEmail ? 'SENT' : 'MOBILE_ACTIVATION_READY') : invitation.reason,
+    ...(hasValidEmail && parentTempPassword && !invitation.sent ? { initialPassword: parentTempPassword } : {}),
     existingAccountLinked: false
   };
 }
@@ -912,14 +901,14 @@ router.post(
     }
 
     const normalizedEmail = String(email || '').trim().toLowerCase();
+    const hasValidEmail = isValidEmailAddress(normalizedEmail);
     const normalizedPhone = String(phone || '').trim();
     const hasUsableSuppliedPassword = typeof password === 'string' && password.trim().length >= 6;
     const initialPassword = hasUsableSuppliedPassword ? password.trim() : generateSecureTempPassword();
     const { salt, hash } = hashPassword(initialPassword);
     const activationToken = `act-${crypto.randomBytes(16).toString('hex')}`;
-    // If a usable password was not explicitly supplied, the generated fallback
-    // must never leave the account Active without a credential delivery path.
-    const activationRequired = !hasUsableSuppliedPassword || requireActivation === true;
+    const activationRequired = (!hasUsableSuppliedPassword && !hasValidEmail) || requireActivation === true;
+    const mustChangePassword = !hasUsableSuppliedPassword && hasValidEmail;
     const userStatus = activationRequired ? 'Pending Activation' : 'Active';
     const isActiveFlag = !activationRequired;
     const activationExpiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
@@ -963,11 +952,15 @@ router.post(
             isActiveFlag,
             linkedEntityType || 'None',
             linkedEntityId || null,
-            activationRequired ? activationToken : null,
-            activationRequired ? activationExpiresAt : null,
+            (activationRequired || hasValidEmail) ? activationToken : null,
+            (activationRequired || hasValidEmail) ? activationExpiresAt : null,
             actor.id
           ]
         );
+
+        if (mustChangePassword) {
+          await db.query(`UPDATE users SET must_change_password = TRUE WHERE id = $1`, [newUserId]).catch(() => {});
+        }
 
         await db.query(
           `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
@@ -1017,8 +1010,9 @@ router.post(
       linked_entity_id: linkedEntityId,
       status: userStatus,
       is_active: isActiveFlag,
-      activation_token: activationRequired ? activationToken : undefined,
-      activation_expires_at: activationRequired ? activationExpiresAt : undefined,
+      must_change_password: mustChangePassword,
+      activation_token: (activationRequired || hasValidEmail) ? activationToken : undefined,
+      activation_expires_at: (activationRequired || hasValidEmail) ? activationExpiresAt : undefined,
       is_locked: false,
       failed_attempts: 0,
       created_by: actor.id,
@@ -1043,11 +1037,12 @@ router.post(
     });
     db.saveLocalState();
 
-    const invitation = activationRequired
-      ? await sendAccountActivationEmail({
+    const invitation = (activationRequired || hasValidEmail)
+      ? await sendAccountCredentialsEmail({
           email: newUser.email,
           fullName: newUser.full_name,
           username,
+          temporaryPassword: initialPassword,
           role: newUser.role,
           institutionId: actor.institutionId,
           activationToken,
@@ -1063,8 +1058,12 @@ router.post(
       success: true,
       message: activationRequired
         ? `User account '${username}' created and awaiting activation.`
-        : `User account '${username}' created and ready for immediate login.`,
+        : invitation.sent
+          ? `User account '${username}' created and login credentials sent to ${normalizedEmail}.`
+          : `User account '${username}' created and ready for immediate login.`,
       invitation: { sent: invitation.sent, status: invitation.sent ? 'SENT' : invitation.reason },
+      emailSent: invitation.sent,
+      ...((hasValidEmail && !invitation.sent && !hasUsableSuppliedPassword) ? { initialPassword } : {}),
       ...(activationRequired && !invitation.sent
         ? { activationToken, activationUrl, activationExpiresAt }
         : {}),
@@ -2045,6 +2044,160 @@ router.post(
       message: 'Password reset token generated',
       resetToken,
       expiresAt
+    });
+  }
+);
+
+// 7b. POST /api/v1/identity/users/:userId/send-credentials
+// Generates a fresh temporary password ONLY for this targeted userId, activates the account, and emails username + password.
+router.post(
+  '/users/:userId/send-credentials',
+  authenticateToken,
+  requireRole('Super Admin', 'School Admin', 'Principal'),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const actor = req.user!;
+    const userId = String(req.params.userId || '').trim();
+    const overrideEmail = String(req.body?.email || '').trim().toLowerCase();
+
+    if (overrideEmail && !isValidEmailAddress(overrideEmail)) {
+      res.status(400).json({ error: 'Please provide a valid email address.', code: 'INVALID_EMAIL_FORMAT' });
+      return;
+    }
+
+    const tempPassword = generateSecureTempPassword();
+    const { salt, hash } = hashPassword(tempPassword);
+    const activationToken = `act-${crypto.randomBytes(16).toString('hex')}`;
+    const activationExpiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
+
+    let targetUser: any = null;
+    if (db.engine === 'PostgreSQL') {
+      const rows = await db.query(
+        `SELECT id, institution_id, username, email, full_name, role, status
+           FROM users
+          WHERE id = $1 AND institution_id = $2
+          LIMIT 1`,
+        [userId, actor.institutionId]
+      );
+      if (!rows.length) {
+        res.status(404).json({ error: 'User account not found in this school.', code: 'USER_NOT_FOUND' });
+        return;
+      }
+      targetUser = rows[0];
+    } else {
+      const state = db.getLocalState();
+      targetUser = (state.users || []).find(
+        (u: any) => String(u.id) === userId && String(u.institution_id || u.institutionId) === String(actor.institutionId)
+      );
+      if (!targetUser) {
+        res.status(404).json({ error: 'User account not found in this school.', code: 'USER_NOT_FOUND' });
+        return;
+      }
+    }
+
+    const targetRoleLower = String(targetUser.role || '').trim().toLowerCase();
+    const actorRoleLower = String(actor.role || '').trim().toLowerCase();
+    if (actorRoleLower === 'principal' && ['school admin', 'super admin', 'platform owner', 'developer'].includes(targetRoleLower)) {
+      res.status(403).json({ error: 'Principals cannot reset or issue credentials for School Admin or Super Admin accounts.', code: 'FORBIDDEN_ROLE_ESCALATION' });
+      return;
+    }
+    if (actorRoleLower !== 'super admin' && ['super admin', 'platform owner', 'developer'].includes(targetRoleLower)) {
+      res.status(403).json({ error: 'Cannot issue credentials for a higher-privilege account.', code: 'FORBIDDEN_ROLE_ESCALATION' });
+      return;
+    }
+
+    const recipientEmail = overrideEmail || String(targetUser.email || '').trim().toLowerCase();
+    if (!isValidEmailAddress(recipientEmail)) {
+      res.status(400).json({
+        error: 'A valid email address is required on the account (or provided in request) to send login credentials.',
+        code: 'VALID_EMAIL_REQUIRED'
+      });
+      return;
+    }
+
+    if (db.engine === 'PostgreSQL') {
+      await db.query(
+        `UPDATE users
+            SET email = $1,
+                password_hash = $2,
+                password_salt = $3,
+                status = 'Active',
+                is_active = TRUE,
+                is_locked = FALSE,
+                failed_attempts = 0,
+                must_change_password = TRUE,
+                activation_token = $4,
+                activation_expires_at = $5,
+                updated_at = CURRENT_TIMESTAMP
+          WHERE id = $6 AND institution_id = $7`,
+        [recipientEmail, hash, salt, activationToken, activationExpiresAt, userId, actor.institutionId]
+      );
+      await db.query(
+        `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
+         VALUES ($1, $2, $3, 'CREDENTIALS_EMAILED', $4, $5, $6, $7::jsonb, $8)`,
+        [
+          `uae-${crypto.randomUUID()}`,
+          actor.institutionId,
+          userId,
+          actor.id,
+          actor.fullName,
+          actor.role,
+          JSON.stringify({ username: targetUser.username, email: recipientEmail }),
+          getClientIp(req)
+        ]
+      ).catch(() => {});
+    }
+
+    const localState = db.getLocalState();
+    const localTarget = (localState.users || []).find(
+      (u: any) => String(u.id) === userId && String(u.institution_id || u.institutionId) === String(actor.institutionId)
+    );
+    if (localTarget) {
+      localTarget.email = recipientEmail;
+      localTarget.password_hash = hash;
+      localTarget.password_salt = salt;
+      localTarget.status = 'Active';
+      localTarget.is_active = true;
+      localTarget.is_locked = false;
+      localTarget.failed_attempts = 0;
+      localTarget.must_change_password = true;
+      localTarget.activation_token = activationToken;
+      localTarget.activation_expires_at = activationExpiresAt;
+      localTarget.updated_at = new Date().toISOString();
+      localState.user_audit_events = localState.user_audit_events || [];
+      localState.user_audit_events.unshift({
+        id: `uae-${crypto.randomUUID()}`,
+        institution_id: actor.institutionId,
+        user_id: userId,
+        event_type: 'CREDENTIALS_EMAILED',
+        actor_id: actor.id,
+        actor_name: actor.fullName,
+        actor_role: actor.role,
+        details: { username: targetUser.username, email: recipientEmail },
+        timestamp: new Date().toISOString()
+      });
+      db.saveLocalState();
+    }
+
+    const delivery = await sendAccountCredentialsEmail({
+      email: recipientEmail,
+      fullName: String(targetUser.full_name || targetUser.username),
+      username: String(targetUser.username),
+      temporaryPassword: tempPassword,
+      role: String(targetUser.role || 'User'),
+      institutionId: actor.institutionId,
+      activationToken,
+      expiryHours: 48,
+      isPasswordReset: true
+    });
+
+    res.json({
+      success: true,
+      userId,
+      username: targetUser.username,
+      email: recipientEmail,
+      emailSent: delivery.sent,
+      emailStatus: delivery.sent ? 'SENT' : delivery.reason,
+      ...(delivery.sent ? {} : { initialPassword: tempPassword })
     });
   }
 );

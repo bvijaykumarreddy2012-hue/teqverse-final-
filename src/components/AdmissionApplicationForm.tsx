@@ -27,7 +27,9 @@ import {
   ExternalLink,
   Info,
   Check,
-  X
+  X,
+  Copy,
+  KeyRound
 } from 'lucide-react';
 import { Student, SchoolStoreData, StudentDocument, DocumentCategory, CommuteType } from '../types';
 import { processDocumentOcr, OcrExtractionResult } from '../services/ocrIntelligenceService';
@@ -94,7 +96,11 @@ import { ProfilePhotoUploader } from './common/ProfilePhotoUploader';
 interface AdmissionApplicationFormProps {
   store: SchoolStoreData;
   onBack: () => void;
-  onSaveStudent: (student: Student) => Promise<void>;
+  onSaveStudent: (student: Student) => Promise<{
+    provisionedAccount?: any;
+    parentAccount?: any;
+    guardianAccounts?: any[];
+  } | void>;
   onViewStudent?: (student: Student) => void;
   initialStudent?: Student | null;
 }
@@ -235,7 +241,10 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
     ) as CommuteType,
     transportOpted: Boolean(initialStudent?.transportOpted || initialStudent?.commuteType?.includes('Bus')),
     busRoute: initialStudent?.busRoute || initialStudent?.busRouteNo || '',
-    hostelBlock: initialStudent?.hostelBlock || initialStudent?.hostelRoomNo || ''
+    hostelBlock: initialStudent?.hostelBlock || initialStudent?.hostelRoomNo || '',
+    feeTotalAssigned: initialStudent?.feeTotalAssigned != null ? String(initialStudent.feeTotalAssigned) : '',
+    feeConcession: initialStudent?.feeConcession != null ? String(initialStudent.feeConcession) : '',
+    feeNotes: initialStudent?.feeNotes || ''
   }));
 
   // Supporting Documents State (populated with existing student documents in edit mode)
@@ -277,6 +286,12 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
   const [inspectStudentModal, setInspectStudentModal] = useState<Student | null>(null);
   const [submissionSuccess, setSubmissionSuccess] = useState(false);
   const [submissionError, setSubmissionError] = useState('');
+  const [provisionedResult, setProvisionedResult] = useState<{
+    studentAccount?: any;
+    parentAccount?: any;
+    guardianAccounts?: any[];
+  } | null>(null);
+  const [copiedCred, setCopiedCred] = useState<string | null>(null);
 
   // Helper function to normalize values for duplicate checking
   const cleanAadhaar = (val: string) => (val || '').replace(/[^0-9]/g, '');
@@ -703,6 +718,13 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
       hostelRoomNo: formData.hostelBlock || undefined,
       photoUrl: formData.photoUrl,
       status: (formData.status as any) || initialStudent?.status || 'Active',
+      ...(formData.feeTotalAssigned.trim() !== '' && Number.isFinite(Number(formData.feeTotalAssigned))
+        ? { feeTotalAssigned: Math.max(0, Number(formData.feeTotalAssigned)) }
+        : {}),
+      ...(formData.feeConcession.trim() !== '' && Number.isFinite(Number(formData.feeConcession))
+        ? { feeConcession: Math.max(0, Number(formData.feeConcession)) }
+        : {}),
+      ...(formData.feeNotes.trim() ? { feeNotes: formData.feeNotes.trim() } : {}),
       version: isEditMode ? ((initialStudent as any)?.version || 1) + 1 : 1,
       documentIds,
       documents: documents.map(d => ({
@@ -720,8 +742,17 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
 
     setIsSubmitting(true);
     try {
-      await onSaveStudent(savedStudent);
-      if (!isEditMode) setSubmissionSuccess(true);
+      const saveResult = await onSaveStudent(savedStudent);
+      if (!isEditMode) {
+        if (saveResult && typeof saveResult === 'object') {
+          setProvisionedResult({
+            studentAccount: saveResult.provisionedAccount,
+            parentAccount: saveResult.parentAccount,
+            guardianAccounts: saveResult.guardianAccounts
+          });
+        }
+        setSubmissionSuccess(true);
+      }
     } catch (error: any) {
       setSubmissionError(error?.message || 'Student could not be saved to the school database. Please try again.');
     } finally {
@@ -1509,6 +1540,64 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
                     </div>
                   </div>
                 </div>
+
+                {/* Custom Per-Student Fee Override (Optional) */}
+                <div className="p-4 rounded-xl bg-emerald-500/5 border border-emerald-500/20 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-bold text-xs text-emerald-800 dark:text-emerald-300 uppercase tracking-wider">
+                      Custom Student Fee Assignment (Optional)
+                    </h3>
+                    {formData.feeTotalAssigned.trim() !== '' && (
+                      <span className="text-xs font-black text-emerald-700 dark:text-emerald-300 tabular-nums">
+                        Net Payable: ₹
+                        {Math.max(
+                          0,
+                          (Number(formData.feeTotalAssigned) || 0) - (Number(formData.feeConcession) || 0)
+                        ).toLocaleString('en-IN')}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                    <div>
+                      <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Total Assigned Fee (₹)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        placeholder="Leave blank for class fee heads"
+                        value={formData.feeTotalAssigned}
+                        onChange={e => setFormData({ ...formData, feeTotalAssigned: e.target.value })}
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-mono tabular-nums focus:border-sky-500 outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Concession / Scholarship (₹)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        placeholder="0"
+                        value={formData.feeConcession}
+                        onChange={e => setFormData({ ...formData, feeConcession: e.target.value })}
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-mono tabular-nums focus:border-sky-500 outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Fee Notes / Remarks
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Merit scholarship or installment note"
+                        value={formData.feeNotes}
+                        onChange={e => setFormData({ ...formData, feeNotes: e.target.value })}
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:border-sky-500 outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
 
@@ -2282,21 +2371,103 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
       {/* Submission Success Banner Modal */}
       {submissionSuccess && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md animate-in fade-in duration-150">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md shadow-2xl p-6 text-center space-y-4">
-            <div className="w-14 h-14 rounded-2xl bg-emerald-500 text-white mx-auto flex items-center justify-center shadow-lg shadow-emerald-500/30">
-              <CheckCircle2 className="w-8 h-8" />
-            </div>
-            <div>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl p-6 space-y-4">
+            <div className="text-center space-y-2">
+              <div className="w-14 h-14 rounded-2xl bg-emerald-500 text-white mx-auto flex items-center justify-center shadow-lg shadow-emerald-500/30">
+                <CheckCircle2 className="w-8 h-8" />
+              </div>
               <h3 className="font-black text-lg text-slate-900 dark:text-white">
                 Scholar Enrolled Successfully!
               </h3>
-              <p className="text-xs text-slate-500 mt-1">
-                Admission application dossier has been archived into the institution's official roll.
+              <p className="text-xs text-slate-500">
+                Admission application dossier has been archived into the institution&apos;s official roll.
               </p>
+              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-mono">
+                Admission No: <strong>{formData.scholarRollNo}</strong>
+              </div>
             </div>
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-mono">
-              Admission No: <strong>{formData.scholarRollNo}</strong>
-            </div>
+
+            {(provisionedResult?.studentAccount?.username || provisionedResult?.parentAccount?.username) && (
+              <div className="space-y-2.5 text-xs text-left">
+                <div className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-200">
+                  <KeyRound className="w-4 h-4 text-sky-500" />
+                  <span>Provisioned Portal Login Credentials</span>
+                </div>
+
+                {provisionedResult.studentAccount?.username && (
+                  <div className="p-3 rounded-xl bg-sky-500/5 border border-sky-500/20 space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-sky-700 dark:text-sky-300">Student Account</span>
+                      <span className="font-mono font-bold text-slate-900 dark:text-white">
+                        @{provisionedResult.studentAccount.username}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {provisionedResult.studentAccount.emailSent
+                        ? `Credentials emailed to ${provisionedResult.studentAccount.email}`
+                        : `Status: ${provisionedResult.studentAccount.status || 'Active'}`}
+                    </div>
+                    {provisionedResult.studentAccount.initialPassword && (
+                      <div className="mt-1.5 pt-1.5 border-t border-sky-500/20 flex items-center justify-between gap-2">
+                        <span className="font-mono text-[11px] text-amber-700 dark:text-amber-300">
+                          Temp Password: <strong>{provisionedResult.studentAccount.initialPassword}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(
+                              `Student Login — Username: ${provisionedResult.studentAccount.username} | Password: ${provisionedResult.studentAccount.initialPassword}`
+                            );
+                            setCopiedCred('student');
+                          }}
+                          className="px-2 py-1 rounded bg-sky-600 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          {copiedCred === 'student' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                          {copiedCred === 'student' ? 'Copied' : 'Copy'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {provisionedResult.parentAccount?.username && (
+                  <div className="p-3 rounded-xl bg-emerald-500/5 border border-emerald-500/20 space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-emerald-700 dark:text-emerald-300">Parent / Guardian Account</span>
+                      <span className="font-mono font-bold text-slate-900 dark:text-white">
+                        @{provisionedResult.parentAccount.username}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {provisionedResult.parentAccount.emailSent || provisionedResult.parentAccount.invitationSent
+                        ? `Credentials emailed to ${provisionedResult.parentAccount.email || 'registered guardian email'}`
+                        : `Status: ${provisionedResult.parentAccount.status || 'Active'}`}
+                    </div>
+                    {provisionedResult.parentAccount.initialPassword && (
+                      <div className="mt-1.5 pt-1.5 border-t border-emerald-500/20 flex items-center justify-between gap-2">
+                        <span className="font-mono text-[11px] text-amber-700 dark:text-amber-300">
+                          Temp Password: <strong>{provisionedResult.parentAccount.initialPassword}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(
+                              `Parent Login — Username: ${provisionedResult.parentAccount.username} | Password: ${provisionedResult.parentAccount.initialPassword}`
+                            );
+                            setCopiedCred('parent');
+                          }}
+                          className="px-2 py-1 rounded bg-emerald-600 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          {copiedCred === 'parent' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                          {copiedCred === 'parent' ? 'Copied' : 'Copy'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             <button
               type="button"
               onClick={onBack}

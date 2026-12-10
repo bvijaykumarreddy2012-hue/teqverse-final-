@@ -3,6 +3,12 @@ import { Router, Response } from 'express';
 import { db } from '../db/connection';
 import { LocalPersistence } from '../db/localPersistence';
 import { AuthenticatedRequest, authenticateToken, requirePermission } from '../middleware/auth';
+import { broadcastSyncEvent } from './syncRoutes';
+import {
+  assignStudentCustomFee,
+  getStudentFeeSummary,
+  notifyParentAndStudentOnFeePayment
+} from '../services/studentFeeService';
 
 const router = Router();
 
@@ -114,12 +120,12 @@ router.get('/summary', authenticateToken, requirePermission('fees', 'view'), asy
     if (db.engine === 'PostgreSQL') {
       const rows = await db.query(
         `WITH inv AS (
-          SELECT i.id, i.total_amount, COALESCE(SUM(pa.allocated_amount),0)::numeric(14,2) paid
+          SELECT i.id, i.student_id, i.total_amount, COALESCE(SUM(pa.allocated_amount),0)::numeric(14,2) paid
           FROM fee_invoices i
           LEFT JOIN payment_allocations pa ON pa.institution_id=i.institution_id AND pa.invoice_id=i.id
           WHERE i.institution_id=$1 AND ($2::varchar IS NULL OR i.academic_year=$2)
             AND i.status NOT IN ('CANCELLED','VOID')
-          GROUP BY i.id, i.total_amount
+          GROUP BY i.id, i.student_id, i.total_amount
         ),
         legacy AS (
           SELECT COUNT(*)::int count, COALESCE(SUM(p.amount_paid),0)::numeric(14,2) amount
@@ -128,21 +134,57 @@ router.get('/summary', authenticateToken, requirePermission('fees', 'view'), asy
             AND COALESCE(p.is_cancelled,FALSE)=FALSE
             AND UPPER(COALESCE(p.status,'PAID')) NOT IN ('CANCELLED','VOID','FAILED','PENDING','REVERSED','REFUNDED')
             AND NOT EXISTS(SELECT 1 FROM payment_allocations a WHERE a.institution_id=p.institution_id AND a.payment_id=p.id)
+        ),
+        uninv_stu AS (
+          SELECT
+            s.id,
+            COALESCE((
+              SELECT SUM(p.amount_paid) FROM fee_payments p
+              WHERE p.institution_id = s.institution_id
+                AND p.student_id = s.id
+                AND COALESCE(p.is_cancelled, FALSE) = FALSE
+                AND UPPER(COALESCE(p.status, 'PAID')) NOT IN ('CANCELLED','VOID','FAILED','PENDING','REVERSED','REFUNDED')
+            ), 0)::numeric(14,2) AS stu_paid,
+            s.fee_total_assigned,
+            s.fee_concession,
+            s.fee_balance
+          FROM students s
+          WHERE s.institution_id = $1
+            AND COALESCE(s.is_deleted, FALSE) = FALSE
+            AND ($2::varchar IS NULL OR COALESCE(s.academic_year, '') = '' OR s.academic_year = $2)
+            AND NOT EXISTS (
+              SELECT 1 FROM fee_invoices fi
+              WHERE fi.institution_id = s.institution_id
+                AND fi.student_id = s.id
+                AND ($2::varchar IS NULL OR fi.academic_year = $2)
+                AND fi.status NOT IN ('CANCELLED', 'VOID')
+            )
+            AND (s.fee_total_assigned IS NOT NULL OR COALESCE(s.fee_balance, 0) > 0)
+        ),
+        uninv_totals AS (
+          SELECT
+            COALESCE(SUM(
+              CASE
+                WHEN u.fee_total_assigned IS NOT NULL THEN GREATEST(u.fee_total_assigned - COALESCE(u.fee_concession, 0), 0)
+                ELSE COALESCE(u.fee_balance, 0) + u.stu_paid
+              END
+            ), 0)::numeric(14,2) AS extra_assessed
+          FROM uninv_stu u
         )
         SELECT
           (SELECT COUNT(*)::int FROM inv) invoice_count,
-          (SELECT COALESCE(SUM(total_amount),0)::numeric(14,2) FROM inv) assessed,
-          (SELECT COALESCE(SUM(paid),0)::numeric(14,2) FROM inv) collected,
-          (SELECT COALESCE(SUM(GREATEST(total_amount-paid,0)),0)::numeric(14,2) FROM inv) outstanding,
+          ((SELECT COALESCE(SUM(total_amount),0)::numeric(14,2) FROM inv) + uninv_totals.extra_assessed)::numeric(14,2) assessed,
+          ((SELECT COALESCE(SUM(paid),0)::numeric(14,2) FROM inv) + legacy.amount)::numeric(14,2) collected,
           (SELECT COUNT(*)::int FROM students s WHERE s.institution_id=$1 AND COALESCE(s.is_deleted,FALSE)=FALSE) students,
           legacy.count legacy_receipts,
           legacy.amount legacy_amount
-        FROM legacy`,
+        FROM legacy, uninv_totals`,
         [req.user!.institutionId, year]
       );
       const r = rows[0] || {};
-      const assessed = Number(r.assessed || 0);
-      const collected = Number(r.collected || 0);
+      const assessed = money(Number(r.assessed || 0));
+      const collected = money(Number(r.collected || 0));
+      const outstanding = money(Math.max(0, assessed - collected));
       res.json({
         source: 'postgresql_fee_invoices_and_payment_allocations',
         academicYear: year || 'ALL',
@@ -150,8 +192,8 @@ router.get('/summary', authenticateToken, requirePermission('fees', 'view'), asy
         invoiceCount: Number(r.invoice_count || 0),
         assessed,
         collected,
-        outstanding: Number(r.outstanding || 0),
-        realizationRate: assessed > 0 ? Math.round((collected / assessed) * 10000) / 100 : 0,
+        outstanding,
+        realizationRate: assessed > 0 ? Math.min(100, Math.round((collected / assessed) * 10000) / 100) : (collected > 0 ? 100 : 0),
         unallocatedLegacyReceipts: Number(r.legacy_receipts || 0),
         unallocatedLegacyAmount: Number(r.legacy_amount || 0)
       });
@@ -171,11 +213,30 @@ router.get('/summary', authenticateToken, requirePermission('fees', 'view'), asy
       .filter((a: any) => ['REFUND', 'REVERSAL'].includes(String(a.adjustment_type || '').toUpperCase()))
       .reduce((acc: number, a: any) => acc + Number(a.amount || 0), 0);
 
-    const assessed = money(invoices.reduce((acc: number, i: any) => acc + Number(i.total_amount || 0), 0));
+    const activeStudents = (state.students || []).filter((s: any) => String(s.institution_id || s.institutionId) === String(instId) && !s.is_deleted && !s.isDeleted);
+    const invoicedStudentIds = new Set(invoices.map((i: any) => String(i.student_id)));
+    const extraStudentAssessed = activeStudents.reduce((acc: number, stu: any) => {
+      if (invoicedStudentIds.has(String(stu.id))) return acc;
+      if (year && stu.academic_year && stu.academic_year !== year) return acc;
+      const stuPayments = payments
+        .filter((p: any) => String(p.student_id || p.studentId) === String(stu.id))
+        .reduce((sAcc: number, p: any) => sAcc + Number(p.amount_paid ?? p.paidAmount ?? 0), 0);
+      const rawAssigned = stu.fee_total_assigned ?? stu.feeTotalAssigned;
+      if (rawAssigned !== null && rawAssigned !== undefined && rawAssigned !== '' && Number.isFinite(Number(rawAssigned))) {
+        const concession = Number(stu.fee_concession ?? stu.feeConcession ?? 0);
+        return acc + Math.max(0, Number(rawAssigned) - concession);
+      }
+      const rawBal = Number(stu.fee_balance ?? stu.feeBalance ?? 0);
+      if (rawBal > 0) return acc + rawBal + stuPayments;
+      return acc;
+    }, 0);
+
+    const invoiceAssessed = money(invoices.reduce((acc: number, i: any) => acc + Number(i.total_amount || 0), 0));
+    const assessed = money(invoiceAssessed + extraStudentAssessed);
     const grossCollected = money(payments.reduce((acc: number, p: any) => acc + Number(p.amount_paid ?? p.paidAmount ?? 0), 0));
     const collected = money(Math.max(0, grossCollected - refundedTotal));
     const outstanding = money(Math.max(0, assessed - collected));
-    const students = (state.students || []).filter((s: any) => s.institution_id === instId && !s.is_deleted).length;
+    const students = activeStudents.length;
 
     res.json({
       source: 'local_fee_ledger',
@@ -186,7 +247,7 @@ router.get('/summary', authenticateToken, requirePermission('fees', 'view'), asy
       collected,
       refunded: money(refundedTotal),
       outstanding,
-      realizationRate: assessed > 0 ? Math.round((collected / assessed) * 10000) / 100 : (collected > 0 ? 100 : 0)
+      realizationRate: assessed > 0 ? Math.min(100, Math.round((collected / assessed) * 10000) / 100) : (collected > 0 ? 100 : 0)
     });
   } catch (e: any) {
     console.error('[Fee Ledger] summary failed:', e?.message || e);
@@ -208,11 +269,12 @@ router.get('/reconciliation', authenticateToken, requirePermission('fees', 'view
     let payments: any[] = [];
     let invoices: any[] = [];
     let adjustments: any[] = [];
+    let studentsList: any[] = [];
 
     if (db.engine === 'PostgreSQL') {
-      const [pRows, iRows] = await Promise.all([
+      const [pRows, iRows, sRows] = await Promise.all([
         db.query(
-          `SELECT id, student_id, student_name, admission_no, receipt_no, category, fee_head, amount_paid, due_amount,
+          `SELECT id, student_id, student_name, admission_no, category, fee_head, amount_paid, due_amount,
                   payment_mode, status, is_cancelled, payment_date::text AS payment_date, created_at
            FROM fee_payments
            WHERE institution_id = $1
@@ -224,10 +286,17 @@ router.get('/reconciliation', authenticateToken, requirePermission('fees', 'view
            FROM fee_invoices
            WHERE institution_id = $1 AND status NOT IN ('CANCELLED', 'VOID')`,
           [instId]
+        ).catch(() => []),
+        db.query(
+          `SELECT id, academic_year, fee_total_assigned, fee_concession, fee_balance, is_deleted
+           FROM students
+           WHERE institution_id = $1 AND COALESCE(is_deleted, FALSE) = FALSE`,
+          [instId]
         ).catch(() => [])
       ]);
       payments = pRows;
       invoices = iRows;
+      studentsList = sRows;
     } else {
       const state = LocalPersistence.readState();
       payments = (state.fee_payments || []).filter((p: any) => p.institution_id === instId);
@@ -235,6 +304,7 @@ router.get('/reconciliation', authenticateToken, requirePermission('fees', 'view
         (i: any) => i.institution_id === instId && !['CANCELLED', 'VOID'].includes(String(i.status || '').toUpperCase())
       );
       adjustments = (state.fee_adjustments || []).filter((a: any) => a.institution_id === instId);
+      studentsList = (state.students || []).filter((s: any) => String(s.institution_id || s.institutionId) === String(instId) && !s.is_deleted && !s.isDeleted);
     }
 
     const matchesCategory = (item: any): boolean => {
@@ -279,19 +349,40 @@ router.get('/reconciliation', authenticateToken, requirePermission('fees', 'view
     );
     const totalCollected = money(Math.max(0, grossCollected - refundedAmount));
 
-    // Pending dues computed ONLY from real invoices or real unpaid balances on recorded fee obligations (NEVER from fee structure catalog alone)
+    // Pending dues computed ONLY from real invoices + real assigned student obligations (NEVER from fee structure catalog alone)
     const relevantInvoices = invoices.filter((i: any) => !academicYearParam || !i.academic_year || i.academic_year === academicYearParam);
     const invoiceAssessed = money(relevantInvoices.reduce((acc: number, i: any) => acc + Number(i.total_amount || 0), 0));
+    const invoicedStudentIds = new Set(relevantInvoices.map((i: any) => String(i.student_id)));
+    const uninvoicedStudentAssessed = !categoryParam
+      ? money(studentsList.reduce((acc: number, stu: any) => {
+          if (invoicedStudentIds.has(String(stu.id))) return acc;
+          if (academicYearParam && stu.academic_year && stu.academic_year !== academicYearParam) return acc;
+          const rawAssigned = stu.fee_total_assigned ?? stu.feeTotalAssigned;
+          if (rawAssigned !== null && rawAssigned !== undefined && rawAssigned !== '' && Number.isFinite(Number(rawAssigned))) {
+            const concession = Number(stu.fee_concession ?? stu.feeConcession ?? 0);
+            return acc + Math.max(0, Number(rawAssigned) - concession);
+          }
+          const rawBal = Number(stu.fee_balance ?? stu.feeBalance ?? 0);
+          if (rawBal > 0) {
+            const stuPaid = collectedPayments
+              .filter((p: any) => String(p.student_id || p.studentId) === String(stu.id))
+              .reduce((pAcc: number, p: any) => pAcc + Number(p.amount_paid ?? p.paidAmount ?? 0), 0);
+            return acc + rawBal + stuPaid;
+          }
+          return acc;
+        }, 0))
+      : 0;
+    const effectiveAssessed = money(invoiceAssessed + uninvoicedStudentAssessed);
     const paymentRecordedDue = money(
       collectedPayments.reduce((acc: number, p: any) => acc + Number(p.due_amount ?? p.dueAmount ?? 0), 0)
     );
-    const totalPending = invoiceAssessed > 0
-      ? money(Math.max(0, invoiceAssessed - totalCollected))
+    const totalPending = effectiveAssessed > 0
+      ? money(Math.max(0, effectiveAssessed - totalCollected))
       : paymentRecordedDue;
-    const totalAssessed = invoiceAssessed > 0 ? invoiceAssessed : money(totalCollected + totalPending);
+    const totalAssessed = effectiveAssessed > 0 ? effectiveAssessed : money(totalCollected + totalPending);
     const collectionEfficiency = totalAssessed > 0
       ? Math.min(100, Math.round((totalCollected / totalAssessed) * 10000) / 100)
-      : 0;
+      : (totalCollected > 0 ? 100 : 0);
 
     const monthlyTrend = bounds.months.map((m) => {
       const monthPayments = collectedPayments.filter((p: any) => {
@@ -671,8 +762,6 @@ router.post('/payments', authenticateToken, requirePermission('fees', 'create'),
   const b = req.body || {};
   const studentId = String(b.studentId || '').trim();
   const amountPaid = money(Number(b.amountPaid ?? b.paidAmount ?? 0));
-  const totalFee = money(Number(b.totalFee ?? amountPaid));
-  const dueAmount = money(Math.max(0, Number(b.dueAmount ?? (totalFee - amountPaid))));
   const paymentMode = String(b.paymentMode || b.mode || 'Cash').trim();
   const category = String(b.category || b.feeHead || 'Tuition Fee').trim();
   const feeHead = String(b.feeHead || category).trim();
@@ -694,11 +783,11 @@ router.post('/payments', authenticateToken, requirePermission('fees', 'create'),
             [user.institutionId, `IDEMP:${idempotencyKey}`]
           );
           if (dup.rows.length > 0) {
-            return { payment: dup.rows[0], idempotentReplay: true };
+            return { payment: dup.rows[0], idempotentReplay: true, feeSummary: await getStudentFeeSummary({ institutionId: user.institutionId, studentId, pgClient: client }) };
           }
         }
         const studentRes = await client.query(
-          `SELECT id, first_name, last_name, admission_no, class_grade, section FROM students WHERE id = $1 AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE`,
+          `SELECT * FROM students WHERE id = $1 AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE FOR UPDATE`,
           [studentId, user.institutionId]
         );
         if (!studentRes.rows.length) {
@@ -707,21 +796,65 @@ router.post('/payments', authenticateToken, requirePermission('fees', 'create'),
           throw err;
         }
         const stu = studentRes.rows[0];
+        const beforeSummary = await getStudentFeeSummary({ institutionId: user.institutionId, studentId, pgClient: client });
+        const suppliedTotal = b.totalFee !== undefined && b.totalFee !== null ? money(Number(b.totalFee)) : 0;
+        const authoritativeTotalFee = beforeSummary && beforeSummary.netFee > 0
+          ? beforeSummary.netFee
+          : suppliedTotal > 0
+            ? suppliedTotal
+            : money((beforeSummary?.alreadyPaid || 0) + amountPaid);
+        const alreadyPaidBefore = beforeSummary?.alreadyPaid || 0;
+        const remainingBalance = money(Math.max(0, authoritativeTotalFee - (alreadyPaidBefore + amountPaid)));
+
         const paymentId = `pay-${crypto.randomUUID()}`;
         const receiptNo = String(b.receiptNo || `RCP-${new Date().getFullYear()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`);
         const txRef = idempotencyKey ? `IDEMP:${idempotencyKey}` : (b.transactionRef || null);
         const inserted = await client.query(
           `INSERT INTO fee_payments (
-             id, institution_id, student_id, student_name, admission_no, receipt_no, category, fee_head,
-             total_fee, amount_paid, due_amount, payment_mode, transaction_ref, status, is_cancelled, payment_date, created_by
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'PAID',FALSE,$14::date,$15)
+             id, institution_id, student_id, student_name, admission_no, class_grade, receipt_no, category, fee_head,
+             total_fee, amount_paid, due_amount, payment_mode, transaction_ref, status, is_cancelled, payment_date, collected_by, created_by
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'PAID',FALSE,$15::date,$16,$17)
            RETURNING *`,
           [
             paymentId, user.institutionId, stu.id, `${stu.first_name || ''} ${stu.last_name || ''}`.trim(),
-            stu.admission_no || '', receiptNo, category, feeHead, totalFee, amountPaid, dueAmount,
-            paymentMode, txRef, paymentDate, user.id
+            stu.admission_no || '', stu.class_grade || '', receiptNo, category, feeHead, authoritativeTotalFee, amountPaid, remainingBalance,
+            paymentMode, txRef, paymentDate, user.fullName || user.username, user.id
           ]
         );
+
+        // Allocate against open student invoices & update remaining balance atomically
+        let unallocated = amountPaid;
+        const openInvoices = await client.query(
+          `SELECT i.id, i.total_amount,
+             GREATEST(i.total_amount - COALESCE((
+               SELECT SUM(pa.allocated_amount) FROM payment_allocations pa
+               WHERE pa.institution_id = i.institution_id AND pa.invoice_id = i.id
+             ), 0), 0)::numeric(14,2) AS balance_due
+           FROM fee_invoices i
+           WHERE i.institution_id = $1 AND i.student_id = $2
+             AND i.status NOT IN ('CANCELLED', 'VOID')
+           ORDER BY i.issue_date ASC, i.created_at ASC
+           FOR UPDATE OF i`,
+          [user.institutionId, stu.id]
+        );
+        for (const inv of openInvoices.rows) {
+          if (unallocated <= 0) break;
+          const alloc = money(Math.min(unallocated, Number(inv.balance_due || 0)));
+          if (alloc <= 0) continue;
+          await client.query(
+            `INSERT INTO payment_allocations (id, institution_id, payment_id, invoice_id, allocated_amount) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
+            [`alloc-${crypto.randomUUID()}`, user.institutionId, paymentId, inv.id, alloc]
+          );
+          const nextInvStatus = alloc >= Number(inv.balance_due || 0) ? 'PAID' : 'PARTIALLY_PAID';
+          await client.query(`UPDATE fee_invoices SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2`, [nextInvStatus, inv.id]);
+          unallocated = money(unallocated - alloc);
+        }
+
+        await client.query(
+          `UPDATE students SET fee_balance = $1, version = COALESCE(version, 1) + 1, updated_at = NOW() WHERE id = $2 AND institution_id = $3`,
+          [remainingBalance, stu.id, user.institutionId]
+        );
+
         await client.query(
           `INSERT INTO financial_ledger (id, institution_id, entry_type, source_type, source_id, debit_amount, credit_amount, entry_date, reference_number, description, created_by)
            VALUES ($1,$2,'FEE_COLLECTED','FEE_PAYMENT',$3,0,$4,$5::date,$6,$7,$8)`,
@@ -730,10 +863,35 @@ router.post('/payments', authenticateToken, requirePermission('fees', 'create'),
             `Fee payment (${category}) collected for ${stu.first_name || ''} ${stu.last_name || ''}`.trim(), user.id
           ]
         );
-        return { payment: inserted.rows[0], idempotentReplay: false };
+        const afterSummary = await getStudentFeeSummary({ institutionId: user.institutionId, studentId: stu.id, pgClient: client });
+        return { payment: inserted.rows[0], idempotentReplay: false, feeSummary: afterSummary };
       });
+
       if (!result.idempotentReplay) {
-        await writeFeeAuditLog(user.institutionId, user, 'FEE_PAYMENT_COLLECTED', `Collected ₹${amountPaid} (${category}, ${paymentMode}) receipt ${result.payment.receipt_no}`);
+        await writeFeeAuditLog(user.institutionId, user, 'FEE_PAYMENT_COLLECTED', `Collected ₹${amountPaid} (${category}, ${paymentMode}) receipt ${result.payment.receipt_no}. Remaining: ₹${result.feeSummary?.remainingBalance ?? 0}`);
+        if (result.feeSummary) {
+          await notifyParentAndStudentOnFeePayment({
+            institutionId: user.institutionId,
+            studentId,
+            payment: {
+              id: String(result.payment.id),
+              receiptNo: String(result.payment.receipt_no),
+              amountPaid,
+              paymentMode,
+              paymentDate
+            },
+            feeSummary: result.feeSummary
+          });
+        }
+        broadcastSyncEvent(user.institutionId, {
+          type: 'RECORD_COMMITTED',
+          entityType: 'fee_payment',
+          recordId: String(result.payment.id),
+          action: 'CREATE',
+          version: 1,
+          actorId: user.id,
+          actorName: user.fullName || user.username
+        });
       }
       res.status(result.idempotentReplay ? 200 : 201).json({ success: true, source: 'postgresql', ...result });
       return;
@@ -746,18 +904,34 @@ router.post('/payments', authenticateToken, requirePermission('fees', 'create'),
         (p: any) => p.institution_id === user.institutionId && p.idempotency_key === idempotencyKey
       );
       if (existing) {
-        res.status(200).json({ success: true, source: 'local_ledger', payment: existing, idempotentReplay: true });
+        res.status(200).json({
+          success: true,
+          source: 'local_ledger',
+          payment: existing,
+          idempotentReplay: true,
+          feeSummary: await getStudentFeeSummary({ institutionId: user.institutionId, studentId })
+        });
         return;
       }
     }
 
-    const stu = (state.students || []).find(
-      (s: any) => s.id === studentId && s.institution_id === user.institutionId && !s.is_deleted
+    const stuIdx = (state.students || []).findIndex(
+      (s: any) => String(s.id) === studentId && String(s.institution_id || s.institutionId) === user.institutionId && !s.is_deleted && !s.isDeleted
     );
-    if (!stu) {
+    if (stuIdx === -1) {
       res.status(404).json({ error: 'Student not found in this school.', code: 'STUDENT_NOT_FOUND' });
       return;
     }
+    const stu = state.students[stuIdx];
+    const beforeSummary = await getStudentFeeSummary({ institutionId: user.institutionId, studentId });
+    const suppliedTotal = b.totalFee !== undefined && b.totalFee !== null ? money(Number(b.totalFee)) : 0;
+    const totalFee = beforeSummary && beforeSummary.netFee > 0
+      ? beforeSummary.netFee
+      : suppliedTotal > 0
+        ? suppliedTotal
+        : money((beforeSummary?.alreadyPaid || 0) + amountPaid);
+    const alreadyPaidBefore = beforeSummary?.alreadyPaid || 0;
+    const dueAmount = money(Math.max(0, totalFee - (alreadyPaidBefore + amountPaid)));
 
     const paymentId = `pay-${crypto.randomUUID()}`;
     const receiptNo = String(b.receiptNo || `RCP-${new Date().getFullYear()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`);
@@ -793,6 +967,7 @@ router.post('/payments', authenticateToken, requirePermission('fees', 'create'),
       payment_date: paymentDate,
       date: paymentDate,
       remarks: String(b.remarks || ''),
+      feeHeadsBreakdown: Array.isArray(b.feeHeadsBreakdown) ? b.feeHeadsBreakdown : [],
       collected_by: user.id,
       collected_by_name: user.fullName || user.username,
       adjustments: [],
@@ -800,9 +975,45 @@ router.post('/payments', authenticateToken, requirePermission('fees', 'create'),
     };
 
     state.fee_payments.push(payment);
+    state.students[stuIdx] = {
+      ...stu,
+      fee_balance: dueAmount,
+      feeBalance: dueAmount,
+      updated_at: new Date().toISOString()
+    };
+    const assignInv = (state.fee_invoices || []).find(
+      (i: any) => i.institution_id === user.institutionId && i.id === `inv-assign-${stu.id}`
+    );
+    if (assignInv) {
+      assignInv.status = dueAmount <= 0 ? 'PAID' : 'PARTIALLY_PAID';
+      assignInv.updated_at = new Date().toISOString();
+    }
     LocalPersistence.writeState(state);
-    await writeFeeAuditLog(user.institutionId, user, 'FEE_PAYMENT_COLLECTED', `Collected ₹${amountPaid} (${category}, ${paymentMode}) for ${studentName} [${receiptNo}]`);
-    res.status(201).json({ success: true, source: 'local_ledger', payment, idempotentReplay: false });
+
+    const feeSummary = (await getStudentFeeSummary({ institutionId: user.institutionId, studentId }))!;
+    await writeFeeAuditLog(user.institutionId, user, 'FEE_PAYMENT_COLLECTED', `Collected ₹${amountPaid} (${category}, ${paymentMode}) for ${studentName} [${receiptNo}]. Remaining: ₹${feeSummary.remainingBalance}`);
+    await notifyParentAndStudentOnFeePayment({
+      institutionId: user.institutionId,
+      studentId,
+      payment: {
+        id: paymentId,
+        receiptNo,
+        amountPaid,
+        paymentMode,
+        paymentDate
+      },
+      feeSummary
+    });
+    broadcastSyncEvent(user.institutionId, {
+      type: 'RECORD_COMMITTED',
+      entityType: 'fee_payment',
+      recordId: paymentId,
+      action: 'CREATE',
+      version: 1,
+      actorId: user.id,
+      actorName: user.fullName || user.username
+    });
+    res.status(201).json({ success: true, source: 'local_ledger', payment, feeSummary, idempotentReplay: false });
   } catch (e: any) {
     const status = e?.code === 'STUDENT_NOT_FOUND' ? 404 : 503;
     res.status(status).json({ error: e?.message || 'Fee payment recording failed.', code: e?.code || 'PAYMENT_SAVE_FAILED' });
@@ -1215,6 +1426,81 @@ router.get('/students/:studentId', authenticateToken, async (req: AuthenticatedR
   } catch (e: any) {
     console.error('[Fee Ledger] student statement failed:', e?.message || e);
     res.status(503).json({ error: 'Student fee statement unavailable.', code: 'STUDENT_FEE_UNAVAILABLE' });
+  }
+});
+
+// Per-student authoritative fee summary (Total Assigned, Concession, Net Fee, Already Paid, Remaining Balance)
+router.get('/students/:studentId/summary', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  if (!canUseStorage(res)) return;
+  const user = req.user!;
+  const role = String(user.role || '').trim().toLowerCase();
+  const targetStudentId = String(req.params.studentId || '').trim();
+
+  if (['parent', 'student'].includes(role)) {
+    const allowedIds = await resolveAuthorizedSelfServiceStudentIds(user);
+    if (!allowedIds.includes(targetStudentId)) {
+      res.status(403).json({ error: 'Access denied to another student\'s fee summary.', code: 'STUDENT_FEE_FORBIDDEN' });
+      return;
+    }
+  } else if (!['super admin', 'platform owner', 'school admin', 'principal', 'vice principal', 'accountant', 'cashier'].includes(role)) {
+    const perms = Array.isArray(user.permissions) ? user.permissions : [];
+    const canView = perms.some((p: any) => String(p?.module || '').toLowerCase() === 'fees' && p?.view);
+    if (!canView) {
+      res.status(403).json({ error: 'Not authorized to view student fee summaries.', code: 'FORBIDDEN' });
+      return;
+    }
+  }
+
+  try {
+    const summary = await getStudentFeeSummary({ institutionId: user.institutionId, studentId: targetStudentId });
+    if (!summary) {
+      res.status(404).json({ error: 'Student not found in this school.', code: 'STUDENT_NOT_FOUND' });
+      return;
+    }
+    res.json({ success: true, summary });
+  } catch (e: any) {
+    res.status(503).json({ error: e?.message || 'Failed to compute student fee summary.', code: 'STUDENT_FEE_SUMMARY_FAILED' });
+  }
+});
+
+// Admin-editable custom fee assignment per student
+router.put('/students/:studentId/assignment', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  if (!canUseStorage(res)) return;
+  const user = req.user!;
+  const role = String(user.role || '').trim().toLowerCase();
+  const perms = Array.isArray(user.permissions) ? user.permissions : [];
+  const canEditStudentFee =
+    ['super admin', 'platform owner', 'school admin', 'principal', 'vice principal', 'accountant'].includes(role) ||
+    perms.some((p: any) => String(p?.module || '').toLowerCase() === 'fees' && (p?.edit || p?.manage || p?.configure));
+
+  if (!canEditStudentFee) {
+    res.status(403).json({ error: 'Only Admin, Principal, or Accountant may edit a student\'s assigned fee.', code: 'FEE_ASSIGNMENT_FORBIDDEN' });
+    return;
+  }
+
+  const targetStudentId = String(req.params.studentId || '').trim();
+  const body = req.body || {};
+
+  try {
+    const summary = await assignStudentCustomFee({
+      institutionId: user.institutionId,
+      studentId: targetStudentId,
+      breakdown: body.breakdown,
+      totalFee: body.totalFee,
+      concession: body.concession,
+      notes: body.notes,
+      academicYear: body.academicYear,
+      actor: {
+        id: user.id,
+        fullName: user.fullName,
+        username: user.username,
+        role: user.role
+      }
+    });
+    res.json({ success: true, summary });
+  } catch (e: any) {
+    const status = e?.code === 'STUDENT_NOT_FOUND' ? 404 : ['INVALID_FEE_AMOUNT', 'INVALID_CONCESSION_AMOUNT'].includes(e?.code) ? 400 : 503;
+    res.status(status).json({ error: e?.message || 'Failed to update student fee assignment.', code: e?.code || 'FEE_ASSIGNMENT_FAILED' });
   }
 });
 

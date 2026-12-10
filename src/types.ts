@@ -85,6 +85,12 @@ export interface Student {
   medicalAlerts?: string;
   photoUrl?: string;
   documents?: StudentDocument[];
+  feeTotalAssigned?: number;
+  feeConcession?: number;
+  feeBreakdown?: Record<string, number>;
+  feeNotes?: string;
+  feeBalance?: number;
+  feeUpdatedAt?: string;
   isDeleted?: boolean;
   createdAt?: string;
   [key: string]: any;

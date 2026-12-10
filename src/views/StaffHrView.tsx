@@ -33,7 +33,9 @@ import {
   ArrowUpDown,
   Camera,
   QrCode,
-  Fingerprint
+  Fingerprint,
+  Copy,
+  KeyRound
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { SchoolStoreData, TeacherStaff, StaffAttendanceRecord, StaffLeaveRequest, UserRole } from '../types';
@@ -189,6 +191,16 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
   });
   const [staffSubmitError, setStaffSubmitError] = useState<string | null>(null);
   const [staffProvisioningBanner, setStaffProvisioningBanner] = useState<string | null>(null);
+  const [staffCredentialHandover, setStaffCredentialHandover] = useState<{
+    name: string;
+    empId: string;
+    username: string;
+    role: string;
+    email?: string;
+    emailSent?: boolean;
+    initialPassword?: string;
+  } | null>(null);
+  const [copiedStaffCred, setCopiedStaffCred] = useState(false);
   const [isSubmittingStaff, setIsSubmittingStaff] = useState(false);
   const [staffIdempotencyKey, setStaffIdempotencyKey] = useState<string>(() =>
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -497,7 +509,16 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
         id?: string;
         publicId?: string;
         staff?: any;
-        provisionedAccount?: { username: string; role: string; status: string; activationChannel?: string };
+        provisionedAccount?: {
+          username: string;
+          role: string;
+          status: string;
+          email?: string;
+          emailSent?: boolean;
+          invitationSent?: boolean;
+          initialPassword?: string;
+          activationChannel?: string;
+        };
       }>('/api/v1/staff', payload);
 
       if (res.error || !res.data?.staff) {
@@ -543,9 +564,24 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
 
       const acct = res.data.provisionedAccount;
       if (acct?.username) {
+        const sentByEmail = Boolean(acct.emailSent || acct.invitationSent);
         setStaffProvisioningBanner(
-          `Onboarded ${createdStaff.name} (${createdStaff.empId}). Login provisioned: ${acct.username} (${acct.role}) — ${acct.status}.`
+          sentByEmail
+            ? `Onboarded ${createdStaff.name} (${createdStaff.empId}). Login credentials emailed to ${acct.email || createdStaff.email} (@${acct.username}).`
+            : `Onboarded ${createdStaff.name} (${createdStaff.empId}). Login provisioned: @${acct.username} (${acct.role}) — ${acct.status}.`
         );
+        if (acct.initialPassword || sentByEmail) {
+          setStaffCredentialHandover({
+            name: createdStaff.name,
+            empId: createdStaff.empId,
+            username: acct.username,
+            role: acct.role,
+            email: acct.email || createdStaff.email,
+            emailSent: sentByEmail,
+            initialPassword: acct.initialPassword
+          });
+          setCopiedStaffCred(false);
+        }
       } else {
         setStaffProvisioningBanner(`Onboarded ${createdStaff.name} (${createdStaff.empId}) successfully.`);
       }
@@ -677,7 +713,7 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
       : sortedStaff;
 
     if (targetList.length === 0) {
-      alert('No staff records selected to export.');
+      setStaffProvisioningBanner('No staff records selected to export.');
       return;
     }
 
@@ -765,6 +801,47 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
           >
             Dismiss
           </button>
+        </div>
+      )}
+      {staffCredentialHandover && (
+        <div className="p-4 rounded-xl bg-sky-500/10 border border-sky-500/30 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-white">
+              <KeyRound className="w-4 h-4 text-sky-500" />
+              <span>
+                Staff Portal Credentials Ready — {staffCredentialHandover.name} ({staffCredentialHandover.role})
+              </span>
+            </div>
+            <div className="text-slate-600 dark:text-slate-300 font-mono">
+              Username: <strong>{staffCredentialHandover.username}</strong>
+              {staffCredentialHandover.email ? ` • Email: ${staffCredentialHandover.email}` : ''}
+              {staffCredentialHandover.initialPassword ? ` • Temp Password: ${staffCredentialHandover.initialPassword}` : ''}
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {staffCredentialHandover.initialPassword && (
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(
+                    `TEQVERSE Staff Login — Username: ${staffCredentialHandover.username} | Password: ${staffCredentialHandover.initialPassword}`
+                  );
+                  setCopiedStaffCred(true);
+                }}
+                className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold flex items-center gap-1 cursor-pointer"
+              >
+                {copiedStaffCred ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedStaffCred ? 'Copied' : 'Copy Credentials'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setStaffCredentialHandover(null)}
+              className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-bold cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
         </div>
       )}
       {/* Top Header & Navigation Tabs */}

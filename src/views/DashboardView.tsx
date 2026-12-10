@@ -54,6 +54,7 @@ import {
 } from '@dnd-kit/sortable';
 import { LicenseInfo, SchoolStoreData, Student, UserRole, StickyNote } from '../types';
 import { countActiveStudents } from '../services/licenseService';
+import { computeStoreFeeTotals } from '../utils/feeCalculator';
 import { TeqverseLogo } from '../components/TeqverseLogo';
 import { useTheme } from '../context/ThemeContext';
 import { ErrorBoundary } from '../components/ErrorBoundary';
@@ -269,8 +270,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   ).length;
   const nonTeachingCount = totalStaff - teachersCount;
 
-  const totalFeesCollected = (store.payments || []).reduce((acc, p) => acc + (p.paidAmount || 0), 0);
-  const totalFeesPending = (store.payments || []).reduce((acc, p) => acc + (p.dueAmount || 0), 0);
+  const storeFeeTotals = useMemo(
+    () => computeStoreFeeTotals(store),
+    [store.students, store.payments, store.feePayments, store.feeHeads]
+  );
+  const totalFeesCollected = storeFeeTotals.collected;
+  const totalFeesPending = storeFeeTotals.outstanding;
   const dashboardToday = new Date().toISOString().slice(0, 10);
   const todayAttendanceRows = (store.attendanceRecords || []).filter((row: any) => String(row.date || row.attendance_date || row.attendanceDate || '').slice(0, 10) === dashboardToday);
   const todayAttendance = {
@@ -399,10 +404,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <span>TODAY'S ATTENDANCE</span>
                 <CalendarCheck className="w-4 h-4 text-purple-400" />
               </div>
-              <div className="text-3xl font-black text-purple-400 font-['Outfit'] tracking-tight">
-                {todayAttendance.total > 0 ? `${todayAttendance.rate}%` : '—'}
+              <div className="text-3xl font-black text-purple-400 font-['Outfit'] tracking-tight tabular-nums">
+                {todayAttendance.rate}%
               </div>
-              <div className={`flex items-center justify-between text-[11px] font-medium mt-1.5 pt-1 border-t ${isDark ? 'text-slate-300 border-slate-800' : 'text-slate-600 border-slate-100'}`}>
+              <div className="mt-2 h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden flex">
+                <div
+                  className="bg-emerald-500 h-full transition-all"
+                  style={{ width: `${todayAttendance.total > 0 ? Math.round((todayAttendance.present / todayAttendance.total) * 100) : 0}%` }}
+                />
+                <div
+                  className="bg-rose-500 h-full transition-all"
+                  style={{ width: `${todayAttendance.total > 0 ? Math.round((todayAttendance.absent / todayAttendance.total) * 100) : 0}%` }}
+                />
+              </div>
+              <div className={`flex items-center justify-between text-[11px] font-medium mt-1.5 pt-1 border-t tabular-nums ${isDark ? 'text-slate-300 border-slate-800' : 'text-slate-600 border-slate-100'}`}>
                 <span className="text-emerald-400 font-semibold">Present: {todayAttendance.present}</span>
                 <span className="text-rose-400 font-semibold">Absent: {todayAttendance.absent}</span>
                 <span className="text-amber-400 font-semibold">Late: {todayAttendance.late}</span>
@@ -422,12 +437,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <span>FEE REALIZATION</span>
                 <CreditCard className="w-4 h-4 text-blue-400" />
               </div>
-              <div className={`text-3xl font-black font-['Outfit'] tracking-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                ₹{totalFeesCollected.toLocaleString()}
+              <div className={`text-3xl font-black font-['Outfit'] tracking-tight tabular-nums ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                ₹{totalFeesCollected.toLocaleString('en-IN')}
               </div>
-              <div className={`flex items-center justify-between text-xs font-medium mt-1.5 pt-1 border-t ${isDark ? 'text-amber-400 border-slate-800' : 'text-amber-600 border-slate-100'}`}>
-                <span>Pending Dues:</span>
-                <span className="font-mono font-bold">₹{totalFeesPending.toLocaleString()}</span>
+              <div className={`flex items-center justify-between text-xs font-medium mt-1.5 pt-1 border-t tabular-nums ${isDark ? 'text-amber-400 border-slate-800' : 'text-amber-600 border-slate-100'}`}>
+                <span>Pending Dues ({storeFeeTotals.realizationRate}% Paid):</span>
+                <span className="font-mono font-bold">₹{totalFeesPending.toLocaleString('en-IN')}</span>
               </div>
             </div>
           </div>

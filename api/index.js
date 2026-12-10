@@ -21983,8 +21983,8 @@ var require_escape_html = __commonJS({
   "node_modules/escape-html/index.js"(exports, module) {
     "use strict";
     var matchHtmlRegExp = /["'&<>]/;
-    module.exports = escapeHtml2;
-    function escapeHtml2(string) {
+    module.exports = escapeHtml3;
+    function escapeHtml3(string) {
       var str = "" + string;
       var match2 = matchHtmlRegExp.exec(str);
       if (!match2) {
@@ -22115,7 +22115,7 @@ var require_finalhandler = __commonJS({
     "use strict";
     var debug = require_src2()("finalhandler");
     var encodeUrl = require_encodeurl();
-    var escapeHtml2 = require_escape_html();
+    var escapeHtml3 = require_escape_html();
     var onFinished = require_on_finished();
     var parseUrl2 = require_parseurl();
     var statuses = require_statuses();
@@ -22127,7 +22127,7 @@ var require_finalhandler = __commonJS({
     };
     var isFinished = onFinished.isFinished;
     function createHtmlDocument(message) {
-      var body = escapeHtml2(message).replace(NEWLINE_REGEXP, "<br>").replace(DOUBLE_SPACE_REGEXP, " &nbsp;");
+      var body = escapeHtml3(message).replace(NEWLINE_REGEXP, "<br>").replace(DOUBLE_SPACE_REGEXP, " &nbsp;");
       return '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<title>Error</title>\n</head>\n<body>\n<pre>' + body + "</pre>\n</body>\n</html>\n";
     }
     module.exports = finalhandler;
@@ -23111,17 +23111,17 @@ var require_router = __commonJS({
     var toString = Object.prototype.toString;
     var proto = module.exports = function(options) {
       var opts = options || {};
-      function router19(req, res, next) {
-        router19.handle(req, res, next);
+      function router20(req, res, next) {
+        router20.handle(req, res, next);
       }
-      setPrototypeOf(router19, proto);
-      router19.params = {};
-      router19._params = [];
-      router19.caseSensitive = opts.caseSensitive;
-      router19.mergeParams = opts.mergeParams;
-      router19.strict = opts.strict;
-      router19.stack = [];
-      return router19;
+      setPrototypeOf(router20, proto);
+      router20.params = {};
+      router20._params = [];
+      router20.caseSensitive = opts.caseSensitive;
+      router20.mergeParams = opts.mergeParams;
+      router20.strict = opts.strict;
+      router20.stack = [];
+      return router20;
     };
     proto.param = function param(name, fn) {
       if (typeof name === "function") {
@@ -24254,14 +24254,14 @@ var require_etag = __commonJS({
   "node_modules/etag/index.js"(exports, module) {
     "use strict";
     module.exports = etag;
-    var crypto23 = __require("crypto");
+    var crypto25 = __require("crypto");
     var Stats = __require("fs").Stats;
     var toString = Object.prototype.toString;
     function entitytag(entity) {
       if (entity.length === 0) {
         return '"0-2jmj7l5rSw0yVb/vlWAYkK/YBwk"';
       }
-      var hash = crypto23.createHash("sha1").update(entity, "utf8").digest("base64").substring(0, 27);
+      var hash = crypto25.createHash("sha1").update(entity, "utf8").digest("base64").substring(0, 27);
       var len = typeof entity === "string" ? Buffer.byteLength(entity, "utf8") : entity.length;
       return '"' + len.toString(16) + "-" + hash + '"';
     }
@@ -24631,7 +24631,7 @@ var require_send = __commonJS({
     var deprecate5 = require_depd()("send");
     var destroy = require_destroy();
     var encodeUrl = require_encodeurl();
-    var escapeHtml2 = require_escape_html();
+    var escapeHtml3 = require_escape_html();
     var etag = require_etag();
     var fresh = require_fresh();
     var fs9 = __require("fs");
@@ -24731,7 +24731,7 @@ var require_send = __commonJS({
       }
       var res = this.res;
       var msg = statuses.message[status] || String(status);
-      var doc = createHtmlDocument("Error", escapeHtml2(msg));
+      var doc = createHtmlDocument("Error", escapeHtml3(msg));
       clearHeaders(res);
       if (err && err.headers) {
         setHeaders(res, err.headers);
@@ -24831,7 +24831,7 @@ var require_send = __commonJS({
         return;
       }
       var loc = encodeUrl(collapseLeadingSlashes(this.path + "/"));
-      var doc = createHtmlDocument("Redirecting", "Redirecting to " + escapeHtml2(loc));
+      var doc = createHtmlDocument("Redirecting", "Redirecting to " + escapeHtml3(loc));
       res.statusCode = 301;
       res.setHeader("Content-Type", "text/html; charset=UTF-8");
       res.setHeader("Content-Length", Buffer.byteLength(doc));
@@ -26154,7 +26154,7 @@ var require_application = __commonJS({
   "node_modules/express/lib/application.js"(exports, module) {
     "use strict";
     var finalhandler = require_finalhandler();
-    var Router19 = require_router();
+    var Router20 = require_router();
     var methods = require_methods();
     var middleware = require_init();
     var query = require_query();
@@ -26219,7 +26219,7 @@ var require_application = __commonJS({
     };
     app2.lazyrouter = function lazyrouter() {
       if (!this._router) {
-        this._router = new Router19({
+        this._router = new Router20({
           caseSensitive: this.enabled("case sensitive routing"),
           strict: this.enabled("strict routing")
         });
@@ -26228,17 +26228,17 @@ var require_application = __commonJS({
       }
     };
     app2.handle = function handle(req, res, callback) {
-      var router19 = this._router;
+      var router20 = this._router;
       var done = callback || finalhandler(req, res, {
         env: this.get("env"),
         onerror: logerror.bind(this)
       });
-      if (!router19) {
+      if (!router20) {
         debug("no routes defined on app");
         done();
         return;
       }
-      router19.handle(req, res, done);
+      router20.handle(req, res, done);
     };
     app2.use = function use(fn) {
       var offset = 0;
@@ -26258,15 +26258,15 @@ var require_application = __commonJS({
         throw new TypeError("app.use() requires a middleware function");
       }
       this.lazyrouter();
-      var router19 = this._router;
+      var router20 = this._router;
       fns.forEach(function(fn2) {
         if (!fn2 || !fn2.handle || !fn2.set) {
-          return router19.use(path8, fn2);
+          return router20.use(path8, fn2);
         }
         debug(".use app under %s", path8);
         fn2.mountpath = path8;
         fn2.parent = this;
-        router19.use(path8, function mounted_app(req, res, next) {
+        router20.use(path8, function mounted_app(req, res, next) {
           var orig = req.app;
           fn2.handle(req, res, function(err) {
             setPrototypeOf(req, orig.request);
@@ -27179,11 +27179,11 @@ var require_request = __commonJS({
 // node_modules/cookie-signature/index.js
 var require_cookie_signature = __commonJS({
   "node_modules/cookie-signature/index.js"(exports) {
-    var crypto23 = __require("crypto");
+    var crypto25 = __require("crypto");
     exports.sign = function(val, secret) {
       if ("string" !== typeof val) throw new TypeError("Cookie value must be provided as a string.");
       if (null == secret) throw new TypeError("Secret key must be provided.");
-      return val + "." + crypto23.createHmac("sha256", secret).update(val).digest("base64").replace(/\=+$/, "");
+      return val + "." + crypto25.createHmac("sha256", secret).update(val).digest("base64").replace(/\=+$/, "");
     };
     exports.unsign = function(val, secret) {
       if ("string" !== typeof val) throw new TypeError("Signed cookie string must be provided.");
@@ -27192,7 +27192,7 @@ var require_cookie_signature = __commonJS({
       return sha1(mac) == sha1(val) ? str : false;
     };
     function sha1(str) {
-      return crypto23.createHash("sha1").update(str).digest("hex");
+      return crypto25.createHash("sha1").update(str).digest("hex");
     }
   }
 });
@@ -27445,7 +27445,7 @@ var require_response = __commonJS({
     var createError = require_http_errors();
     var deprecate5 = require_depd()("express");
     var encodeUrl = require_encodeurl();
-    var escapeHtml2 = require_escape_html();
+    var escapeHtml3 = require_escape_html();
     var http6 = __require("http");
     var isAbsolute = require_utils2().isAbsolute;
     var onFinished = require_on_finished();
@@ -27851,7 +27851,7 @@ var require_response = __commonJS({
           body = statuses.message[status] + ". Redirecting to " + address;
         },
         html: function() {
-          var u = escapeHtml2(address);
+          var u = escapeHtml3(address);
           body = "<p>" + statuses.message[status] + ". Redirecting to " + u + "</p>";
         },
         default: function() {
@@ -27983,7 +27983,7 @@ var require_serve_static = __commonJS({
   "node_modules/serve-static/index.js"(exports, module) {
     "use strict";
     var encodeUrl = require_encodeurl();
-    var escapeHtml2 = require_escape_html();
+    var escapeHtml3 = require_escape_html();
     var parseUrl2 = require_parseurl();
     var resolve = __require("path").resolve;
     var send = require_send();
@@ -28070,7 +28070,7 @@ var require_serve_static = __commonJS({
         originalUrl.path = null;
         originalUrl.pathname = collapseLeadingSlashes(originalUrl.pathname + "/");
         var loc = encodeUrl(url.format(originalUrl));
-        var doc = createHtmlDocument("Redirecting", "Redirecting to " + escapeHtml2(loc));
+        var doc = createHtmlDocument("Redirecting", "Redirecting to " + escapeHtml3(loc));
         res.statusCode = 301;
         res.setHeader("Content-Type", "text/html; charset=UTF-8");
         res.setHeader("Content-Length", Buffer.byteLength(doc));
@@ -28092,7 +28092,7 @@ var require_express = __commonJS({
     var mixin = require_merge_descriptors();
     var proto = require_application();
     var Route = require_route();
-    var Router19 = require_router();
+    var Router20 = require_router();
     var req = require_request();
     var res = require_response();
     exports = module.exports = createApplication;
@@ -28115,7 +28115,7 @@ var require_express = __commonJS({
     exports.request = req;
     exports.response = res;
     exports.Route = Route;
-    exports.Router = Router19;
+    exports.Router = Router20;
     exports.json = bodyParser.json;
     exports.query = require_query();
     exports.raw = bodyParser.raw;
@@ -28166,7 +28166,7 @@ var require_main = __commonJS({
     var fs9 = __require("fs");
     var path8 = __require("path");
     var os = __require("os");
-    var crypto23 = __require("crypto");
+    var crypto25 = __require("crypto");
     var TIPS = [
       "\u25C8 encrypted .env [www.dotenvx.com]",
       "\u25C8 secrets for agents [www.dotenvx.com]",
@@ -28410,7 +28410,7 @@ var require_main = __commonJS({
       const authTag = ciphertext.subarray(-16);
       ciphertext = ciphertext.subarray(12, -16);
       try {
-        const aesgcm = crypto23.createDecipheriv("aes-256-gcm", key, nonce);
+        const aesgcm = crypto25.createDecipheriv("aes-256-gcm", key, nonce);
         aesgcm.setAuthTag(authTag);
         return `${aesgcm.update(ciphertext)}${aesgcm.final()}`;
       } catch (error3) {
@@ -28928,7 +28928,7 @@ var require_textParsers = __commonJS({
       }
       return value;
     };
-    var parseJsonArray = function(value) {
+    var parseJsonArray2 = function(value) {
       if (!value) {
         return null;
       }
@@ -29008,8 +29008,8 @@ var require_textParsers = __commonJS({
       register(17, parseByteA);
       register(114, JSON.parse.bind(JSON));
       register(3802, JSON.parse.bind(JSON));
-      register(199, parseJsonArray);
-      register(3807, parseJsonArray);
+      register(199, parseJsonArray2);
+      register(3807, parseJsonArray2);
       register(3907, parseStringArray);
       register(2951, parseStringArray);
       register(791, parseStringArray);
@@ -29812,7 +29812,7 @@ var require_cert_signatures = __commonJS({
 var require_sasl = __commonJS({
   "node_modules/pg/lib/crypto/sasl.js"(exports, module) {
     "use strict";
-    var crypto23 = require_utils4();
+    var crypto25 = require_utils4();
     var { signatureAlgorithmHashFromCertificate } = require_cert_signatures();
     function saslprep(password) {
       const nonAsciiSpace = /[\u00A0\u1680\u2000-\u200B\u202F\u205F\u3000]/g;
@@ -29830,7 +29830,7 @@ var require_sasl = __commonJS({
       if (mechanism === "SCRAM-SHA-256-PLUS" && typeof stream.getPeerCertificate !== "function") {
         throw new Error("SASL: Mechanism SCRAM-SHA-256-PLUS requires a certificate");
       }
-      const clientNonce = crypto23.randomBytes(18).toString("base64");
+      const clientNonce = crypto25.randomBytes(18).toString("base64");
       const gs2Header = mechanism === "SCRAM-SHA-256-PLUS" ? "p=tls-server-end-point" : stream ? "y" : "n";
       return {
         mechanism,
@@ -29872,20 +29872,20 @@ var require_sasl = __commonJS({
         const peerCert = stream.getPeerCertificate().raw;
         let hashName = signatureAlgorithmHashFromCertificate(peerCert);
         if (hashName === "MD5" || hashName === "SHA-1") hashName = "SHA-256";
-        const certHash = await crypto23.hashByName(hashName, peerCert);
+        const certHash = await crypto25.hashByName(hashName, peerCert);
         const bindingData = Buffer.concat([Buffer.from("p=tls-server-end-point,,"), Buffer.from(certHash)]);
         channelBinding = bindingData.toString("base64");
       }
       const clientFinalMessageWithoutProof = "c=" + channelBinding + ",r=" + sv.nonce;
       const authMessage = clientFirstMessageBare + "," + serverFirstMessage + "," + clientFinalMessageWithoutProof;
       const saltBytes = Buffer.from(sv.salt, "base64");
-      const saltedPassword = await crypto23.deriveKey(saslprep(password), saltBytes, sv.iteration);
-      const clientKey = await crypto23.hmacSha256(saltedPassword, "Client Key");
-      const storedKey = await crypto23.sha256(clientKey);
-      const clientSignature = await crypto23.hmacSha256(storedKey, authMessage);
+      const saltedPassword = await crypto25.deriveKey(saslprep(password), saltBytes, sv.iteration);
+      const clientKey = await crypto25.hmacSha256(saltedPassword, "Client Key");
+      const storedKey = await crypto25.sha256(clientKey);
+      const clientSignature = await crypto25.hmacSha256(storedKey, authMessage);
       const clientProof = xorBuffers(Buffer.from(clientKey), Buffer.from(clientSignature)).toString("base64");
-      const serverKey = await crypto23.hmacSha256(saltedPassword, "Server Key");
-      const serverSignatureBytes = await crypto23.hmacSha256(serverKey, authMessage);
+      const serverKey = await crypto25.hmacSha256(saltedPassword, "Server Key");
+      const serverSignatureBytes = await crypto25.hmacSha256(serverKey, authMessage);
       session.message = "SASLResponse";
       session.serverSignature = Buffer.from(serverSignatureBytes).toString("base64");
       session.response = clientFinalMessageWithoutProof + ",p=" + clientProof;
@@ -32124,7 +32124,7 @@ var require_client = __commonJS({
     var Query2 = require_query2();
     var defaults2 = require_defaults();
     var Connection2 = require_connection();
-    var crypto23 = require_utils4();
+    var crypto25 = require_utils4();
     var activeQueryDeprecationNotice = nodeUtils.deprecate(
       () => {
       },
@@ -32379,7 +32379,7 @@ var require_client = __commonJS({
       _handleAuthMD5Password(msg) {
         this._getPassword(async () => {
           try {
-            const hashedPassword = await crypto23.postgresMd5PasswordHash(this.user, this.password, msg.salt);
+            const hashedPassword = await crypto25.postgresMd5PasswordHash(this.user, this.password, msg.salt);
             this.connection.password(hashedPassword);
           } catch (e6) {
             this.emit("error", e6);
@@ -84731,22 +84731,22 @@ var require_crypto2 = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.NodeCrypto = void 0;
-    var crypto23 = __require("crypto");
+    var crypto25 = __require("crypto");
     var NodeCrypto = class {
       async sha256DigestBase64(str) {
-        return crypto23.createHash("sha256").update(str).digest("base64");
+        return crypto25.createHash("sha256").update(str).digest("base64");
       }
       randomBytesBase64(count) {
-        return crypto23.randomBytes(count).toString("base64");
+        return crypto25.randomBytes(count).toString("base64");
       }
       async verify(pubkey, data, signature) {
-        const verifier = crypto23.createVerify("RSA-SHA256");
+        const verifier = crypto25.createVerify("RSA-SHA256");
         verifier.update(data);
         verifier.end();
         return verifier.verify(pubkey, signature, "base64");
       }
       async sign(privateKey, data) {
-        const signer = crypto23.createSign("RSA-SHA256");
+        const signer = crypto25.createSign("RSA-SHA256");
         signer.update(data);
         signer.end();
         return signer.sign(privateKey, "base64");
@@ -84764,7 +84764,7 @@ var require_crypto2 = __commonJS({
        *   string in hexadecimal encoding.
        */
       async sha256DigestHex(str) {
-        return crypto23.createHash("sha256").update(str).digest("hex");
+        return crypto25.createHash("sha256").update(str).digest("hex");
       }
       /**
        * Computes the HMAC hash of a message using the provided crypto key and the
@@ -84776,7 +84776,7 @@ var require_crypto2 = __commonJS({
        */
       async signWithHmacSha256(key, msg) {
         const cryptoKey = typeof key === "string" ? key : toBuffer4(key);
-        return toArrayBuffer(crypto23.createHmac("sha256", cryptoKey).update(msg).digest());
+        return toArrayBuffer(crypto25.createHmac("sha256", cryptoKey).update(msg).digest());
       }
     };
     exports.NodeCrypto = NodeCrypto;
@@ -85657,10 +85657,10 @@ var require_oauth2client = __commonJS({
        * https://github.com/googleapis/google-auth-library-nodejs/blob/main/samples/oauth2-codeVerifier.js
        */
       async generateCodeVerifierAsync() {
-        const crypto23 = (0, crypto_1.createCrypto)();
-        const randomString = crypto23.randomBytesBase64(96);
+        const crypto25 = (0, crypto_1.createCrypto)();
+        const randomString = crypto25.randomBytesBase64(96);
         const codeVerifier = randomString.replace(/\+/g, "~").replace(/=/g, "_").replace(/\//g, "-");
-        const unencodedCodeChallenge = await crypto23.sha256DigestBase64(codeVerifier);
+        const unencodedCodeChallenge = await crypto25.sha256DigestBase64(codeVerifier);
         const codeChallenge = unencodedCodeChallenge.split("=")[0].replace(/\+/g, "-").replace(/\//g, "_");
         return { codeVerifier, codeChallenge };
       }
@@ -86101,7 +86101,7 @@ var require_oauth2client = __commonJS({
        * @return Returns a promise resolving to LoginTicket on verification.
        */
       async verifySignedJwtWithCertsAsync(jwt, certs, requiredAudience, issuers, maxExpiry) {
-        const crypto23 = (0, crypto_1.createCrypto)();
+        const crypto25 = (0, crypto_1.createCrypto)();
         if (!maxExpiry) {
           maxExpiry = _OAuth2Client.DEFAULT_MAX_TOKEN_LIFETIME_SECS_;
         }
@@ -86114,7 +86114,7 @@ var require_oauth2client = __commonJS({
         let envelope;
         let payload;
         try {
-          envelope = JSON.parse(crypto23.decodeBase64StringUtf8(segments[0]));
+          envelope = JSON.parse(crypto25.decodeBase64StringUtf8(segments[0]));
         } catch (err) {
           if (err instanceof Error) {
             err.message = `Can't parse token envelope: ${segments[0]}': ${err.message}`;
@@ -86125,7 +86125,7 @@ var require_oauth2client = __commonJS({
           throw new Error("Can't parse token envelope: " + segments[0]);
         }
         try {
-          payload = JSON.parse(crypto23.decodeBase64StringUtf8(segments[1]));
+          payload = JSON.parse(crypto25.decodeBase64StringUtf8(segments[1]));
         } catch (err) {
           if (err instanceof Error) {
             err.message = `Can't parse token payload '${segments[0]}`;
@@ -86142,7 +86142,7 @@ var require_oauth2client = __commonJS({
         if (envelope.alg === "ES256") {
           signature = formatEcdsa.joseToDer(signature, "ES256").toString("base64");
         }
-        const verified = await crypto23.verify(cert, signed, signature);
+        const verified = await crypto25.verify(cert, signed, signature);
         if (!verified) {
           throw new Error("Invalid token signature: " + jwt);
         }
@@ -86517,14 +86517,14 @@ var require_buffer_equal_constant_time = __commonJS({
 var require_jwa = __commonJS({
   "node_modules/jwa/index.js"(exports, module) {
     var Buffer6 = require_safe_buffer().Buffer;
-    var crypto23 = __require("crypto");
+    var crypto25 = __require("crypto");
     var formatEcdsa = require_ecdsa_sig_formatter();
     var util = __require("util");
     var MSG_INVALID_ALGORITHM = '"%s" is not a valid algorithm.\n  Supported algorithms are:\n  "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512" and "none".';
     var MSG_INVALID_SECRET = "secret must be a string or buffer";
     var MSG_INVALID_VERIFIER_KEY = "key must be a string or a buffer";
     var MSG_INVALID_SIGNER_KEY = "key must be a string, a buffer or an object";
-    var supportsKeyObjects = typeof crypto23.createPublicKey === "function";
+    var supportsKeyObjects = typeof crypto25.createPublicKey === "function";
     if (supportsKeyObjects) {
       MSG_INVALID_VERIFIER_KEY += " or a KeyObject";
       MSG_INVALID_SECRET += "or a KeyObject";
@@ -86614,17 +86614,17 @@ var require_jwa = __commonJS({
       return function sign4(thing, secret) {
         checkIsSecretKey(secret);
         thing = normalizeInput(thing);
-        var hmac = crypto23.createHmac("sha" + bits, secret);
+        var hmac = crypto25.createHmac("sha" + bits, secret);
         var sig = (hmac.update(thing), hmac.digest("base64"));
         return fromBase642(sig);
       };
     }
     var bufferEqual;
-    var timingSafeEqual = "timingSafeEqual" in crypto23 ? function timingSafeEqual2(a5, b5) {
+    var timingSafeEqual = "timingSafeEqual" in crypto25 ? function timingSafeEqual2(a5, b5) {
       if (a5.byteLength !== b5.byteLength) {
         return false;
       }
-      return crypto23.timingSafeEqual(a5, b5);
+      return crypto25.timingSafeEqual(a5, b5);
     } : function timingSafeEqual2(a5, b5) {
       if (!bufferEqual) {
         bufferEqual = require_buffer_equal_constant_time();
@@ -86641,7 +86641,7 @@ var require_jwa = __commonJS({
       return function sign4(thing, privateKey) {
         checkIsPrivateKey(privateKey);
         thing = normalizeInput(thing);
-        var signer = crypto23.createSign("RSA-SHA" + bits);
+        var signer = crypto25.createSign("RSA-SHA" + bits);
         var sig = (signer.update(thing), signer.sign(privateKey, "base64"));
         return fromBase642(sig);
       };
@@ -86651,7 +86651,7 @@ var require_jwa = __commonJS({
         checkIsPublicKey(publicKey);
         thing = normalizeInput(thing);
         signature = toBase643(signature);
-        var verifier = crypto23.createVerify("RSA-SHA" + bits);
+        var verifier = crypto25.createVerify("RSA-SHA" + bits);
         verifier.update(thing);
         return verifier.verify(publicKey, signature, "base64");
       };
@@ -86660,11 +86660,11 @@ var require_jwa = __commonJS({
       return function sign4(thing, privateKey) {
         checkIsPrivateKey(privateKey);
         thing = normalizeInput(thing);
-        var signer = crypto23.createSign("RSA-SHA" + bits);
+        var signer = crypto25.createSign("RSA-SHA" + bits);
         var sig = (signer.update(thing), signer.sign({
           key: privateKey,
-          padding: crypto23.constants.RSA_PKCS1_PSS_PADDING,
-          saltLength: crypto23.constants.RSA_PSS_SALTLEN_DIGEST
+          padding: crypto25.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: crypto25.constants.RSA_PSS_SALTLEN_DIGEST
         }, "base64"));
         return fromBase642(sig);
       };
@@ -86674,12 +86674,12 @@ var require_jwa = __commonJS({
         checkIsPublicKey(publicKey);
         thing = normalizeInput(thing);
         signature = toBase643(signature);
-        var verifier = crypto23.createVerify("RSA-SHA" + bits);
+        var verifier = crypto25.createVerify("RSA-SHA" + bits);
         verifier.update(thing);
         return verifier.verify({
           key: publicKey,
-          padding: crypto23.constants.RSA_PKCS1_PSS_PADDING,
-          saltLength: crypto23.constants.RSA_PSS_SALTLEN_DIGEST
+          padding: crypto25.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: crypto25.constants.RSA_PSS_SALTLEN_DIGEST
         }, signature, "base64");
       };
     }
@@ -89258,14 +89258,14 @@ var require_awsrequestsigner = __commonJS({
       }
     };
     exports.AwsRequestSigner = AwsRequestSigner;
-    async function sign4(crypto23, key, msg) {
-      return await crypto23.signWithHmacSha256(key, msg);
+    async function sign4(crypto25, key, msg) {
+      return await crypto25.signWithHmacSha256(key, msg);
     }
-    async function getSigningKey(crypto23, key, dateStamp, region, serviceName) {
-      const kDate = await sign4(crypto23, `AWS4${key}`, dateStamp);
-      const kRegion = await sign4(crypto23, kDate, region);
-      const kService = await sign4(crypto23, kRegion, serviceName);
-      const kSigning = await sign4(crypto23, kService, "aws4_request");
+    async function getSigningKey(crypto25, key, dateStamp, region, serviceName) {
+      const kDate = await sign4(crypto25, `AWS4${key}`, dateStamp);
+      const kRegion = await sign4(crypto25, kDate, region);
+      const kService = await sign4(crypto25, kRegion, serviceName);
+      const kSigning = await sign4(crypto25, kService, "aws4_request");
       return kSigning;
     }
     async function generateAuthenticationHeaderMap(options) {
@@ -90235,7 +90235,7 @@ var require_gdchclient = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.GdchClient = exports.GDCH_SERVICE_ACCOUNT_TYPE = void 0;
-    var crypto23 = __require("crypto");
+    var crypto25 = __require("crypto");
     var fs9 = __require("fs");
     var https3 = __require("https");
     var oauth2client_1 = require_oauth2client();
@@ -90426,7 +90426,7 @@ var require_gdchclient = __commonJS({
         const encodedHeader = this.base64UrlEncode(JSON.stringify(header));
         const encodedPayload = this.base64UrlEncode(JSON.stringify(payload));
         const signingInput = `${encodedHeader}.${encodedPayload}`;
-        const signature = crypto23.sign("sha256", Buffer.from(signingInput), {
+        const signature = crypto25.sign("sha256", Buffer.from(signingInput), {
           key: this.privateKey,
           dsaEncoding: "ieee-p1363"
         });
@@ -91308,24 +91308,24 @@ var require_googleauth = __commonJS({
           const signed = await client.sign(data);
           return signed.signedBlob;
         }
-        const crypto23 = (0, crypto_1.createCrypto)();
+        const crypto25 = (0, crypto_1.createCrypto)();
         if (client instanceof jwtclient_1.JWT && client.key) {
-          const sign4 = await crypto23.sign(client.key, data);
+          const sign4 = await crypto25.sign(client.key, data);
           return sign4;
         }
         const creds = await this.getCredentials();
         if (!creds.client_email) {
           throw new Error("Cannot sign data without `client_email`.");
         }
-        return this.signBlob(crypto23, creds.client_email, data, endpoint);
+        return this.signBlob(crypto25, creds.client_email, data, endpoint);
       }
-      async signBlob(crypto23, emailOrUniqueId, data, endpoint) {
+      async signBlob(crypto25, emailOrUniqueId, data, endpoint) {
         const url = new URL(endpoint + `${emailOrUniqueId}:signBlob`);
         const res = await this.request({
           method: "POST",
           url: url.href,
           data: {
-            payload: crypto23.encodeBase64StringUtf8(data)
+            payload: crypto25.encodeBase64StringUtf8(data)
           },
           retry: true,
           retryConfig: {
@@ -97149,22 +97149,22 @@ var require_crypto5 = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.NodeCrypto = void 0;
-    var crypto23 = __require("crypto");
+    var crypto25 = __require("crypto");
     var NodeCrypto = class {
       async sha256DigestBase64(str) {
-        return crypto23.createHash("sha256").update(str).digest("base64");
+        return crypto25.createHash("sha256").update(str).digest("base64");
       }
       randomBytesBase64(count) {
-        return crypto23.randomBytes(count).toString("base64");
+        return crypto25.randomBytes(count).toString("base64");
       }
       async verify(pubkey, data, signature) {
-        const verifier = crypto23.createVerify("RSA-SHA256");
+        const verifier = crypto25.createVerify("RSA-SHA256");
         verifier.update(data);
         verifier.end();
         return verifier.verify(pubkey, signature, "base64");
       }
       async sign(privateKey, data) {
-        const signer = crypto23.createSign("RSA-SHA256");
+        const signer = crypto25.createSign("RSA-SHA256");
         signer.update(data);
         signer.end();
         return signer.sign(privateKey, "base64");
@@ -97182,7 +97182,7 @@ var require_crypto5 = __commonJS({
        *   string in hexadecimal encoding.
        */
       async sha256DigestHex(str) {
-        return crypto23.createHash("sha256").update(str).digest("hex");
+        return crypto25.createHash("sha256").update(str).digest("hex");
       }
       /**
        * Computes the HMAC hash of a message using the provided crypto key and the
@@ -97194,7 +97194,7 @@ var require_crypto5 = __commonJS({
        */
       async signWithHmacSha256(key, msg) {
         const cryptoKey = typeof key === "string" ? key : toBuffer4(key);
-        return toArrayBuffer(crypto23.createHmac("sha256", cryptoKey).update(msg).digest());
+        return toArrayBuffer(crypto25.createHmac("sha256", cryptoKey).update(msg).digest());
       }
     };
     exports.NodeCrypto = NodeCrypto;
@@ -97885,10 +97885,10 @@ var require_oauth2client2 = __commonJS({
        * https://github.com/googleapis/google-auth-library-nodejs/blob/main/samples/oauth2-codeVerifier.js
        */
       async generateCodeVerifierAsync() {
-        const crypto23 = (0, crypto_1.createCrypto)();
-        const randomString = crypto23.randomBytesBase64(96);
+        const crypto25 = (0, crypto_1.createCrypto)();
+        const randomString = crypto25.randomBytesBase64(96);
         const codeVerifier = randomString.replace(/\+/g, "~").replace(/=/g, "_").replace(/\//g, "-");
-        const unencodedCodeChallenge = await crypto23.sha256DigestBase64(codeVerifier);
+        const unencodedCodeChallenge = await crypto25.sha256DigestBase64(codeVerifier);
         const codeChallenge = unencodedCodeChallenge.split("=")[0].replace(/\+/g, "-").replace(/\//g, "_");
         return { codeVerifier, codeChallenge };
       }
@@ -98329,7 +98329,7 @@ var require_oauth2client2 = __commonJS({
        * @return Returns a promise resolving to LoginTicket on verification.
        */
       async verifySignedJwtWithCertsAsync(jwt, certs, requiredAudience, issuers, maxExpiry) {
-        const crypto23 = (0, crypto_1.createCrypto)();
+        const crypto25 = (0, crypto_1.createCrypto)();
         if (!maxExpiry) {
           maxExpiry = _OAuth2Client.DEFAULT_MAX_TOKEN_LIFETIME_SECS_;
         }
@@ -98342,7 +98342,7 @@ var require_oauth2client2 = __commonJS({
         let envelope;
         let payload;
         try {
-          envelope = JSON.parse(crypto23.decodeBase64StringUtf8(segments[0]));
+          envelope = JSON.parse(crypto25.decodeBase64StringUtf8(segments[0]));
         } catch (err) {
           if (err instanceof Error) {
             err.message = `Can't parse token envelope: ${segments[0]}': ${err.message}`;
@@ -98353,7 +98353,7 @@ var require_oauth2client2 = __commonJS({
           throw new Error("Can't parse token envelope: " + segments[0]);
         }
         try {
-          payload = JSON.parse(crypto23.decodeBase64StringUtf8(segments[1]));
+          payload = JSON.parse(crypto25.decodeBase64StringUtf8(segments[1]));
         } catch (err) {
           if (err instanceof Error) {
             err.message = `Can't parse token payload '${segments[0]}`;
@@ -98370,7 +98370,7 @@ var require_oauth2client2 = __commonJS({
         if (envelope.alg === "ES256") {
           signature = formatEcdsa.joseToDer(signature, "ES256").toString("base64");
         }
-        const verified = await crypto23.verify(cert, signed, signature);
+        const verified = await crypto25.verify(cert, signed, signature);
         if (!verified) {
           throw new Error("Invalid token signature: " + jwt);
         }
@@ -100940,14 +100940,14 @@ var require_awsrequestsigner2 = __commonJS({
       }
     };
     exports.AwsRequestSigner = AwsRequestSigner;
-    async function sign4(crypto23, key, msg) {
-      return await crypto23.signWithHmacSha256(key, msg);
+    async function sign4(crypto25, key, msg) {
+      return await crypto25.signWithHmacSha256(key, msg);
     }
-    async function getSigningKey(crypto23, key, dateStamp, region, serviceName) {
-      const kDate = await sign4(crypto23, `AWS4${key}`, dateStamp);
-      const kRegion = await sign4(crypto23, kDate, region);
-      const kService = await sign4(crypto23, kRegion, serviceName);
-      const kSigning = await sign4(crypto23, kService, "aws4_request");
+    async function getSigningKey(crypto25, key, dateStamp, region, serviceName) {
+      const kDate = await sign4(crypto25, `AWS4${key}`, dateStamp);
+      const kRegion = await sign4(crypto25, kDate, region);
+      const kService = await sign4(crypto25, kRegion, serviceName);
+      const kSigning = await sign4(crypto25, kService, "aws4_request");
       return kSigning;
     }
     async function generateAuthenticationHeaderMap(options) {
@@ -101913,7 +101913,7 @@ var require_gdchclient2 = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.GdchClient = exports.GDCH_SERVICE_ACCOUNT_TYPE = void 0;
-    var crypto23 = __require("crypto");
+    var crypto25 = __require("crypto");
     var fs9 = __require("fs");
     var https3 = __require("https");
     var oauth2client_1 = require_oauth2client2();
@@ -102104,7 +102104,7 @@ var require_gdchclient2 = __commonJS({
         const encodedHeader = this.base64UrlEncode(JSON.stringify(header));
         const encodedPayload = this.base64UrlEncode(JSON.stringify(payload));
         const signingInput = `${encodedHeader}.${encodedPayload}`;
-        const signature = crypto23.sign("sha256", Buffer.from(signingInput), {
+        const signature = crypto25.sign("sha256", Buffer.from(signingInput), {
           key: this.privateKey,
           dsaEncoding: "ieee-p1363"
         });
@@ -102967,24 +102967,24 @@ var require_googleauth2 = __commonJS({
           const signed = await client.sign(data);
           return signed.signedBlob;
         }
-        const crypto23 = (0, crypto_1.createCrypto)();
+        const crypto25 = (0, crypto_1.createCrypto)();
         if (client instanceof jwtclient_1.JWT && client.key) {
-          const sign4 = await crypto23.sign(client.key, data);
+          const sign4 = await crypto25.sign(client.key, data);
           return sign4;
         }
         const creds = await this.getCredentials();
         if (!creds.client_email) {
           throw new Error("Cannot sign data without `client_email`.");
         }
-        return this.signBlob(crypto23, creds.client_email, data, endpoint);
+        return this.signBlob(crypto25, creds.client_email, data, endpoint);
       }
-      async signBlob(crypto23, emailOrUniqueId, data, endpoint) {
+      async signBlob(crypto25, emailOrUniqueId, data, endpoint) {
         const url = new URL(endpoint + `${emailOrUniqueId}:signBlob`);
         const res = await this.request({
           method: "POST",
           url: url.href,
           data: {
-            payload: crypto23.encodeBase64StringUtf8(data)
+            payload: crypto25.encodeBase64StringUtf8(data)
           },
           retry: true,
           retryConfig: {
@@ -107360,7 +107360,7 @@ if (typeof process !== "undefined" && process.on) {
 }
 
 // server/serverApp.ts
-var import_express19 = __toESM(require_express2(), 1);
+var import_express20 = __toESM(require_express2(), 1);
 var import_dotenv2 = __toESM(require_main(), 1);
 import http5 from "http";
 import path7 from "path";
@@ -109712,7 +109712,13 @@ var COLUMN_PATCH_STATEMENTS = [
   "ALTER TABLE students ADD COLUMN IF NOT EXISTS guardian_phone VARCHAR(64)",
   "ALTER TABLE students ADD COLUMN IF NOT EXISTS annual_family_income VARCHAR(64)",
   "ALTER TABLE students ADD COLUMN IF NOT EXISTS communication_address TEXT",
-  "ALTER TABLE students ADD COLUMN IF NOT EXISTS emergency_contact_relation VARCHAR(64)"
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS emergency_contact_relation VARCHAR(64)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS fee_total_assigned NUMERIC(14,2) DEFAULT NULL",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS fee_concession NUMERIC(14,2) DEFAULT 0",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS fee_breakdown JSONB DEFAULT '{}'::jsonb",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS fee_notes TEXT",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS fee_updated_at TIMESTAMP WITH TIME ZONE",
+  "ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN DEFAULT FALSE"
 ];
 async function applyColumnPatches(query) {
   await query(`${COLUMN_PATCH_STATEMENTS.join(";\n")}
@@ -111729,7 +111735,8 @@ router.post("/login", loginLimiter, async (req, res) => {
         // Optional explicit student linkage is returned only when provisioned by the school.
         linkedEntityId: targetUser.linked_entity_id || targetUser.linkedEntityId || null,
         studentId: targetUser.student_id || targetUser.studentId || null,
-        linkedStudentIds: targetUser.linked_student_ids || targetUser.linkedStudentIds || targetUser.student_ids || targetUser.studentIds || []
+        linkedStudentIds: targetUser.linked_student_ids || targetUser.linkedStudentIds || targetUser.student_ids || targetUser.studentIds || [],
+        mustChangePassword: Boolean(targetUser.must_change_password)
       }
     });
   } catch (err) {
@@ -112252,6 +112259,7 @@ router.get("/me", authenticateToken, async (req, res) => {
     authenticated: true,
     user: {
       ...publicUser,
+      mustChangePassword: Boolean(req.user?.mustChangePassword ?? req.user?.must_change_password),
       institutionName: institution?.name ?? req.user?.institutionName,
       institutionCode: institution?.code ?? req.user?.institutionCode,
       academicYear: institution?.academicYear ?? req.user?.academicYear
@@ -114772,6 +114780,23 @@ function mapDeltaStudent(raw) {
     address: raw.address || "",
     photoUrl: raw.photo_url || raw.photoUrl || "",
     feeBalance: raw.fee_balance !== void 0 ? Number(raw.fee_balance) : raw.feeBalance !== void 0 ? Number(raw.feeBalance) : 0,
+    feeTotalAssigned: raw.fee_total_assigned !== null && raw.fee_total_assigned !== void 0 && raw.fee_total_assigned !== "" ? Number(raw.fee_total_assigned) : raw.feeTotalAssigned !== null && raw.feeTotalAssigned !== void 0 && raw.feeTotalAssigned !== "" ? Number(raw.feeTotalAssigned) : void 0,
+    feeConcession: raw.fee_concession !== null && raw.fee_concession !== void 0 && raw.fee_concession !== "" ? Number(raw.fee_concession) : raw.feeConcession !== null && raw.feeConcession !== void 0 && raw.feeConcession !== "" ? Number(raw.feeConcession) : 0,
+    feeBreakdown: (() => {
+      const b5 = raw.fee_breakdown ?? raw.feeBreakdown;
+      if (!b5) return {};
+      if (typeof b5 === "string") {
+        try {
+          const p3 = JSON.parse(b5);
+          return p3 && typeof p3 === "object" && !Array.isArray(p3) ? p3 : {};
+        } catch {
+          return {};
+        }
+      }
+      return typeof b5 === "object" && !Array.isArray(b5) ? b5 : {};
+    })(),
+    feeNotes: raw.fee_notes || raw.feeNotes || "",
+    feeUpdatedAt: raw.fee_updated_at || raw.feeUpdatedAt || null,
     isDeleted: Boolean(raw.is_deleted ?? raw.isDeleted ?? false),
     createdAt: raw.created_at || raw.createdAt || (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
     institutionId: raw.institution_id || raw.institutionId || ""
@@ -114890,57 +114915,168 @@ router4.get("/pull", authenticateToken, async (req, res) => {
     return scoped;
   };
   if (normalizedRole2 === "parent" || normalizedRole2 === "student") {
-    if (db.engine !== "PostgreSQL") {
-      res.status(503).json({ error: "Student portal data is unavailable without the authoritative PostgreSQL store.", code: "STUDENT_PORTAL_SYNC_UNAVAILABLE" });
-      return;
-    }
+    const emptyDelta = {
+      students: [],
+      staff: [],
+      attendance: [],
+      feePayments: [],
+      classes: [],
+      exams: [],
+      examMarks: [],
+      documents: [],
+      virtualMeetings: [],
+      serviceRequests: [],
+      documentRequests: [],
+      payrollRecords: [],
+      libraryBooks: [],
+      libraryCirculations: [],
+      transportVehicles: [],
+      hostelAllocations: [],
+      hostelLeaves: [],
+      schoolEvents: [],
+      campusVouchers: [],
+      inventoryAssets: [],
+      timetables: [],
+      permissionSettings: [],
+      admissionEnquiries: [],
+      homeworkAssignments: [],
+      supportTickets: [],
+      deletedIds: { students: [], staff: [], classes: [], exams: [] },
+      authoritativeCounts: { totalStudents: 0, nonDeletedStudents: 0, activeStudents: 0 }
+    };
+    const normalizeClassMatch = (a5, b5) => {
+      const sA = String(a5 || "").trim().toLowerCase().replace(/^(grade|class|std)\s+/i, "");
+      const sB = String(b5 || "").trim().toLowerCase().replace(/^(grade|class|std)\s+/i, "");
+      return Boolean(sA && sB && sA === sB);
+    };
+    const sanitizeStaffForPortal = (st) => ({
+      id: st.id,
+      name: st.name || st.fullName || "",
+      role: st.role || "Teacher",
+      designation: st.designation || st.role || "Teacher",
+      department: st.department || "Academic",
+      email: st.email || "",
+      phone: st.phone || "",
+      assignedClasses: st.assigned_classes || st.assignedClasses || []
+    });
     try {
       const linkedIds = new Set((user.linkedStudentIds || []).map((value) => String(value || "").trim()).filter(Boolean));
       if (normalizedRole2 === "student") {
         const ownStudentId = String(user.studentId || user.linkedEntityId || "").trim();
         if (ownStudentId) linkedIds.add(ownStudentId);
       } else {
+        if (user.studentId) linkedIds.add(String(user.studentId).trim());
         const guardianId = String(user.linkedEntityId || "").trim();
-        if (guardianId) {
+        if (db.engine === "PostgreSQL") {
           const guardianLinks = await db.query(
-            "SELECT student_id FROM student_guardians WHERE institution_id = $1 AND guardian_id = $2",
-            [user.institutionId, guardianId]
-          );
-          guardianLinks.forEach((row) => linkedIds.add(String(row.student_id)));
+            `SELECT DISTINCT sg.student_id
+               FROM student_guardians sg
+               LEFT JOIN guardian_profiles gp ON gp.id = sg.guardian_id AND gp.institution_id = sg.institution_id
+              WHERE sg.institution_id = $1
+                AND (gp.linked_user_id = $2 OR ($3 <> '' AND sg.guardian_id = $3))`,
+            [user.institutionId, user.id, guardianId]
+          ).catch(() => []);
+          guardianLinks.forEach((row) => row.student_id && linkedIds.add(String(row.student_id)));
+          const pslLinks = await db.query(
+            `SELECT student_id FROM parent_student_links WHERE institution_id = $1 AND parent_user_id = $2`,
+            [user.institutionId, user.id]
+          ).catch(() => []);
+          pslLinks.forEach((row) => row.student_id && linkedIds.add(String(row.student_id)));
+        } else {
+          const localState = db.getLocalState();
+          const guardianIds = new Set(guardianId ? [guardianId] : []);
+          for (const gp of localState.guardian_profiles || []) {
+            if (String(gp.institution_id) === String(user.institutionId) && String(gp.linked_user_id || "") === String(user.id)) {
+              guardianIds.add(String(gp.id));
+            }
+          }
+          for (const sg of localState.student_guardians || []) {
+            if (String(sg.institution_id) === String(user.institutionId) && guardianIds.has(String(sg.guardian_id)) && sg.student_id) {
+              linkedIds.add(String(sg.student_id));
+            }
+          }
+          for (const psl of localState.parent_student_links || []) {
+            if (String(psl.institution_id) === String(user.institutionId) && String(psl.parent_user_id) === String(user.id) && psl.student_id) {
+              linkedIds.add(String(psl.student_id));
+            }
+          }
         }
       }
       const requestedStudentIds = Array.from(linkedIds).filter(Boolean);
       if (!requestedStudentIds.length) {
-        const emptyDelta = {
-          students: [],
-          staff: [],
-          attendance: [],
-          feePayments: [],
-          classes: [],
-          exams: [],
-          examMarks: [],
-          documents: [],
-          virtualMeetings: [],
-          serviceRequests: [],
-          documentRequests: [],
-          payrollRecords: [],
-          libraryBooks: [],
-          libraryCirculations: [],
-          transportVehicles: [],
-          hostelAllocations: [],
-          hostelLeaves: [],
-          schoolEvents: [],
-          campusVouchers: [],
-          inventoryAssets: [],
-          timetables: [],
-          permissionSettings: [],
-          admissionEnquiries: [],
-          homeworkAssignments: [],
-          supportTickets: [],
-          deletedIds: { students: [], staff: [], classes: [], exams: [] },
-          authoritativeCounts: { totalStudents: 0, nonDeletedStudents: 0, activeStudents: 0 }
-        };
         res.json({ success: true, serverTimestamp: (/* @__PURE__ */ new Date()).toISOString(), institutionId: user.institutionId, authoritativeCounts: emptyDelta.authoritativeCounts, delta: emptyDelta, changes: emptyDelta });
+        return;
+      }
+      if (db.engine !== "PostgreSQL") {
+        const localState = db.getLocalState();
+        const allowSet = new Set(requestedStudentIds);
+        const ownedStudents2 = (localState.students || []).filter(
+          (row) => String(row.institution_id || row.institutionId) === String(user.institutionId) && allowSet.has(String(row.id)) && !row.is_deleted && !row.isDeleted
+        );
+        if (!ownedStudents2.length) {
+          res.json({ success: true, serverTimestamp: (/* @__PURE__ */ new Date()).toISOString(), institutionId: user.institutionId, authoritativeCounts: emptyDelta.authoritativeCounts, delta: emptyDelta, changes: emptyDelta });
+          return;
+        }
+        const sinceOk = (item) => item.updated_at ? item.updated_at > sinceTimestamp : true;
+        const instMatch = (item) => String(item.institution_id || item.institutionId) === String(user.institutionId);
+        const ownedIdSet = new Set(ownedStudents2.map((s4) => String(s4.id)));
+        const ownedClassGrades = ownedStudents2.map((s4) => String(s4.class_grade || s4.classGrade || "")).filter(Boolean);
+        const ownedSections = ownedStudents2.map((s4) => String(s4.section || "A")).filter(Boolean);
+        const ownedRoutes2 = ownedStudents2.map((s4) => String(s4.bus_route || s4.busRoute || "").trim().toLowerCase()).filter(Boolean);
+        const ownedRouteNos2 = ownedStudents2.map((s4) => String(s4.bus_route_no || s4.busRouteNo || "").trim().toLowerCase()).filter(Boolean);
+        const matchedClasses = (localState.classes || []).filter((c5) => instMatch(c5) && ownedClassGrades.some((g5) => normalizeClassMatch(c5.name || c5.className, g5)));
+        const teacherIdSet = new Set(matchedClasses.map((c5) => String(c5.class_teacher_id || c5.classTeacherId || "")).filter(Boolean));
+        const matchedStaff2 = (localState.staff || []).filter((st) => instMatch(st) && !st.is_deleted && !st.isDeleted && teacherIdSet.has(String(st.id))).map(sanitizeStaffForPortal);
+        const matchedVehicles2 = (localState.transport_vehicles || []).filter((v) => {
+          if (!instMatch(v)) return false;
+          const rName = String(v.route_name || v.routeName || "").trim().toLowerCase();
+          const vNo = String(v.vehicle_no || v.vehicleNo || "").trim().toLowerCase();
+          return ownedRoutes2.some((r6) => rName === r6 || rName.includes(r6)) || ownedRouteNos2.some((rn) => vNo === rn || rName.includes(rn));
+        });
+        const matchedHomework2 = (localState.homework_assignments || []).filter((hw) => {
+          if (!instMatch(hw) || !sinceOk(hw)) return false;
+          const hwClass = hw.class_grade || hw.classGrade || "";
+          const hwSec = String(hw.section || "").trim().toLowerCase();
+          return ownedStudents2.some(
+            (stu) => normalizeClassMatch(hwClass, stu.class_grade || stu.classGrade) && (!hwSec || hwSec === "all" || hwSec === String(stu.section || "A").trim().toLowerCase())
+          );
+        });
+        const matchedHostels = (localState.hostel_allocations || []).filter(
+          (h6) => instMatch(h6) && ownedIdSet.has(String(h6.student_id || h6.studentId)) && sinceOk(h6)
+        );
+        const matchedTimetables = (localState.class_timetables || []).filter((tt) => {
+          if (!instMatch(tt) || !sinceOk(tt)) return false;
+          const clsName = matchedClasses.find((c5) => String(c5.id) === String(tt.class_id || tt.classId))?.name || tt.class_name || tt.className || "";
+          return ownedClassGrades.some((g5) => normalizeClassMatch(clsName, g5)) && ownedSections.some((sec) => sec.toLowerCase() === String(tt.section || "A").trim().toLowerCase());
+        }).map((tt) => ({ ...tt, class_name: matchedClasses.find((c5) => String(c5.id) === String(tt.class_id || tt.classId))?.name || tt.class_name || "" }));
+        const localRestrictedDelta = {
+          ...emptyDelta,
+          students: ownedStudents2.filter(sinceOk).map(mapDeltaStudent),
+          staff: matchedStaff2,
+          attendance: (localState.student_attendance || []).filter((a5) => instMatch(a5) && ownedIdSet.has(String(a5.student_id || a5.studentId)) && sinceOk(a5)),
+          feePayments: (localState.fee_payments || []).filter((p3) => instMatch(p3) && ownedIdSet.has(String(p3.student_id || p3.studentId)) && sinceOk(p3)),
+          classes: matchedClasses,
+          exams: (localState.exams || []).filter((e6) => instMatch(e6) && sinceOk(e6)),
+          examMarks: (localState.exam_marks || []).filter((m4) => instMatch(m4) && ownedIdSet.has(String(m4.student_id || m4.studentId)) && sinceOk(m4)),
+          transportVehicles: matchedVehicles2,
+          hostelAllocations: matchedHostels,
+          timetables: matchedTimetables,
+          homeworkAssignments: matchedHomework2,
+          schoolEvents: (localState.school_events || []).filter((e6) => instMatch(e6) && sinceOk(e6) && String(e6.status || "Published").toLowerCase() === "published"),
+          authoritativeCounts: {
+            totalStudents: ownedStudents2.length,
+            nonDeletedStudents: ownedStudents2.length,
+            activeStudents: ownedStudents2.filter((row) => String(row.status || "Active").toLowerCase() === "active").length
+          }
+        };
+        res.json({
+          success: true,
+          serverTimestamp: (/* @__PURE__ */ new Date()).toISOString(),
+          institutionId: user.institutionId,
+          authoritativeCounts: localRestrictedDelta.authoritativeCounts,
+          delta: localRestrictedDelta,
+          changes: localRestrictedDelta
+        });
         return;
       }
       const ownedStudents = await db.query(
@@ -114949,35 +115085,6 @@ router4.get("/pull", authenticateToken, async (req, res) => {
       );
       const ownedStudentIds = ownedStudents.map((row) => String(row.id));
       if (!ownedStudentIds.length) {
-        const emptyDelta = {
-          students: [],
-          staff: [],
-          attendance: [],
-          feePayments: [],
-          classes: [],
-          exams: [],
-          examMarks: [],
-          documents: [],
-          virtualMeetings: [],
-          serviceRequests: [],
-          documentRequests: [],
-          payrollRecords: [],
-          libraryBooks: [],
-          libraryCirculations: [],
-          transportVehicles: [],
-          hostelAllocations: [],
-          hostelLeaves: [],
-          schoolEvents: [],
-          campusVouchers: [],
-          inventoryAssets: [],
-          timetables: [],
-          permissionSettings: [],
-          admissionEnquiries: [],
-          homeworkAssignments: [],
-          supportTickets: [],
-          deletedIds: { students: [], staff: [], classes: [], exams: [] },
-          authoritativeCounts: { totalStudents: 0, nonDeletedStudents: 0, activeStudents: 0 }
-        };
         res.json({ success: true, serverTimestamp: (/* @__PURE__ */ new Date()).toISOString(), institutionId: user.institutionId, authoritativeCounts: emptyDelta.authoritativeCounts, delta: emptyDelta, changes: emptyDelta });
         return;
       }
@@ -114990,6 +115097,11 @@ router4.get("/pull", authenticateToken, async (req, res) => {
         examMarks,
         exams,
         timetableRows,
+        classRows,
+        allVehicles,
+        homeworkRows,
+        hostelRows,
+        staffRows,
         schoolEvents,
         deletedOps
       ] = await Promise.all([
@@ -114999,38 +115111,44 @@ router4.get("/pull", authenticateToken, async (req, res) => {
         db.query("SELECT * FROM exam_marks WHERE institution_id = $1 AND student_id = ANY($2::varchar[]) AND updated_at > $3", [user.institutionId, ownedStudentIds, sinceTimestamp]),
         classNames.length ? db.query(`SELECT * FROM exams WHERE institution_id = $1 AND updated_at > $2 AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(COALESCE(applicable_classes, '[]'::jsonb)) AS class_item(value) WHERE class_item.value = ANY($3::text[]))`, [user.institutionId, sinceTimestamp, classNames]) : Promise.resolve([]),
         classNames.length && sections.length ? db.query(`SELECT ct.id, ct.institution_id, ct.class_id, c.name AS class_name, ct.section, ct.schedule, ct.updated_at FROM class_timetables ct JOIN classes c ON c.id = ct.class_id AND c.institution_id = ct.institution_id WHERE ct.institution_id = $1 AND c.name = ANY($2::varchar[]) AND ct.section = ANY($3::varchar[]) AND ct.updated_at > $4`, [user.institutionId, classNames, sections, sinceTimestamp]) : Promise.resolve([]),
+        classNames.length ? db.query(`SELECT id, institution_id, name, grade_level, room_number, sections, class_teacher_id FROM classes WHERE institution_id = $1 AND name = ANY($2::varchar[])`, [user.institutionId, classNames]).catch(() => []) : Promise.resolve([]),
+        db.query(`SELECT * FROM transport_vehicles WHERE institution_id = $1`, [user.institutionId]).catch(() => []),
+        classNames.length ? db.query(`SELECT * FROM homework_assignments WHERE institution_id = $1 AND class_grade = ANY($2::varchar[]) AND updated_at > $3`, [user.institutionId, classNames, sinceTimestamp]).catch(() => []) : Promise.resolve([]),
+        db.query(`SELECT * FROM hostel_allocations WHERE institution_id = $1 AND student_id = ANY($2::varchar[]) AND updated_at > $3`, [user.institutionId, ownedStudentIds, sinceTimestamp]).catch(() => []),
+        db.query(`SELECT id, name, role, designation, department, email, phone, assigned_classes FROM staff WHERE institution_id = $1 AND COALESCE(is_deleted, FALSE) = FALSE`, [user.institutionId]).catch(() => []),
         db.query(`SELECT * FROM school_events WHERE institution_id = $1 AND updated_at > $2 AND LOWER(status) = 'published' AND (audience ILIKE '%all%' OR audience ILIKE '%student%' OR audience ILIKE '%parent%')`, [user.institutionId, sinceTimestamp]).catch(() => []),
         db.query(`SELECT entity_type, record_id FROM sync_operations_log WHERE institution_id = $1 AND action = 'DELETE' AND entity_type = 'student' AND record_id = ANY($2::varchar[]) AND processed_at > $3`, [user.institutionId, requestedStudentIds, sinceTimestamp])
       ]);
+      const teacherIds = new Set(classRows.map((c5) => String(c5.class_teacher_id || "")).filter(Boolean));
+      const matchedStaff = staffRows.filter((st) => teacherIds.has(String(st.id))).map(sanitizeStaffForPortal);
+      const ownedRoutes = ownedStudents.map((s4) => String(s4.bus_route || "").trim().toLowerCase()).filter(Boolean);
+      const ownedRouteNos = ownedStudents.map((s4) => String(s4.bus_route_no || "").trim().toLowerCase()).filter(Boolean);
+      const matchedVehicles = allVehicles.filter((v) => {
+        const rName = String(v.route_name || "").trim().toLowerCase();
+        const vNo = String(v.vehicle_no || "").trim().toLowerCase();
+        return ownedRoutes.some((r6) => rName === r6 || rName.includes(r6)) || ownedRouteNos.some((rn) => vNo === rn || rName.includes(rn));
+      });
+      const matchedHomework = homeworkRows.filter((hw) => {
+        const hwSec = String(hw.section || "").trim().toLowerCase();
+        return !hwSec || hwSec === "all" || sections.some((sec) => sec.toLowerCase() === hwSec);
+      });
       const deletedIds = deletedOps.map((row) => String(row.record_id));
       const activeCount = ownedStudents.filter((row) => String(row.status || "").toLowerCase() === "active").length;
       const authoritativeCounts = { totalStudents: ownedStudents.length, nonDeletedStudents: ownedStudents.length, activeStudents: activeCount };
       const restrictedDelta = {
+        ...emptyDelta,
         students: changedStudents.map(mapDeltaStudent),
-        staff: [],
+        staff: matchedStaff,
         attendance,
         feePayments,
-        classes: [],
+        classes: classRows,
         exams,
         examMarks,
-        documents: [],
-        virtualMeetings: [],
-        serviceRequests: [],
-        documentRequests: [],
-        payrollRecords: [],
-        libraryBooks: [],
-        libraryCirculations: [],
-        transportVehicles: [],
-        hostelAllocations: [],
-        hostelLeaves: [],
+        transportVehicles: matchedVehicles,
+        hostelAllocations: hostelRows,
         schoolEvents,
-        campusVouchers: [],
-        inventoryAssets: [],
         timetables: timetableRows,
-        permissionSettings: [],
-        admissionEnquiries: [],
-        homeworkAssignments: [],
-        supportTickets: [],
+        homeworkAssignments: matchedHomework,
         deletedIds: { students: deletedIds, staff: [], classes: [], exams: [] },
         authoritativeCounts
       };
@@ -115875,7 +115993,7 @@ var syncRoutes_default = router4;
 
 // server/routes/erpRoutes.ts
 var import_express7 = __toESM(require_express2(), 1);
-import crypto12 from "crypto";
+import crypto13 from "crypto";
 
 // server/routes/identityRoutes.ts
 var import_express6 = __toESM(require_express2(), 1);
@@ -118961,49 +119079,146 @@ function buildInitialCredentialMaterial(expiryHours = 48) {
   return { salt, hash, activationToken, activationExpiresAt };
 }
 
+// server/services/emailService.ts
+function isValidEmailAddress(email) {
+  const clean2 = String(email || "").trim().toLowerCase();
+  return Boolean(clean2 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean2));
+}
+function resolveAppLoginUrl(reqOrigin) {
+  const raw = process.env.PUBLIC_APP_URL || process.env.PUBLIC_APP_ORIGIN || reqOrigin || APP_VERSION.productionOrigin || "https://upward-maroon-snake-73.hostingersite.com";
+  return String(raw).trim().replace(/\/+$/, "");
+}
+async function resolveInstitutionName(institutionId) {
+  if (!institutionId) return "TEQVERSE School";
+  if (db.engine === "PostgreSQL") {
+    try {
+      const rows = await db.query("SELECT name FROM institutions WHERE id = $1 LIMIT 1", [institutionId]);
+      if (rows[0]?.name) return String(rows[0].name).trim();
+    } catch {
+    }
+  }
+  const inst = (db.getLocalState().institutions || []).find(
+    (item) => String(item.id) === String(institutionId)
+  );
+  return String(inst?.name || "TEQVERSE School").trim();
+}
+var escapeHtml2 = (value) => String(value || "").replace(
+  /[&<>"]/g,
+  (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch] || ch
+);
+async function sendTransactionalEmail(params) {
+  const to = String(params.to || "").trim().toLowerCase();
+  if (!isValidEmailAddress(to)) {
+    return { sent: false, reason: "MISSING_OR_INVALID_EMAIL" };
+  }
+  const resendKey = String(process.env.RESEND_API_KEY || "").trim();
+  const fromEmail = String(process.env.RESEND_FROM_EMAIL || "").trim();
+  if (!resendKey || !fromEmail) {
+    console.warn("[EmailService] Email skipped because RESEND_API_KEY or RESEND_FROM_EMAIL is not configured.");
+    return { sent: false, reason: "EMAIL_PROVIDER_NOT_CONFIGURED", destinationEmail: to };
+  }
+  try {
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${resendKey}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        from: fromEmail,
+        to: [to],
+        subject: params.subject,
+        html: params.html
+      })
+    });
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "");
+      console.error("[EmailService] Resend error:", response.status, detail.slice(0, 300));
+      return { sent: false, reason: "EMAIL_DELIVERY_FAILED", destinationEmail: to };
+    }
+    return { sent: true, destinationEmail: to };
+  } catch (err) {
+    console.error("[EmailService] Request error:", err?.message || err);
+    return { sent: false, reason: "EMAIL_DELIVERY_FAILED", destinationEmail: to };
+  }
+}
+async function sendAccountCredentialsEmail(params) {
+  const to = String(params.email || "").trim().toLowerCase();
+  if (!isValidEmailAddress(to)) {
+    return { sent: false, reason: "MISSING_OR_INVALID_EMAIL" };
+  }
+  const school = params.schoolName || await resolveInstitutionName(params.institutionId);
+  const loginUrl = resolveAppLoginUrl(params.reqOrigin);
+  const activationUrl = params.activationToken ? `${loginUrl}/?activate=${encodeURIComponent(params.activationToken)}` : null;
+  const expiryHours = Math.max(1, Number(params.expiryHours || 48));
+  const hasTempPassword = Boolean(params.temporaryPassword && String(params.temporaryPassword).trim());
+  const subject = params.isPasswordReset ? `Your ${params.role} login credentials \u2014 ${school}` : hasTempPassword ? `Welcome to ${school}: Your ${params.role} Login Username & Password` : `Set up your ${params.role} account \u2014 ${school}`;
+  const childLine = params.studentName ? `<p style="margin:0 0 12px;color:#334155">Linked Student: <b>${escapeHtml2(params.studentName)}</b></p>` : "";
+  const credentialsBox = `
+    <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:16px;margin:16px 0">
+      <p style="margin:0 0 8px;font-size:13px;color:#475569">Portal Login URL: <a href="${loginUrl}" style="color:#2563eb;font-weight:bold">${escapeHtml2(loginUrl)}</a></p>
+      <p style="margin:0 0 8px;font-size:14px"><b>Role:</b> ${escapeHtml2(params.role)}</p>
+      <p style="margin:0 0 ${hasTempPassword ? "8px" : "0"};font-size:15px"><b>Username / User ID:</b> <code style="background:#e2e8f0;padding:3px 8px;border-radius:5px;font-size:14px">${escapeHtml2(params.username)}</code></p>
+      ${hasTempPassword ? `<p style="margin:0;font-size:15px"><b>Temporary Password:</b> <code style="background:#e2e8f0;padding:3px 8px;border-radius:5px;font-size:14px">${escapeHtml2(String(params.temporaryPassword))}</code></p>` : ""}
+    </div>
+  `;
+  const actionButton = hasTempPassword ? `<p style="margin:18px 0"><a href="${loginUrl}" style="display:inline-block;padding:12px 22px;background:#2563eb;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold">Sign In to Web / Mobile Portal</a></p>` : "";
+  const activationSection = activationUrl ? `<p style="margin:12px 0;font-size:13px;color:#475569">${hasTempPassword ? "Or use this one-time link to set your own custom password directly:" : "Verify this email and set your password using the secure one-time link below:"}</p>
+       <p style="margin:10px 0"><a href="${activationUrl}" style="display:inline-block;padding:10px 18px;background:${hasTempPassword ? "#0f766e" : "#2563eb"};color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold">Set Custom Password</a></p>
+       <p style="font-size:12px;color:#64748b">The one-time link expires in ${expiryHours} hours. For security, please change your temporary password after your first sign in on Web or the TEQVERSE Android APK.</p>` : `<p style="font-size:12px;color:#64748b">You can sign in immediately using these credentials on both the Web portal and TEQVERSE Android APK. Please change your temporary password after logging in.</p>`;
+  const html = `
+    <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#172033;line-height:1.5">
+      <h2 style="color:#0f172a;margin-bottom:8px">${escapeHtml2(school)}</h2>
+      <p style="margin:0 0 12px">Hello <b>${escapeHtml2(params.fullName)}</b>,</p>
+      <p style="margin:0 0 12px">${params.isPasswordReset ? "Your school administrator has sent your updated login credentials." : `Your ${escapeHtml2(params.role)} portal account has been created.`}</p>
+      ${childLine}
+      ${credentialsBox}
+      ${actionButton}
+      ${activationSection}
+      <hr style="border:none;border-top:1px solid #e2e8f0;margin:20px 0" />
+      <p style="font-size:11px;color:#64748b">If you were not expecting this email, please contact your school administrator.</p>
+    </div>
+  `;
+  return sendTransactionalEmail({ to, subject, html });
+}
+async function sendFeePaymentReceiptEmail(params) {
+  const to = String(params.to || "").trim().toLowerCase();
+  if (!isValidEmailAddress(to)) {
+    return { sent: false, reason: "MISSING_OR_INVALID_EMAIL" };
+  }
+  const school = params.schoolName || await resolveInstitutionName(params.institutionId);
+  const loginUrl = resolveAppLoginUrl();
+  const fmt = (n3) => `\u20B9${Number(n3 || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  const html = `
+    <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#172033;line-height:1.5">
+      <h2 style="color:#0f172a;margin-bottom:6px">${escapeHtml2(school)} \u2014 Fee Payment Confirmation</h2>
+      <p style="margin:0 0 12px">Dear ${escapeHtml2(params.parentName || "Parent / Guardian")},</p>
+      <p style="margin:0 0 14px">A fee payment has been received and recorded for <b>${escapeHtml2(params.studentName)}</b> (${escapeHtml2(params.classGrade || "Student")}).</p>
+      <table style="width:100%;border-collapse:collapse;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;font-size:14px">
+        <tr><td style="padding:10px 14px;border-bottom:1px solid #e2e8f0;color:#475569">Receipt Number</td><td style="padding:10px 14px;border-bottom:1px solid #e2e8f0;font-weight:bold">${escapeHtml2(params.receiptNo)}</td></tr>
+        <tr><td style="padding:10px 14px;border-bottom:1px solid #e2e8f0;color:#475569">Payment Date &amp; Mode</td><td style="padding:10px 14px;border-bottom:1px solid #e2e8f0">${escapeHtml2(params.paymentDate)} \u2022 ${escapeHtml2(params.paymentMode)}</td></tr>
+        <tr><td style="padding:10px 14px;border-bottom:1px solid #e2e8f0;color:#475569">Amount Paid Now</td><td style="padding:10px 14px;border-bottom:1px solid #e2e8f0;font-weight:bold;color:#059669">${fmt(params.amountPaid)}</td></tr>
+        <tr><td style="padding:10px 14px;border-bottom:1px solid #e2e8f0;color:#475569">Total Mentioned Fee (Net)</td><td style="padding:10px 14px;border-bottom:1px solid #e2e8f0">${fmt(params.totalFee)}</td></tr>
+        <tr><td style="padding:10px 14px;border-bottom:1px solid #e2e8f0;color:#475569">Total Paid to Date</td><td style="padding:10px 14px;border-bottom:1px solid #e2e8f0">${fmt(params.totalPaidToDate)}</td></tr>
+        <tr><td style="padding:10px 14px;color:#475569;font-weight:bold">Remaining Balance</td><td style="padding:10px 14px;font-weight:bold;color:${params.remainingBalance > 0 ? "#d97706" : "#059669"}">${fmt(params.remainingBalance)}</td></tr>
+      </table>
+      <p style="margin:16px 0"><a href="${loginUrl}" style="display:inline-block;padding:11px 20px;background:#2563eb;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold">View Receipt &amp; Fee Ledger in Portal</a></p>
+    </div>
+  `;
+  return sendTransactionalEmail({
+    to,
+    subject: `Fee Payment Confirmed (${fmt(params.amountPaid)}) \u2014 ${params.studentName} | ${school}`,
+    html
+  });
+}
+
 // server/routes/identityRoutes.ts
 var router6 = (0, import_express6.Router)();
 function generateSecureTempPassword() {
   return `Teq@${crypto11.randomInt(1e5, 999999)}!`;
 }
 async function sendAccountActivationEmail(params) {
-  const email = String(params.email || "").trim().toLowerCase();
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return { sent: false, reason: "MISSING_OR_INVALID_EMAIL" };
-  }
-  const resendKey = process.env.RESEND_API_KEY;
-  const fromEmail = process.env.RESEND_FROM_EMAIL;
-  if (!resendKey || !fromEmail) {
-    console.error("[Account Invitation] RESEND_API_KEY or RESEND_FROM_EMAIL is not configured.");
-    return { sent: false, reason: "EMAIL_PROVIDER_NOT_CONFIGURED" };
-  }
-  const baseUrl = (process.env.PUBLIC_APP_URL || "https://teqverse.in").replace(/\/$/, "");
-  const activationUrl = `${baseUrl}/?activate=${encodeURIComponent(params.activationToken)}`;
-  const safe = (value) => value.replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char] || "");
-  const schoolRows = db.engine === "PostgreSQL" ? await db.query("SELECT name FROM institutions WHERE id = $1 LIMIT 1", [params.institutionId]).catch(() => []) : [];
-  const school = String(schoolRows[0]?.name || (db.getLocalState().institutions || []).find((item) => String(item.id) === String(params.institutionId))?.name || "Your TEQVERSE School").trim();
-  const expiryHours = Math.max(1, Number(params.expiryHours || 48));
-  try {
-    const response = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        from: fromEmail,
-        to: [email],
-        subject: `Set up your ${params.role} account \u2014 ${school}`,
-        html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#172033"><h2>Welcome to ${safe(school)}</h2><p>Hello ${safe(params.fullName)},</p><p>Your ${safe(params.role)} account has been created.</p><p><b>Username:</b> ${safe(params.username)}</p><p>Verify this email and set your password using the secure one-time link below.</p><p><a href="${activationUrl}" style="display:inline-block;padding:12px 20px;background:#2563eb;color:#fff;text-decoration:none;border-radius:8px">Verify email &amp; set password</a></p><p>This link expires in ${expiryHours} hours and can be used only once. If you were not expecting this account, contact your school administrator.</p></div>`
-      })
-    });
-    if (!response.ok) {
-      const detail = await response.text().catch(() => "");
-      console.error("[Account Invitation] Resend failed:", response.status, detail.slice(0, 300));
-      return { sent: false, reason: "EMAIL_DELIVERY_FAILED" };
-    }
-    return { sent: true };
-  } catch (error3) {
-    console.error("[Account Invitation] Resend request failed:", error3?.message || "Network error");
-    return { sent: false, reason: "EMAIL_DELIVERY_FAILED" };
-  }
+  return sendAccountCredentialsEmail(params);
 }
 function generateUniqueUsername(institutionId, role, baseName) {
   const prefix = role ? role.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 3) : "usr";
@@ -119069,7 +119284,7 @@ async function provisionOrLinkParentAccount(params) {
   const { institutionId, studentId, parentName, parentPhone, parentEmail, parentAadhaar, actorId } = params;
   const cleanPhone = normalizeMobileNumber(parentPhone || "");
   const cleanEmail = (parentEmail || "").trim().toLowerCase();
-  const hasValidEmail = Boolean(cleanEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail));
+  const hasValidEmail = isValidEmailAddress(cleanEmail);
   const hasValidPhone = Boolean(cleanPhone && cleanPhone.length === 10);
   const cleanStudentId = String(studentId || "").trim();
   let parentAadhaarInfo = {
@@ -119096,7 +119311,12 @@ async function provisionOrLinkParentAccount(params) {
   const fullName = (parentName || "Parent Guardian").trim();
   const expiryHours = Math.max(1, Math.min(168, Number(params.expiryHours || 48)));
   const now = /* @__PURE__ */ new Date();
-  const { salt, hash, activationToken, activationExpiresAt: expiresAt } = buildInitialCredentialMaterial(expiryHours);
+  const initialMat = buildInitialCredentialMaterial(expiryHours);
+  const parentTempPassword = hasValidEmail ? generateSecureTempPassword() : null;
+  const { salt, hash } = parentTempPassword ? hashPassword(parentTempPassword) : { salt: initialMat.salt, hash: initialMat.hash };
+  const activationToken = initialMat.activationToken;
+  const expiresAt = initialMat.activationExpiresAt;
+  const initialParentStatus = hasValidEmail ? "Active" : "Pending Activation";
   const newUserId = `usr-par-${crypto11.randomUUID()}`;
   const username = await generateGuaranteedUniqueUsername(institutionId, "Parent", fullName);
   const activationChannel = resolveActivationChannel({ email: cleanEmail, phone: cleanPhone, role: "Parent" });
@@ -119229,7 +119449,7 @@ async function provisionOrLinkParentAccount(params) {
           full_name, role, designation, status, is_active, student_id, linked_student_ids, linked_children_meta,
           linked_entity_type, linked_entity_id, activation_token, activation_expires_at,
           activation_channel, recovery_channel, created_by
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'Parent', $10, 'Pending Activation', TRUE, $11, $12::jsonb, $13::jsonb, 'Parent', $11, $14, $15, $16, $16, $17)`,
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'Parent', $10, $18, TRUE, $11, $12::jsonb, $13::jsonb, 'Parent', $11, $14, $15, $16, $16, $17)`,
         [
           newUserId,
           parentPublicId,
@@ -119247,9 +119467,14 @@ async function provisionOrLinkParentAccount(params) {
           activationToken,
           expiresAt,
           activationChannel,
-          actorId || "system"
+          actorId || "system",
+          initialParentStatus
         ]
       );
+      if (hasValidEmail) {
+        await client.query(`UPDATE users SET must_change_password = TRUE WHERE id = $1`, [newUserId]).catch(() => {
+        });
+      }
       return { userId: newUserId, publicId: parentPublicId, username, linkedStudentIds: [cleanStudentId], createdNew: true, crossSchoolLinked: false };
     }, institutionId);
   } else {
@@ -119315,8 +119540,9 @@ async function provisionOrLinkParentAccount(params) {
           full_name: fullName,
           role: "Parent",
           designation: params.relationship ? `${params.relationship} / Guardian` : "Parent / Guardian",
-          status: "Pending Activation",
+          status: initialParentStatus,
           is_active: true,
+          must_change_password: hasValidEmail,
           student_id: cleanStudentId,
           linked_student_ids: [cleanStudentId],
           linked_children_meta: [childMetaEntry],
@@ -119363,17 +119589,19 @@ async function provisionOrLinkParentAccount(params) {
   let invitation = hasValidEmail ? { sent: false, reason: "DELIVERY_PENDING" } : { sent: true, reason: "MOBILE_ACTIVATION_READY" };
   if (hasValidEmail) {
     try {
-      invitation = await sendAccountActivationEmail({
+      invitation = await sendAccountCredentialsEmail({
         email: cleanEmail,
         fullName,
         username,
+        temporaryPassword: parentTempPassword || void 0,
         role: "Parent",
         institutionId,
         activationToken,
-        expiryHours
+        expiryHours,
+        studentName: params.studentName
       });
     } catch (deliveryError) {
-      console.error("[Identity] Parent activation email delivery failed:", deliveryError?.message || deliveryError);
+      console.error("[Identity] Parent credential email delivery failed:", deliveryError?.message || deliveryError);
       invitation = { sent: false, reason: "EMAIL_DELIVERY_FAILED" };
     }
   }
@@ -119382,11 +119610,11 @@ async function provisionOrLinkParentAccount(params) {
       institutionId,
       recipientUserId: account.userId,
       recipientRole: "Parent",
-      title: "Your parent account invitation is ready",
-      body: hasValidEmail ? "Your parent portal account has been created. Use the activation email to verify your account and set your password." : "Your parent portal account has been created for mobile activation. Complete first-time password setup using your one-time activation code.",
+      title: hasValidEmail ? "Your parent login credentials are ready" : "Your parent account invitation is ready",
+      body: hasValidEmail ? `Your parent portal account (${username}) is active. Check your email (${cleanEmail}) for your username and temporary password.` : "Your parent portal account has been created for mobile activation. Complete first-time password setup using your one-time activation code.",
       category: "INVITATION",
       priority: "NORMAL",
-      actionUrl: "/?activate-account=true",
+      actionUrl: hasValidEmail ? "/" : "/?activate-account=true",
       sendPush: false,
       dataPayload: { accountUserId: account.userId, role: "Parent", username, studentId: cleanStudentId, activationChannel, invitationSent: invitation.sent }
     });
@@ -119395,9 +119623,13 @@ async function provisionOrLinkParentAccount(params) {
   }
   return {
     ...account,
+    email: hasValidEmail ? cleanEmail : void 0,
+    status: initialParentStatus,
     activationChannel,
     invitationSent: invitation.sent,
+    emailSent: invitation.sent,
     invitationStatus: invitation.sent ? hasValidEmail ? "SENT" : "MOBILE_ACTIVATION_READY" : invitation.reason,
+    ...hasValidEmail && parentTempPassword && !invitation.sent ? { initialPassword: parentTempPassword } : {},
     existingAccountLinked: false
   };
 }
@@ -119750,12 +119982,14 @@ router6.post(
       }
     }
     const normalizedEmail = String(email || "").trim().toLowerCase();
+    const hasValidEmail = isValidEmailAddress(normalizedEmail);
     const normalizedPhone = String(phone || "").trim();
     const hasUsableSuppliedPassword = typeof password === "string" && password.trim().length >= 6;
     const initialPassword = hasUsableSuppliedPassword ? password.trim() : generateSecureTempPassword();
     const { salt, hash } = hashPassword(initialPassword);
     const activationToken = `act-${crypto11.randomBytes(16).toString("hex")}`;
-    const activationRequired = !hasUsableSuppliedPassword || requireActivation === true;
+    const activationRequired = !hasUsableSuppliedPassword && !hasValidEmail || requireActivation === true;
+    const mustChangePassword = !hasUsableSuppliedPassword && hasValidEmail;
     const userStatus = activationRequired ? "Pending Activation" : "Active";
     const isActiveFlag = !activationRequired;
     const activationExpiresAt = new Date(Date.now() + 48 * 60 * 60 * 1e3).toISOString();
@@ -119797,11 +120031,15 @@ router6.post(
             isActiveFlag,
             linkedEntityType || "None",
             linkedEntityId || null,
-            activationRequired ? activationToken : null,
-            activationRequired ? activationExpiresAt : null,
+            activationRequired || hasValidEmail ? activationToken : null,
+            activationRequired || hasValidEmail ? activationExpiresAt : null,
             actor2.id
           ]
         );
+        if (mustChangePassword) {
+          await db.query(`UPDATE users SET must_change_password = TRUE WHERE id = $1`, [newUserId]).catch(() => {
+          });
+        }
         await db.query(
           `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
            VALUES ($1, $2, $3, 'USER_PROVISIONED', $4, $5, $6, $7::jsonb, $8)`,
@@ -119847,8 +120085,9 @@ router6.post(
       linked_entity_id: linkedEntityId,
       status: userStatus,
       is_active: isActiveFlag,
-      activation_token: activationRequired ? activationToken : void 0,
-      activation_expires_at: activationRequired ? activationExpiresAt : void 0,
+      must_change_password: mustChangePassword,
+      activation_token: activationRequired || hasValidEmail ? activationToken : void 0,
+      activation_expires_at: activationRequired || hasValidEmail ? activationExpiresAt : void 0,
       is_locked: false,
       failed_attempts: 0,
       created_by: actor2.id,
@@ -119871,10 +120110,11 @@ router6.post(
       timestamp: nowIso
     });
     db.saveLocalState();
-    const invitation = activationRequired ? await sendAccountActivationEmail({
+    const invitation = activationRequired || hasValidEmail ? await sendAccountCredentialsEmail({
       email: newUser.email,
       fullName: newUser.full_name,
       username,
+      temporaryPassword: initialPassword,
       role: newUser.role,
       institutionId: actor2.institutionId,
       activationToken,
@@ -119885,8 +120125,10 @@ router6.post(
     const activationUrl = publicOrigin ? `${publicOrigin}${activationPath}` : activationPath;
     res.status(201).json({
       success: true,
-      message: activationRequired ? `User account '${username}' created and awaiting activation.` : `User account '${username}' created and ready for immediate login.`,
+      message: activationRequired ? `User account '${username}' created and awaiting activation.` : invitation.sent ? `User account '${username}' created and login credentials sent to ${normalizedEmail}.` : `User account '${username}' created and ready for immediate login.`,
       invitation: { sent: invitation.sent, status: invitation.sent ? "SENT" : invitation.reason },
+      emailSent: invitation.sent,
+      ...hasValidEmail && !invitation.sent && !hasUsableSuppliedPassword ? { initialPassword } : {},
       ...activationRequired && !invitation.sent ? { activationToken, activationUrl, activationExpiresAt } : {},
       user: {
         id: newUser.id,
@@ -120770,6 +121012,149 @@ router6.post(
       message: "Password reset token generated",
       resetToken,
       expiresAt
+    });
+  }
+);
+router6.post(
+  "/users/:userId/send-credentials",
+  authenticateToken,
+  requireRole("Super Admin", "School Admin", "Principal"),
+  async (req, res) => {
+    const actor2 = req.user;
+    const userId = String(req.params.userId || "").trim();
+    const overrideEmail = String(req.body?.email || "").trim().toLowerCase();
+    if (overrideEmail && !isValidEmailAddress(overrideEmail)) {
+      res.status(400).json({ error: "Please provide a valid email address.", code: "INVALID_EMAIL_FORMAT" });
+      return;
+    }
+    const tempPassword = generateSecureTempPassword();
+    const { salt, hash } = hashPassword(tempPassword);
+    const activationToken = `act-${crypto11.randomBytes(16).toString("hex")}`;
+    const activationExpiresAt = new Date(Date.now() + 48 * 60 * 60 * 1e3).toISOString();
+    let targetUser = null;
+    if (db.engine === "PostgreSQL") {
+      const rows = await db.query(
+        `SELECT id, institution_id, username, email, full_name, role, status
+           FROM users
+          WHERE id = $1 AND institution_id = $2
+          LIMIT 1`,
+        [userId, actor2.institutionId]
+      );
+      if (!rows.length) {
+        res.status(404).json({ error: "User account not found in this school.", code: "USER_NOT_FOUND" });
+        return;
+      }
+      targetUser = rows[0];
+    } else {
+      const state2 = db.getLocalState();
+      targetUser = (state2.users || []).find(
+        (u) => String(u.id) === userId && String(u.institution_id || u.institutionId) === String(actor2.institutionId)
+      );
+      if (!targetUser) {
+        res.status(404).json({ error: "User account not found in this school.", code: "USER_NOT_FOUND" });
+        return;
+      }
+    }
+    const targetRoleLower = String(targetUser.role || "").trim().toLowerCase();
+    const actorRoleLower = String(actor2.role || "").trim().toLowerCase();
+    if (actorRoleLower === "principal" && ["school admin", "super admin", "platform owner", "developer"].includes(targetRoleLower)) {
+      res.status(403).json({ error: "Principals cannot reset or issue credentials for School Admin or Super Admin accounts.", code: "FORBIDDEN_ROLE_ESCALATION" });
+      return;
+    }
+    if (actorRoleLower !== "super admin" && ["super admin", "platform owner", "developer"].includes(targetRoleLower)) {
+      res.status(403).json({ error: "Cannot issue credentials for a higher-privilege account.", code: "FORBIDDEN_ROLE_ESCALATION" });
+      return;
+    }
+    const recipientEmail = overrideEmail || String(targetUser.email || "").trim().toLowerCase();
+    if (!isValidEmailAddress(recipientEmail)) {
+      res.status(400).json({
+        error: "A valid email address is required on the account (or provided in request) to send login credentials.",
+        code: "VALID_EMAIL_REQUIRED"
+      });
+      return;
+    }
+    if (db.engine === "PostgreSQL") {
+      await db.query(
+        `UPDATE users
+            SET email = $1,
+                password_hash = $2,
+                password_salt = $3,
+                status = 'Active',
+                is_active = TRUE,
+                is_locked = FALSE,
+                failed_attempts = 0,
+                must_change_password = TRUE,
+                activation_token = $4,
+                activation_expires_at = $5,
+                updated_at = CURRENT_TIMESTAMP
+          WHERE id = $6 AND institution_id = $7`,
+        [recipientEmail, hash, salt, activationToken, activationExpiresAt, userId, actor2.institutionId]
+      );
+      await db.query(
+        `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
+         VALUES ($1, $2, $3, 'CREDENTIALS_EMAILED', $4, $5, $6, $7::jsonb, $8)`,
+        [
+          `uae-${crypto11.randomUUID()}`,
+          actor2.institutionId,
+          userId,
+          actor2.id,
+          actor2.fullName,
+          actor2.role,
+          JSON.stringify({ username: targetUser.username, email: recipientEmail }),
+          getClientIp(req)
+        ]
+      ).catch(() => {
+      });
+    }
+    const localState = db.getLocalState();
+    const localTarget = (localState.users || []).find(
+      (u) => String(u.id) === userId && String(u.institution_id || u.institutionId) === String(actor2.institutionId)
+    );
+    if (localTarget) {
+      localTarget.email = recipientEmail;
+      localTarget.password_hash = hash;
+      localTarget.password_salt = salt;
+      localTarget.status = "Active";
+      localTarget.is_active = true;
+      localTarget.is_locked = false;
+      localTarget.failed_attempts = 0;
+      localTarget.must_change_password = true;
+      localTarget.activation_token = activationToken;
+      localTarget.activation_expires_at = activationExpiresAt;
+      localTarget.updated_at = (/* @__PURE__ */ new Date()).toISOString();
+      localState.user_audit_events = localState.user_audit_events || [];
+      localState.user_audit_events.unshift({
+        id: `uae-${crypto11.randomUUID()}`,
+        institution_id: actor2.institutionId,
+        user_id: userId,
+        event_type: "CREDENTIALS_EMAILED",
+        actor_id: actor2.id,
+        actor_name: actor2.fullName,
+        actor_role: actor2.role,
+        details: { username: targetUser.username, email: recipientEmail },
+        timestamp: (/* @__PURE__ */ new Date()).toISOString()
+      });
+      db.saveLocalState();
+    }
+    const delivery = await sendAccountCredentialsEmail({
+      email: recipientEmail,
+      fullName: String(targetUser.full_name || targetUser.username),
+      username: String(targetUser.username),
+      temporaryPassword: tempPassword,
+      role: String(targetUser.role || "User"),
+      institutionId: actor2.institutionId,
+      activationToken,
+      expiryHours: 48,
+      isPasswordReset: true
+    });
+    res.json({
+      success: true,
+      userId,
+      username: targetUser.username,
+      email: recipientEmail,
+      emailSent: delivery.sent,
+      emailStatus: delivery.sent ? "SENT" : delivery.reason,
+      ...delivery.sent ? {} : { initialPassword: tempPassword }
     });
   }
 );
@@ -122355,6 +122740,571 @@ async function evaluateAttendanceAlerts(targetInstitutionId) {
   return result;
 }
 
+// server/services/studentFeeService.ts
+import crypto12 from "crypto";
+
+// server/db/localPersistence.ts
+var LocalPersistence = {
+  readState() {
+    return db.getLocalState();
+  },
+  writeState(nextState) {
+    const current = db.getLocalState();
+    if (nextState && nextState !== current) {
+      Object.assign(current, nextState);
+    }
+    db.saveLocalState();
+  }
+};
+
+// server/services/studentFeeService.ts
+var money = (value) => {
+  const num = Number(value ?? 0);
+  if (!Number.isFinite(num)) return 0;
+  return Math.round((num + Number.EPSILON) * 100) / 100;
+};
+var NON_COLLECTED_STATUSES = /* @__PURE__ */ new Set([
+  "CANCELLED",
+  "VOID",
+  "FAILED",
+  "PENDING",
+  "REVERSED",
+  "REFUNDED"
+]);
+function isCollectedFeePayment(status, isCancelled) {
+  if (isCancelled === true || isCancelled === "true") return false;
+  const norm = String(status || "PAID").trim().toUpperCase();
+  return !NON_COLLECTED_STATUSES.has(norm);
+}
+function normalizeFeeBreakdown(raw) {
+  let obj = raw;
+  if (typeof obj === "string") {
+    try {
+      obj = JSON.parse(obj);
+    } catch {
+      obj = {};
+    }
+  }
+  const clean2 = {};
+  if (Array.isArray(obj)) {
+    for (const item of obj) {
+      if (!item || typeof item !== "object") continue;
+      const key = String(item.head || item.name || item.label || item.category || "").trim();
+      const val = money(item.amount ?? item.value ?? 0);
+      if (key && val >= 0) {
+        clean2[key] = money((clean2[key] || 0) + val);
+      }
+    }
+    return clean2;
+  }
+  if (!obj || typeof obj !== "object") return {};
+  for (const [k5, v] of Object.entries(obj)) {
+    const key = String(k5 || "").trim();
+    const val = money(v);
+    if (key && val >= 0) {
+      clean2[key] = val;
+    }
+  }
+  return clean2;
+}
+function resolveCurrentAcademicYear() {
+  const now = /* @__PURE__ */ new Date();
+  const startYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+  return `${startYear}-${startYear + 1}`;
+}
+function computeStudentFeeSummaryFromRecords(student, payments, invoices) {
+  const studentId = String(student.id);
+  const studentName = `${student.first_name ?? student.firstName ?? ""} ${student.last_name ?? student.lastName ?? ""}`.trim() || "Student";
+  const admissionNo = String(student.admission_no ?? student.admissionNo ?? "");
+  const classGrade = String(student.class_grade ?? student.classGrade ?? "");
+  const section = String(student.section ?? "A");
+  const academicYear = String(student.academic_year ?? student.academicYear ?? resolveCurrentAcademicYear());
+  const activePayments = (payments || []).filter(
+    (p3) => isCollectedFeePayment(p3.status, p3.is_cancelled ?? p3.isCancelled)
+  );
+  const alreadyPaid = money(
+    activePayments.reduce((acc, p3) => acc + money(p3.amount_paid ?? p3.paidAmount ?? 0), 0)
+  );
+  const breakdown = normalizeFeeBreakdown(student.fee_breakdown ?? student.feeBreakdown);
+  const breakdownSum = money(Object.values(breakdown).reduce((acc, v) => acc + money(v), 0));
+  const rawAssigned = student.fee_total_assigned ?? student.feeTotalAssigned;
+  const hasExplicitAssigned = rawAssigned !== null && rawAssigned !== void 0 && rawAssigned !== "" && Number.isFinite(Number(rawAssigned));
+  const concession = money(Math.max(0, Number(student.fee_concession ?? student.feeConcession ?? 0)));
+  const activeInvoices = (invoices || []).filter(
+    (inv) => !["CANCELLED", "VOID"].includes(String(inv.status || "").toUpperCase())
+  );
+  const nonAssignInvoices = activeInvoices.filter(
+    (inv) => !String(inv.id || "").startsWith("inv-assign-") && !String(inv.invoice_number || "").startsWith("ASSIGN-")
+  );
+  const invoiceAssessed = money(
+    (nonAssignInvoices.length > 0 ? nonAssignInvoices : activeInvoices).reduce(
+      (acc, inv) => acc + money(inv.total_amount ?? 0),
+      0
+    )
+  );
+  const rawFeeBalance = money(Math.max(0, Number(student.fee_balance ?? student.feeBalance ?? 0)));
+  let totalFee = 0;
+  let netFee = 0;
+  let hasAssignedFee = false;
+  if (hasExplicitAssigned) {
+    totalFee = money(Math.max(0, Number(rawAssigned)));
+    netFee = money(Math.max(0, totalFee - concession));
+    hasAssignedFee = true;
+  } else if (breakdownSum > 0) {
+    totalFee = breakdownSum;
+    netFee = money(Math.max(0, totalFee - concession));
+    hasAssignedFee = true;
+  } else if (invoiceAssessed > 0) {
+    totalFee = money(invoiceAssessed + concession);
+    netFee = invoiceAssessed;
+    hasAssignedFee = true;
+  } else if (rawFeeBalance > 0 || alreadyPaid > 0) {
+    const inferredTotal = money(
+      Math.max(
+        alreadyPaid + rawFeeBalance,
+        ...activePayments.map((p3) => money(p3.total_fee ?? p3.totalFee ?? p3.totalAmount ?? 0))
+      )
+    );
+    totalFee = inferredTotal;
+    netFee = money(Math.max(0, inferredTotal - concession));
+    hasAssignedFee = inferredTotal > 0;
+  }
+  const remainingBalance = hasExplicitAssigned || breakdownSum > 0 || invoiceAssessed > 0 ? money(Math.max(0, netFee - alreadyPaid)) : money(Math.max(rawFeeBalance, Math.max(0, netFee - alreadyPaid)));
+  let status = "Unassigned";
+  if (hasAssignedFee || alreadyPaid > 0 || remainingBalance > 0) {
+    if (remainingBalance <= 0 && (netFee > 0 || alreadyPaid > 0)) {
+      status = "Paid";
+    } else if (alreadyPaid > 0 && remainingBalance > 0) {
+      status = "Partial";
+    } else if (remainingBalance > 0) {
+      status = "Pending";
+    }
+  }
+  const resolvedNotes = String(student.fee_notes ?? student.feeNotes ?? "");
+  return {
+    studentId,
+    studentName,
+    admissionNo,
+    classGrade,
+    section,
+    academicYear,
+    totalFee,
+    totalFeeAssigned: totalFee,
+    concession,
+    netFee,
+    alreadyPaid,
+    remainingBalance,
+    hasAssignedFee,
+    breakdown,
+    feeBreakdown: breakdown,
+    feeNotes: resolvedNotes,
+    notes: resolvedNotes,
+    feeUpdatedAt: student.fee_updated_at || student.feeUpdatedAt || null,
+    status,
+    payments
+  };
+}
+async function getStudentFeeSummary(params) {
+  const { institutionId, studentId, pgClient } = params;
+  if (db.engine === "PostgreSQL") {
+    const exec = pgClient ? (sql, args) => pgClient.query(sql, args).then((r6) => r6.rows) : (sql, args) => db.query(sql, args);
+    const students = await exec(
+      `SELECT * FROM students WHERE id = $1 AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE LIMIT 1`,
+      [studentId, institutionId]
+    );
+    if (!students.length) return null;
+    const [payments2, invoices2] = await Promise.all([
+      exec(
+        `SELECT * FROM fee_payments WHERE institution_id = $1 AND student_id = $2 ORDER BY payment_date DESC, created_at DESC`,
+        [institutionId, studentId]
+      ).catch(() => []),
+      exec(
+        `SELECT * FROM fee_invoices WHERE institution_id = $1 AND student_id = $2 AND status NOT IN ('CANCELLED', 'VOID')`,
+        [institutionId, studentId]
+      ).catch(() => [])
+    ]);
+    return computeStudentFeeSummaryFromRecords(students[0], payments2, invoices2);
+  }
+  const state2 = LocalPersistence.readState();
+  const student = (state2.students || []).find(
+    (s4) => String(s4.id) === String(studentId) && String(s4.institution_id || s4.institutionId) === String(institutionId) && !s4.is_deleted && !s4.isDeleted
+  );
+  if (!student) return null;
+  const payments = (state2.fee_payments || []).filter(
+    (p3) => String(p3.institution_id || p3.institutionId) === String(institutionId) && String(p3.student_id || p3.studentId) === String(studentId)
+  );
+  const invoices = (state2.fee_invoices || []).filter(
+    (inv) => String(inv.institution_id || inv.institutionId) === String(institutionId) && String(inv.student_id) === String(studentId) && !["CANCELLED", "VOID"].includes(String(inv.status || "").toUpperCase())
+  );
+  return computeStudentFeeSummaryFromRecords(student, payments, invoices);
+}
+async function assignStudentCustomFee(params) {
+  const { institutionId, studentId, actor: actor2 } = params;
+  const cleanBreakdown = normalizeFeeBreakdown(params.breakdown);
+  const breakdownSum = money(Object.values(cleanBreakdown).reduce((a5, b5) => a5 + b5, 0));
+  const rawTotal = params.totalFee !== void 0 && params.totalFee !== null && params.totalFee !== "" ? money(Number(params.totalFee)) : breakdownSum;
+  if (!Number.isFinite(rawTotal) || rawTotal < 0) {
+    const err = new Error("Total fee must be a valid non-negative number.");
+    err.code = "INVALID_FEE_AMOUNT";
+    throw err;
+  }
+  const rawConcession = money(Number(params.concession ?? 0));
+  if (!Number.isFinite(rawConcession) || rawConcession < 0 || rawConcession > rawTotal) {
+    const err = new Error("Concession must be between 0 and total assigned fee.");
+    err.code = "INVALID_CONCESSION_AMOUNT";
+    throw err;
+  }
+  const netFee = money(Math.max(0, rawTotal - rawConcession));
+  const cleanNotes = String(params.notes || "").trim().slice(0, 1e3);
+  const updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+  const assignInvoiceId = `inv-assign-${studentId}`;
+  if (db.engine === "PostgreSQL") {
+    const summary = await db.withTransaction(async (client) => {
+      const stuRows = (await client.query(
+        `SELECT * FROM students WHERE id = $1 AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE FOR UPDATE`,
+        [studentId, institutionId]
+      )).rows;
+      if (!stuRows.length) {
+        const err = new Error("Student not found in this school.");
+        err.code = "STUDENT_NOT_FOUND";
+        throw err;
+      }
+      const stu2 = stuRows[0];
+      const payRows = (await client.query(
+        `SELECT * FROM fee_payments WHERE institution_id = $1 AND student_id = $2`,
+        [institutionId, studentId]
+      )).rows;
+      const alreadyPaid2 = money(
+        payRows.filter((p3) => isCollectedFeePayment(p3.status, p3.is_cancelled)).reduce((acc, p3) => acc + money(p3.amount_paid), 0)
+      );
+      const remainingBalance2 = money(Math.max(0, netFee - alreadyPaid2));
+      const academicYear2 = String(params.academicYear || stu2.academic_year || resolveCurrentAcademicYear());
+      await client.query(
+        `UPDATE students
+            SET fee_total_assigned = $1,
+                fee_concession = $2,
+                fee_breakdown = $3::jsonb,
+                fee_notes = $4,
+                fee_balance = $5,
+                fee_updated_at = NOW(),
+                version = COALESCE(version, 1) + 1,
+                updated_at = NOW()
+          WHERE id = $6 AND institution_id = $7`,
+        [rawTotal, rawConcession, JSON.stringify(cleanBreakdown), cleanNotes || null, remainingBalance2, studentId, institutionId]
+      );
+      const invStatus2 = remainingBalance2 <= 0 && netFee > 0 ? "PAID" : alreadyPaid2 > 0 ? "PARTIALLY_PAID" : "ISSUED";
+      const invoiceNumber = `ASSIGN-${stu2.admission_no || studentId.slice(0, 16)}`;
+      await client.query(
+        `INSERT INTO fee_invoices (
+           id, institution_id, student_id, invoice_number, academic_year, issue_date,
+           subtotal, discount_amount, tax_amount, total_amount, status, notes, metadata, created_by
+         ) VALUES ($1, $2, $3, $4, $5, CURRENT_DATE, $6, $7, 0, $8, $9, $10, $11::jsonb, $12)
+         ON CONFLICT (id) DO UPDATE SET
+           subtotal = EXCLUDED.subtotal,
+           discount_amount = EXCLUDED.discount_amount,
+           total_amount = EXCLUDED.total_amount,
+           status = EXCLUDED.status,
+           notes = EXCLUDED.notes,
+           metadata = EXCLUDED.metadata,
+           updated_at = CURRENT_TIMESTAMP`,
+        [
+          assignInvoiceId,
+          institutionId,
+          studentId,
+          invoiceNumber,
+          academicYear2,
+          rawTotal,
+          rawConcession,
+          netFee,
+          invStatus2,
+          cleanNotes || null,
+          JSON.stringify({ isCustomStudentFeeAssignment: true, breakdown: cleanBreakdown }),
+          actor2.id
+        ]
+      );
+      await client.query(
+        `INSERT INTO audit_logs (id, institution_id, action, category, actor_id, actor_name, actor_role, details, timestamp)
+         VALUES ($1, $2, 'STUDENT_FEE_ASSIGNED', 'FINANCE', $3, $4, $5, $6, NOW())`,
+        [
+          `audit-${crypto12.randomUUID()}`,
+          institutionId,
+          actor2.id,
+          actor2.fullName || actor2.username || "Admin",
+          actor2.role,
+          `Set custom fee for ${stu2.first_name} ${stu2.last_name} (${stu2.admission_no}): Total \u20B9${rawTotal}, Concession \u20B9${rawConcession}, Net \u20B9${netFee}, Remaining \u20B9${remainingBalance2}`
+        ]
+      );
+      return getStudentFeeSummary({ institutionId, studentId, pgClient: client });
+    }, institutionId);
+    broadcastSyncEvent(institutionId, {
+      type: "RECORD_COMMITTED",
+      entityType: "student",
+      recordId: studentId,
+      action: "UPDATE",
+      version: 2,
+      actorId: actor2.id,
+      actorName: actor2.fullName || actor2.username
+    });
+    return summary;
+  }
+  const state2 = LocalPersistence.readState();
+  const idx = (state2.students || []).findIndex(
+    (s4) => String(s4.id) === String(studentId) && String(s4.institution_id || s4.institutionId) === String(institutionId) && !s4.is_deleted && !s4.isDeleted
+  );
+  if (idx === -1) {
+    const err = new Error("Student not found in this school.");
+    err.code = "STUDENT_NOT_FOUND";
+    throw err;
+  }
+  const stu = state2.students[idx];
+  const payments = (state2.fee_payments || []).filter(
+    (p3) => String(p3.institution_id || p3.institutionId) === String(institutionId) && String(p3.student_id || p3.studentId) === String(studentId)
+  );
+  const alreadyPaid = money(
+    payments.filter((p3) => isCollectedFeePayment(p3.status, p3.is_cancelled ?? p3.isCancelled)).reduce((acc, p3) => acc + money(p3.amount_paid ?? p3.paidAmount ?? 0), 0)
+  );
+  const remainingBalance = money(Math.max(0, netFee - alreadyPaid));
+  const academicYear = String(params.academicYear || stu.academic_year || stu.academicYear || resolveCurrentAcademicYear());
+  state2.students[idx] = {
+    ...stu,
+    fee_total_assigned: rawTotal,
+    feeTotalAssigned: rawTotal,
+    fee_concession: rawConcession,
+    feeConcession: rawConcession,
+    fee_breakdown: cleanBreakdown,
+    feeBreakdown: cleanBreakdown,
+    fee_notes: cleanNotes,
+    feeNotes: cleanNotes,
+    fee_balance: remainingBalance,
+    feeBalance: remainingBalance,
+    fee_updated_at: updatedAt,
+    feeUpdatedAt: updatedAt,
+    updated_at: updatedAt
+  };
+  state2.fee_invoices = state2.fee_invoices || [];
+  const invIdx = state2.fee_invoices.findIndex(
+    (i6) => String(i6.id) === assignInvoiceId && String(i6.institution_id) === String(institutionId)
+  );
+  const invStatus = remainingBalance <= 0 && netFee > 0 ? "PAID" : alreadyPaid > 0 ? "PARTIALLY_PAID" : "ISSUED";
+  const invoiceRecord = {
+    id: assignInvoiceId,
+    institution_id: institutionId,
+    student_id: studentId,
+    invoice_number: `ASSIGN-${stu.admission_no || stu.admissionNo || studentId.slice(0, 16)}`,
+    academic_year: academicYear,
+    issue_date: updatedAt.slice(0, 10),
+    subtotal: rawTotal,
+    discount_amount: rawConcession,
+    tax_amount: 0,
+    total_amount: netFee,
+    status: invStatus,
+    notes: cleanNotes || null,
+    metadata: { isCustomStudentFeeAssignment: true, breakdown: cleanBreakdown },
+    created_by: actor2.id,
+    created_at: invIdx >= 0 ? state2.fee_invoices[invIdx].created_at : updatedAt,
+    updated_at: updatedAt
+  };
+  if (invIdx >= 0) state2.fee_invoices[invIdx] = invoiceRecord;
+  else state2.fee_invoices.push(invoiceRecord);
+  state2.audit_logs = state2.audit_logs || [];
+  state2.audit_logs.unshift({
+    id: `audit-${crypto12.randomUUID()}`,
+    institution_id: institutionId,
+    action: "STUDENT_FEE_ASSIGNED",
+    category: "FINANCE",
+    actor_id: actor2.id,
+    actor_name: actor2.fullName || actor2.username || "Admin",
+    actor_role: actor2.role,
+    details: `Set custom fee for ${stu.first_name || stu.firstName} ${stu.last_name || stu.lastName} (${stu.admission_no || stu.admissionNo}): Total \u20B9${rawTotal}, Concession \u20B9${rawConcession}, Net \u20B9${netFee}, Remaining \u20B9${remainingBalance}`,
+    timestamp: updatedAt
+  });
+  LocalPersistence.writeState(state2);
+  broadcastSyncEvent(institutionId, {
+    type: "RECORD_COMMITTED",
+    entityType: "student",
+    recordId: studentId,
+    action: "UPDATE",
+    version: 2,
+    actorId: actor2.id,
+    actorName: actor2.fullName || actor2.username
+  });
+  return await getStudentFeeSummary({ institutionId, studentId });
+}
+async function resolveStudentLinkedAccountRecipients(institutionId, studentId) {
+  const byUserId = /* @__PURE__ */ new Map();
+  const parseArray = (val) => {
+    if (Array.isArray(val)) return val.map(String);
+    if (typeof val === "string" && val.trim().startsWith("[")) {
+      try {
+        const parsed = JSON.parse(val);
+        return Array.isArray(parsed) ? parsed.map(String) : [];
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  };
+  if (db.engine === "PostgreSQL") {
+    const userRows = await db.query(
+      `SELECT DISTINCT u.id, u.role, u.email, u.full_name
+         FROM users u
+         LEFT JOIN student_guardians sg
+           ON sg.institution_id = $1 AND sg.student_id = $2
+         LEFT JOIN guardian_profiles gp
+           ON gp.id = sg.guardian_id AND gp.institution_id = $1
+         LEFT JOIN parent_student_links psl
+           ON psl.institution_id = $1 AND psl.student_id = $2
+        WHERE u.institution_id = $1
+          AND COALESCE(u.is_active, TRUE) = TRUE
+          AND (
+            (LOWER(u.role) = 'student' AND (u.student_id = $2 OR u.linked_entity_id = $2))
+            OR (LOWER(u.role) = 'parent' AND (
+              u.linked_entity_id = $2
+              OR u.student_id = $2
+              OR COALESCE(u.linked_student_ids, '[]'::jsonb) ? $2
+              OR gp.linked_user_id = u.id
+              OR psl.parent_user_id = u.id
+            ))
+          )`,
+      [institutionId, studentId]
+    ).catch(() => []);
+    for (const row of userRows) {
+      byUserId.set(String(row.id), {
+        id: String(row.id),
+        role: String(row.role),
+        email: row.email ? String(row.email) : void 0,
+        fullName: row.full_name ? String(row.full_name) : void 0
+      });
+    }
+    return Array.from(byUserId.values());
+  }
+  const state2 = LocalPersistence.readState();
+  const stu = (state2.students || []).find(
+    (s4) => String(s4.id) === String(studentId) && String(s4.institution_id || s4.institutionId) === String(institutionId)
+  );
+  const guardianLinkedUserIds = /* @__PURE__ */ new Set();
+  const guardianIds = new Set(
+    (state2.student_guardians || []).filter((sg) => String(sg.institution_id) === String(institutionId) && String(sg.student_id) === String(studentId)).map((sg) => String(sg.guardian_id))
+  );
+  for (const gp of state2.guardian_profiles || []) {
+    if (String(gp.institution_id) === String(institutionId) && guardianIds.has(String(gp.id)) && gp.linked_user_id) {
+      guardianLinkedUserIds.add(String(gp.linked_user_id));
+    }
+  }
+  const pslUserIds = new Set(
+    (state2.parent_student_links || []).filter((l3) => String(l3.institution_id) === String(institutionId) && String(l3.student_id) === String(studentId)).map((l3) => String(l3.parent_user_id))
+  );
+  const stuEmails = new Set(
+    [stu?.parent_email, stu?.parentEmail, stu?.father_email, stu?.fatherEmail, stu?.mother_email, stu?.motherEmail].map((v) => String(v || "").trim().toLowerCase()).filter(isValidEmailAddress)
+  );
+  for (const u of state2.users || []) {
+    if (u.is_active === false || u.isActive === false || u.is_deleted || u.deleted_at) continue;
+    const roleLower = String(u.role || "").trim().toLowerCase();
+    const uInst = String(u.institution_id || u.institutionId || "");
+    const linkedSingle = String(u.student_id || u.studentId || u.linked_entity_id || u.linkedEntityId || "");
+    const linkedMany = parseArray(u.linked_student_ids || u.linkedStudentIds);
+    const matchesStu = roleLower === "student" && uInst === String(institutionId) && linkedSingle === String(studentId);
+    const matchesParent = roleLower === "parent" && (linkedSingle === String(studentId) || linkedMany.includes(String(studentId)) || guardianLinkedUserIds.has(String(u.id)) || pslUserIds.has(String(u.id)) || uInst === String(institutionId) && u.email && stuEmails.has(String(u.email).trim().toLowerCase()));
+    if (matchesStu || matchesParent) {
+      byUserId.set(String(u.id), {
+        id: String(u.id),
+        role: String(u.role),
+        email: u.email ? String(u.email) : void 0,
+        fullName: String(u.full_name || u.fullName || "")
+      });
+    }
+  }
+  return Array.from(byUserId.values());
+}
+async function notifyParentAndStudentOnFeePayment(params) {
+  const { institutionId, studentId, payment, feeSummary } = params;
+  const recipients = await resolveStudentLinkedAccountRecipients(institutionId, studentId);
+  const fmt = (n3) => `\u20B9${Number(n3 || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  let notificationsSent = 0;
+  for (const rec of recipients) {
+    try {
+      await createInAppNotification({
+        institutionId,
+        recipientUserId: rec.id,
+        recipientRole: rec.role,
+        title: `Fee Payment Confirmed \u2014 Receipt #${payment.receiptNo}`,
+        body: `Payment of ${fmt(payment.amountPaid)} for ${feeSummary.studentName} (${feeSummary.classGrade}) via ${payment.paymentMode} on ${payment.paymentDate} is confirmed. Total Paid: ${fmt(feeSummary.alreadyPaid)} | Remaining Balance: ${fmt(feeSummary.remainingBalance)}.`,
+        category: "FEES",
+        priority: "HIGH",
+        actionUrl: `/fees/receipt/${payment.receiptNo}`,
+        sendPush: true,
+        dedupeKey: `fee-payment:${payment.id}:${rec.id}`,
+        dedupeWindowMinutes: 1440,
+        dataPayload: {
+          paymentId: payment.id,
+          receiptNo: payment.receiptNo,
+          studentId,
+          studentName: feeSummary.studentName,
+          amountPaid: payment.amountPaid,
+          totalFee: feeSummary.netFee,
+          totalPaidToDate: feeSummary.alreadyPaid,
+          remainingBalance: feeSummary.remainingBalance,
+          paymentMode: payment.paymentMode,
+          paymentDate: payment.paymentDate,
+          status: "CONFIRMED"
+        }
+      });
+      notificationsSent += 1;
+    } catch (err) {
+      console.warn("[StudentFeeService] Failed to notify recipient:", rec.id, err?.message || err);
+    }
+  }
+  const parentEmails = /* @__PURE__ */ new Set();
+  let primaryParentName = "Parent / Guardian";
+  if (db.engine === "PostgreSQL") {
+    const sRows = await db.query(
+      `SELECT parent_name, parent_email, father_name, father_email, mother_email FROM students WHERE id = $1 AND institution_id = $2 LIMIT 1`,
+      [studentId, institutionId]
+    ).catch(() => []);
+    if (sRows[0]) {
+      primaryParentName = String(sRows[0].father_name || sRows[0].parent_name || primaryParentName);
+      [sRows[0].parent_email, sRows[0].father_email, sRows[0].mother_email].forEach((e6) => {
+        if (isValidEmailAddress(e6)) parentEmails.add(String(e6).trim().toLowerCase());
+      });
+    }
+  } else {
+    const state2 = LocalPersistence.readState();
+    const stu = (state2.students || []).find(
+      (s4) => String(s4.id) === String(studentId) && String(s4.institution_id || s4.institutionId) === String(institutionId)
+    );
+    if (stu) {
+      primaryParentName = String(stu.father_name || stu.fatherName || stu.parent_name || stu.parentName || primaryParentName);
+      [stu.parent_email, stu.parentEmail, stu.father_email, stu.fatherEmail, stu.mother_email, stu.motherEmail].forEach((e6) => {
+        if (isValidEmailAddress(e6)) parentEmails.add(String(e6).trim().toLowerCase());
+      });
+    }
+  }
+  for (const rec of recipients) {
+    if (rec.role.toLowerCase() === "parent" && isValidEmailAddress(rec.email)) {
+      parentEmails.add(String(rec.email).trim().toLowerCase());
+    }
+  }
+  let emailsSent = 0;
+  for (const email of parentEmails) {
+    const delivery = await sendFeePaymentReceiptEmail({
+      to: email,
+      parentName: primaryParentName,
+      studentName: feeSummary.studentName,
+      classGrade: feeSummary.classGrade,
+      receiptNo: payment.receiptNo,
+      amountPaid: payment.amountPaid,
+      totalFee: feeSummary.netFee,
+      totalPaidToDate: feeSummary.alreadyPaid,
+      remainingBalance: feeSummary.remainingBalance,
+      paymentMode: payment.paymentMode,
+      paymentDate: payment.paymentDate,
+      institutionId
+    });
+    if (delivery.sent) emailsSent += 1;
+  }
+  return { notificationsSent, emailsSent };
+}
+
 // server/routes/erpRoutes.ts
 var router7 = (0, import_express7.Router)();
 function mapPgStudentToClient(raw) {
@@ -122435,6 +123385,11 @@ function mapPgStudentToClient(raw) {
     medicalAlerts: raw.medical_alerts || raw.medicalAlerts || "",
     photoUrl: raw.photo_url || raw.photoUrl || "",
     feeBalance: raw.fee_balance !== void 0 ? Number(raw.fee_balance) : raw.feeBalance !== void 0 ? Number(raw.feeBalance) : 0,
+    feeTotalAssigned: raw.fee_total_assigned !== null && raw.fee_total_assigned !== void 0 && raw.fee_total_assigned !== "" ? Number(raw.fee_total_assigned) : raw.feeTotalAssigned !== null && raw.feeTotalAssigned !== void 0 && raw.feeTotalAssigned !== "" ? Number(raw.feeTotalAssigned) : void 0,
+    feeConcession: raw.fee_concession !== null && raw.fee_concession !== void 0 && raw.fee_concession !== "" ? Number(raw.fee_concession) : raw.feeConcession !== null && raw.feeConcession !== void 0 && raw.feeConcession !== "" ? Number(raw.feeConcession) : 0,
+    feeBreakdown: normalizeFeeBreakdown(raw.fee_breakdown ?? raw.feeBreakdown),
+    feeNotes: raw.fee_notes || raw.feeNotes || "",
+    feeUpdatedAt: raw.fee_updated_at || raw.feeUpdatedAt || null,
     isDeleted: Boolean(raw.is_deleted || raw.isDeleted || false),
     createdAt: raw.created_at || raw.createdAt || (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
     institutionId: raw.institution_id || raw.institutionId || ""
@@ -122615,7 +123570,7 @@ router7.post("/v1/notifications/device-token", authenticateToken, async (req, re
            app_id = EXCLUDED.app_id,
            is_active = TRUE,
            last_seen_at = CURRENT_TIMESTAMP`,
-        [crypto12.randomUUID(), user.institutionId, user.id, deviceToken, devicePlatform, deviceAppId]
+        [crypto13.randomUUID(), user.institutionId, user.id, deviceToken, devicePlatform, deviceAppId]
       );
     } else {
       const state2 = db.getLocalState();
@@ -122646,7 +123601,7 @@ router7.post("/v1/notifications/device-token", authenticateToken, async (req, re
         existing.last_seen_at = (/* @__PURE__ */ new Date()).toISOString();
       } else {
         state2.device_tokens.push({
-          id: crypto12.randomUUID(),
+          id: crypto13.randomUUID(),
           institution_id: user.institutionId,
           user_id: user.id,
           device_token: deviceToken,
@@ -122954,7 +123909,7 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
       return;
     }
   }
-  const id = studentData.id || `stu-${crypto12.randomUUID()}`;
+  const id = studentData.id || `stu-${crypto13.randomUUID()}`;
   const suppliedName = typeof studentData.name === "string" ? studentData.name.trim() : "";
   const firstName = String(studentData.first_name || studentData.firstName || suppliedName.split(/\s+/)[0] || "").trim();
   const lastName = String(studentData.last_name || studentData.lastName || suppliedName.split(/\s+/).slice(1).join(" ") || "").trim();
@@ -122974,7 +123929,15 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
   const photoUrl = studentData.photo_url || studentData.photoUrl || "";
   const biometricEnrolled = Boolean(studentData.biometric_enrolled || studentData.biometricEnrolled);
   const biometricTemplateId = studentData.biometric_template_id || studentData.biometricTemplateId || null;
-  const feeBalance = studentData.fee_balance !== void 0 ? Number(studentData.fee_balance) : studentData.feeBalance !== void 0 ? Number(studentData.feeBalance) : 0;
+  const rawFeeBreakdown = normalizeFeeBreakdown(studentData.feeBreakdown ?? studentData.fee_breakdown);
+  const feeBreakdownSum = Object.values(rawFeeBreakdown).reduce((a5, b5) => a5 + Number(b5 || 0), 0);
+  const rawAssignedFee = studentData.feeTotalAssigned ?? studentData.fee_total_assigned;
+  const hasFeeTotalAssigned = rawAssignedFee !== void 0 && rawAssignedFee !== null && rawAssignedFee !== "" && Number.isFinite(Number(rawAssignedFee));
+  const feeTotalAssigned = hasFeeTotalAssigned ? Math.max(0, Number(rawAssignedFee)) : feeBreakdownSum > 0 ? feeBreakdownSum : null;
+  const feeConcession = Math.max(0, Number(studentData.feeConcession ?? studentData.fee_concession ?? 0) || 0);
+  const feeNotes = String(studentData.feeNotes ?? studentData.fee_notes ?? "").trim().slice(0, 1e3);
+  const rawFeeBalanceInput = studentData.fee_balance !== void 0 ? Number(studentData.fee_balance) : studentData.feeBalance !== void 0 ? Number(studentData.feeBalance) : void 0;
+  const feeBalance = rawFeeBalanceInput !== void 0 && Number.isFinite(rawFeeBalanceInput) ? rawFeeBalanceInput : feeTotalAssigned !== null ? Math.max(0, Math.round((feeTotalAssigned - feeConcession) * 100) / 100) : 0;
   const rawAadhaar = studentData.aadhaarNo ?? studentData.aadhaar_no ?? null;
   let aadhaarInfo = { hmac: null, last4: null, masked: null, encrypted: null, valid: false };
   try {
@@ -123160,6 +124123,11 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
     biometric_enrolled: biometricEnrolled,
     biometric_template_id: biometricTemplateId,
     fee_balance: feeBalance,
+    fee_total_assigned: feeTotalAssigned,
+    fee_concession: feeConcession,
+    fee_breakdown: rawFeeBreakdown,
+    fee_notes: feeNotes || null,
+    fee_updated_at: feeTotalAssigned !== null ? (/* @__PURE__ */ new Date()).toISOString() : null,
     version: 1,
     created_at: (/* @__PURE__ */ new Date()).toISOString(),
     updated_at: (/* @__PURE__ */ new Date()).toISOString()
@@ -123335,6 +124303,21 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
           );
         } catch {
         }
+        if (feeTotalAssigned !== null || feeConcession > 0 || feeNotes) {
+          try {
+            await query(
+              `UPDATE students
+                  SET fee_total_assigned = $1,
+                      fee_concession = $2,
+                      fee_breakdown = $3::jsonb,
+                      fee_notes = $4,
+                      fee_updated_at = NOW()
+                WHERE id = $5 AND institution_id = $6`,
+              [feeTotalAssigned, feeConcession, JSON.stringify(rawFeeBreakdown), feeNotes || null, id, user.institutionId]
+            );
+          } catch {
+          }
+        }
         const draftDocIds = Array.isArray(studentData.documentIds) ? studentData.documentIds.map(String).filter(Boolean) : Array.isArray(studentData.documents) ? studentData.documents.map((d5) => String(d5?.serverDocId || d5?.id || "")).filter(Boolean) : [];
         if (draftDocIds.length > 0) {
           await query(
@@ -123364,7 +124347,7 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
                  AND LOWER(full_name) = LOWER($3::VARCHAR(256))
              )
              ON CONFLICT (id) DO NOTHING`,
-            [`gdn-${crypto12.randomUUID()}`, user.institutionId, guardian.name, guardian.phone]
+            [`gdn-${crypto13.randomUUID()}`, user.institutionId, guardian.name, guardian.phone]
           );
           const guardianRows = await query(
             `SELECT id FROM guardian_profiles
@@ -123378,7 +124361,7 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
                (id, institution_id, student_id, guardian_id, relationship, is_primary, can_receive_notifications)
                VALUES ($1, $2, $3, $4, $5, $6, TRUE)
                ON CONFLICT (institution_id, student_id, guardian_id) DO NOTHING`,
-              [`sgl-${crypto12.randomUUID()}`, user.institutionId, id, guardianRows[0].id, guardian.relationship, guardian.primary]
+              [`sgl-${crypto13.randomUUID()}`, user.institutionId, id, guardianRows[0].id, guardian.relationship, guardian.primary]
             );
           }
         }
@@ -123462,25 +124445,30 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
     } else {
       const studentName = `${firstName} ${lastName}`.trim() || "Student";
       const studentUsername = await generateGuaranteedUniqueUsername(user.institutionId, "Student", firstName);
-      const studentUserId = `usr-${crypto12.randomUUID()}`;
+      const studentUserId = `usr-${crypto13.randomUUID()}`;
       const studentEmail = String(studentData.student_email || studentData.studentEmail || "").trim().toLowerCase();
+      const hasStudentEmail = isValidEmailAddress(studentEmail);
       const studentPhone = String(studentData.phone || parentPhone || "").trim();
       const activationChannel = resolveActivationChannel({ email: studentEmail, phone: studentPhone, role: "Student" });
       const credMaterial = buildInitialCredentialMaterial(policy.activation_token_expiry_hours || 48);
+      const studentTempPassword = hasStudentEmail ? generateSecureTempPassword() : null;
+      const studentHashSalt = studentTempPassword ? hashPassword(studentTempPassword) : { hash: credMaterial.hash, salt: credMaterial.salt };
+      const studentAccountStatus = hasStudentEmail ? "Active" : "Pending Activation";
       const studentUser = {
         id: studentUserId,
         public_id: publicId,
         institution_id: user.institutionId,
         username: studentUsername,
         email: studentEmail,
-        password_hash: credMaterial.hash,
-        password_salt: credMaterial.salt,
+        password_hash: studentHashSalt.hash,
+        password_salt: studentHashSalt.salt,
         full_name: studentName,
         role: "Student",
         permissions: [],
         designation: `Scholar (Class ${classGrade}-${section})`,
         phone: studentPhone,
-        status: "Pending Activation",
+        status: studentAccountStatus,
+        is_active: true,
         is_locked: false,
         failed_attempts: 0,
         linked_entity_type: "Student",
@@ -123508,13 +124496,13 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
             user.institutionId,
             studentUsername,
             studentEmail,
-            credMaterial.hash,
-            credMaterial.salt,
+            studentHashSalt.hash,
+            studentHashSalt.salt,
             studentName,
             "Student",
             `Scholar (Class ${classGrade}-${section})`,
             studentPhone,
-            "Pending Activation",
+            studentAccountStatus,
             false,
             0,
             "Student",
@@ -123524,7 +124512,7 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
           ]);
           try {
             await db.query(
-              `UPDATE users SET public_id = COALESCE($1, public_id), activation_channel = $2, must_change_password = TRUE WHERE id = $3`,
+              `UPDATE users SET public_id = COALESCE($1, public_id), activation_channel = $2, must_change_password = TRUE, is_active = TRUE WHERE id = $3`,
               [publicId, activationChannel, studentUserId]
             );
           } catch {
@@ -123534,7 +124522,7 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
               id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address, timestamp
             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
           `, [
-            `aud-${Date.now()}-${crypto12.randomBytes(3).toString("hex")}`,
+            `aud-${Date.now()}-${crypto13.randomBytes(3).toString("hex")}`,
             user.institutionId,
             studentUserId,
             "CREATED",
@@ -123550,24 +124538,26 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
       }
       state2.users.push(studentUser);
       newStudent.provisioning_status = "PROVISIONED";
-      const studentInvitation = studentEmail ? await sendAccountActivationEmail({
+      const studentInvitation = hasStudentEmail ? await sendAccountCredentialsEmail({
         email: studentEmail,
         fullName: studentName,
         username: studentUsername,
+        temporaryPassword: studentTempPassword || void 0,
         role: "Student",
         institutionId: user.institutionId,
         activationToken: credMaterial.activationToken,
-        expiryHours: policy.activation_token_expiry_hours
+        expiryHours: policy.activation_token_expiry_hours,
+        studentName
       }) : { sent: false, reason: activationChannel === "MOBILE_OTP" ? "MOBILE_OTP_ACTIVATION_READY" : "ADMIN_HANDOVER_ACTIVATION_READY" };
       await createInAppNotification({
         institutionId: user.institutionId,
         recipientUserId: studentUserId,
         recipientRole: "Student",
-        title: "Your student account invitation is ready",
-        body: `Your TEQVERSE student login (${studentUsername}) for ${studentName} has been created. Complete activation to set your private password.`,
+        title: hasStudentEmail ? "Your student login credentials are ready" : "Your student account invitation is ready",
+        body: hasStudentEmail ? `Your TEQVERSE student login (${studentUsername}) for ${studentName} is active. Check your email (${studentEmail}) for your temporary password.` : `Your TEQVERSE student login (${studentUsername}) for ${studentName} has been created. Complete activation to set your private password.`,
         category: "INVITATION",
         priority: "NORMAL",
-        actionUrl: "/?activate-account=true",
+        actionUrl: hasStudentEmail ? "/" : "/?activate-account=true",
         sendPush: false,
         dataPayload: { accountUserId: studentUserId, role: "Student", username: studentUsername, activationChannel, invitationSent: studentInvitation.sent }
       });
@@ -123576,14 +124566,17 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
         username: studentUsername,
         publicId,
         role: "Student",
+        email: studentEmail || void 0,
         status: studentUser.status,
         activationChannel,
         invitationSent: studentInvitation.sent,
-        invitationStatus: studentInvitation.sent ? "SENT" : studentInvitation.reason
+        emailSent: studentInvitation.sent,
+        invitationStatus: studentInvitation.sent ? "SENT" : studentInvitation.reason,
+        ...hasStudentEmail && studentTempPassword && !studentInvitation.sent ? { initialPassword: studentTempPassword } : {}
       };
       if (!state2.user_audit_events) state2.user_audit_events = [];
       state2.user_audit_events.push({
-        id: `aud-${Date.now()}-${crypto12.randomBytes(3).toString("hex")}`,
+        id: `aud-${Date.now()}-${crypto13.randomBytes(3).toString("hex")}`,
         institution_id: user.institutionId,
         user_id: studentUserId,
         username: studentUsername,
@@ -124041,6 +125034,22 @@ router7.put("/students/:id", authenticateToken, requirePermission("students", "e
         has("emergencyContactRelation", "emergency_contact_relation"),
         updateData.emergencyContactRelation ?? updateData.emergency_contact_relation ?? ""
       ]);
+      if (has("feeTotalAssigned", "fee_total_assigned") || has("feeConcession", "fee_concession") || has("feeBreakdown", "fee_breakdown") || has("feeNotes", "fee_notes")) {
+        try {
+          await assignStudentCustomFee({
+            institutionId: user.institutionId,
+            studentId: id,
+            breakdown: updateData.feeBreakdown ?? updateData.fee_breakdown,
+            totalFee: updateData.feeTotalAssigned ?? updateData.fee_total_assigned,
+            concession: updateData.feeConcession ?? updateData.fee_concession,
+            notes: updateData.feeNotes ?? updateData.fee_notes,
+            academicYear: updateData.academicYear ?? updateData.academic_year,
+            actor: { id: user.id, fullName: user.fullName, username: user.username, role: user.role }
+          });
+        } catch (feeAssignErr) {
+          console.warn("[ERP Routes] Student fee assignment sync warning:", feeAssignErr?.message || feeAssignErr);
+        }
+      }
       const updated = await db.query("SELECT * FROM students WHERE id = $1 AND institution_id = $2", [id, user.institutionId]);
       broadcastSyncEvent(user.institutionId, {
         type: "RECORD_COMMITTED",
@@ -124120,16 +125129,34 @@ router7.put("/students/:id", authenticateToken, requirePermission("students", "e
   if (updateData.isDeleted !== void 0 || updateData.is_deleted !== void 0) mergedLocal.is_deleted = Boolean(updateData.isDeleted ?? updateData.is_deleted);
   state2.students[idx] = mergedLocal;
   db.saveLocalState();
+  const hasFeeAssignUpdate = updateData.feeTotalAssigned !== void 0 || updateData.fee_total_assigned !== void 0 || updateData.feeConcession !== void 0 || updateData.fee_concession !== void 0 || updateData.feeBreakdown !== void 0 || updateData.fee_breakdown !== void 0 || updateData.feeNotes !== void 0 || updateData.fee_notes !== void 0;
+  if (hasFeeAssignUpdate) {
+    try {
+      await assignStudentCustomFee({
+        institutionId: user.institutionId,
+        studentId: id,
+        breakdown: updateData.feeBreakdown ?? updateData.fee_breakdown,
+        totalFee: updateData.feeTotalAssigned ?? updateData.fee_total_assigned,
+        concession: updateData.feeConcession ?? updateData.fee_concession,
+        notes: updateData.feeNotes ?? updateData.fee_notes,
+        academicYear: updateData.academicYear ?? updateData.academic_year,
+        actor: { id: user.id, fullName: user.fullName, username: user.username, role: user.role }
+      });
+    } catch (feeAssignErr) {
+      console.warn("[ERP Routes] Local student fee assignment sync warning:", feeAssignErr?.message || feeAssignErr);
+    }
+  }
+  const latestLocalStudent = db.getLocalState().students.find((s4) => s4.id === id && (s4.institution_id || s4.institutionId) === user.institutionId) || state2.students[idx];
   broadcastSyncEvent(user.institutionId, {
     type: "RECORD_COMMITTED",
     entityType: "student",
     recordId: id,
     action: "UPDATE",
-    version: state2.students[idx].version,
+    version: latestLocalStudent.version || 2,
     actorId: user.id,
     actorName: user.fullName
   });
-  res.json({ success: true, student: mapPgStudentToClient(state2.students[idx]) });
+  res.json({ success: true, student: mapPgStudentToClient(latestLocalStudent) });
 });
 router7.delete("/students/:id", authenticateToken, requireRole("Super Admin", "School Admin", "Principal"), requirePermission("students", "delete"), async (req, res) => {
   const user = req.user;
@@ -124163,7 +125190,7 @@ router7.delete("/students/:id", authenticateToken, requireRole("Super Admin", "S
         ) VALUES ($1, $2, $3, 'student', $4, 'DELETE', $5, NOW(), NOW(), 1, 1, 'COMMITTED', $6)
         ON CONFLICT (idempotency_key) DO NOTHING`,
         [
-          `op-del-${crypto12.randomUUID()}`,
+          `op-del-${crypto13.randomUUID()}`,
           user.institutionId,
           `idemp-student-${id}-DELETE-${Date.now()}`,
           id,
@@ -124204,7 +125231,7 @@ router7.delete("/students/:id", authenticateToken, requireRole("Super Admin", "S
   }
   db.saveLocalState();
   state2.sync_operations_log.push({
-    operation_id: `op-del-${crypto12.randomUUID()}`,
+    operation_id: `op-del-${crypto13.randomUUID()}`,
     institution_id: user.institutionId,
     idempotency_key: `idemp-student-${id}-DELETE-${Date.now()}`,
     entity_type: "student",
@@ -124351,7 +125378,7 @@ router7.post("/staff", authenticateToken, requirePermission("staff", "create"), 
       return;
     }
   }
-  const id = staffData.id || `stf-${crypto12.randomUUID()}`;
+  const id = staffData.id || `stf-${crypto13.randomUUID()}`;
   const name = String(staffData.name || staffData.fullName || "").trim();
   if (!name) {
     res.status(400).json({ error: "Staff full legal name is required.", code: "STAFF_NAME_REQUIRED" });
@@ -124655,24 +125682,29 @@ router7.post("/staff", authenticateToken, requirePermission("staff", "create"), 
     } else {
       const prefixType = isTeacherRole ? "Teacher" : "Staff";
       const staffUsername = await generateGuaranteedUniqueUsername(user.institutionId, prefixType, name);
-      const staffUserId = `usr-${crypto12.randomUUID()}`;
-      const activationChannel = resolveActivationChannel({ email, phone, role });
+      const staffUserId = `usr-${crypto13.randomUUID()}`;
+      const cleanStaffEmail = String(email || "").trim().toLowerCase();
+      const hasStaffEmail = isValidEmailAddress(cleanStaffEmail);
+      const activationChannel = resolveActivationChannel({ email: cleanStaffEmail, phone, role });
       const credMaterial = buildInitialCredentialMaterial(policy.activation_token_expiry_hours || 48);
-      const userStatus = "Pending Activation";
+      const staffTempPassword = hasStaffEmail ? generateSecureTempPassword() : null;
+      const staffHashSalt = staffTempPassword ? hashPassword(staffTempPassword) : { hash: credMaterial.hash, salt: credMaterial.salt };
+      const userStatus = hasStaffEmail ? "Active" : "Pending Activation";
       const staffUser = {
         id: staffUserId,
         public_id: publicId,
         institution_id: user.institutionId,
         username: staffUsername,
-        email: email || "",
-        password_hash: credMaterial.hash,
-        password_salt: credMaterial.salt,
+        email: cleanStaffEmail,
+        password_hash: staffHashSalt.hash,
+        password_salt: staffHashSalt.salt,
         full_name: name,
         role,
         permissions: [],
         designation: designation || role,
         phone: phone || "",
         status: userStatus,
+        is_active: true,
         is_locked: false,
         failed_attempts: 0,
         linked_entity_type: prefixType,
@@ -124698,9 +125730,9 @@ router7.post("/staff", authenticateToken, requirePermission("staff", "create"), 
               staffUserId,
               user.institutionId,
               staffUsername,
-              email || "",
-              credMaterial.hash,
-              credMaterial.salt,
+              cleanStaffEmail,
+              staffHashSalt.hash,
+              staffHashSalt.salt,
               name,
               role,
               designation || role,
@@ -124715,7 +125747,7 @@ router7.post("/staff", authenticateToken, requirePermission("staff", "create"), 
           );
           try {
             await db.query(
-              `UPDATE users SET public_id = COALESCE($1, public_id), activation_channel = $2, must_change_password = TRUE WHERE id = $3`,
+              `UPDATE users SET public_id = COALESCE($1, public_id), activation_channel = $2, must_change_password = TRUE, is_active = TRUE WHERE id = $3`,
               [publicId, activationChannel, staffUserId]
             );
           } catch {
@@ -124728,7 +125760,7 @@ router7.post("/staff", authenticateToken, requirePermission("staff", "create"), 
       newStaff.provisioning_status = "PROVISIONED";
       if (!state2.user_audit_events) state2.user_audit_events = [];
       state2.user_audit_events.push({
-        id: `aud-${Date.now()}-${crypto12.randomBytes(3).toString("hex")}`,
+        id: `aud-${Date.now()}-${crypto13.randomBytes(3).toString("hex")}`,
         institution_id: user.institutionId,
         user_id: staffUserId,
         username: staffUsername,
@@ -124740,10 +125772,11 @@ router7.post("/staff", authenticateToken, requirePermission("staff", "create"), 
         ip_address: getClientIp(req),
         timestamp: (/* @__PURE__ */ new Date()).toISOString()
       });
-      const staffInvitation = email ? await sendAccountActivationEmail({
-        email,
+      const staffInvitation = hasStaffEmail ? await sendAccountCredentialsEmail({
+        email: cleanStaffEmail,
         fullName: name,
         username: staffUsername,
+        temporaryPassword: staffTempPassword || void 0,
         role,
         institutionId: user.institutionId,
         activationToken: credMaterial.activationToken,
@@ -124753,11 +125786,11 @@ router7.post("/staff", authenticateToken, requirePermission("staff", "create"), 
         institutionId: user.institutionId,
         recipientUserId: staffUserId,
         recipientRole: role,
-        title: "Your staff account invitation is ready",
-        body: `Your TEQVERSE ${role} account (${staffUsername}) has been created. Complete activation to set your private password.`,
+        title: hasStaffEmail ? "Your staff login credentials are ready" : "Your staff account invitation is ready",
+        body: hasStaffEmail ? `Your TEQVERSE ${role} account (${staffUsername}) is active. Check your email (${cleanStaffEmail}) for your login credentials.` : `Your TEQVERSE ${role} account (${staffUsername}) has been created. Complete activation to set your private password.`,
         category: "INVITATION",
         priority: "NORMAL",
-        actionUrl: "/?activate-account=true",
+        actionUrl: hasStaffEmail ? "/" : "/?activate-account=true",
         sendPush: false,
         dataPayload: { accountUserId: staffUserId, role, username: staffUsername, activationChannel, invitationSent: staffInvitation.sent }
       });
@@ -124766,10 +125799,13 @@ router7.post("/staff", authenticateToken, requirePermission("staff", "create"), 
         username: staffUsername,
         publicId,
         role,
+        email: cleanStaffEmail || void 0,
         status: userStatus,
         activationChannel,
         invitationSent: staffInvitation.sent,
-        invitationStatus: staffInvitation.sent ? "SENT" : staffInvitation.reason
+        emailSent: staffInvitation.sent,
+        invitationStatus: staffInvitation.sent ? "SENT" : staffInvitation.reason,
+        ...hasStaffEmail && staffTempPassword && !staffInvitation.sent ? { initialPassword: staffTempPassword } : {}
       };
     }
   }
@@ -125098,7 +126134,7 @@ router7.post("/attendance/mark", authenticateToken, requirePermission("attendanc
     try {
       await db.withTransaction(async (client) => {
         for (const rec of records) {
-          const id = rec.id || `att-${crypto12.randomUUID()}`;
+          const id = rec.id || `att-${crypto13.randomUUID()}`;
           const studentId = rec.studentId || rec.student_id;
           const studentName = rec.studentName || rec.student_name || "Scholar";
           const classGrade = rec.classGrade || rec.class_grade || "10";
@@ -125142,7 +126178,7 @@ router7.post("/attendance/mark", authenticateToken, requirePermission("attendanc
   }
   const state2 = db.getLocalState();
   for (const rec of records) {
-    const id = rec.id || `att-${crypto12.randomUUID()}`;
+    const id = rec.id || `att-${crypto13.randomUUID()}`;
     const studentId = rec.studentId || rec.student_id;
     const studentName = rec.studentName || rec.student_name || "Scholar";
     const classGrade = rec.classGrade || rec.class_grade || "10";
@@ -125531,7 +126567,7 @@ router7.get("/fees/reports/reconciliation", authenticateToken, requireRole("Supe
 router7.post("/fees/collect", authenticateToken, requireRole("Super Admin", "School Admin", "Principal", "Vice Principal", "Accountant", "Cashier"), requirePermission("fees", "create"), async (req, res) => {
   const user = req.user;
   const paymentData = req.body;
-  const id = paymentData.id || `pay-${crypto12.randomUUID()}`;
+  const id = paymentData.id || `pay-${crypto13.randomUUID()}`;
   const receiptNo = paymentData.receiptNo || paymentData.receipt_no || `REC-${Date.now()}`;
   const studentId = paymentData.studentId || paymentData.student_id;
   let studentName = paymentData.studentName || paymentData.student_name || "";
@@ -125609,6 +126645,11 @@ router7.post("/fees/collect", authenticateToken, requireRole("Super Admin", "Sch
     if (!admissionNo) admissionNo = localStudent.admission_no || localStudent.admissionNo || "";
     if (!classGrade) classGrade = localStudent.class_grade || localStudent.classGrade || "";
   }
+  const preSummary = studentId ? await getStudentFeeSummary({ institutionId: user.institutionId, studentId }).catch(() => null) : null;
+  const totalFeeSnapshot = Number(paymentData.totalFee ?? paymentData.total_fee ?? preSummary?.netFee ?? 0);
+  const alreadyPaidBefore = preSummary?.alreadyPaid ?? 0;
+  const computedDueAfter = totalFeeSnapshot > 0 ? Math.max(0, Math.round((totalFeeSnapshot - (alreadyPaidBefore + amountPaid)) * 100) / 100) : Math.max(0, Math.round(((preSummary?.remainingBalance ?? Number(paymentData.dueAmount ?? paymentData.due_amount ?? 0)) - amountPaid) * 100) / 100);
+  const resolvedFeeHead = String(paymentData.feeHead || paymentData.fee_head || paymentData.category || "Tuition Fee").trim();
   const newPayment = {
     id,
     institution_id: user.institutionId,
@@ -125617,17 +126658,24 @@ router7.post("/fees/collect", authenticateToken, requireRole("Super Admin", "Sch
     student_name: studentName,
     admission_no: admissionNo,
     class_grade: classGrade,
+    fee_head: resolvedFeeHead,
+    category: paymentData.category || resolvedFeeHead,
+    total_fee: totalFeeSnapshot > 0 ? totalFeeSnapshot : amountPaid,
     amount_paid: amountPaid,
+    due_amount: computedDueAfter,
     payment_mode: paymentMode,
     payment_date: paymentDate,
     transaction_ref: transactionRef,
     fee_heads_breakdown: feeHeadsBreakdown,
     collected_by: user.fullName,
+    status: "PAID",
     is_cancelled: false,
     version: 1,
     created_at: (/* @__PURE__ */ new Date()).toISOString(),
     updated_at: (/* @__PURE__ */ new Date()).toISOString()
   };
+  let afterFeeSummary = preSummary;
+  let notificationResult = { notificationsSent: 0, emailsSent: 0 };
   if (db.engine === "PostgreSQL") {
     try {
       await db.withTransaction(async (client) => {
@@ -125653,10 +126701,11 @@ router7.post("/fees/collect", authenticateToken, requireRole("Super Admin", "Sch
         await client.query(`
           INSERT INTO fee_payments (
             id, institution_id, receipt_no, student_id, student_name, admission_no,
-            class_grade, amount_paid, payment_mode, payment_date, transaction_ref,
-            fee_heads_breakdown, collected_by, is_cancelled, version, created_at, updated_at
+            class_grade, fee_head, category, total_fee, amount_paid, due_amount, payment_mode, payment_date, transaction_ref,
+            fee_heads_breakdown, collected_by, status, is_cancelled, version, created_at, updated_at
           ) VALUES (
-            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW(), NOW()
+            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+            $16, $17, 'PAID', $18, $19, NOW(), NOW()
           )
         `, [
           id,
@@ -125666,7 +126715,11 @@ router7.post("/fees/collect", authenticateToken, requireRole("Super Admin", "Sch
           studentName,
           admissionNo,
           classGrade,
+          resolvedFeeHead,
+          paymentData.category || resolvedFeeHead,
+          newPayment.total_fee,
           amountPaid,
+          computedDueAfter,
           paymentMode,
           paymentDate,
           transactionRef,
@@ -125697,7 +126750,7 @@ router7.post("/fees/collect", authenticateToken, requireRole("Super Admin", "Sch
             if (remainingAmount <= 0) break;
             const allocationAmount = Math.min(remainingAmount, Number(invoice.balance_due || 0));
             if (allocationAmount <= 0) continue;
-            const allocationId = `alloc-${crypto12.randomUUID()}`;
+            const allocationId = `alloc-${crypto13.randomUUID()}`;
             await client.query(
               "INSERT INTO payment_allocations (id, institution_id, payment_id, invoice_id, allocated_amount) VALUES ($1,$2,$3,$4,$5)",
               [allocationId, user.institutionId, id, invoice.id, allocationAmount]
@@ -125706,7 +126759,7 @@ router7.post("/fees/collect", authenticateToken, requireRole("Super Admin", "Sch
               INSERT INTO financial_ledger (id,institution_id,entry_type,source_type,source_id,debit_amount,credit_amount,entry_date,reference_number,description,created_by)
               VALUES ($1,$2,'FEE_PAYMENT_ALLOCATED','PAYMENT_ALLOCATION',$3,0,$4,$5,$6,$7,$8)
             `, [
-              `ledger-${crypto12.randomUUID()}`,
+              `ledger-${crypto13.randomUUID()}`,
               user.institutionId,
               allocationId,
               allocationAmount,
@@ -125717,61 +126770,48 @@ router7.post("/fees/collect", authenticateToken, requireRole("Super Admin", "Sch
             ]);
             remainingAmount = Math.round((remainingAmount - allocationAmount) * 100) / 100;
           }
+          afterFeeSummary = await getStudentFeeSummary({ institutionId: user.institutionId, studentId, pgClient: client });
+          const nextStudentBalance = afterFeeSummary ? afterFeeSummary.remainingBalance : computedDueAfter;
           await client.query(`
             UPDATE students
-            SET fee_balance = GREATEST(0, COALESCE(fee_balance, 0) - $1), updated_at = NOW()
+            SET fee_balance = $1, updated_at = NOW()
             WHERE id = $2 AND institution_id = $3
-          `, [amountPaid, studentId, user.institutionId]);
+          `, [nextStudentBalance, studentId, user.institutionId]);
+          await client.query(
+            `UPDATE fee_invoices
+                SET status = CASE WHEN $1 <= 0 THEN 'PAID' ELSE 'PARTIALLY_PAID' END,
+                    updated_at = CURRENT_TIMESTAMP
+              WHERE id = $2 AND institution_id = $3`,
+            [nextStudentBalance, `inv-assign-${studentId}`, user.institutionId]
+          ).catch(() => {
+          });
         }
         await client.query(`
           INSERT INTO audit_logs (
             id, institution_id, action, category, actor_id, actor_name, actor_role, details, timestamp
           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
         `, [
-          `audit-${crypto12.randomUUID()}`,
+          `audit-${crypto13.randomUUID()}`,
           user.institutionId,
           "FEE_PAYMENT_COLLECTED",
           "Finance",
           user.id,
           user.fullName,
           user.role,
-          `Collected \u20B9${amountPaid} from student ${studentName} (${admissionNo}). Receipt #${receiptNo}`
+          `Collected \u20B9${amountPaid} from student ${studentName} (${admissionNo}). Receipt #${receiptNo}. Remaining Balance: \u20B9${afterFeeSummary?.remainingBalance ?? computedDueAfter}`
         ]);
       });
       if (studentId) {
-        try {
-          const uRows = await db.query(
-            `SELECT id, role FROM users 
-             WHERE institution_id = $1 AND is_active = TRUE
-               AND (
-                 (role = 'Student' AND (student_id = $2 OR linked_entity_id = $2))
-                 OR (role = 'Parent' AND (linked_entity_id = $2 OR linked_student_ids ? $2))
-               )`,
-            [user.institutionId, studentId]
-          );
-          for (const rec of uRows) {
-            await createInAppNotification({
-              institutionId: user.institutionId,
-              recipientUserId: rec.id,
-              recipientRole: rec.role,
-              title: `Fee Payment Confirmed \u2014 Receipt #${receiptNo}`,
-              body: `Payment of \u20B9${amountPaid.toLocaleString()} for ${studentName} (${classGrade}) via ${paymentMode} on ${paymentDate} is confirmed.`,
-              category: "FEES",
-              actionUrl: `/fees/receipt/${receiptNo}`,
-              dataPayload: {
-                paymentId: id,
-                receiptNo,
-                studentId,
-                studentName,
-                amountPaid,
-                paymentMode,
-                paymentDate,
-                status: "CONFIRMED"
-              }
-            });
-          }
-        } catch (notifErr) {
-          console.warn("[ERP Routes] Fee notification warning:", notifErr.message);
+        if (!afterFeeSummary) {
+          afterFeeSummary = await getStudentFeeSummary({ institutionId: user.institutionId, studentId }).catch(() => null);
+        }
+        if (afterFeeSummary) {
+          notificationResult = await notifyParentAndStudentOnFeePayment({
+            institutionId: user.institutionId,
+            studentId,
+            payment: { id, receiptNo, amountPaid, paymentMode, paymentDate },
+            feeSummary: afterFeeSummary
+          });
         }
       }
     } catch (feeErr) {
@@ -125802,49 +126842,45 @@ router7.post("/fees/collect", authenticateToken, requireRole("Super Admin", "Sch
     }
   }
   if (db.engine !== "PostgreSQL" && state2) {
+    state2.fee_payments = state2.fee_payments || [];
     state2.fee_payments.push(newPayment);
     const student = (state2.students || []).find((s4) => s4.id === studentId && (s4.institution_id || s4.institutionId) === user.institutionId);
-    if (student && student.fee_balance !== void 0) student.fee_balance = Math.max(0, Number(student.fee_balance) - amountPaid);
-    state2.audit_logs.push({ id: `audit-${crypto12.randomUUID()}`, institution_id: user.institutionId, action: "FEE_PAYMENT_COLLECTED", category: "Finance", actor_id: user.id, actor_name: user.fullName, actor_role: user.role, details: `Collected \u20B9${amountPaid} from student ${studentName} (${admissionNo}). Receipt #${receiptNo}`, timestamp: (/* @__PURE__ */ new Date()).toISOString() });
     db.saveLocalState();
     if (studentId) {
-      const recipients = (state2.users || []).filter((candidate) => {
-        const linked = String(candidate.student_id || candidate.studentId || candidate.linked_entity_id || candidate.linkedEntityId || "");
-        let linkedMany = candidate.linked_student_ids || candidate.linkedStudentIds || [];
-        if (typeof linkedMany === "string") {
-          try {
-            linkedMany = JSON.parse(linkedMany);
-          } catch {
-            linkedMany = [];
-          }
-        }
-        return String(candidate.institution_id || candidate.institutionId) === String(user.institutionId) && candidate.is_active !== false && candidate.isActive !== false && (candidate.role === "Student" && linked === String(studentId) || candidate.role === "Parent" && (linked === String(studentId) || linkedMany.includes(String(studentId))));
-      });
-      for (const recipient of recipients) {
-        const alreadyNotified = (state2.notifications || []).some(
-          (notification) => String(notification.institution_id || notification.institutionId) === String(user.institutionId) && String(notification.recipient_user_id || notification.recipientUserId) === String(recipient.id) && notification.category === "FEES" && String((notification.data_payload || notification.dataPayload || {}).paymentId || "") === String(id)
-        );
-        if (alreadyNotified) continue;
-        await createInAppNotification({
-          institutionId: user.institutionId,
-          recipientUserId: recipient.id,
-          recipientRole: recipient.role,
-          title: `Fee Payment Confirmed \u2014 Receipt #${receiptNo}`,
-          body: `Payment of \u20B9${amountPaid.toLocaleString()} for ${studentName} (${classGrade}) via ${paymentMode} on ${paymentDate} is confirmed.`,
-          category: "FEES",
-          actionUrl: `/fees/receipt/${receiptNo}`,
-          dataPayload: {
-            paymentId: id,
-            receiptNo,
-            studentId,
-            studentName,
-            amountPaid,
-            paymentMode,
-            paymentDate,
-            status: "CONFIRMED"
-          }
-        });
+      afterFeeSummary = await getStudentFeeSummary({ institutionId: user.institutionId, studentId });
+      const nextBalance = afterFeeSummary ? afterFeeSummary.remainingBalance : computedDueAfter;
+      if (student) {
+        student.fee_balance = nextBalance;
+        student.feeBalance = nextBalance;
       }
+      const assignInv = (state2.fee_invoices || []).find(
+        (i6) => String(i6.id) === `inv-assign-${studentId}` && String(i6.institution_id) === String(user.institutionId)
+      );
+      if (assignInv) {
+        assignInv.status = nextBalance <= 0 && (afterFeeSummary?.netFee || 0) > 0 ? "PAID" : "PARTIALLY_PAID";
+        assignInv.updated_at = (/* @__PURE__ */ new Date()).toISOString();
+      }
+      newPayment.due_amount = nextBalance;
+    }
+    state2.audit_logs.push({
+      id: `audit-${crypto13.randomUUID()}`,
+      institution_id: user.institutionId,
+      action: "FEE_PAYMENT_COLLECTED",
+      category: "Finance",
+      actor_id: user.id,
+      actor_name: user.fullName,
+      actor_role: user.role,
+      details: `Collected \u20B9${amountPaid} from student ${studentName} (${admissionNo}). Receipt #${receiptNo}. Remaining Balance: \u20B9${afterFeeSummary?.remainingBalance ?? computedDueAfter}`,
+      timestamp: (/* @__PURE__ */ new Date()).toISOString()
+    });
+    db.saveLocalState();
+    if (studentId && afterFeeSummary) {
+      notificationResult = await notifyParentAndStudentOnFeePayment({
+        institutionId: user.institutionId,
+        studentId,
+        payment: { id, receiptNo, amountPaid, paymentMode, paymentDate },
+        feeSummary: afterFeeSummary
+      });
     }
   }
   broadcastSyncEvent(user.institutionId, {
@@ -125857,7 +126893,12 @@ router7.post("/fees/collect", authenticateToken, requireRole("Super Admin", "Sch
     actorId: user.id,
     actorName: user.fullName
   });
-  res.status(201).json({ success: true, payment: newPayment });
+  res.status(201).json({
+    success: true,
+    payment: newPayment,
+    feeSummary: afterFeeSummary,
+    notificationResult
+  });
 });
 router7.get("/classes", authenticateToken, requirePermission("classes", "view"), async (req, res) => {
   const user = req.user;
@@ -125882,7 +126923,7 @@ router7.get("/classes", authenticateToken, requirePermission("classes", "view"),
 router7.post("/classes", authenticateToken, requirePermission("classes", "create"), async (req, res) => {
   const user = req.user;
   const classData = req.body;
-  const id = classData.id || `cls-${crypto12.randomUUID()}`;
+  const id = classData.id || `cls-${crypto13.randomUUID()}`;
   const name = String(classData.name || classData.classGrade || classData.className || "").trim();
   if (!name || name.length > 128) {
     res.status(400).json({ error: "Class name is required and must be 128 characters or fewer." });
@@ -126176,7 +127217,7 @@ router7.get("/exams", authenticateToken, requirePermission("exams", "view"), asy
 router7.post("/exams", authenticateToken, requirePermission("exams", "create"), async (req, res) => {
   const user = req.user;
   const examData = req.body;
-  const id = examData.id || `exam-${crypto12.randomUUID()}`;
+  const id = examData.id || `exam-${crypto13.randomUUID()}`;
   const name = examData.name || examData.examName;
   if (!name) {
     res.status(400).json({ error: "Exam name is required" });
@@ -126375,7 +127416,7 @@ router7.get("/exam-marks", authenticateToken, requirePermission("exams", "view")
 router7.post("/exam-marks", authenticateToken, requirePermission("exams", "create"), async (req, res) => {
   const user = req.user;
   const markData = req.body;
-  const id = markData.id || `mark-${crypto12.randomUUID()}`;
+  const id = markData.id || `mark-${crypto13.randomUUID()}`;
   const examId = markData.exam_id || markData.examId;
   const studentId = markData.student_id || markData.studentId;
   const subjectId = markData.subject_id || markData.subjectId || markData.subject || "GENERAL";
@@ -126559,7 +127600,7 @@ router7.post("/exam-marks/bulk", authenticateToken, requirePermission("exams", "
       }
       await db.withTransaction(async (client) => {
         for (const markData of records) {
-          const id = markData.id || `mark-${crypto12.randomUUID()}`;
+          const id = markData.id || `mark-${crypto13.randomUUID()}`;
           const studentId = markData.student_id || markData.studentId;
           const subjectId = markData.subject_id || markData.subjectId || markData.subject || "GENERAL";
           const marksObtained = Number(markData.marks_obtained !== void 0 ? markData.marks_obtained : markData.marksObtained || 0);
@@ -126609,7 +127650,7 @@ router7.post("/exam-marks/bulk", authenticateToken, requirePermission("exams", "
     }
   }
   for (const markData of records) {
-    const id = markData.id || `mark-${crypto12.randomUUID()}`;
+    const id = markData.id || `mark-${crypto13.randomUUID()}`;
     const studentId = markData.student_id || markData.studentId;
     const subjectId = markData.subject_id || markData.subjectId || markData.subject || "GENERAL";
     const marksObtained = Number(markData.marks_obtained !== void 0 ? markData.marks_obtained : markData.marksObtained || 0);
@@ -127057,7 +128098,7 @@ router7.post("/students/:id/behaviour-records", authenticateToken, requirePermis
         [studentId, user.institutionId]
       );
       if (!students.rows.length) return null;
-      const id = `beh-${crypto12.randomUUID()}`;
+      const id = `beh-${crypto13.randomUUID()}`;
       const saved = await client.query(
         `INSERT INTO student_behaviour_records (id, institution_id, student_id, incident_date, category, severity, description, action_taken, follow_up_date, status, created_by, updated_by)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) RETURNING *`,
@@ -127066,7 +128107,7 @@ router7.post("/students/:id/behaviour-records", authenticateToken, requirePermis
       await client.query(
         `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
          VALUES ($1,$2,$3,'STUDENT_BEHAVIOUR_RECORD_CREATED',$3,$4,$5,$6::jsonb,$7)`,
-        [`aud-${crypto12.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || "Unknown", JSON.stringify({ studentId, recordId: id, category, severity }), req.ip || null]
+        [`aud-${crypto13.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || "Unknown", JSON.stringify({ studentId, recordId: id, category, severity }), req.ip || null]
       );
       return saved.rows[0] || null;
     }, user.institutionId);
@@ -127127,7 +128168,7 @@ router7.put("/students/:id/behaviour-records/:recordId", authenticateToken, requ
       await client.query(
         `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
          VALUES ($1,$2,$3,'STUDENT_BEHAVIOUR_RECORD_UPDATED',$3,$4,$5,$6::jsonb,$7)`,
-        [`aud-${crypto12.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || "Unknown", JSON.stringify({ studentId, recordId }), req.ip || null]
+        [`aud-${crypto13.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || "Unknown", JSON.stringify({ studentId, recordId }), req.ip || null]
       );
       return saved.rows[0];
     }, user.institutionId);
@@ -127165,7 +128206,7 @@ router7.delete("/students/:id/behaviour-records/:recordId", authenticateToken, r
       await client.query(
         `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
          VALUES ($1,$2,$3,'STUDENT_BEHAVIOUR_RECORD_ARCHIVED',$3,$4,$5,$6::jsonb,$7)`,
-        [`aud-${crypto12.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || "Unknown", JSON.stringify({ studentId, recordId }), req.ip || null]
+        [`aud-${crypto13.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || "Unknown", JSON.stringify({ studentId, recordId }), req.ip || null]
       );
       return true;
     }, user.institutionId);
@@ -127246,7 +128287,7 @@ router7.post("/students/:id/counselling-records", authenticateToken, requirePerm
         [studentId, user.institutionId]
       );
       if (!students.rows.length) return null;
-      const id = `cns-${crypto12.randomUUID()}`;
+      const id = `cns-${crypto13.randomUUID()}`;
       const saved = await client.query(
         `INSERT INTO student_counselling_records (id,institution_id,student_id,session_date,counsellor_name,reason,notes,outcome,next_review_date,confidentiality_level,created_by,updated_by)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) RETURNING *`,
@@ -127255,7 +128296,7 @@ router7.post("/students/:id/counselling-records", authenticateToken, requirePerm
       await client.query(
         `INSERT INTO user_audit_events (id,institution_id,user_id,event_type,actor_id,actor_name,actor_role,details,ip_address)
          VALUES ($1,$2,$3,'STUDENT_COUNSELLING_RECORD_CREATED',$3,$4,$5,$6::jsonb,$7)`,
-        [`aud-${crypto12.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || "Unknown", JSON.stringify({ studentId, recordId: id, confidentialityLevel: confidentiality }), req.ip || null]
+        [`aud-${crypto13.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || "Unknown", JSON.stringify({ studentId, recordId: id, confidentialityLevel: confidentiality }), req.ip || null]
       );
       return saved.rows[0] || null;
     }, user.institutionId);
@@ -127316,7 +128357,7 @@ router7.put("/students/:id/counselling-records/:recordId", authenticateToken, re
       await client.query(
         `INSERT INTO user_audit_events (id,institution_id,user_id,event_type,actor_id,actor_name,actor_role,details,ip_address)
          VALUES ($1,$2,$3,'STUDENT_COUNSELLING_RECORD_UPDATED',$3,$4,$5,$6::jsonb,$7)`,
-        [`aud-${crypto12.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || "Unknown", JSON.stringify({ studentId, recordId, confidentialityLevel: confidentiality }), req.ip || null]
+        [`aud-${crypto13.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || "Unknown", JSON.stringify({ studentId, recordId, confidentialityLevel: confidentiality }), req.ip || null]
       );
       return saved.rows[0];
     }, user.institutionId);
@@ -127354,7 +128395,7 @@ router7.delete("/students/:id/counselling-records/:recordId", authenticateToken,
       await client.query(
         `INSERT INTO user_audit_events (id,institution_id,user_id,event_type,actor_id,actor_name,actor_role,details,ip_address)
          VALUES ($1,$2,$3,'STUDENT_COUNSELLING_RECORD_ARCHIVED',$3,$4,$5,$6::jsonb,$7)`,
-        [`aud-${crypto12.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || "Unknown", JSON.stringify({ studentId, recordId }), req.ip || null]
+        [`aud-${crypto13.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || "Unknown", JSON.stringify({ studentId, recordId }), req.ip || null]
       );
       return true;
     }, user.institutionId);
@@ -127446,7 +128487,7 @@ router7.put("/students/:id/medical-record", authenticateToken, requirePermission
          ON CONFLICT (institution_id, student_id)
          DO UPDATE SET record = EXCLUDED.record, updated_by = EXCLUDED.updated_by, updated_at = NOW()
          RETURNING record, updated_at`,
-        [`med-${crypto12.randomUUID()}`, user.institutionId, studentId, JSON.stringify(record), user.id]
+        [`med-${crypto13.randomUUID()}`, user.institutionId, studentId, JSON.stringify(record), user.id]
       );
       await client.query(
         "UPDATE students SET blood_group = $1, version = version + 1, updated_at = NOW() WHERE id = $2 AND institution_id = $3",
@@ -127457,7 +128498,7 @@ router7.put("/students/:id/medical-record", authenticateToken, requirePermission
            (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
          VALUES ($1, $2, $3, 'STUDENT_MEDICAL_RECORD_UPDATED', $3, $4, $5, $6::jsonb, $7)`,
         [
-          `aud-${crypto12.randomUUID()}`,
+          `aud-${crypto13.randomUUID()}`,
           user.institutionId,
           user.id,
           user.fullName || user.id,
@@ -127494,7 +128535,7 @@ router7.post("/students/:id/schemes", authenticateToken, requirePermission("stud
     return;
   }
   const requiredDocs = Array.isArray(body.requiredDocuments ?? body.required_documents) ? (body.requiredDocuments ?? body.required_documents).map(String) : typeof (body.requiredDocuments ?? body.required_documents) === "string" ? String(body.requiredDocuments ?? body.required_documents).split(",").map((s4) => s4.trim()).filter(Boolean) : [];
-  const schemeId = `sch-${crypto12.randomUUID().slice(0, 8)}`;
+  const schemeId = `sch-${crypto13.randomUUID().slice(0, 8)}`;
   const applicationNo = String(body.applicationNo || body.application_no || body.applicationRefNo || body.application_ref_no || `SCH-${Date.now().toString().slice(-6)}`).trim();
   const statusVal = String(body.status || body.eligibilityStatus || body.eligibility_status || "Eligible").trim();
   const categoryVal = String(body.category || "State Welfare").trim();
@@ -127595,7 +128636,7 @@ router7.post("/students/:id/issued-items", authenticateToken, requirePermission(
   const quantityVal = Math.max(1, Math.floor(Number(body.quantity || 1)));
   const costVal = Number(body.cost ?? body.costSubsidyAmount ?? body.cost_subsidy_amount ?? 0);
   const safeCost = Number.isFinite(costVal) && costVal >= 0 ? costVal : 0;
-  const itemId = `itm-${crypto12.randomUUID().slice(0, 8)}`;
+  const itemId = `itm-${crypto13.randomUUID().slice(0, 8)}`;
   const descVal = String(body.description || body.itemDescription || body.item_description || "").trim();
   const sizeVal = String(body.size || body.itemSize || body.item_size || "Standard").trim();
   const batchVal = String(body.batchNo || body.batch_no || body.batchRefNo || body.batch_ref_no || `BATCH-${Date.now().toString().slice(-4)}`).trim();
@@ -127795,7 +128836,7 @@ router7.post("/staff/:id/qualifications", authenticateToken, requireRole("Super 
   const body = req.body;
   if (db.engine === "PostgreSQL") {
     try {
-      const id = "q-" + crypto12.randomUUID().slice(0, 8);
+      const id = "q-" + crypto13.randomUUID().slice(0, 8);
       await db.query(
         `INSERT INTO staff_qualifications (
           id, institution_id, staff_id, qualification_name, institution_board, passing_year,
@@ -127830,7 +128871,7 @@ router7.post("/staff/:id/employment-history", authenticateToken, requireRole("Su
   const body = req.body;
   if (db.engine === "PostgreSQL") {
     try {
-      const id = "eh-" + crypto12.randomUUID().slice(0, 8);
+      const id = "eh-" + crypto13.randomUUID().slice(0, 8);
       await db.query(
         `INSERT INTO staff_employment_history (
           id, institution_id, staff_id, previous_organization, designation, start_date,
@@ -127940,8 +128981,8 @@ router7.post("/students/:id/certificates", authenticateToken, requireRole("Super
       res.status(404).json({ error: "Active student not found in this institution.", code: "STUDENT_NOT_FOUND" });
       return;
     }
-    const id = `scert-${crypto12.randomUUID()}`;
-    const certificateNo = `TV-CERT-${(/* @__PURE__ */ new Date()).getFullYear()}-${crypto12.randomUUID().slice(0, 8).toUpperCase()}`;
+    const id = `scert-${crypto13.randomUUID()}`;
+    const certificateNo = `TV-CERT-${(/* @__PURE__ */ new Date()).getFullYear()}-${crypto13.randomUUID().slice(0, 8).toUpperCase()}`;
     const record = {
       id,
       institution_id: user.institutionId,
@@ -128027,7 +129068,7 @@ router7.post("/certificates/custody", authenticateToken, requireRole("Super Admi
     res.status(400).json({ error: "Student Name, Certificate Type, and Certificate Serial Number are required." });
     return;
   }
-  const id = `cust-${crypto12.randomUUID().slice(0, 8)}`;
+  const id = `cust-${crypto13.randomUUID().slice(0, 8)}`;
   const receiptNo = `CUST-${(/* @__PURE__ */ new Date()).getFullYear()}-${Date.now().toString().slice(-5)}`;
   const serialNo = String(body.certificateSerialNo).trim();
   if (db.engine === "PostgreSQL") {
@@ -128281,7 +129322,7 @@ router7.post("/accounts/campus-vouchers", authenticateToken, requireRole("Super 
     res.status(400).json({ error: "Party Name, Amount, and Account Head are required." });
     return;
   }
-  const id = `cvch-${crypto12.randomUUID().slice(0, 8)}`;
+  const id = `cvch-${crypto13.randomUUID().slice(0, 8)}`;
   const voucherNo = b5.voucherNo || `VCH-${(/* @__PURE__ */ new Date()).getFullYear()}-${Date.now().toString().slice(-4)}`;
   const date2 = b5.date || (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
   const amount = Number(b5.amount) || 0;
@@ -128405,7 +129446,7 @@ router7.get("/library/books", authenticateToken, async (req, res) => {
 router7.post("/library/books", authenticateToken, requireRole("Super Admin", "School Admin", "Principal", "Librarian"), async (req, res) => {
   const user = req.user;
   const b5 = req.body || {};
-  const id = b5.id || `bk-${crypto12.randomUUID()}`;
+  const id = b5.id || `bk-${crypto13.randomUUID()}`;
   const title = String(b5.title || "").trim();
   if (!title) {
     res.status(400).json({ error: "Book title is required" });
@@ -128512,7 +129553,7 @@ router7.get("/library/circulations", authenticateToken, async (req, res) => {
 router7.post("/library/circulations", authenticateToken, requireRole("Super Admin", "School Admin", "Principal", "Librarian", "Teacher"), async (req, res) => {
   const user = req.user;
   const c5 = req.body || {};
-  const id = c5.id || `circ-${crypto12.randomUUID()}`;
+  const id = c5.id || `circ-${crypto13.randomUUID()}`;
   const bookId = String(c5.bookId || c5.book_id || "").trim();
   const borrowerId = String(c5.borrowerId || c5.borrower_id || "").trim();
   const borrowerName = String(c5.borrowerName || c5.borrower_name || "").trim();
@@ -128641,7 +129682,7 @@ router7.get("/transport/vehicles", authenticateToken, async (req, res) => {
 router7.post("/transport/vehicles", authenticateToken, requireRole("Super Admin", "School Admin", "Principal", "Transport Manager"), async (req, res) => {
   const user = req.user;
   const v = req.body || {};
-  const id = v.id || `veh-${crypto12.randomUUID()}`;
+  const id = v.id || `veh-${crypto13.randomUUID()}`;
   const vehicleNo = String(v.vehicleNo || v.vehicle_no || v.busNo || v.bus_no || "").trim();
   const routeName = String(v.routeName || v.route_name || "").trim();
   if (!vehicleNo || !routeName) {
@@ -128760,7 +129801,7 @@ router7.get("/hostel/allocations", authenticateToken, async (req, res) => {
 router7.post("/hostel/allocations", authenticateToken, requireRole("Super Admin", "School Admin", "Principal", "Hostel Warden"), async (req, res) => {
   const user = req.user;
   const h6 = req.body || {};
-  const id = h6.id || `hst-${crypto12.randomUUID()}`;
+  const id = h6.id || `hst-${crypto13.randomUUID()}`;
   const studentName = String(h6.studentName || h6.student_name || "").trim();
   const roomNo = String(h6.roomNo || h6.room_no || "").trim();
   if (!studentName || !roomNo) {
@@ -128858,7 +129899,7 @@ router7.get("/hostel/leaves", authenticateToken, async (req, res) => {
 router7.post("/hostel/leaves", authenticateToken, async (req, res) => {
   const user = req.user;
   const l3 = req.body || {};
-  const id = l3.id || `hleave-${crypto12.randomUUID()}`;
+  const id = l3.id || `hleave-${crypto13.randomUUID()}`;
   const studentName = String(l3.studentName || l3.student_name || "").trim();
   const reason = String(l3.reason || "").trim();
   if (!studentName || !reason) {
@@ -128951,7 +129992,7 @@ router7.get("/admissions/enquiries", authenticateToken, async (req, res) => {
 router7.post("/admissions/enquiries", authenticateToken, requireRole("Super Admin", "School Admin", "Principal", "Receptionist", "Front Desk", "Administrative Officer"), async (req, res) => {
   const user = req.user;
   const e6 = req.body || {};
-  const id = e6.id || `enq-${crypto12.randomUUID()}`;
+  const id = e6.id || `enq-${crypto13.randomUUID()}`;
   const studentName = String(e6.studentName || e6.student_name || "").trim();
   const parentPhone = String(e6.parentPhone || e6.parent_phone || "").trim();
   if (!studentName || !parentPhone) {
@@ -129187,7 +130228,7 @@ router7.post("/teacher-subject-assignments", authenticateToken, requireRole("Sup
     res.status(400).json({ error: "Subject or section value exceeds the allowed length." });
     return;
   }
-  const id = `tsa-${crypto12.randomUUID()}`;
+  const id = `tsa-${crypto13.randomUUID()}`;
   try {
     if (db.engine === "PostgreSQL") {
       const teacher2 = await db.query(
@@ -129293,7 +130334,7 @@ router7.delete("/teacher-subject-assignments/:id", authenticateToken, requireRol
 router7.post("/academics/homework", authenticateToken, requireRole("Super Admin", "School Admin", "Principal", "Vice Principal", "Teacher", "Class Teacher"), async (req, res) => {
   const user = req.user;
   const h6 = req.body || {};
-  const id = h6.id || `hw-${crypto12.randomUUID()}`;
+  const id = h6.id || `hw-${crypto13.randomUUID()}`;
   const title = String(h6.title || "").trim();
   const classGrade = String(h6.classGrade || h6.class_grade || "").trim();
   const subject = String(h6.subject || "").trim();
@@ -129438,7 +130479,7 @@ router7.get("/events", authenticateToken, async (req, res) => {
 router7.post("/events", authenticateToken, requireRole("Super Admin", "School Admin", "Principal", "Vice Principal", "Teacher"), async (req, res) => {
   const user = req.user;
   const ev = req.body || {};
-  const id = ev.id || `evt-${crypto12.randomUUID()}`;
+  const id = ev.id || `evt-${crypto13.randomUUID()}`;
   const title = String(ev.title || "").trim();
   if (!title) {
     res.status(400).json({ error: "Event/Circular title is required" });
@@ -129530,7 +130571,7 @@ router7.get("/inventory/assets", authenticateToken, async (req, res) => {
 router7.post("/inventory/assets", authenticateToken, requireRole("Super Admin", "School Admin", "Principal", "Store Manager", "Accountant"), async (req, res) => {
   const user = req.user;
   const a5 = req.body || {};
-  const id = a5.id || `inv-${crypto12.randomUUID()}`;
+  const id = a5.id || `inv-${crypto13.randomUUID()}`;
   const itemName = String(a5.itemName || a5.item_name || a5.name || "").trim();
   if (!itemName) {
     res.status(400).json({ error: "itemName is required" });
@@ -129603,23 +130644,7 @@ var erpRoutes_default = router7;
 
 // server/routes/feeLedgerRoutes.ts
 var import_express8 = __toESM(require_express2(), 1);
-import crypto13 from "crypto";
-
-// server/db/localPersistence.ts
-var LocalPersistence = {
-  readState() {
-    return db.getLocalState();
-  },
-  writeState(nextState) {
-    const current = db.getLocalState();
-    if (nextState && nextState !== current) {
-      Object.assign(current, nextState);
-    }
-    db.saveLocalState();
-  }
-};
-
-// server/routes/feeLedgerRoutes.ts
+import crypto14 from "crypto";
 var router8 = (0, import_express8.Router)();
 var isProd = () => process.env.NODE_ENV === "production";
 var canUseStorage = (res) => {
@@ -129631,12 +130656,12 @@ var canUseStorage = (res) => {
   });
   return false;
 };
-var money = (n3) => Math.round((Number(n3 || 0) + Number.EPSILON) * 100) / 100;
-var NON_COLLECTED_STATUSES = /* @__PURE__ */ new Set(["CANCELLED", "VOID", "FAILED", "PENDING", "REVERSED", "REFUNDED"]);
+var money2 = (n3) => Math.round((Number(n3 || 0) + Number.EPSILON) * 100) / 100;
+var NON_COLLECTED_STATUSES2 = /* @__PURE__ */ new Set(["CANCELLED", "VOID", "FAILED", "PENDING", "REVERSED", "REFUNDED"]);
 var isCollectedPaymentStatus = (status, isCancelled) => {
   if (isCancelled) return false;
   const norm = String(status || "PAID").trim().toUpperCase();
-  return !NON_COLLECTED_STATUSES.has(norm);
+  return !NON_COLLECTED_STATUSES2.has(norm);
 };
 var canManageFeeStructures = (user) => {
   const role = String(user.role || "").trim().toLowerCase();
@@ -129653,7 +130678,7 @@ var canApproveFeeAdjustments = (user) => {
   return Boolean(feePerm?.approve);
 };
 async function writeFeeAuditLog(institutionId, user, action, details) {
-  const id = `audit-${crypto13.randomUUID()}`;
+  const id = `audit-${crypto14.randomUUID()}`;
   const ts = (/* @__PURE__ */ new Date()).toISOString();
   if (db.engine === "PostgreSQL") {
     await db.query(
@@ -129714,12 +130739,12 @@ router8.get("/summary", authenticateToken, requirePermission("fees", "view"), as
     if (db.engine === "PostgreSQL") {
       const rows = await db.query(
         `WITH inv AS (
-          SELECT i.id, i.total_amount, COALESCE(SUM(pa.allocated_amount),0)::numeric(14,2) paid
+          SELECT i.id, i.student_id, i.total_amount, COALESCE(SUM(pa.allocated_amount),0)::numeric(14,2) paid
           FROM fee_invoices i
           LEFT JOIN payment_allocations pa ON pa.institution_id=i.institution_id AND pa.invoice_id=i.id
           WHERE i.institution_id=$1 AND ($2::varchar IS NULL OR i.academic_year=$2)
             AND i.status NOT IN ('CANCELLED','VOID')
-          GROUP BY i.id, i.total_amount
+          GROUP BY i.id, i.student_id, i.total_amount
         ),
         legacy AS (
           SELECT COUNT(*)::int count, COALESCE(SUM(p.amount_paid),0)::numeric(14,2) amount
@@ -129728,21 +130753,57 @@ router8.get("/summary", authenticateToken, requirePermission("fees", "view"), as
             AND COALESCE(p.is_cancelled,FALSE)=FALSE
             AND UPPER(COALESCE(p.status,'PAID')) NOT IN ('CANCELLED','VOID','FAILED','PENDING','REVERSED','REFUNDED')
             AND NOT EXISTS(SELECT 1 FROM payment_allocations a WHERE a.institution_id=p.institution_id AND a.payment_id=p.id)
+        ),
+        uninv_stu AS (
+          SELECT
+            s.id,
+            COALESCE((
+              SELECT SUM(p.amount_paid) FROM fee_payments p
+              WHERE p.institution_id = s.institution_id
+                AND p.student_id = s.id
+                AND COALESCE(p.is_cancelled, FALSE) = FALSE
+                AND UPPER(COALESCE(p.status, 'PAID')) NOT IN ('CANCELLED','VOID','FAILED','PENDING','REVERSED','REFUNDED')
+            ), 0)::numeric(14,2) AS stu_paid,
+            s.fee_total_assigned,
+            s.fee_concession,
+            s.fee_balance
+          FROM students s
+          WHERE s.institution_id = $1
+            AND COALESCE(s.is_deleted, FALSE) = FALSE
+            AND ($2::varchar IS NULL OR COALESCE(s.academic_year, '') = '' OR s.academic_year = $2)
+            AND NOT EXISTS (
+              SELECT 1 FROM fee_invoices fi
+              WHERE fi.institution_id = s.institution_id
+                AND fi.student_id = s.id
+                AND ($2::varchar IS NULL OR fi.academic_year = $2)
+                AND fi.status NOT IN ('CANCELLED', 'VOID')
+            )
+            AND (s.fee_total_assigned IS NOT NULL OR COALESCE(s.fee_balance, 0) > 0)
+        ),
+        uninv_totals AS (
+          SELECT
+            COALESCE(SUM(
+              CASE
+                WHEN u.fee_total_assigned IS NOT NULL THEN GREATEST(u.fee_total_assigned - COALESCE(u.fee_concession, 0), 0)
+                ELSE COALESCE(u.fee_balance, 0) + u.stu_paid
+              END
+            ), 0)::numeric(14,2) AS extra_assessed
+          FROM uninv_stu u
         )
         SELECT
           (SELECT COUNT(*)::int FROM inv) invoice_count,
-          (SELECT COALESCE(SUM(total_amount),0)::numeric(14,2) FROM inv) assessed,
-          (SELECT COALESCE(SUM(paid),0)::numeric(14,2) FROM inv) collected,
-          (SELECT COALESCE(SUM(GREATEST(total_amount-paid,0)),0)::numeric(14,2) FROM inv) outstanding,
+          ((SELECT COALESCE(SUM(total_amount),0)::numeric(14,2) FROM inv) + uninv_totals.extra_assessed)::numeric(14,2) assessed,
+          ((SELECT COALESCE(SUM(paid),0)::numeric(14,2) FROM inv) + legacy.amount)::numeric(14,2) collected,
           (SELECT COUNT(*)::int FROM students s WHERE s.institution_id=$1 AND COALESCE(s.is_deleted,FALSE)=FALSE) students,
           legacy.count legacy_receipts,
           legacy.amount legacy_amount
-        FROM legacy`,
+        FROM legacy, uninv_totals`,
         [req.user.institutionId, year2]
       );
       const r6 = rows[0] || {};
-      const assessed2 = Number(r6.assessed || 0);
-      const collected2 = Number(r6.collected || 0);
+      const assessed2 = money2(Number(r6.assessed || 0));
+      const collected2 = money2(Number(r6.collected || 0));
+      const outstanding2 = money2(Math.max(0, assessed2 - collected2));
       res.json({
         source: "postgresql_fee_invoices_and_payment_allocations",
         academicYear: year2 || "ALL",
@@ -129750,8 +130811,8 @@ router8.get("/summary", authenticateToken, requirePermission("fees", "view"), as
         invoiceCount: Number(r6.invoice_count || 0),
         assessed: assessed2,
         collected: collected2,
-        outstanding: Number(r6.outstanding || 0),
-        realizationRate: assessed2 > 0 ? Math.round(collected2 / assessed2 * 1e4) / 100 : 0,
+        outstanding: outstanding2,
+        realizationRate: assessed2 > 0 ? Math.min(100, Math.round(collected2 / assessed2 * 1e4) / 100) : collected2 > 0 ? 100 : 0,
         unallocatedLegacyReceipts: Number(r6.legacy_receipts || 0),
         unallocatedLegacyAmount: Number(r6.legacy_amount || 0)
       });
@@ -129767,11 +130828,27 @@ router8.get("/summary", authenticateToken, requirePermission("fees", "view"), as
     );
     const adjustments = (state2.fee_adjustments || []).filter((a5) => a5.institution_id === instId);
     const refundedTotal = adjustments.filter((a5) => ["REFUND", "REVERSAL"].includes(String(a5.adjustment_type || "").toUpperCase())).reduce((acc, a5) => acc + Number(a5.amount || 0), 0);
-    const assessed = money(invoices.reduce((acc, i6) => acc + Number(i6.total_amount || 0), 0));
-    const grossCollected = money(payments.reduce((acc, p3) => acc + Number(p3.amount_paid ?? p3.paidAmount ?? 0), 0));
-    const collected = money(Math.max(0, grossCollected - refundedTotal));
-    const outstanding = money(Math.max(0, assessed - collected));
-    const students = (state2.students || []).filter((s4) => s4.institution_id === instId && !s4.is_deleted).length;
+    const activeStudents = (state2.students || []).filter((s4) => String(s4.institution_id || s4.institutionId) === String(instId) && !s4.is_deleted && !s4.isDeleted);
+    const invoicedStudentIds = new Set(invoices.map((i6) => String(i6.student_id)));
+    const extraStudentAssessed = activeStudents.reduce((acc, stu) => {
+      if (invoicedStudentIds.has(String(stu.id))) return acc;
+      if (year2 && stu.academic_year && stu.academic_year !== year2) return acc;
+      const stuPayments = payments.filter((p3) => String(p3.student_id || p3.studentId) === String(stu.id)).reduce((sAcc, p3) => sAcc + Number(p3.amount_paid ?? p3.paidAmount ?? 0), 0);
+      const rawAssigned = stu.fee_total_assigned ?? stu.feeTotalAssigned;
+      if (rawAssigned !== null && rawAssigned !== void 0 && rawAssigned !== "" && Number.isFinite(Number(rawAssigned))) {
+        const concession = Number(stu.fee_concession ?? stu.feeConcession ?? 0);
+        return acc + Math.max(0, Number(rawAssigned) - concession);
+      }
+      const rawBal = Number(stu.fee_balance ?? stu.feeBalance ?? 0);
+      if (rawBal > 0) return acc + rawBal + stuPayments;
+      return acc;
+    }, 0);
+    const invoiceAssessed = money2(invoices.reduce((acc, i6) => acc + Number(i6.total_amount || 0), 0));
+    const assessed = money2(invoiceAssessed + extraStudentAssessed);
+    const grossCollected = money2(payments.reduce((acc, p3) => acc + Number(p3.amount_paid ?? p3.paidAmount ?? 0), 0));
+    const collected = money2(Math.max(0, grossCollected - refundedTotal));
+    const outstanding = money2(Math.max(0, assessed - collected));
+    const students = activeStudents.length;
     res.json({
       source: "local_fee_ledger",
       academicYear: year2 || "ALL",
@@ -129779,9 +130856,9 @@ router8.get("/summary", authenticateToken, requirePermission("fees", "view"), as
       invoiceCount: invoices.length,
       assessed,
       collected,
-      refunded: money(refundedTotal),
+      refunded: money2(refundedTotal),
       outstanding,
-      realizationRate: assessed > 0 ? Math.round(collected / assessed * 1e4) / 100 : collected > 0 ? 100 : 0
+      realizationRate: assessed > 0 ? Math.min(100, Math.round(collected / assessed * 1e4) / 100) : collected > 0 ? 100 : 0
     });
   } catch (e6) {
     console.error("[Fee Ledger] summary failed:", e6?.message || e6);
@@ -129800,10 +130877,11 @@ router8.get("/reconciliation", authenticateToken, requirePermission("fees", "vie
     let payments = [];
     let invoices = [];
     let adjustments = [];
+    let studentsList = [];
     if (db.engine === "PostgreSQL") {
-      const [pRows, iRows] = await Promise.all([
+      const [pRows, iRows, sRows] = await Promise.all([
         db.query(
-          `SELECT id, student_id, student_name, admission_no, receipt_no, category, fee_head, amount_paid, due_amount,
+          `SELECT id, student_id, student_name, admission_no, category, fee_head, amount_paid, due_amount,
                   payment_mode, status, is_cancelled, payment_date::text AS payment_date, created_at
            FROM fee_payments
            WHERE institution_id = $1
@@ -129815,10 +130893,17 @@ router8.get("/reconciliation", authenticateToken, requirePermission("fees", "vie
            FROM fee_invoices
            WHERE institution_id = $1 AND status NOT IN ('CANCELLED', 'VOID')`,
           [instId]
+        ).catch(() => []),
+        db.query(
+          `SELECT id, academic_year, fee_total_assigned, fee_concession, fee_balance, is_deleted
+           FROM students
+           WHERE institution_id = $1 AND COALESCE(is_deleted, FALSE) = FALSE`,
+          [instId]
         ).catch(() => [])
       ]);
       payments = pRows;
       invoices = iRows;
+      studentsList = sRows;
     } else {
       const state2 = LocalPersistence.readState();
       payments = (state2.fee_payments || []).filter((p3) => p3.institution_id === instId);
@@ -129826,6 +130911,7 @@ router8.get("/reconciliation", authenticateToken, requirePermission("fees", "vie
         (i6) => i6.institution_id === instId && !["CANCELLED", "VOID"].includes(String(i6.status || "").toUpperCase())
       );
       adjustments = (state2.fee_adjustments || []).filter((a5) => a5.institution_id === instId);
+      studentsList = (state2.students || []).filter((s4) => String(s4.institution_id || s4.institutionId) === String(instId) && !s4.is_deleted && !s4.isDeleted);
     }
     const matchesCategory = (item) => {
       if (!categoryParam) return true;
@@ -129850,43 +130936,60 @@ router8.get("/reconciliation", authenticateToken, requirePermission("fees", "vie
       return matchesDateBounds(d5);
     });
     const excludedPaymentsCount = payments.length - collectedPayments.length;
-    const refundedAmount = money(
+    const refundedAmount = money2(
       adjustments.filter((a5) => ["REFUND", "REVERSAL"].includes(String(a5.adjustment_type || "").toUpperCase())).filter((a5) => {
         const d5 = String(a5.created_at || "").slice(0, 10);
         return matchesDateBounds(d5);
       }).reduce((acc, a5) => acc + Number(a5.amount || 0), 0)
     );
-    const grossCollected = money(
+    const grossCollected = money2(
       collectedPayments.reduce((acc, p3) => acc + Number(p3.amount_paid ?? p3.paidAmount ?? 0), 0)
     );
-    const totalCollected = money(Math.max(0, grossCollected - refundedAmount));
+    const totalCollected = money2(Math.max(0, grossCollected - refundedAmount));
     const relevantInvoices = invoices.filter((i6) => !academicYearParam || !i6.academic_year || i6.academic_year === academicYearParam);
-    const invoiceAssessed = money(relevantInvoices.reduce((acc, i6) => acc + Number(i6.total_amount || 0), 0));
-    const paymentRecordedDue = money(
+    const invoiceAssessed = money2(relevantInvoices.reduce((acc, i6) => acc + Number(i6.total_amount || 0), 0));
+    const invoicedStudentIds = new Set(relevantInvoices.map((i6) => String(i6.student_id)));
+    const uninvoicedStudentAssessed = !categoryParam ? money2(studentsList.reduce((acc, stu) => {
+      if (invoicedStudentIds.has(String(stu.id))) return acc;
+      if (academicYearParam && stu.academic_year && stu.academic_year !== academicYearParam) return acc;
+      const rawAssigned = stu.fee_total_assigned ?? stu.feeTotalAssigned;
+      if (rawAssigned !== null && rawAssigned !== void 0 && rawAssigned !== "" && Number.isFinite(Number(rawAssigned))) {
+        const concession = Number(stu.fee_concession ?? stu.feeConcession ?? 0);
+        return acc + Math.max(0, Number(rawAssigned) - concession);
+      }
+      const rawBal = Number(stu.fee_balance ?? stu.feeBalance ?? 0);
+      if (rawBal > 0) {
+        const stuPaid = collectedPayments.filter((p3) => String(p3.student_id || p3.studentId) === String(stu.id)).reduce((pAcc, p3) => pAcc + Number(p3.amount_paid ?? p3.paidAmount ?? 0), 0);
+        return acc + rawBal + stuPaid;
+      }
+      return acc;
+    }, 0)) : 0;
+    const effectiveAssessed = money2(invoiceAssessed + uninvoicedStudentAssessed);
+    const paymentRecordedDue = money2(
       collectedPayments.reduce((acc, p3) => acc + Number(p3.due_amount ?? p3.dueAmount ?? 0), 0)
     );
-    const totalPending = invoiceAssessed > 0 ? money(Math.max(0, invoiceAssessed - totalCollected)) : paymentRecordedDue;
-    const totalAssessed = invoiceAssessed > 0 ? invoiceAssessed : money(totalCollected + totalPending);
-    const collectionEfficiency = totalAssessed > 0 ? Math.min(100, Math.round(totalCollected / totalAssessed * 1e4) / 100) : 0;
+    const totalPending = effectiveAssessed > 0 ? money2(Math.max(0, effectiveAssessed - totalCollected)) : paymentRecordedDue;
+    const totalAssessed = effectiveAssessed > 0 ? effectiveAssessed : money2(totalCollected + totalPending);
+    const collectionEfficiency = totalAssessed > 0 ? Math.min(100, Math.round(totalCollected / totalAssessed * 1e4) / 100) : totalCollected > 0 ? 100 : 0;
     const monthlyTrend = bounds.months.map((m4) => {
       const monthPayments = collectedPayments.filter((p3) => {
         const d5 = String(p3.payment_date || p3.date || p3.created_at || "").slice(0, 10);
         return d5.startsWith(m4.key) || d5.length >= 7 && d5.slice(5, 7) === m4.monthNum && !academicYearParam;
       });
-      const collected = money(monthPayments.reduce((acc, p3) => acc + Number(p3.amount_paid ?? p3.paidAmount ?? 0), 0));
+      const collected = money2(monthPayments.reduce((acc, p3) => acc + Number(p3.amount_paid ?? p3.paidAmount ?? 0), 0));
       const monthInvoices = relevantInvoices.filter((i6) => {
         const d5 = String(i6.due_date || i6.issue_date || "").slice(0, 10);
         return d5.startsWith(m4.key);
       });
-      const monthInvoiceTotal = money(monthInvoices.reduce((acc, i6) => acc + Number(i6.total_amount || 0), 0));
-      const pending = monthInvoiceTotal > 0 ? money(Math.max(0, monthInvoiceTotal - collected)) : money(monthPayments.reduce((acc, p3) => acc + Number(p3.due_amount ?? p3.dueAmount ?? 0), 0));
+      const monthInvoiceTotal = money2(monthInvoices.reduce((acc, i6) => acc + Number(i6.total_amount || 0), 0));
+      const pending = monthInvoiceTotal > 0 ? money2(Math.max(0, monthInvoiceTotal - collected)) : money2(monthPayments.reduce((acc, p3) => acc + Number(p3.due_amount ?? p3.dueAmount ?? 0), 0));
       return {
         monthKey: m4.key,
         month: m4.label,
         shortMonth: m4.short,
         collected,
         pending,
-        totalExpected: money(collected + pending),
+        totalExpected: money2(collected + pending),
         transactionsCount: monthPayments.length
       };
     });
@@ -129896,7 +130999,7 @@ router8.get("/reconciliation", authenticateToken, requirePermission("fees", "vie
     for (const p3 of collectedPayments) {
       const cat = String(p3.category || p3.fee_head || p3.feeHead || "Tuition Fee");
       const prev = categoryMap.get(cat) || { category: cat, collected: 0, transactionsCount: 0 };
-      prev.collected = money(prev.collected + Number(p3.amount_paid ?? p3.paidAmount ?? 0));
+      prev.collected = money2(prev.collected + Number(p3.amount_paid ?? p3.paidAmount ?? 0));
       prev.transactionsCount += 1;
       categoryMap.set(cat, prev);
     }
@@ -129965,13 +131068,13 @@ router8.post("/structures", authenticateToken, async (req, res) => {
   const b5 = req.body || {};
   const name = String(b5.name || b5.title || "").trim();
   const category = String(b5.category || "Tuition Fee").trim();
-  const amount = money(Number(b5.amount ?? b5.defaultAmount ?? 0));
+  const amount = money2(Number(b5.amount ?? b5.defaultAmount ?? 0));
   const frequency = String(b5.frequency || "ANNUAL").trim().toUpperCase();
   const academicYear = String(b5.academicYear || resolveAcademicYearBounds().academicYear).trim();
   const classGrade = String(b5.classGrade || "All").trim();
   const section = String(b5.section || "All").trim();
   const dueDate = b5.dueDate ? String(b5.dueDate).slice(0, 10) : null;
-  const lateFeeAmount = money(Number(b5.lateFeeAmount || 0));
+  const lateFeeAmount = money2(Number(b5.lateFeeAmount || 0));
   const lateFeeGraceDays = Math.max(0, Math.floor(Number(b5.lateFeeGraceDays || 0)));
   const installments = Array.isArray(b5.installments) ? b5.installments : [];
   const concessionRules = String(b5.concessionRules || "").trim() || null;
@@ -129989,7 +131092,7 @@ router8.post("/structures", authenticateToken, async (req, res) => {
     return;
   }
   try {
-    const id = `feestruct-${crypto13.randomUUID()}`;
+    const id = `feestruct-${crypto14.randomUUID()}`;
     const metadataDescription = JSON.stringify({
       description: b5.description || "",
       academicYear,
@@ -130089,7 +131192,7 @@ router8.put("/structures/:id", authenticateToken, async (req, res) => {
       }
       const cur = existing[0];
       const nextName = b5.name !== void 0 ? String(b5.name).trim() : cur.name;
-      const nextAmount = b5.amount !== void 0 ? money(Number(b5.amount)) : Number(cur.default_amount);
+      const nextAmount = b5.amount !== void 0 ? money2(Number(b5.amount)) : Number(cur.default_amount);
       if (!nextName || !Number.isFinite(nextAmount) || nextAmount < 0) {
         res.status(400).json({ error: "Valid name and non-negative amount required.", code: "INVALID_FEE_STRUCTURE" });
         return;
@@ -130115,13 +131218,13 @@ router8.put("/structures/:id", authenticateToken, async (req, res) => {
       ...state2.fee_structures[idx],
       ...b5.name !== void 0 ? { name: String(b5.name).trim(), title: String(b5.name).trim() } : {},
       ...b5.category !== void 0 ? { category: String(b5.category).trim() } : {},
-      ...b5.amount !== void 0 ? { amount: money(Number(b5.amount)), defaultAmount: money(Number(b5.amount)) } : {},
+      ...b5.amount !== void 0 ? { amount: money2(Number(b5.amount)), defaultAmount: money2(Number(b5.amount)) } : {},
       ...b5.frequency !== void 0 ? { frequency: String(b5.frequency).toUpperCase() } : {},
       ...b5.academicYear !== void 0 ? { academicYear: String(b5.academicYear) } : {},
       ...b5.classGrade !== void 0 ? { classGrade: String(b5.classGrade) } : {},
       ...b5.section !== void 0 ? { section: String(b5.section) } : {},
       ...b5.dueDate !== void 0 ? { dueDate: b5.dueDate } : {},
-      ...b5.lateFeeAmount !== void 0 ? { lateFeeAmount: money(Number(b5.lateFeeAmount)) } : {},
+      ...b5.lateFeeAmount !== void 0 ? { lateFeeAmount: money2(Number(b5.lateFeeAmount)) } : {},
       ...b5.lateFeeGraceDays !== void 0 ? { lateFeeGraceDays: Math.max(0, Math.floor(Number(b5.lateFeeGraceDays))) } : {},
       ...Array.isArray(b5.installments) ? { installments: b5.installments } : {},
       ...b5.concessionRules !== void 0 ? { concessionRules: b5.concessionRules } : {},
@@ -130178,7 +131281,7 @@ router8.post("/fee-heads", authenticateToken, async (req, res) => {
          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,TRUE,$10)
          ON CONFLICT(institution_id,code) DO UPDATE SET name=EXCLUDED.name,category=EXCLUDED.category,description=EXCLUDED.description,default_amount=EXCLUDED.default_amount,frequency=EXCLUDED.frequency,is_optional=EXCLUDED.is_optional,is_active=TRUE,updated_at=NOW()
          RETURNING id,code,name,category,description,default_amount AS "defaultAmount",frequency,is_optional AS "isOptional",is_active AS "isActive"`,
-        ["feehead-" + crypto13.randomUUID(), req.user.institutionId, code, name, String(b5.category || "GENERAL").toUpperCase(), b5.description || null, amount, frequency, Boolean(b5.isOptional ?? b5.is_optional), req.user.id]
+        ["feehead-" + crypto14.randomUUID(), req.user.institutionId, code, name, String(b5.category || "GENERAL").toUpperCase(), b5.description || null, amount, frequency, Boolean(b5.isOptional ?? b5.is_optional), req.user.id]
       );
       res.json({ success: true, source: "postgresql", feeHead: rows[0] });
       return;
@@ -130187,7 +131290,7 @@ router8.post("/fee-heads", authenticateToken, async (req, res) => {
     state2.fee_structures = state2.fee_structures || [];
     const existingIdx = state2.fee_structures.findIndex((s4) => s4.institution_id === req.user.institutionId && s4.code === code);
     const feeHead = {
-      id: existingIdx >= 0 ? state2.fee_structures[existingIdx].id : "feehead-" + crypto13.randomUUID(),
+      id: existingIdx >= 0 ? state2.fee_structures[existingIdx].id : "feehead-" + crypto14.randomUUID(),
       institution_id: req.user.institutionId,
       code,
       name,
@@ -130213,9 +131316,7 @@ router8.post("/payments", authenticateToken, requirePermission("fees", "create")
   const user = req.user;
   const b5 = req.body || {};
   const studentId = String(b5.studentId || "").trim();
-  const amountPaid = money(Number(b5.amountPaid ?? b5.paidAmount ?? 0));
-  const totalFee = money(Number(b5.totalFee ?? amountPaid));
-  const dueAmount = money(Math.max(0, Number(b5.dueAmount ?? totalFee - amountPaid)));
+  const amountPaid = money2(Number(b5.amountPaid ?? b5.paidAmount ?? 0));
   const paymentMode = String(b5.paymentMode || b5.mode || "Cash").trim();
   const category = String(b5.category || b5.feeHead || "Tuition Fee").trim();
   const feeHead = String(b5.feeHead || category).trim();
@@ -130235,11 +131336,11 @@ router8.post("/payments", authenticateToken, requirePermission("fees", "create")
             [user.institutionId, `IDEMP:${idempotencyKey}`]
           );
           if (dup.rows.length > 0) {
-            return { payment: dup.rows[0], idempotentReplay: true };
+            return { payment: dup.rows[0], idempotentReplay: true, feeSummary: await getStudentFeeSummary({ institutionId: user.institutionId, studentId, pgClient: client }) };
           }
         }
         const studentRes = await client.query(
-          `SELECT id, first_name, last_name, admission_no, class_grade, section FROM students WHERE id = $1 AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE`,
+          `SELECT * FROM students WHERE id = $1 AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE FOR UPDATE`,
           [studentId, user.institutionId]
         );
         if (!studentRes.rows.length) {
@@ -130248,14 +131349,19 @@ router8.post("/payments", authenticateToken, requirePermission("fees", "create")
           throw err;
         }
         const stu2 = studentRes.rows[0];
-        const paymentId2 = `pay-${crypto13.randomUUID()}`;
-        const receiptNo2 = String(b5.receiptNo || `RCP-${(/* @__PURE__ */ new Date()).getFullYear()}-${crypto13.randomUUID().slice(0, 6).toUpperCase()}`);
+        const beforeSummary2 = await getStudentFeeSummary({ institutionId: user.institutionId, studentId, pgClient: client });
+        const suppliedTotal2 = b5.totalFee !== void 0 && b5.totalFee !== null ? money2(Number(b5.totalFee)) : 0;
+        const authoritativeTotalFee = beforeSummary2 && beforeSummary2.netFee > 0 ? beforeSummary2.netFee : suppliedTotal2 > 0 ? suppliedTotal2 : money2((beforeSummary2?.alreadyPaid || 0) + amountPaid);
+        const alreadyPaidBefore2 = beforeSummary2?.alreadyPaid || 0;
+        const remainingBalance = money2(Math.max(0, authoritativeTotalFee - (alreadyPaidBefore2 + amountPaid)));
+        const paymentId2 = `pay-${crypto14.randomUUID()}`;
+        const receiptNo2 = String(b5.receiptNo || `RCP-${(/* @__PURE__ */ new Date()).getFullYear()}-${crypto14.randomUUID().slice(0, 6).toUpperCase()}`);
         const txRef = idempotencyKey ? `IDEMP:${idempotencyKey}` : b5.transactionRef || null;
         const inserted = await client.query(
           `INSERT INTO fee_payments (
-             id, institution_id, student_id, student_name, admission_no, receipt_no, category, fee_head,
-             total_fee, amount_paid, due_amount, payment_mode, transaction_ref, status, is_cancelled, payment_date, created_by
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'PAID',FALSE,$14::date,$15)
+             id, institution_id, student_id, student_name, admission_no, class_grade, receipt_no, category, fee_head,
+             total_fee, amount_paid, due_amount, payment_mode, transaction_ref, status, is_cancelled, payment_date, collected_by, created_by
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'PAID',FALSE,$15::date,$16,$17)
            RETURNING *`,
           [
             paymentId2,
@@ -130263,23 +131369,55 @@ router8.post("/payments", authenticateToken, requirePermission("fees", "create")
             stu2.id,
             `${stu2.first_name || ""} ${stu2.last_name || ""}`.trim(),
             stu2.admission_no || "",
+            stu2.class_grade || "",
             receiptNo2,
             category,
             feeHead,
-            totalFee,
+            authoritativeTotalFee,
             amountPaid,
-            dueAmount,
+            remainingBalance,
             paymentMode,
             txRef,
             paymentDate,
+            user.fullName || user.username,
             user.id
           ]
+        );
+        let unallocated = amountPaid;
+        const openInvoices = await client.query(
+          `SELECT i.id, i.total_amount,
+             GREATEST(i.total_amount - COALESCE((
+               SELECT SUM(pa.allocated_amount) FROM payment_allocations pa
+               WHERE pa.institution_id = i.institution_id AND pa.invoice_id = i.id
+             ), 0), 0)::numeric(14,2) AS balance_due
+           FROM fee_invoices i
+           WHERE i.institution_id = $1 AND i.student_id = $2
+             AND i.status NOT IN ('CANCELLED', 'VOID')
+           ORDER BY i.issue_date ASC, i.created_at ASC
+           FOR UPDATE OF i`,
+          [user.institutionId, stu2.id]
+        );
+        for (const inv of openInvoices.rows) {
+          if (unallocated <= 0) break;
+          const alloc2 = money2(Math.min(unallocated, Number(inv.balance_due || 0)));
+          if (alloc2 <= 0) continue;
+          await client.query(
+            `INSERT INTO payment_allocations (id, institution_id, payment_id, invoice_id, allocated_amount) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
+            [`alloc-${crypto14.randomUUID()}`, user.institutionId, paymentId2, inv.id, alloc2]
+          );
+          const nextInvStatus = alloc2 >= Number(inv.balance_due || 0) ? "PAID" : "PARTIALLY_PAID";
+          await client.query(`UPDATE fee_invoices SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2`, [nextInvStatus, inv.id]);
+          unallocated = money2(unallocated - alloc2);
+        }
+        await client.query(
+          `UPDATE students SET fee_balance = $1, version = COALESCE(version, 1) + 1, updated_at = NOW() WHERE id = $2 AND institution_id = $3`,
+          [remainingBalance, stu2.id, user.institutionId]
         );
         await client.query(
           `INSERT INTO financial_ledger (id, institution_id, entry_type, source_type, source_id, debit_amount, credit_amount, entry_date, reference_number, description, created_by)
            VALUES ($1,$2,'FEE_COLLECTED','FEE_PAYMENT',$3,0,$4,$5::date,$6,$7,$8)`,
           [
-            `ledger-${crypto13.randomUUID()}`,
+            `ledger-${crypto14.randomUUID()}`,
             user.institutionId,
             paymentId2,
             amountPaid,
@@ -130289,10 +131427,34 @@ router8.post("/payments", authenticateToken, requirePermission("fees", "create")
             user.id
           ]
         );
-        return { payment: inserted.rows[0], idempotentReplay: false };
+        const afterSummary = await getStudentFeeSummary({ institutionId: user.institutionId, studentId: stu2.id, pgClient: client });
+        return { payment: inserted.rows[0], idempotentReplay: false, feeSummary: afterSummary };
       });
       if (!result.idempotentReplay) {
-        await writeFeeAuditLog(user.institutionId, user, "FEE_PAYMENT_COLLECTED", `Collected \u20B9${amountPaid} (${category}, ${paymentMode}) receipt ${result.payment.receipt_no}`);
+        await writeFeeAuditLog(user.institutionId, user, "FEE_PAYMENT_COLLECTED", `Collected \u20B9${amountPaid} (${category}, ${paymentMode}) receipt ${result.payment.receipt_no}. Remaining: \u20B9${result.feeSummary?.remainingBalance ?? 0}`);
+        if (result.feeSummary) {
+          await notifyParentAndStudentOnFeePayment({
+            institutionId: user.institutionId,
+            studentId,
+            payment: {
+              id: String(result.payment.id),
+              receiptNo: String(result.payment.receipt_no),
+              amountPaid,
+              paymentMode,
+              paymentDate
+            },
+            feeSummary: result.feeSummary
+          });
+        }
+        broadcastSyncEvent(user.institutionId, {
+          type: "RECORD_COMMITTED",
+          entityType: "fee_payment",
+          recordId: String(result.payment.id),
+          action: "CREATE",
+          version: 1,
+          actorId: user.id,
+          actorName: user.fullName || user.username
+        });
       }
       res.status(result.idempotentReplay ? 200 : 201).json({ success: true, source: "postgresql", ...result });
       return;
@@ -130304,19 +131466,31 @@ router8.post("/payments", authenticateToken, requirePermission("fees", "create")
         (p3) => p3.institution_id === user.institutionId && p3.idempotency_key === idempotencyKey
       );
       if (existing) {
-        res.status(200).json({ success: true, source: "local_ledger", payment: existing, idempotentReplay: true });
+        res.status(200).json({
+          success: true,
+          source: "local_ledger",
+          payment: existing,
+          idempotentReplay: true,
+          feeSummary: await getStudentFeeSummary({ institutionId: user.institutionId, studentId })
+        });
         return;
       }
     }
-    const stu = (state2.students || []).find(
-      (s4) => s4.id === studentId && s4.institution_id === user.institutionId && !s4.is_deleted
+    const stuIdx = (state2.students || []).findIndex(
+      (s4) => String(s4.id) === studentId && String(s4.institution_id || s4.institutionId) === user.institutionId && !s4.is_deleted && !s4.isDeleted
     );
-    if (!stu) {
+    if (stuIdx === -1) {
       res.status(404).json({ error: "Student not found in this school.", code: "STUDENT_NOT_FOUND" });
       return;
     }
-    const paymentId = `pay-${crypto13.randomUUID()}`;
-    const receiptNo = String(b5.receiptNo || `RCP-${(/* @__PURE__ */ new Date()).getFullYear()}-${crypto13.randomUUID().slice(0, 6).toUpperCase()}`);
+    const stu = state2.students[stuIdx];
+    const beforeSummary = await getStudentFeeSummary({ institutionId: user.institutionId, studentId });
+    const suppliedTotal = b5.totalFee !== void 0 && b5.totalFee !== null ? money2(Number(b5.totalFee)) : 0;
+    const totalFee = beforeSummary && beforeSummary.netFee > 0 ? beforeSummary.netFee : suppliedTotal > 0 ? suppliedTotal : money2((beforeSummary?.alreadyPaid || 0) + amountPaid);
+    const alreadyPaidBefore = beforeSummary?.alreadyPaid || 0;
+    const dueAmount = money2(Math.max(0, totalFee - (alreadyPaidBefore + amountPaid)));
+    const paymentId = `pay-${crypto14.randomUUID()}`;
+    const receiptNo = String(b5.receiptNo || `RCP-${(/* @__PURE__ */ new Date()).getFullYear()}-${crypto14.randomUUID().slice(0, 6).toUpperCase()}`);
     const studentName = `${stu.first_name || stu.firstName || ""} ${stu.last_name || stu.lastName || ""}`.trim() || stu.name || "Student";
     const payment = {
       id: paymentId,
@@ -130349,15 +131523,51 @@ router8.post("/payments", authenticateToken, requirePermission("fees", "create")
       payment_date: paymentDate,
       date: paymentDate,
       remarks: String(b5.remarks || ""),
+      feeHeadsBreakdown: Array.isArray(b5.feeHeadsBreakdown) ? b5.feeHeadsBreakdown : [],
       collected_by: user.id,
       collected_by_name: user.fullName || user.username,
       adjustments: [],
       created_at: (/* @__PURE__ */ new Date()).toISOString()
     };
     state2.fee_payments.push(payment);
+    state2.students[stuIdx] = {
+      ...stu,
+      fee_balance: dueAmount,
+      feeBalance: dueAmount,
+      updated_at: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    const assignInv = (state2.fee_invoices || []).find(
+      (i6) => i6.institution_id === user.institutionId && i6.id === `inv-assign-${stu.id}`
+    );
+    if (assignInv) {
+      assignInv.status = dueAmount <= 0 ? "PAID" : "PARTIALLY_PAID";
+      assignInv.updated_at = (/* @__PURE__ */ new Date()).toISOString();
+    }
     LocalPersistence.writeState(state2);
-    await writeFeeAuditLog(user.institutionId, user, "FEE_PAYMENT_COLLECTED", `Collected \u20B9${amountPaid} (${category}, ${paymentMode}) for ${studentName} [${receiptNo}]`);
-    res.status(201).json({ success: true, source: "local_ledger", payment, idempotentReplay: false });
+    const feeSummary = await getStudentFeeSummary({ institutionId: user.institutionId, studentId });
+    await writeFeeAuditLog(user.institutionId, user, "FEE_PAYMENT_COLLECTED", `Collected \u20B9${amountPaid} (${category}, ${paymentMode}) for ${studentName} [${receiptNo}]. Remaining: \u20B9${feeSummary.remainingBalance}`);
+    await notifyParentAndStudentOnFeePayment({
+      institutionId: user.institutionId,
+      studentId,
+      payment: {
+        id: paymentId,
+        receiptNo,
+        amountPaid,
+        paymentMode,
+        paymentDate
+      },
+      feeSummary
+    });
+    broadcastSyncEvent(user.institutionId, {
+      type: "RECORD_COMMITTED",
+      entityType: "fee_payment",
+      recordId: paymentId,
+      action: "CREATE",
+      version: 1,
+      actorId: user.id,
+      actorName: user.fullName || user.username
+    });
+    res.status(201).json({ success: true, source: "local_ledger", payment, feeSummary, idempotentReplay: false });
   } catch (e6) {
     const status = e6?.code === "STUDENT_NOT_FOUND" ? 404 : 503;
     res.status(status).json({ error: e6?.message || "Fee payment recording failed.", code: e6?.code || "PAYMENT_SAVE_FAILED" });
@@ -130373,7 +131583,7 @@ router8.post("/payments/:paymentId/adjust", authenticateToken, async (req, res) 
   const paymentId = String(req.params.paymentId || "").trim();
   const b5 = req.body || {};
   const adjustmentType = String(b5.adjustmentType || "REFUND").trim().toUpperCase();
-  const amount = money(Number(b5.amount || 0));
+  const amount = money2(Number(b5.amount || 0));
   const reason = String(b5.reason || "").trim();
   if (!["REFUND", "REVERSAL", "WAIVER_ADJUSTMENT"].includes(adjustmentType)) {
     res.status(400).json({ error: "adjustmentType must be REFUND, REVERSAL, or WAIVER_ADJUSTMENT.", code: "INVALID_ADJUSTMENT_TYPE" });
@@ -130388,7 +131598,7 @@ router8.post("/payments/:paymentId/adjust", authenticateToken, async (req, res) 
     return;
   }
   try {
-    const adjustmentId = `adj-${crypto13.randomUUID()}`;
+    const adjustmentId = `adj-${crypto14.randomUUID()}`;
     const timestamp = (/* @__PURE__ */ new Date()).toISOString();
     if (db.engine === "PostgreSQL") {
       const existing = await db.query(
@@ -130400,7 +131610,7 @@ router8.post("/payments/:paymentId/adjust", authenticateToken, async (req, res) 
         return;
       }
       const p4 = existing[0];
-      const originalPaid2 = money(Number(p4.amount_paid || 0));
+      const originalPaid2 = money2(Number(p4.amount_paid || 0));
       if (amount > originalPaid2) {
         res.status(400).json({ error: "Adjustment amount cannot exceed original paid amount.", code: "AMOUNT_EXCEEDS_PAID" });
         return;
@@ -130434,8 +131644,8 @@ router8.post("/payments/:paymentId/adjust", authenticateToken, async (req, res) 
       return;
     }
     const p3 = state2.fee_payments[idx];
-    const originalPaid = money(Number(p3.amount_paid ?? p3.paidAmount ?? 0));
-    const alreadyAdjusted = money(
+    const originalPaid = money2(Number(p3.amount_paid ?? p3.paidAmount ?? 0));
+    const alreadyAdjusted = money2(
       state2.fee_adjustments.filter((a5) => a5.payment_id === paymentId).reduce((acc, a5) => acc + Number(a5.amount || 0), 0)
     );
     if (alreadyAdjusted + amount > originalPaid) {
@@ -130455,7 +131665,7 @@ router8.post("/payments/:paymentId/adjust", authenticateToken, async (req, res) 
       created_at: timestamp
     };
     state2.fee_adjustments.push(adjustment);
-    const totalAdjusted = money(alreadyAdjusted + amount);
+    const totalAdjusted = money2(alreadyAdjusted + amount);
     const nextStatus = totalAdjusted >= originalPaid ? adjustmentType === "REVERSAL" ? "REVERSED" : "REFUNDED" : "ADJUSTED";
     state2.fee_payments[idx] = {
       ...p3,
@@ -130561,15 +131771,15 @@ router8.get("/my-fees", authenticateToken, async (req, res) => {
         db.query("SELECT * FROM fee_invoices WHERE institution_id = $1 AND student_id = ANY($2::text[]) AND status NOT IN ('CANCELLED','VOID')", [user.institutionId, targetIds]),
         db.query("SELECT id, code, name, category, default_amount AS amount, frequency FROM fee_heads WHERE institution_id = $1 AND is_active = TRUE", [user.institutionId])
       ]);
-      const totalPaid2 = money(paymentRows.filter((p3) => isCollectedPaymentStatus(p3.status, p3.is_cancelled)).reduce((a5, p3) => a5 + Number(p3.amount_paid || 0), 0));
-      const totalAssessed2 = money(invoiceRows.reduce((a5, i6) => a5 + Number(i6.total_amount || 0), 0));
+      const totalPaid2 = money2(paymentRows.filter((p3) => isCollectedPaymentStatus(p3.status, p3.is_cancelled)).reduce((a5, p3) => a5 + Number(p3.amount_paid || 0), 0));
+      const totalAssessed2 = money2(invoiceRows.reduce((a5, i6) => a5 + Number(i6.total_amount || 0), 0));
       res.json({
         source: "postgresql",
         students: studentRows,
         structures: structureRows,
         invoices: invoiceRows,
         payments: paymentRows,
-        summary: { totalAssessed: totalAssessed2, totalPaid: totalPaid2, outstanding: money(Math.max(0, totalAssessed2 - totalPaid2)) }
+        summary: { totalAssessed: totalAssessed2, totalPaid: totalPaid2, outstanding: money2(Math.max(0, totalAssessed2 - totalPaid2)) }
       });
       return;
     }
@@ -130582,10 +131792,10 @@ router8.get("/my-fees", authenticateToken, async (req, res) => {
     );
     const payments = (state2.fee_payments || []).filter((p3) => p3.institution_id === user.institutionId && targetSet.has(String(p3.student_id || p3.studentId)));
     const invoices = (state2.fee_invoices || []).filter((i6) => i6.institution_id === user.institutionId && targetSet.has(String(i6.student_id)) && !["CANCELLED", "VOID"].includes(String(i6.status || "").toUpperCase()));
-    const totalPaid = money(payments.filter((p3) => isCollectedPaymentStatus(p3.status, p3.is_cancelled)).reduce((a5, p3) => a5 + Number(p3.amount_paid ?? p3.paidAmount ?? 0), 0));
-    const invoiceTotal = money(invoices.reduce((a5, i6) => a5 + Number(i6.total_amount || 0), 0));
-    const totalAssessed = invoiceTotal > 0 ? invoiceTotal : money(payments.reduce((a5, p3) => a5 + Number(p3.total_fee ?? p3.totalFee ?? p3.amount_paid ?? 0), 0));
-    const outstanding = money(Math.max(0, totalAssessed - totalPaid));
+    const totalPaid = money2(payments.filter((p3) => isCollectedPaymentStatus(p3.status, p3.is_cancelled)).reduce((a5, p3) => a5 + Number(p3.amount_paid ?? p3.paidAmount ?? 0), 0));
+    const invoiceTotal = money2(invoices.reduce((a5, i6) => a5 + Number(i6.total_amount || 0), 0));
+    const totalAssessed = invoiceTotal > 0 ? invoiceTotal : money2(payments.reduce((a5, p3) => a5 + Number(p3.total_fee ?? p3.totalFee ?? p3.amount_paid ?? 0), 0));
+    const outstanding = money2(Math.max(0, totalAssessed - totalPaid));
     res.json({
       source: "local_ledger",
       students,
@@ -130655,14 +131865,14 @@ router8.post("/invoices", authenticateToken, requirePermission("fees", "create")
           throw e6;
         }
         const total2 = Math.round((subtotal2 - discount + tax) * 100) / 100;
-        const invoiceId2 = "inv-" + crypto13.randomUUID();
-        const invoiceNo2 = String(b5.invoiceNumber || "INV-" + Date.now() + "-" + crypto13.randomUUID().slice(0, 6).toUpperCase());
+        const invoiceId2 = "inv-" + crypto14.randomUUID();
+        const invoiceNo2 = String(b5.invoiceNumber || "INV-" + Date.now() + "-" + crypto14.randomUUID().slice(0, 6).toUpperCase());
         const invoice2 = await client.query("INSERT INTO fee_invoices(id,institution_id,student_id,invoice_number,academic_year,issue_date,due_date,subtotal,discount_amount,tax_amount,total_amount,status,notes,created_by) VALUES($1,$2,$3,$4,$5,COALESCE($6::date,CURRENT_DATE),$7::date,$8,$9,$10,$11,'ISSUED',$12,$13) RETURNING *", [invoiceId2, user.institutionId, studentId, invoiceNo2, year2, b5.issueDate || null, b5.dueDate || null, subtotal2, discount, tax, total2, b5.notes || null, user.id]);
         for (const item of normalized2) {
-          await client.query("INSERT INTO fee_invoice_items(id,institution_id,invoice_id,fee_head_id,fee_head_name,quantity,unit_amount,line_amount) VALUES($1,$2,$3,$4,$5,$6,$7,$8)", ["item-" + crypto13.randomUUID(), user.institutionId, invoiceId2, item.headId, item.name, item.qty, item.unit, item.line]);
+          await client.query("INSERT INTO fee_invoice_items(id,institution_id,invoice_id,fee_head_id,fee_head_name,quantity,unit_amount,line_amount) VALUES($1,$2,$3,$4,$5,$6,$7,$8)", ["item-" + crypto14.randomUUID(), user.institutionId, invoiceId2, item.headId, item.name, item.qty, item.unit, item.line]);
         }
         if (total2 > 0) {
-          await client.query("INSERT INTO financial_ledger(id,institution_id,entry_type,source_type,source_id,debit_amount,credit_amount,entry_date,reference_number,description,created_by) VALUES($1,$2,'FEE_ASSESSED','FEE_INVOICE',$3,$4,0,CURRENT_DATE,$5,$6,$7)", ["ledger-" + crypto13.randomUUID(), user.institutionId, invoiceId2, total2, invoiceNo2, "Fee invoice assessed for " + student.rows[0].first_name + " " + student.rows[0].last_name, user.id]);
+          await client.query("INSERT INTO financial_ledger(id,institution_id,entry_type,source_type,source_id,debit_amount,credit_amount,entry_date,reference_number,description,created_by) VALUES($1,$2,'FEE_ASSESSED','FEE_INVOICE',$3,$4,0,CURRENT_DATE,$5,$6,$7)", ["ledger-" + crypto14.randomUUID(), user.institutionId, invoiceId2, total2, invoiceNo2, "Fee invoice assessed for " + student.rows[0].first_name + " " + student.rows[0].last_name, user.id]);
         }
         return { invoice: invoice2.rows[0], items: normalized2 };
       });
@@ -130678,16 +131888,16 @@ router8.post("/invoices", authenticateToken, requirePermission("fees", "create")
     const normalized = items.map((item) => {
       const qty = Number(item.quantity || 1);
       const unit = Number(item.unitAmount || 0);
-      return { headId: item.feeHeadId || null, name: String(item.name || "Fee Item"), qty, unit, line: money(qty * unit) };
+      return { headId: item.feeHeadId || null, name: String(item.name || "Fee Item"), qty, unit, line: money2(qty * unit) };
     });
-    const subtotal = money(normalized.reduce((n3, x2) => n3 + x2.line, 0));
+    const subtotal = money2(normalized.reduce((n3, x2) => n3 + x2.line, 0));
     if (discount > subtotal) {
       res.status(400).json({ error: "Discount cannot exceed invoice subtotal.", code: "INVALID_TOTAL" });
       return;
     }
-    const total = money(subtotal - discount + tax);
-    const invoiceId = "inv-" + crypto13.randomUUID();
-    const invoiceNo = String(b5.invoiceNumber || "INV-" + Date.now() + "-" + crypto13.randomUUID().slice(0, 6).toUpperCase());
+    const total = money2(subtotal - discount + tax);
+    const invoiceId = "inv-" + crypto14.randomUUID();
+    const invoiceNo = String(b5.invoiceNumber || "INV-" + Date.now() + "-" + crypto14.randomUUID().slice(0, 6).toUpperCase());
     const invoice = {
       id: invoiceId,
       institution_id: user.institutionId,
@@ -130762,11 +131972,75 @@ router8.get("/students/:studentId", authenticateToken, async (req, res) => {
     res.status(503).json({ error: "Student fee statement unavailable.", code: "STUDENT_FEE_UNAVAILABLE" });
   }
 });
+router8.get("/students/:studentId/summary", authenticateToken, async (req, res) => {
+  if (!canUseStorage(res)) return;
+  const user = req.user;
+  const role = String(user.role || "").trim().toLowerCase();
+  const targetStudentId = String(req.params.studentId || "").trim();
+  if (["parent", "student"].includes(role)) {
+    const allowedIds = await resolveAuthorizedSelfServiceStudentIds(user);
+    if (!allowedIds.includes(targetStudentId)) {
+      res.status(403).json({ error: "Access denied to another student's fee summary.", code: "STUDENT_FEE_FORBIDDEN" });
+      return;
+    }
+  } else if (!["super admin", "platform owner", "school admin", "principal", "vice principal", "accountant", "cashier"].includes(role)) {
+    const perms = Array.isArray(user.permissions) ? user.permissions : [];
+    const canView = perms.some((p3) => String(p3?.module || "").toLowerCase() === "fees" && p3?.view);
+    if (!canView) {
+      res.status(403).json({ error: "Not authorized to view student fee summaries.", code: "FORBIDDEN" });
+      return;
+    }
+  }
+  try {
+    const summary = await getStudentFeeSummary({ institutionId: user.institutionId, studentId: targetStudentId });
+    if (!summary) {
+      res.status(404).json({ error: "Student not found in this school.", code: "STUDENT_NOT_FOUND" });
+      return;
+    }
+    res.json({ success: true, summary });
+  } catch (e6) {
+    res.status(503).json({ error: e6?.message || "Failed to compute student fee summary.", code: "STUDENT_FEE_SUMMARY_FAILED" });
+  }
+});
+router8.put("/students/:studentId/assignment", authenticateToken, async (req, res) => {
+  if (!canUseStorage(res)) return;
+  const user = req.user;
+  const role = String(user.role || "").trim().toLowerCase();
+  const perms = Array.isArray(user.permissions) ? user.permissions : [];
+  const canEditStudentFee = ["super admin", "platform owner", "school admin", "principal", "vice principal", "accountant"].includes(role) || perms.some((p3) => String(p3?.module || "").toLowerCase() === "fees" && (p3?.edit || p3?.manage || p3?.configure));
+  if (!canEditStudentFee) {
+    res.status(403).json({ error: "Only Admin, Principal, or Accountant may edit a student's assigned fee.", code: "FEE_ASSIGNMENT_FORBIDDEN" });
+    return;
+  }
+  const targetStudentId = String(req.params.studentId || "").trim();
+  const body = req.body || {};
+  try {
+    const summary = await assignStudentCustomFee({
+      institutionId: user.institutionId,
+      studentId: targetStudentId,
+      breakdown: body.breakdown,
+      totalFee: body.totalFee,
+      concession: body.concession,
+      notes: body.notes,
+      academicYear: body.academicYear,
+      actor: {
+        id: user.id,
+        fullName: user.fullName,
+        username: user.username,
+        role: user.role
+      }
+    });
+    res.json({ success: true, summary });
+  } catch (e6) {
+    const status = e6?.code === "STUDENT_NOT_FOUND" ? 404 : ["INVALID_FEE_AMOUNT", "INVALID_CONCESSION_AMOUNT"].includes(e6?.code) ? 400 : 503;
+    res.status(status).json({ error: e6?.message || "Failed to update student fee assignment.", code: e6?.code || "FEE_ASSIGNMENT_FAILED" });
+  }
+});
 var feeLedgerRoutes_default = router8;
 
 // server/routes/payrollRoutes.ts
 var import_express9 = __toESM(require_express2(), 1);
-import crypto14 from "crypto";
+import crypto15 from "crypto";
 var router9 = (0, import_express9.Router)();
 var isProd2 = () => process.env.NODE_ENV === "production";
 var canUseStorage2 = (res) => {
@@ -130775,7 +132049,7 @@ var canUseStorage2 = (res) => {
   res.status(503).json({ error: "PostgreSQL payroll is required in production; local/demo payroll is disabled.", code: "POSTGRES_REQUIRED" });
   return false;
 };
-var money2 = (n3) => Math.round((Number(n3 || 0) + Number.EPSILON) * 100) / 100;
+var money3 = (n3) => Math.round((Number(n3 || 0) + Number.EPSILON) * 100) / 100;
 var validMonth = (value) => typeof value === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
 var monthDates = (month) => {
   const [year2, monthNumber] = month.split("-").map(Number);
@@ -130800,7 +132074,7 @@ var isPayrollProcessor = (user) => {
   return Boolean(p3?.create || p3?.edit);
 };
 async function writePayrollAuditLog(institutionId, user, action, details) {
-  const id = `audit-${crypto14.randomUUID()}`;
+  const id = `audit-${crypto15.randomUUID()}`;
   const ts = (/* @__PURE__ */ new Date()).toISOString();
   if (db.engine === "PostgreSQL") {
     await db.query(
@@ -130855,20 +132129,20 @@ async function resolveOwnStaffRecord(user) {
   }) || null;
 }
 function normalizeStructure(input, staff) {
-  const basicSalary = money2(Number(input.basicSalary ?? input.basic_salary ?? staff?.salary_basic ?? staff?.salaryBasic ?? 0));
-  const hra = money2(Number(input.hra ?? 0));
-  const da = money2(Number(input.da ?? 0));
-  const travelAllowance = money2(Number(input.travelAllowance ?? 0));
-  const medicalAllowance = money2(Number(input.medicalAllowance ?? 0));
-  const specialAllowance = money2(Number(input.specialAllowance ?? 0));
-  const totalAllowances = money2(hra + da + travelAllowance + medicalAllowance + specialAllowance);
-  const pfDeduction = money2(Number(input.pfDeduction ?? 0));
-  const esiDeduction = money2(Number(input.esiDeduction ?? 0));
-  const tdsDeduction = money2(Number(input.tdsDeduction ?? 0));
-  const otherDeductions = money2(Number(input.otherDeductions ?? 0));
-  const totalDeductions = money2(pfDeduction + esiDeduction + tdsDeduction + otherDeductions);
-  const grossSalary = money2(basicSalary + totalAllowances);
-  const netSalary = money2(Math.max(0, grossSalary - totalDeductions));
+  const basicSalary = money3(Number(input.basicSalary ?? input.basic_salary ?? staff?.salary_basic ?? staff?.salaryBasic ?? 0));
+  const hra = money3(Number(input.hra ?? 0));
+  const da = money3(Number(input.da ?? 0));
+  const travelAllowance = money3(Number(input.travelAllowance ?? 0));
+  const medicalAllowance = money3(Number(input.medicalAllowance ?? 0));
+  const specialAllowance = money3(Number(input.specialAllowance ?? 0));
+  const totalAllowances = money3(hra + da + travelAllowance + medicalAllowance + specialAllowance);
+  const pfDeduction = money3(Number(input.pfDeduction ?? 0));
+  const esiDeduction = money3(Number(input.esiDeduction ?? 0));
+  const tdsDeduction = money3(Number(input.tdsDeduction ?? 0));
+  const otherDeductions = money3(Number(input.otherDeductions ?? 0));
+  const totalDeductions = money3(pfDeduction + esiDeduction + tdsDeduction + otherDeductions);
+  const grossSalary = money3(basicSalary + totalAllowances);
+  const netSalary = money3(Math.max(0, grossSalary - totalDeductions));
   return {
     staffId: String(input.staffId || staff?.id || ""),
     staffName: String(staff?.name || input.staffName || ""),
@@ -131050,9 +132324,9 @@ async function buildPayrollPreview(institutionId, month) {
         unknownStatuses.push({ date: day, status });
       }
       const unpaidUnits = absentDays + halfDays * 0.5;
-      const deductions = money2(unpaidUnits * daily);
-      const gross = money2(salary);
-      const net = money2(Math.max(0, gross - deductions));
+      const deductions = money3(unpaidUnits * daily);
+      const gross = money3(salary);
+      const net = money3(Math.max(0, gross - deductions));
       return {
         staffId: id,
         staffName: member2.name,
@@ -131060,7 +132334,7 @@ async function buildPayrollPreview(institutionId, month) {
         department: member2.department,
         designation: member2.designation,
         joiningDate: joined,
-        basicSalary: money2(salary),
+        basicSalary: money3(salary),
         calendarDays: dates.days,
         expectedWorkdays,
         presentDays,
@@ -131088,9 +132362,9 @@ async function buildPayrollPreview(institutionId, month) {
         staffCount: staff2.length,
         readyCount: staff2.filter((s4) => s4.canGenerate).length,
         missingAttendanceCount: staff2.reduce((n3, s4) => n3 + s4.missingDays, 0),
-        grossSalary: money2(staff2.reduce((n3, s4) => n3 + s4.grossSalary, 0)),
-        attendanceDeductions: money2(staff2.reduce((n3, s4) => n3 + s4.attendanceDeduction, 0)),
-        netSalary: money2(staff2.reduce((n3, s4) => n3 + s4.netSalary, 0))
+        grossSalary: money3(staff2.reduce((n3, s4) => n3 + s4.grossSalary, 0)),
+        attendanceDeductions: money3(staff2.reduce((n3, s4) => n3 + s4.attendanceDeduction, 0)),
+        netSalary: money3(staff2.reduce((n3, s4) => n3 + s4.netSalary, 0))
       },
       staff: staff2
     };
@@ -131136,9 +132410,9 @@ async function buildPayrollPreview(institutionId, month) {
       staffCount: staff.length,
       readyCount: staff.filter((s4) => s4.canGenerate).length,
       missingAttendanceCount: 0,
-      grossSalary: money2(staff.reduce((n3, s4) => n3 + s4.grossSalary, 0)),
+      grossSalary: money3(staff.reduce((n3, s4) => n3 + s4.grossSalary, 0)),
       attendanceDeductions: 0,
-      netSalary: money2(staff.reduce((n3, s4) => n3 + s4.netSalary, 0))
+      netSalary: money3(staff.reduce((n3, s4) => n3 + s4.netSalary, 0))
     },
     staff
   };
@@ -131194,7 +132468,7 @@ router9.post("/generate", authenticateToken, async (req, res) => {
         }
         const saved2 = [];
         for (const s4 of preview2.staff) {
-          const slip = "PAY-" + month.replace("-", "") + "-" + crypto14.randomUUID().slice(0, 8).toUpperCase();
+          const slip = "PAY-" + month.replace("-", "") + "-" + crypto15.randomUUID().slice(0, 8).toUpperCase();
           const breakdown = {
             source: "staff_attendance",
             periodStart: dates.start,
@@ -131213,7 +132487,7 @@ router9.post("/generate", authenticateToken, async (req, res) => {
             ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,'CALCULATED',NULL,CURRENT_DATE,$18)
             RETURNING id,payroll_slip_no AS "slipNo",staff_id AS "staffId",staff_name AS "staffName",payroll_month AS month,basic_salary AS "basicSalary",allowances,deductions,gross_salary AS "grossSalary",net_salary AS "netSalary",payment_status AS status,salary_breakdown AS "salaryBreakdown"`,
             [
-              "payroll-" + crypto14.randomUUID(),
+              "payroll-" + crypto15.randomUUID(),
               user.institutionId,
               slip,
               s4.staffId,
@@ -131254,9 +132528,9 @@ router9.post("/generate", authenticateToken, async (req, res) => {
     state2.payroll_records = state2.payroll_records || [];
     const saved = [];
     for (const s4 of readyStaff) {
-      const slipNo = "PAY-" + month.replace("-", "") + "-" + crypto14.randomUUID().slice(0, 8).toUpperCase();
+      const slipNo = "PAY-" + month.replace("-", "") + "-" + crypto15.randomUUID().slice(0, 8).toUpperCase();
       const record = {
-        id: "payroll-" + crypto14.randomUUID(),
+        id: "payroll-" + crypto15.randomUUID(),
         institution_id: user.institutionId,
         payroll_slip_no: slipNo,
         slipNo,
@@ -131276,7 +132550,7 @@ router9.post("/generate", authenticateToken, async (req, res) => {
         basic_salary: s4.basicSalary,
         basicSalary: s4.basicSalary,
         allowances: s4.allowances,
-        deductions: money2(s4.otherDeductions + s4.attendanceDeduction),
+        deductions: money3(s4.otherDeductions + s4.attendanceDeduction),
         gross_salary: s4.grossSalary,
         grossSalary: s4.grossSalary,
         net_salary: s4.netSalary,
@@ -131335,11 +132609,11 @@ router9.put("/records/:id", authenticateToken, async (req, res) => {
         res.status(409).json({ error: "Paid payroll records are immutable. Use the audited adjustment workflow instead.", code: "IMMUTABLE_PAID_PAYROLL" });
         return;
       }
-      const basic2 = b5.basicSalary !== void 0 ? money2(Number(b5.basicSalary)) : Number(rec2.basic_salary);
-      const allowances2 = b5.allowances !== void 0 ? money2(Number(b5.allowances)) : Number(rec2.allowances || 0);
-      const deductions2 = b5.deductions !== void 0 ? money2(Number(b5.deductions)) : Number(rec2.deductions || 0);
-      const gross2 = money2(basic2 + allowances2);
-      const net2 = money2(Math.max(0, gross2 - deductions2));
+      const basic2 = b5.basicSalary !== void 0 ? money3(Number(b5.basicSalary)) : Number(rec2.basic_salary);
+      const allowances2 = b5.allowances !== void 0 ? money3(Number(b5.allowances)) : Number(rec2.allowances || 0);
+      const deductions2 = b5.deductions !== void 0 ? money3(Number(b5.deductions)) : Number(rec2.deductions || 0);
+      const gross2 = money3(basic2 + allowances2);
+      const net2 = money3(Math.max(0, gross2 - deductions2));
       const updated2 = await db.query(
         `UPDATE payroll_records SET basic_salary=$1, allowances=$2, deductions=$3, gross_salary=$4, net_salary=$5
          WHERE id=$6 AND institution_id=$7 RETURNING *`,
@@ -131361,11 +132635,11 @@ router9.put("/records/:id", authenticateToken, async (req, res) => {
       res.status(409).json({ error: "Paid payroll records are immutable. Use the audited adjustment workflow instead.", code: "IMMUTABLE_PAID_PAYROLL" });
       return;
     }
-    const basic = b5.basicSalary !== void 0 ? money2(Number(b5.basicSalary)) : Number(rec.basic_salary ?? rec.basicSalary ?? 0);
-    const allowances = b5.allowances !== void 0 ? money2(Number(b5.allowances)) : Number(rec.allowances || 0);
-    const deductions = b5.deductions !== void 0 ? money2(Number(b5.deductions)) : Number(rec.deductions || 0);
-    const gross = money2(basic + allowances);
-    const net = money2(Math.max(0, gross - deductions));
+    const basic = b5.basicSalary !== void 0 ? money3(Number(b5.basicSalary)) : Number(rec.basic_salary ?? rec.basicSalary ?? 0);
+    const allowances = b5.allowances !== void 0 ? money3(Number(b5.allowances)) : Number(rec.allowances || 0);
+    const deductions = b5.deductions !== void 0 ? money3(Number(b5.deductions)) : Number(rec.deductions || 0);
+    const gross = money3(basic + allowances);
+    const net = money3(Math.max(0, gross - deductions));
     const updated = {
       ...rec,
       basic_salary: basic,
@@ -131512,7 +132786,7 @@ router9.post("/records/:id/adjust", authenticateToken, async (req, res) => {
   }
   const id = String(req.params.id || "").trim();
   const adjustmentType = String(req.body?.adjustmentType || "ARREAR_CREDIT").trim().toUpperCase();
-  const amount = money2(Number(req.body?.amount || 0));
+  const amount = money3(Number(req.body?.amount || 0));
   const reason = String(req.body?.reason || "").trim();
   if (!["ARREAR_CREDIT", "RECOVERY_DEBIT", "REVERSAL"].includes(adjustmentType) || !Number.isFinite(amount) || amount <= 0 || reason.length < 5) {
     res.status(400).json({ error: "Valid adjustmentType (ARREAR_CREDIT, RECOVERY_DEBIT, REVERSAL), positive amount, and audit reason (min 5 chars) are required.", code: "INVALID_PAYROLL_ADJUSTMENT" });
@@ -131520,7 +132794,7 @@ router9.post("/records/:id/adjust", authenticateToken, async (req, res) => {
   }
   try {
     const adjustment = {
-      id: `payadj-${crypto14.randomUUID()}`,
+      id: `payadj-${crypto15.randomUUID()}`,
       payrollRecordId: id,
       adjustmentType,
       amount,
@@ -131630,9 +132904,9 @@ router9.get("/my-salaries", authenticateToken, async (req, res) => {
       );
       structure = normalizeStructure(savedStruct || { staffId: ownStaff.id, basicSalary: Number(ownStaff.salary_basic || ownStaff.salaryBasic || 0) }, ownStaff);
     }
-    const totalPaid = money2(records.filter((r6) => String(r6.status || r6.payment_status || "").toUpperCase() === "PAID").reduce((a5, r6) => a5 + Number(r6.netSalary ?? r6.net_salary ?? 0), 0));
-    const totalGross = money2(records.reduce((a5, r6) => a5 + Number(r6.grossSalary ?? r6.gross_salary ?? 0), 0));
-    const totalDeductions = money2(records.reduce((a5, r6) => a5 + Number(r6.deductions ?? 0), 0));
+    const totalPaid = money3(records.filter((r6) => String(r6.status || r6.payment_status || "").toUpperCase() === "PAID").reduce((a5, r6) => a5 + Number(r6.netSalary ?? r6.net_salary ?? 0), 0));
+    const totalGross = money3(records.reduce((a5, r6) => a5 + Number(r6.grossSalary ?? r6.gross_salary ?? 0), 0));
+    const totalDeductions = money3(records.reduce((a5, r6) => a5 + Number(r6.deductions ?? 0), 0));
     res.json({
       source: db.engine === "PostgreSQL" ? "postgresql" : "local_payroll",
       staff: {
@@ -131761,7 +133035,7 @@ var payrollRoutes_default = router9;
 var import_express10 = __toESM(require_express2(), 1);
 import path3 from "path";
 import fs4 from "fs";
-import crypto15 from "crypto";
+import crypto16 from "crypto";
 var router10 = (0, import_express10.Router)();
 var ALLOWED_ARTIFACTS = /* @__PURE__ */ new Set([
   "teqverse-school-erp-release.apk",
@@ -131865,7 +133139,7 @@ function getArtifactStats(filename) {
   const buf = fs4.readFileSync(filePath);
   const sizeBytes = buf.length;
   const sizeMb = `${(sizeBytes / (1024 * 1024)).toFixed(2)} MB`;
-  const sha256 = crypto15.createHash("sha256").update(buf).digest("hex");
+  const sha256 = crypto16.createHash("sha256").update(buf).digest("hex");
   const validSignature = verifyBinarySignature(filename, buf);
   return {
     available: validSignature && sizeBytes > 0,
@@ -132095,7 +133369,7 @@ var downloadRoutes_default = router10;
 
 // server/routes/vpnRoutes.ts
 var import_express11 = __toESM(require_express2(), 1);
-import crypto16 from "crypto";
+import crypto17 from "crypto";
 var router11 = (0, import_express11.Router)();
 var AUTHORIZED_VPN_ROLES = [
   "Super Admin",
@@ -132147,7 +133421,7 @@ router11.post("/enroll", authenticateToken, async (req, res) => {
   );
   const assignedIp = existingIndex >= 0 && state2.vpn_devices[existingIndex].status === "ACTIVE" ? state2.vpn_devices[existingIndex].assignedIp : allocateNextVpnIp(state2.vpn_devices);
   const enrollmentRecord = {
-    id: existingIndex >= 0 ? state2.vpn_devices[existingIndex].id : `vpn-enr-${crypto16.randomUUID()}`,
+    id: existingIndex >= 0 ? state2.vpn_devices[existingIndex].id : `vpn-enr-${crypto17.randomUUID()}`,
     userId: user.id,
     institutionId: user.institutionId,
     username: user.username,
@@ -132299,7 +133573,7 @@ var vpnRoutes_default = router11;
 
 // server/routes/whatsappRoutes.ts
 var import_express12 = __toESM(require_express2(), 1);
-import crypto17 from "crypto";
+import crypto18 from "crypto";
 var router12 = (0, import_express12.Router)();
 var STANDARD_TEMPLATES = {
   "fee_reminder": {
@@ -132413,7 +133687,7 @@ router12.post("/send", authenticateToken, async (req, res) => {
   }
   const state2 = db.getLocalState();
   if (!state2.whatsapp_messages) state2.whatsapp_messages = [];
-  const messageId = `wa-${crypto17.randomUUID()}`;
+  const messageId = `wa-${crypto18.randomUUID()}`;
   const isMock = state2.whatsapp_config?.isMockMode !== false;
   const newMsg = {
     id: messageId,
@@ -132462,7 +133736,7 @@ router12.post("/bulk-send", authenticateToken, async (req, res) => {
   let failed = 0;
   for (const m4 of messages) {
     const phoneCheck = cleanPhoneNumber(m4.recipientPhone);
-    const msgId = `wa-${crypto17.randomUUID()}`;
+    const msgId = `wa-${crypto18.randomUUID()}`;
     if (!phoneCheck.isValid) {
       failed++;
       const failedRecord = {
@@ -132570,7 +133844,7 @@ var whatsappRoutes_default = router12;
 // server/routes/documentRoutes.ts
 var import_express13 = __toESM(require_express2(), 1);
 var import_client_s32 = __toESM(require_dist_cjs16(), 1);
-import crypto18 from "crypto";
+import crypto19 from "crypto";
 import fs5 from "fs";
 import path4 from "path";
 var router13 = (0, import_express13.Router)();
@@ -132674,13 +133948,13 @@ function hasSigningSecret() {
 function createSignedDownloadToken(docId, institutionId, expiresAtMs) {
   if (!hasSigningSecret()) throw new Error("DOCUMENT_SIGNING_SECRET or a strong JWT_SECRET (32+ characters) must be configured.");
   const payload = `${docId}:${institutionId}:${expiresAtMs}`;
-  return crypto18.createHmac("sha256", SIGNING_SECRET).update(payload).digest("hex");
+  return crypto19.createHmac("sha256", SIGNING_SECRET).update(payload).digest("hex");
 }
 function verifySignedDownloadToken(docId, institutionId, expiresAtMs, signature) {
   const expected = createSignedDownloadToken(docId, institutionId, expiresAtMs);
   if (expected.length !== signature.length) return false;
   try {
-    return crypto18.timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(signature, "hex"));
+    return crypto19.timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(signature, "hex"));
   } catch {
     return false;
   }
@@ -132996,7 +134270,7 @@ router13.post(["/upload", "/"], authenticateToken, async (req, res) => {
       return;
     }
   }
-  const docId = `doc-${crypto18.randomUUID()}`;
+  const docId = `doc-${crypto19.randomUUID()}`;
   const rawCleanFileName = sanitizeFileName(fileName);
   let cleanFileName = rawCleanFileName;
   if (String(entityType).toLowerCase() === "student") {
@@ -133018,7 +134292,7 @@ router13.post(["/upload", "/"], authenticateToken, async (req, res) => {
       cleanFileName = `${cleanStudent}${cleanSec ? `_${cleanSec}` : ""}_${cleanCat}${ext}`;
     }
   }
-  const sha256Checksum = crypto18.createHash("sha256").update(fileBuffer).digest("hex");
+  const sha256Checksum = crypto19.createHash("sha256").update(fileBuffer).digest("hex");
   const objectKey = `${docId}_${cleanFileName}`;
   const base64Content = fileBuffer.toString("base64");
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
@@ -133320,7 +134594,7 @@ router13.get(["/:id/download", "/:id/view"], async (req, res) => {
     });
     return;
   }
-  const actualSha256 = crypto18.createHash("sha256").update(fileBytes).digest("hex");
+  const actualSha256 = crypto19.createHash("sha256").update(fileBytes).digest("hex");
   const isInlineView = inline === "true" || req.path.endsWith("/view");
   res.setHeader("Content-Type", doc.mime_type || "application/octet-stream");
   res.setHeader("Content-Length", String(fileBytes.length));
@@ -133357,7 +134631,7 @@ router13.put("/:id", authenticateToken, async (req, res) => {
       return;
     }
     newSize = newBuffer.length;
-    newSha256 = crypto18.createHash("sha256").update(newBuffer).digest("hex");
+    newSha256 = crypto19.createHash("sha256").update(newBuffer).digest("hex");
     newObjectKey = `${docId}_v${(doc.version || 1) + 1}_${newFileName}`;
     base64Content = newBuffer.toString("base64");
     if (isR2Configured()) {
@@ -133496,7 +134770,7 @@ var documentRoutes_default = router13;
 
 // server/routes/meetingRoutes.ts
 var import_express14 = __toESM(require_express2(), 1);
-import crypto19 from "crypto";
+import crypto20 from "crypto";
 var router14 = (0, import_express14.Router)();
 var configuredMeetingSecret = String(
   process.env.MEETING_TOKEN_SECRET || process.env.JWT_SECRET || ""
@@ -133523,7 +134797,7 @@ function isHostRole(role) {
 }
 function generateMeetingJoinToken(payload) {
   const encodedPayload = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
-  const signature = crypto19.createHmac("sha256", MEETING_TOKEN_SECRET).update(encodedPayload).digest("base64url");
+  const signature = crypto20.createHmac("sha256", MEETING_TOKEN_SECRET).update(encodedPayload).digest("base64url");
   return `${encodedPayload}.${signature}`;
 }
 function verifyMeetingJoinToken(token, expected) {
@@ -133535,10 +134809,10 @@ function verifyMeetingJoinToken(token, expected) {
     return { valid: false, code: "TOKEN_MALFORMED", error: "Meeting join token format is invalid." };
   }
   const [encodedPayload, providedSignature] = parts;
-  const expectedSignature = crypto19.createHmac("sha256", MEETING_TOKEN_SECRET).update(encodedPayload).digest("base64url");
+  const expectedSignature = crypto20.createHmac("sha256", MEETING_TOKEN_SECRET).update(encodedPayload).digest("base64url");
   const providedBuf = Buffer.from(providedSignature, "utf8");
   const expectedBuf = Buffer.from(expectedSignature, "utf8");
-  if (providedBuf.length !== expectedBuf.length || !crypto19.timingSafeEqual(providedBuf, expectedBuf)) {
+  if (providedBuf.length !== expectedBuf.length || !crypto20.timingSafeEqual(providedBuf, expectedBuf)) {
     return { valid: false, code: "TOKEN_INVALID_SIGNATURE", error: "Meeting join token signature verification failed." };
   }
   let payload;
@@ -133862,7 +135136,7 @@ router14.post("/", authenticateToken, async (req, res) => {
       return;
     }
   }
-  const meetingId = id || `vmeet-${crypto19.randomUUID()}`;
+  const meetingId = id || `vmeet-${crypto20.randomUUID()}`;
   const cleanInst = user.institutionId.replace(/[^A-Za-z0-9]/g, "").toLowerCase();
   const roomName = `teqverse-${cleanInst}-${meetingId.slice(-10)}`;
   const provider = process.env.CLOUDFLARE_REALTIMEKIT_APP_ID ? "CLOUDFLARE_REALTIMEKIT" : "TEQVERSE_WEBRTC_JITSI";
@@ -134157,11 +135431,11 @@ router14.post("/:id/invites", authenticateToken, async (req, res) => {
     const inviteePhone = String(inviteeType === "student" ? person.parent_phone || person.parentPhone || person.father_phone || person.fatherPhone || "" : person.phone || "").trim() || null;
     const classGrade = inviteeType === "student" ? String(person.class_grade || person.classGrade || "").trim() || null : null;
     const section = inviteeType === "student" ? String(person.section || "").trim() || null : null;
-    const inviteToken = crypto19.randomBytes(32).toString("hex");
-    const inviteTokenHash = crypto19.createHash("sha256").update(inviteToken).digest("hex");
+    const inviteToken = crypto20.randomBytes(32).toString("hex");
+    const inviteTokenHash = crypto20.createHash("sha256").update(inviteToken).digest("hex");
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
     const inviteRecord = {
-      id: `minv-${crypto19.randomUUID()}`,
+      id: `minv-${crypto20.randomUUID()}`,
       institution_id: user.institutionId,
       meeting_id: meetingId,
       invitee_type: inviteeType,
@@ -134413,7 +135687,7 @@ router14.post("/:id/join", authenticateToken, async (req, res) => {
   const rawInviteToken = String(req.body?.inviteToken || "").trim();
   let validatedInvite = null;
   if (rawInviteToken) {
-    const inviteTokenHash = crypto19.createHash("sha256").update(rawInviteToken).digest("hex");
+    const inviteTokenHash = crypto20.createHash("sha256").update(rawInviteToken).digest("hex");
     if (db.engine === "PostgreSQL") {
       try {
         const rows = await db.query(
@@ -134604,7 +135878,7 @@ router14.post("/:id/join", authenticateToken, async (req, res) => {
       state3.virtual_meetings[mIdx].started_at = nowIso;
     }
   }
-  const participantRecordId = `mp-${crypto19.createHash("sha256").update(`${meeting.id}-${user.id}`).digest("hex").slice(0, 32)}`;
+  const participantRecordId = `mp-${crypto20.createHash("sha256").update(`${meeting.id}-${user.id}`).digest("hex").slice(0, 32)}`;
   if (db.engine === "PostgreSQL") {
     try {
       await db.query(
@@ -134903,7 +136177,7 @@ var meetingRoutes_default = router14;
 
 // server/routes/learningRoutes.ts
 var import_express15 = __toESM(require_express2(), 1);
-import crypto20 from "crypto";
+import crypto21 from "crypto";
 var router15 = (0, import_express15.Router)();
 router15.use(authenticateToken);
 var EDIT_ROLES = /* @__PURE__ */ new Set(["super admin", "school admin", "admin", "principal", "vice principal", "academic coordinator", "teacher", "class teacher"]);
@@ -134981,7 +136255,7 @@ var tenant = (req) => String(req.user?.institutionId || "");
 var actor = (req) => String(req.user?.id || "");
 var normalizedRole = (req) => String(req.user?.role || "").trim().toLowerCase();
 var canEdit = (req) => EDIT_ROLES.has(normalizedRole(req));
-var makeId = () => crypto20.randomUUID();
+var makeId = () => crypto21.randomUUID();
 var textValue = (v, max = 200) => typeof v === "string" && v.trim().length > 0 && v.trim().length <= max ? v.trim() : null;
 var error2 = (res, status, message) => res.status(status).json({ success: false, error: message });
 var isLearner = (req) => ["student", "parent"].includes(normalizedRole(req));
@@ -135563,7 +136837,7 @@ var learningRoutes_default = router15;
 
 // server/routes/maintenanceRoutes.ts
 var import_express16 = __toESM(require_express2(), 1);
-import crypto21 from "crypto";
+import crypto22 from "crypto";
 var router16 = (0, import_express16.Router)();
 var VALID_CATEGORIES = ["Electrical", "Plumbing", "Civil", "IT & Lab", "Furniture", "HVAC", "Safety", "Transport Yard", "Other"];
 var VALID_PRIORITIES = ["Low", "Medium", "High", "Critical"];
@@ -135583,7 +136857,7 @@ var canApproveCost = (user) => {
   return perms.some((p3) => ["utilities", "maintenance"].includes(String(p3?.module || "").toLowerCase()) && p3?.approve);
 };
 async function writeMaintenanceAudit(institutionId, user, action, details) {
-  const id = `audit-${crypto21.randomUUID()}`;
+  const id = `audit-${crypto22.randomUUID()}`;
   const ts = (/* @__PURE__ */ new Date()).toISOString();
   if (db.engine === "PostgreSQL") {
     await db.query(
@@ -135718,10 +136992,10 @@ router16.post("/", authenticateToken, async (req, res) => {
     return;
   }
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-  const id = `mnt-${crypto21.randomUUID()}`;
-  const ticketNo = `MNT-${(/* @__PURE__ */ new Date()).getFullYear()}-${crypto21.randomUUID().slice(0, 6).toUpperCase()}`;
+  const id = `mnt-${crypto22.randomUUID()}`;
+  const ticketNo = `MNT-${(/* @__PURE__ */ new Date()).getFullYear()}-${crypto22.randomUUID().slice(0, 6).toUpperCase()}`;
   const initialHistory = [{
-    id: `hist-${crypto21.randomUUID().slice(0, 8)}`,
+    id: `hist-${crypto22.randomUUID().slice(0, 8)}`,
     action: "CREATED",
     actorId: user.id,
     actorName: user.fullName || user.username,
@@ -135809,7 +137083,7 @@ router16.post("/:id/assign", authenticateToken, async (req, res) => {
   }
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
   const histEntry = {
-    id: `hist-${crypto21.randomUUID().slice(0, 8)}`,
+    id: `hist-${crypto22.randomUUID().slice(0, 8)}`,
     action: "ASSIGNED",
     actorId: user.id,
     actorName: user.fullName || user.username,
@@ -135873,7 +137147,7 @@ router16.post("/:id/status", authenticateToken, async (req, res) => {
   }
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
   const histEntry = {
-    id: `hist-${crypto21.randomUUID().slice(0, 8)}`,
+    id: `hist-${crypto22.randomUUID().slice(0, 8)}`,
     action: "STATUS_UPDATED",
     actorId: user.id,
     actorName: user.fullName || user.username,
@@ -135948,7 +137222,7 @@ router16.post("/:id/approve-cost", authenticateToken, async (req, res) => {
   }
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
   const histEntry = {
-    id: `hist-${crypto21.randomUUID().slice(0, 8)}`,
+    id: `hist-${crypto22.randomUUID().slice(0, 8)}`,
     action: "COST_APPROVED",
     actorId: user.id,
     actorName: user.fullName || user.username,
@@ -161005,6 +162279,785 @@ User Question/Claim: ${query.trim()}` : query.trim();
 });
 var aiSearchAgentRoutes_default = router17;
 
+// server/routes/portalRoutes.ts
+var import_express18 = __toESM(require_express2(), 1);
+import crypto23 from "crypto";
+var router18 = (0, import_express18.Router)();
+var ADMIN_PREVIEW_ROLES = /* @__PURE__ */ new Set([
+  "super admin",
+  "platform owner",
+  "school admin",
+  "principal",
+  "vice principal",
+  "teacher"
+]);
+var money4 = (value) => {
+  const n3 = Number(value ?? 0);
+  return Number.isFinite(n3) ? Math.round((n3 + Number.EPSILON) * 100) / 100 : 0;
+};
+function parseJsonArray(val) {
+  if (Array.isArray(val)) return val;
+  if (typeof val === "string" && val.trim().startsWith("[")) {
+    try {
+      const parsed = JSON.parse(val);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+function normalizeGradeForCompare(grade) {
+  return String(grade || "").trim().toLowerCase().replace(/^(grade|class|std)\s+/i, "").trim();
+}
+function classMatches(a5, b5) {
+  const sA = String(a5 || "").trim().toLowerCase();
+  const sB = String(b5 || "").trim().toLowerCase();
+  if (!sA || !sB) return false;
+  return sA === sB || normalizeGradeForCompare(sA) === normalizeGradeForCompare(sB);
+}
+function computeLetterGrade(pct) {
+  if (pct >= 91) return "A+";
+  if (pct >= 81) return "A";
+  if (pct >= 71) return "B+";
+  if (pct >= 61) return "B";
+  if (pct >= 51) return "C+";
+  if (pct >= 41) return "C";
+  if (pct >= 33) return "D";
+  return "Needs Support";
+}
+async function resolvePortalAccess(user) {
+  const roleLower = String(user.role || "").trim().toLowerCase();
+  if (ADMIN_PREVIEW_ROLES.has(roleLower)) {
+    return { isAdminPreview: true, allowedStudentIds: [] };
+  }
+  if (!["parent", "student"].includes(roleLower)) {
+    return { isAdminPreview: false, allowedStudentIds: [] };
+  }
+  const ids = new Set(
+    (user.linkedStudentIds || []).map((v) => String(v || "").trim()).filter(Boolean)
+  );
+  if (roleLower === "student") {
+    const sid = String(user.studentId || user.linkedEntityId || "").trim();
+    if (sid) ids.add(sid);
+  } else {
+    const linkedEntity = String(user.linkedEntityId || "").trim();
+    if (user.studentId) ids.add(String(user.studentId).trim());
+    if (linkedEntity && linkedEntity.startsWith("stu-")) ids.add(linkedEntity);
+  }
+  if (db.engine === "PostgreSQL") {
+    const uRows = await db.query(
+      `SELECT student_id, linked_entity_id, linked_student_ids FROM users WHERE id = $1 AND institution_id = $2 LIMIT 1`,
+      [user.id, user.institutionId]
+    ).catch(() => []);
+    if (uRows[0]) {
+      const row = uRows[0];
+      if (row.student_id) ids.add(String(row.student_id));
+      parseJsonArray(row.linked_student_ids).forEach((v) => v && ids.add(String(v)));
+      if (roleLower === "student" && row.linked_entity_id) ids.add(String(row.linked_entity_id));
+    }
+    if (roleLower === "parent") {
+      const guardianId = String(user.linkedEntityId || "").trim();
+      const guardianRows = await db.query(
+        `SELECT DISTINCT sg.student_id
+           FROM student_guardians sg
+           LEFT JOIN guardian_profiles gp
+             ON gp.id = sg.guardian_id AND gp.institution_id = sg.institution_id
+          WHERE sg.institution_id = $1
+            AND (gp.linked_user_id = $2 OR ($3 <> '' AND sg.guardian_id = $3))`,
+        [user.institutionId, user.id, guardianId]
+      ).catch(() => []);
+      guardianRows.forEach((r6) => r6.student_id && ids.add(String(r6.student_id)));
+      const pslRows = await db.query(
+        `SELECT student_id FROM parent_student_links WHERE institution_id = $1 AND parent_user_id = $2`,
+        [user.institutionId, user.id]
+      ).catch(() => []);
+      pslRows.forEach((r6) => r6.student_id && ids.add(String(r6.student_id)));
+    }
+    return { isAdminPreview: false, allowedStudentIds: Array.from(ids) };
+  }
+  const state2 = LocalPersistence.readState();
+  const uRow = (state2.users || []).find(
+    (u) => String(u.id) === String(user.id) && String(u.institution_id || u.institutionId) === String(user.institutionId)
+  );
+  if (uRow) {
+    if (uRow.student_id || uRow.studentId) ids.add(String(uRow.student_id || uRow.studentId));
+    parseJsonArray(uRow.linked_student_ids || uRow.linkedStudentIds).forEach((v) => v && ids.add(String(v)));
+    if (roleLower === "student" && (uRow.linked_entity_id || uRow.linkedEntityId)) {
+      ids.add(String(uRow.linked_entity_id || uRow.linkedEntityId));
+    }
+  }
+  if (roleLower === "parent") {
+    const guardianId = String(user.linkedEntityId || "").trim();
+    const matchingGuardianIds = new Set(guardianId ? [guardianId] : []);
+    for (const gp of state2.guardian_profiles || []) {
+      if (String(gp.institution_id) === String(user.institutionId) && String(gp.linked_user_id || "") === String(user.id)) {
+        matchingGuardianIds.add(String(gp.id));
+      }
+    }
+    for (const sg of state2.student_guardians || []) {
+      if (String(sg.institution_id) === String(user.institutionId) && matchingGuardianIds.has(String(sg.guardian_id))) {
+        if (sg.student_id) ids.add(String(sg.student_id));
+      }
+    }
+    for (const psl of state2.parent_student_links || []) {
+      if (String(psl.institution_id) === String(user.institutionId) && String(psl.parent_user_id) === String(user.id)) {
+        if (psl.student_id) ids.add(String(psl.student_id));
+      }
+    }
+  }
+  return { isAdminPreview: false, allowedStudentIds: Array.from(ids) };
+}
+router18.get("/my-overview", authenticateToken, async (req, res) => {
+  const user = req.user;
+  const requestedStudentId = typeof req.query.studentId === "string" ? req.query.studentId.trim() : "";
+  try {
+    const access = await resolvePortalAccess(user);
+    const roleLower = String(user.role || "").trim().toLowerCase();
+    if (!access.isAdminPreview && !["parent", "student"].includes(roleLower)) {
+      res.status(403).json({ error: "Not authorized to access the student/parent portal.", code: "PORTAL_FORBIDDEN" });
+      return;
+    }
+    if (!access.isAdminPreview && requestedStudentId && !access.allowedStudentIds.includes(requestedStudentId)) {
+      res.status(403).json({ error: "Access denied to another student's portal records.", code: "FORBIDDEN_STUDENT_ACCESS" });
+      return;
+    }
+    let rawStudents = [];
+    if (db.engine === "PostgreSQL") {
+      if (access.isAdminPreview) {
+        rawStudents = requestedStudentId ? await db.query(
+          `SELECT * FROM students WHERE institution_id = $1 AND id = $2 AND COALESCE(is_deleted, FALSE) = FALSE LIMIT 1`,
+          [user.institutionId, requestedStudentId]
+        ) : await db.query(
+          `SELECT * FROM students WHERE institution_id = $1 AND COALESCE(is_deleted, FALSE) = FALSE ORDER BY created_at DESC LIMIT 25`,
+          [user.institutionId]
+        );
+      } else if (access.allowedStudentIds.length > 0) {
+        rawStudents = await db.query(
+          `SELECT * FROM students WHERE institution_id = $1 AND id = ANY($2::varchar[]) AND COALESCE(is_deleted, FALSE) = FALSE ORDER BY first_name ASC`,
+          [user.institutionId, access.allowedStudentIds]
+        );
+      }
+    } else {
+      const state2 = LocalPersistence.readState();
+      const instStudents = (state2.students || []).filter(
+        (s4) => String(s4.institution_id || s4.institutionId) === String(user.institutionId) && !s4.is_deleted && !s4.isDeleted
+      );
+      if (access.isAdminPreview) {
+        rawStudents = requestedStudentId ? instStudents.filter((s4) => String(s4.id) === requestedStudentId) : instStudents.slice(0, 25);
+      } else {
+        const allowSet = new Set(access.allowedStudentIds);
+        rawStudents = instStudents.filter((s4) => allowSet.has(String(s4.id)));
+      }
+    }
+    const mappedChildren = rawStudents.map(mapPgStudentToClient);
+    if (!mappedChildren.length) {
+      res.json({
+        success: true,
+        children: [],
+        activeStudent: null,
+        parents: null,
+        institution: null,
+        classInfo: null,
+        timetable: [],
+        fees: null,
+        progressReport: { exams: [], examMarks: [], summary: { totalMarksObtained: 0, totalMaxMarks: 0, averagePercentage: 0, overallGrade: "N/A", subjectsCount: 0, passedSubjects: 0 } },
+        attendance: { totalDays: 0, presentDays: 0, absentDays: 0, lateDays: 0, rate: 0, recentRecords: [] },
+        homework: [],
+        fleet: { commuteType: "Day Scholar", transportOpted: false, busRoute: "", busRouteNo: "", busStop: "", vehicle: null, hostel: null },
+        notifications: [],
+        schoolEvents: []
+      });
+      return;
+    }
+    const activeStudent = requestedStudentId ? mappedChildren.find((c5) => String(c5.id) === requestedStudentId) || mappedChildren[0] : mappedChildren[0];
+    const activeStudentId = String(activeStudent.id);
+    let instRow = null;
+    let classRows = [];
+    let staffRows = [];
+    let timetableRows = [];
+    let attendanceRows = [];
+    let examRows = [];
+    let markRows = [];
+    let homeworkRows = [];
+    let vehicleRows = [];
+    let hostelRows = [];
+    let guardianRows = [];
+    let notifRows = [];
+    let eventRows = [];
+    if (db.engine === "PostgreSQL") {
+      const [
+        iRes,
+        cRes,
+        stRes,
+        ttRes,
+        attRes,
+        exRes,
+        mkRes,
+        hwRes,
+        vehRes,
+        hosRes,
+        gdnRes,
+        nRes,
+        evRes
+      ] = await Promise.all([
+        db.query(`SELECT id, name, code, phone, email, address, academic_year, logo_url FROM institutions WHERE id = $1 LIMIT 1`, [user.institutionId]).catch(() => []),
+        db.query(`SELECT id, name, grade_level, room_number, sections, class_teacher_id FROM classes WHERE institution_id = $1`, [user.institutionId]).catch(() => []),
+        db.query(`SELECT id, name, role, designation, email, phone, assigned_classes FROM staff WHERE institution_id = $1 AND COALESCE(is_deleted, FALSE) = FALSE`, [user.institutionId]).catch(() => []),
+        db.query(`SELECT ct.id, ct.class_id, c.name AS class_name, ct.section, ct.schedule, ct.updated_at FROM class_timetables ct JOIN classes c ON c.id = ct.class_id AND c.institution_id = ct.institution_id WHERE ct.institution_id = $1`, [user.institutionId]).catch(() => []),
+        db.query(`SELECT * FROM student_attendance WHERE institution_id = $1 AND student_id = $2 ORDER BY date DESC LIMIT 90`, [user.institutionId, activeStudentId]).catch(() => []),
+        db.query(`SELECT * FROM exams WHERE institution_id = $1 ORDER BY start_date DESC`, [user.institutionId]).catch(() => []),
+        db.query(`SELECT * FROM exam_marks WHERE institution_id = $1 AND student_id = $2 ORDER BY created_at DESC`, [user.institutionId, activeStudentId]).catch(() => []),
+        db.query(`SELECT * FROM homework_assignments WHERE institution_id = $1 ORDER BY due_date DESC`, [user.institutionId]).catch(() => []),
+        db.query(`SELECT * FROM transport_vehicles WHERE institution_id = $1`, [user.institutionId]).catch(() => []),
+        db.query(`SELECT * FROM hostel_allocations WHERE institution_id = $1 AND student_id = $2`, [user.institutionId, activeStudentId]).catch(() => []),
+        db.query(
+          `SELECT gp.id, gp.public_id, gp.full_name, gp.phone, gp.email, sg.relationship, sg.is_primary
+             FROM student_guardians sg
+             JOIN guardian_profiles gp ON gp.id = sg.guardian_id AND gp.institution_id = sg.institution_id
+            WHERE sg.institution_id = $1 AND sg.student_id = $2
+            ORDER BY sg.is_primary DESC, gp.created_at ASC`,
+          [user.institutionId, activeStudentId]
+        ).catch(() => []),
+        db.query(`SELECT * FROM in_app_notifications WHERE institution_id = $1 AND recipient_user_id = $2 ORDER BY created_at DESC LIMIT 25`, [user.institutionId, user.id]).catch(() => []),
+        db.query(`SELECT * FROM school_events WHERE institution_id = $1 AND LOWER(COALESCE(status, 'published')) = 'published' ORDER BY start_date DESC LIMIT 20`, [user.institutionId]).catch(() => [])
+      ]);
+      instRow = iRes[0] || null;
+      classRows = cRes;
+      staffRows = stRes;
+      timetableRows = ttRes;
+      attendanceRows = attRes;
+      examRows = exRes;
+      markRows = mkRes;
+      homeworkRows = hwRes;
+      vehicleRows = vehRes;
+      hostelRows = hosRes;
+      guardianRows = gdnRes;
+      notifRows = nRes;
+      eventRows = evRes;
+    } else {
+      const state2 = LocalPersistence.readState();
+      const instFilter = (arr) => (arr || []).filter((item) => String(item.institution_id || item.institutionId) === String(user.institutionId));
+      instRow = (state2.institutions || []).find((i6) => String(i6.id) === String(user.institutionId)) || null;
+      classRows = instFilter(state2.classes || []);
+      staffRows = instFilter(state2.staff || []).filter((s4) => !s4.is_deleted && !s4.isDeleted);
+      timetableRows = instFilter(state2.class_timetables || []).map((tt) => ({
+        ...tt,
+        class_name: classRows.find((c5) => String(c5.id) === String(tt.class_id || tt.classId))?.name || tt.class_name || tt.className || ""
+      }));
+      attendanceRows = instFilter(state2.student_attendance || state2.attendance || []).filter(
+        (a5) => String(a5.student_id || a5.studentId) === activeStudentId
+      );
+      examRows = instFilter(state2.exams || []);
+      markRows = instFilter(state2.exam_marks || []).filter(
+        (m4) => String(m4.student_id || m4.studentId) === activeStudentId
+      );
+      homeworkRows = instFilter(state2.homework_assignments || []);
+      vehicleRows = instFilter(state2.transport_vehicles || []);
+      hostelRows = instFilter(state2.hostel_allocations || []).filter(
+        (h6) => String(h6.student_id || h6.studentId) === activeStudentId
+      );
+      const stuGuardianLinks = instFilter(state2.student_guardians || []).filter(
+        (sg) => String(sg.student_id) === activeStudentId
+      );
+      const localGuardians = instFilter(state2.guardian_profiles || []);
+      guardianRows = stuGuardianLinks.map((sg) => {
+        const gp = localGuardians.find((g5) => String(g5.id) === String(sg.guardian_id)) || {};
+        return {
+          id: gp.id || sg.guardian_id,
+          public_id: gp.public_id || null,
+          full_name: gp.full_name || "",
+          phone: gp.phone || "",
+          email: gp.email || "",
+          relationship: sg.relationship || "Guardian",
+          is_primary: Boolean(sg.is_primary)
+        };
+      });
+      notifRows = instFilter(state2.notifications || state2.in_app_notifications || []).filter(
+        (n3) => String(n3.recipient_user_id || n3.recipientUserId) === String(user.id)
+      ).slice(0, 25);
+      eventRows = instFilter(state2.school_events || []).filter(
+        (e6) => String(e6.status || "Published").toLowerCase() === "published"
+      );
+    }
+    const matchedClass = classRows.find((c5) => classMatches(c5.name || c5.className, activeStudent.classGrade)) || null;
+    const matchedTeacher = matchedClass ? staffRows.find((st) => String(st.id) === String(matchedClass.class_teacher_id || matchedClass.classTeacherId)) || staffRows.find((st) => parseJsonArray(st.assigned_classes || st.assignedClasses).some((ac) => classMatches(ac, activeStudent.classGrade))) : staffRows.find((st) => parseJsonArray(st.assigned_classes || st.assignedClasses).some((ac) => classMatches(ac, activeStudent.classGrade))) || null;
+    const classInfo = {
+      id: matchedClass?.id || null,
+      className: activeStudent.classGrade,
+      section: activeStudent.section || "A",
+      rollNo: activeStudent.rollNo || "",
+      academicYear: activeStudent.academicYear || instRow?.academic_year || instRow?.academicYear || "",
+      roomNumber: matchedClass?.room_number || matchedClass?.roomNumber || "",
+      classTeacher: matchedTeacher ? {
+        id: matchedTeacher.id,
+        name: matchedTeacher.name || matchedTeacher.fullName || "",
+        phone: matchedTeacher.phone || "",
+        email: matchedTeacher.email || "",
+        designation: matchedTeacher.designation || matchedTeacher.role || "Class Teacher",
+        role: matchedTeacher.role || "Teacher"
+      } : null
+    };
+    const matchedTimetableDoc = timetableRows.find(
+      (tt) => classMatches(tt.class_name || tt.className || "", activeStudent.classGrade) && String(tt.section || "A").trim().toLowerCase() === String(activeStudent.section || "A").trim().toLowerCase()
+    ) || timetableRows.find((tt) => classMatches(tt.class_name || tt.className || "", activeStudent.classGrade));
+    const scheduleArr = parseJsonArray(matchedTimetableDoc?.schedule);
+    const timetable = scheduleArr.map((slot, idx) => ({
+      id: slot.id || `tt-${idx}`,
+      day: String(slot.day || slot.dayOfWeek || "Monday"),
+      period: String(slot.period || slot.slot || idx + 1),
+      startTime: String(slot.startTime || slot.start_time || ""),
+      endTime: String(slot.endTime || slot.end_time || ""),
+      subject: String(slot.subject || slot.subjectName || ""),
+      teacherName: String(slot.teacherName || slot.teacher_name || ""),
+      room: String(slot.room || slot.roomNo || classInfo.roomNumber || "")
+    }));
+    const fees = await getStudentFeeSummary({
+      institutionId: user.institutionId,
+      studentId: activeStudentId
+    });
+    const examById = new Map(examRows.map((e6) => [String(e6.id), e6]));
+    const normalizedMarks = markRows.map((m4) => {
+      const ex = examById.get(String(m4.exam_id || m4.examId));
+      const marksObtained = money4(m4.marks_obtained ?? m4.marksObtained ?? 0);
+      const maxMarks = Math.max(1, money4(m4.max_marks ?? m4.maxMarks ?? 100));
+      const pct = Math.round(marksObtained / maxMarks * 1e3) / 10;
+      return {
+        id: m4.id,
+        examId: m4.exam_id || m4.examId,
+        examName: ex?.name || "Assessment",
+        academicYear: ex?.academic_year || ex?.academicYear || classInfo.academicYear,
+        subject: m4.subject_id || m4.subjectId || m4.subject || "Subject",
+        marksObtained,
+        maxMarks,
+        percentage: pct,
+        grade: m4.grade || computeLetterGrade(pct),
+        teacherRemarks: m4.teacher_remarks || m4.teacherRemarks || ""
+      };
+    });
+    const totalMarksObtained = money4(normalizedMarks.reduce((a5, b5) => a5 + b5.marksObtained, 0));
+    const totalMaxMarks = money4(normalizedMarks.reduce((a5, b5) => a5 + b5.maxMarks, 0));
+    const averagePercentage = totalMaxMarks > 0 ? Math.round(totalMarksObtained / totalMaxMarks * 1e3) / 10 : 0;
+    const passedSubjects = normalizedMarks.filter((m4) => m4.percentage >= 33).length;
+    const studentExams = examRows.filter((e6) => {
+      const appClasses = parseJsonArray(e6.applicable_classes || e6.applicableClasses);
+      if (!appClasses.length) return normalizedMarks.some((m4) => String(m4.examId) === String(e6.id));
+      return appClasses.some((c5) => classMatches(c5, activeStudent.classGrade));
+    });
+    const presentDays = attendanceRows.filter((a5) => ["present", "p"].includes(String(a5.status || "").trim().toLowerCase())).length;
+    const absentDays = attendanceRows.filter((a5) => ["absent", "a"].includes(String(a5.status || "").trim().toLowerCase())).length;
+    const lateDays = attendanceRows.filter((a5) => ["late", "l", "half-day", "half day"].includes(String(a5.status || "").trim().toLowerCase())).length;
+    const totalDays = attendanceRows.length;
+    const attendanceRate = totalDays > 0 ? Math.round((presentDays + lateDays) / totalDays * 1e3) / 10 : 0;
+    const homework = homeworkRows.filter((hw) => {
+      const hwClass = hw.class_grade || hw.classGrade || "";
+      const hwSec = String(hw.section || "").trim().toLowerCase();
+      const stuSec = String(activeStudent.section || "").trim().toLowerCase();
+      return classMatches(hwClass, activeStudent.classGrade) && (!hwSec || hwSec === "all" || hwSec === stuSec);
+    }).map((hw) => ({
+      id: hw.id,
+      title: hw.title || "Assignment",
+      subject: hw.subject || "",
+      classGrade: hw.class_grade || hw.classGrade || activeStudent.classGrade,
+      section: hw.section || activeStudent.section,
+      teacherName: hw.teacher_name || hw.teacherName || "",
+      assignedDate: hw.assigned_date ? String(hw.assigned_date).slice(0, 10) : hw.assignedDate || "",
+      dueDate: hw.due_date ? String(hw.due_date).slice(0, 10) : hw.dueDate || "",
+      description: hw.description || "",
+      attachmentUrl: hw.attachment_url || hw.attachmentUrl || "",
+      status: hw.status || "Published"
+    }));
+    const routeNeedle = String(activeStudent.busRoute || "").trim().toLowerCase();
+    const routeNoNeedle = String(activeStudent.busRouteNo || "").trim().toLowerCase();
+    const matchedVehicle = activeStudent.transportOpted || routeNeedle || routeNoNeedle ? vehicleRows.find((v) => {
+      const rName = String(v.route_name || v.routeName || "").trim().toLowerCase();
+      const vNo = String(v.vehicle_no || v.vehicleNo || "").trim().toLowerCase();
+      return routeNeedle && (rName === routeNeedle || rName.includes(routeNeedle) || routeNeedle.includes(rName)) || routeNoNeedle && (vNo === routeNoNeedle || rName.includes(routeNoNeedle));
+    }) || null : null;
+    const activeHostel = hostelRows.find((h6) => String(h6.status || "Active").toLowerCase() !== "vacated") || hostelRows[0] || null;
+    const fleet = {
+      commuteType: activeStudent.commuteType || "Day Scholar",
+      transportOpted: Boolean(activeStudent.transportOpted),
+      busRoute: activeStudent.busRoute || matchedVehicle?.route_name || matchedVehicle?.routeName || "",
+      busRouteNo: activeStudent.busRouteNo || matchedVehicle?.vehicle_no || matchedVehicle?.vehicleNo || "",
+      busStop: activeStudent.busStop || "",
+      vehicle: matchedVehicle ? {
+        id: matchedVehicle.id,
+        vehicleNo: matchedVehicle.vehicle_no || matchedVehicle.vehicleNo || "",
+        routeName: matchedVehicle.route_name || matchedVehicle.routeName || "",
+        driverName: matchedVehicle.driver_name || matchedVehicle.driverName || "",
+        driverPhone: matchedVehicle.driver_phone || matchedVehicle.driverPhone || "",
+        emergencyContact: matchedVehicle.emergency_contact || matchedVehicle.emergencyContact || "",
+        stops: parseJsonArray(matchedVehicle.stops),
+        transportFee: money4(matchedVehicle.transport_fee ?? matchedVehicle.transportFee ?? 0),
+        status: matchedVehicle.status || "Active"
+      } : null,
+      hostel: activeHostel || activeStudent.hostelBlock || activeStudent.hostelRoomNo ? {
+        id: activeHostel?.id || null,
+        blockName: activeHostel?.block_name || activeHostel?.blockName || activeStudent.hostelBlock || "",
+        roomNo: activeHostel?.room_no || activeHostel?.roomNo || activeStudent.hostelRoomNo || "",
+        bedNo: activeHostel?.bed_no || activeHostel?.bedNo || activeStudent.hostelBedNo || "",
+        status: activeHostel?.status || "Active",
+        hostelFee: money4(activeHostel?.hostel_fee ?? activeHostel?.hostelFee ?? 0),
+        guardianPhone: activeHostel?.guardian_phone || activeHostel?.guardianPhone || "",
+        checkInDate: activeHostel?.check_in_date ? String(activeHostel.check_in_date).slice(0, 10) : activeHostel?.checkInDate || ""
+      } : null
+    };
+    const parents = {
+      father: {
+        name: activeStudent.fatherName || activeStudent.parentName || "",
+        phone: activeStudent.fatherPhone || activeStudent.parentPhone || "",
+        email: activeStudent.fatherEmail || activeStudent.parentEmail || "",
+        occupation: activeStudent.fatherOccupation || ""
+      },
+      mother: {
+        name: activeStudent.motherName || "",
+        phone: activeStudent.motherPhone || "",
+        email: activeStudent.motherEmail || "",
+        occupation: activeStudent.motherOccupation || ""
+      },
+      guardian: {
+        name: activeStudent.guardianName || "",
+        relation: activeStudent.guardianRelation || "",
+        phone: activeStudent.guardianPhone || ""
+      },
+      guardians: guardianRows.map((g5) => ({
+        id: g5.id,
+        publicId: g5.public_id || null,
+        fullName: g5.full_name,
+        phone: g5.phone,
+        email: g5.email,
+        relationship: g5.relationship,
+        isPrimary: Boolean(g5.is_primary)
+      }))
+    };
+    const schoolEvents = eventRows.filter((e6) => {
+      const aud = String(e6.audience || "All").toLowerCase();
+      return aud.includes("all") || aud.includes("student") || aud.includes("parent");
+    }).map((e6) => ({
+      id: e6.id,
+      title: e6.title,
+      category: e6.category || "Circular",
+      startDate: e6.start_date ? String(e6.start_date).slice(0, 10) : e6.startDate || "",
+      endDate: e6.end_date ? String(e6.end_date).slice(0, 10) : e6.endDate || "",
+      venue: e6.venue || "",
+      audience: e6.audience || "All",
+      description: e6.description || "",
+      organizer: e6.organizer || ""
+    }));
+    res.json({
+      success: true,
+      children: mappedChildren.map((c5) => ({
+        id: c5.id,
+        publicId: c5.publicId || null,
+        name: `${c5.firstName} ${c5.lastName}`.trim(),
+        admissionNo: c5.admissionNo,
+        classGrade: c5.classGrade,
+        section: c5.section,
+        rollNo: c5.rollNo,
+        photoUrl: c5.photoUrl,
+        status: c5.status,
+        feeBalance: c5.feeBalance
+      })),
+      activeStudent,
+      parents,
+      institution: instRow ? {
+        id: instRow.id,
+        name: instRow.name || "",
+        code: instRow.code || "",
+        phone: instRow.phone || "",
+        email: instRow.email || "",
+        address: instRow.address || "",
+        academicYear: instRow.academic_year || instRow.academicYear || "",
+        logoUrl: instRow.logo_url || instRow.logoUrl || ""
+      } : null,
+      classInfo,
+      timetable,
+      fees,
+      progressReport: {
+        exams: studentExams.map((e6) => ({
+          id: e6.id,
+          name: e6.name,
+          academicYear: e6.academic_year || e6.academicYear || "",
+          startDate: e6.start_date ? String(e6.start_date).slice(0, 10) : "",
+          endDate: e6.end_date ? String(e6.end_date).slice(0, 10) : "",
+          status: e6.status || "Upcoming"
+        })),
+        examMarks: normalizedMarks,
+        summary: {
+          totalMarksObtained,
+          totalMaxMarks,
+          averagePercentage,
+          overallGrade: normalizedMarks.length > 0 ? computeLetterGrade(averagePercentage) : "N/A",
+          subjectsCount: normalizedMarks.length,
+          passedSubjects
+        }
+      },
+      attendance: {
+        totalDays,
+        presentDays,
+        absentDays,
+        lateDays,
+        rate: attendanceRate,
+        recentRecords: attendanceRows.slice(0, 30).map((a5) => ({
+          id: a5.id,
+          date: a5.date ? String(a5.date).slice(0, 10) : "",
+          status: a5.status,
+          punchTime: a5.punch_time || a5.punchTime || "",
+          remarks: a5.remarks || ""
+        }))
+      },
+      homework,
+      fleet,
+      notifications: notifRows.map((n3) => ({
+        id: n3.id,
+        title: n3.title,
+        body: n3.body || n3.message || "",
+        category: n3.category || "GENERAL",
+        priority: n3.priority || "NORMAL",
+        isRead: Boolean(n3.is_read ?? n3.isRead ?? false),
+        actionUrl: n3.action_url || n3.actionUrl || "",
+        createdAt: n3.created_at || n3.createdAt || ""
+      })),
+      schoolEvents
+    });
+  } catch (err) {
+    console.error("[Portal API] /my-overview failed:", err?.message || err);
+    res.status(503).json({ error: "Student portal overview is temporarily unavailable.", code: "PORTAL_UNAVAILABLE" });
+  }
+});
+router18.post("/pay-fee", authenticateToken, async (req, res) => {
+  const user = req.user;
+  const body = req.body || {};
+  const roleLower = String(user.role || "").trim().toLowerCase();
+  const studentId = String(body.studentId || "").trim();
+  const amountPaid = money4(body.amountPaid ?? body.amount ?? 0);
+  const paymentMode = String(body.paymentMode || "UPI").trim() || "UPI";
+  const feeHead = String(body.feeHead || body.category || "Tuition Fee").trim() || "Tuition Fee";
+  const paymentDate = String(body.paymentDate || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10)).slice(0, 10);
+  const transactionRef = String(body.transactionRef || `ONL-${Date.now().toString().slice(-6)}-${crypto23.randomBytes(2).toString("hex").toUpperCase()}`).trim();
+  const id = String(body.id || `pay-${crypto23.randomUUID()}`);
+  const receiptNo = String(body.receiptNo || `REC-ONL-${Date.now().toString().slice(-7)}`);
+  if (!studentId) {
+    res.status(400).json({ error: "Student ID is required for fee payment.", code: "STUDENT_ID_REQUIRED" });
+    return;
+  }
+  if (!Number.isFinite(amountPaid) || amountPaid <= 0) {
+    res.status(400).json({ error: "Payment amount must be a positive number.", code: "INVALID_PAYMENT_AMOUNT" });
+    return;
+  }
+  try {
+    const access = await resolvePortalAccess(user);
+    const canAdminPay = ADMIN_PREVIEW_ROLES.has(roleLower) || roleLower === "accountant" || roleLower === "cashier";
+    if (!canAdminPay && !["parent", "student"].includes(roleLower)) {
+      res.status(403).json({ error: "Not authorized to submit portal fee payments.", code: "PORTAL_PAYMENT_FORBIDDEN" });
+      return;
+    }
+    if (!canAdminPay && !access.allowedStudentIds.includes(studentId)) {
+      res.status(403).json({ error: "Access denied to pay fees for an unlinked student.", code: "FORBIDDEN_STUDENT_ACCESS" });
+      return;
+    }
+    const preSummary = await getStudentFeeSummary({ institutionId: user.institutionId, studentId });
+    if (!preSummary) {
+      res.status(404).json({ error: "Student record not found in this school.", code: "STUDENT_NOT_FOUND" });
+      return;
+    }
+    const totalFeeSnapshot = preSummary.netFee > 0 ? preSummary.netFee : Math.max(amountPaid, preSummary.alreadyPaid + amountPaid);
+    const computedRemaining = Math.max(0, money4(totalFeeSnapshot - (preSummary.alreadyPaid + amountPaid)));
+    let afterSummary = preSummary;
+    let newPayment = null;
+    if (db.engine === "PostgreSQL") {
+      await db.withTransaction(async (client) => {
+        const stuRows = (await client.query(
+          `SELECT id, first_name, last_name, admission_no, class_grade FROM students WHERE id = $1 AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE FOR UPDATE`,
+          [studentId, user.institutionId]
+        )).rows;
+        if (!stuRows.length) {
+          const err = new Error("Student not found in this school.");
+          err.code = "STUDENT_NOT_FOUND";
+          throw err;
+        }
+        const stu = stuRows[0];
+        const sName = `${stu.first_name || ""} ${stu.last_name || ""}`.trim() || preSummary.studentName;
+        const admNo = stu.admission_no || preSummary.admissionNo;
+        const cls = stu.class_grade || preSummary.classGrade;
+        const replay = await client.query(
+          `SELECT * FROM fee_payments WHERE institution_id = $1 AND (id = $2 OR receipt_no = $3 OR ($4 <> '' AND transaction_ref = $4)) LIMIT 1 FOR UPDATE`,
+          [user.institutionId, id, receiptNo, transactionRef]
+        );
+        if (replay.rows.length) {
+          newPayment = replay.rows[0];
+          return;
+        }
+        const inserted = await client.query(
+          `INSERT INTO fee_payments (
+             id, institution_id, receipt_no, student_id, student_name, admission_no, class_grade,
+             fee_head, category, total_fee, amount_paid, due_amount, payment_mode, payment_date,
+             transaction_ref, fee_heads_breakdown, collected_by, status, is_cancelled, version, created_at, updated_at
+           ) VALUES (
+             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17, 'PAID', FALSE, 1, NOW(), NOW()
+           ) RETURNING *`,
+          [
+            id,
+            user.institutionId,
+            receiptNo,
+            studentId,
+            sName,
+            admNo,
+            cls,
+            feeHead,
+            feeHead,
+            totalFeeSnapshot,
+            amountPaid,
+            computedRemaining,
+            paymentMode,
+            paymentDate,
+            transactionRef,
+            JSON.stringify([{ head: feeHead, amount: amountPaid }]),
+            user.fullName || user.username || "Portal Online"
+          ]
+        );
+        newPayment = inserted.rows[0];
+        let left = amountPaid;
+        const openInvoices = await client.query(
+          `SELECT i.id, i.invoice_number,
+             GREATEST(i.total_amount - COALESCE((SELECT SUM(pa.allocated_amount) FROM payment_allocations pa WHERE pa.institution_id = i.institution_id AND pa.invoice_id = i.id), 0), 0)::numeric(14,2) AS balance_due
+           FROM fee_invoices i
+           WHERE i.institution_id = $1 AND i.student_id = $2 AND i.status NOT IN ('CANCELLED', 'VOID')
+             AND GREATEST(i.total_amount - COALESCE((SELECT SUM(pa.allocated_amount) FROM payment_allocations pa WHERE pa.institution_id = i.institution_id AND pa.invoice_id = i.id), 0), 0) > 0
+           ORDER BY i.issue_date ASC, i.created_at ASC FOR UPDATE OF i`,
+          [user.institutionId, studentId]
+        );
+        for (const inv of openInvoices.rows) {
+          if (left <= 0) break;
+          const allocAmt = Math.min(left, Number(inv.balance_due || 0));
+          if (allocAmt <= 0) continue;
+          const allocId = `alloc-${crypto23.randomUUID()}`;
+          await client.query(
+            `INSERT INTO payment_allocations (id, institution_id, payment_id, invoice_id, allocated_amount) VALUES ($1,$2,$3,$4,$5)`,
+            [allocId, user.institutionId, id, inv.id, allocAmt]
+          );
+          await client.query(
+            `INSERT INTO financial_ledger (id,institution_id,entry_type,source_type,source_id,debit_amount,credit_amount,entry_date,reference_number,description,created_by)
+             VALUES ($1,$2,'FEE_PAYMENT_ALLOCATED','PAYMENT_ALLOCATION',$3,0,$4,$5,$6,$7,$8)`,
+            [`ledger-${crypto23.randomUUID()}`, user.institutionId, allocId, allocAmt, paymentDate, receiptNo, `Portal payment ${receiptNo} allocated to ${inv.invoice_number}`, user.id]
+          );
+          left = money4(left - allocAmt);
+        }
+        afterSummary = await getStudentFeeSummary({ institutionId: user.institutionId, studentId, pgClient: client });
+        await client.query(
+          `UPDATE students SET fee_balance = $1, updated_at = NOW() WHERE id = $2 AND institution_id = $3`,
+          [afterSummary.remainingBalance, studentId, user.institutionId]
+        );
+        await client.query(
+          `UPDATE fee_invoices SET status = CASE WHEN $1 <= 0 THEN 'PAID' ELSE 'PARTIALLY_PAID' END, updated_at = CURRENT_TIMESTAMP
+            WHERE id = $2 AND institution_id = $3`,
+          [afterSummary.remainingBalance, `inv-assign-${studentId}`, user.institutionId]
+        ).catch(() => {
+        });
+        await client.query(
+          `INSERT INTO audit_logs (id, institution_id, action, category, actor_id, actor_name, actor_role, details, timestamp)
+           VALUES ($1, $2, 'PORTAL_FEE_PAYMENT', 'FINANCE', $3, $4, $5, $6, NOW())`,
+          [
+            `audit-${crypto23.randomUUID()}`,
+            user.institutionId,
+            user.id,
+            user.fullName || user.username,
+            user.role,
+            `Portal online fee payment \u20B9${amountPaid} for ${sName} (${admNo}) Receipt #${receiptNo}. Remaining Balance: \u20B9${afterSummary.remainingBalance}`
+          ]
+        );
+      }, user.institutionId);
+    } else {
+      const state2 = LocalPersistence.readState();
+      state2.fee_payments = state2.fee_payments || [];
+      const stu = (state2.students || []).find(
+        (s4) => String(s4.id) === studentId && String(s4.institution_id || s4.institutionId) === String(user.institutionId) && !s4.is_deleted
+      );
+      if (!stu) {
+        res.status(404).json({ error: "Student not found in this school.", code: "STUDENT_NOT_FOUND" });
+        return;
+      }
+      newPayment = {
+        id,
+        institution_id: user.institutionId,
+        receipt_no: receiptNo,
+        student_id: studentId,
+        student_name: preSummary.studentName,
+        admission_no: preSummary.admissionNo,
+        class_grade: preSummary.classGrade,
+        fee_head: feeHead,
+        category: feeHead,
+        total_fee: totalFeeSnapshot,
+        amount_paid: amountPaid,
+        due_amount: computedRemaining,
+        payment_mode: paymentMode,
+        payment_date: paymentDate,
+        transaction_ref: transactionRef,
+        fee_heads_breakdown: [{ head: feeHead, amount: amountPaid }],
+        collected_by: user.fullName || user.username || "Portal Online",
+        status: "PAID",
+        is_cancelled: false,
+        version: 1,
+        created_at: (/* @__PURE__ */ new Date()).toISOString(),
+        updated_at: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      state2.fee_payments.push(newPayment);
+      LocalPersistence.writeState(state2);
+      afterSummary = await getStudentFeeSummary({ institutionId: user.institutionId, studentId });
+      newPayment.due_amount = afterSummary.remainingBalance;
+      stu.fee_balance = afterSummary.remainingBalance;
+      stu.feeBalance = afterSummary.remainingBalance;
+      const assignInv = (state2.fee_invoices || []).find(
+        (inv) => String(inv.id) === `inv-assign-${studentId}` && String(inv.institution_id) === String(user.institutionId)
+      );
+      if (assignInv) {
+        assignInv.status = afterSummary.remainingBalance <= 0 && afterSummary.netFee > 0 ? "PAID" : "PARTIALLY_PAID";
+        assignInv.updated_at = (/* @__PURE__ */ new Date()).toISOString();
+      }
+      state2.audit_logs = state2.audit_logs || [];
+      state2.audit_logs.unshift({
+        id: `audit-${crypto23.randomUUID()}`,
+        institution_id: user.institutionId,
+        action: "PORTAL_FEE_PAYMENT",
+        category: "FINANCE",
+        actor_id: user.id,
+        actor_name: user.fullName || user.username,
+        actor_role: user.role,
+        details: `Portal online fee payment \u20B9${amountPaid} for ${preSummary.studentName} (${preSummary.admissionNo}) Receipt #${receiptNo}. Remaining Balance: \u20B9${afterSummary.remainingBalance}`,
+        timestamp: (/* @__PURE__ */ new Date()).toISOString()
+      });
+      LocalPersistence.writeState(state2);
+    }
+    const notificationResult = await notifyParentAndStudentOnFeePayment({
+      institutionId: user.institutionId,
+      studentId,
+      payment: { id, receiptNo, amountPaid, paymentMode, paymentDate },
+      feeSummary: afterSummary
+    });
+    broadcastSyncEvent(user.institutionId, {
+      type: "RECORD_COMMITTED",
+      entityType: "fee_payment",
+      recordId: id,
+      action: "CREATE",
+      version: 1,
+      details: `Portal fee payment \u20B9${amountPaid} Receipt #${receiptNo}`,
+      actorId: user.id,
+      actorName: user.fullName || user.username
+    });
+    res.status(201).json({
+      success: true,
+      payment: newPayment,
+      feeSummary: afterSummary,
+      notificationResult
+    });
+  } catch (err) {
+    console.error("[Portal API] /pay-fee failed:", err?.message || err);
+    res.status(503).json({ error: err?.message || "Portal fee payment failed.", code: err?.code || "PORTAL_PAYMENT_FAILED" });
+  }
+});
+var portalRoutes_default = router18;
+
 // server/services/pendingFeeReminderService.ts
 async function evaluatePendingFeeReminders(targetInstitutionId) {
   const result = {
@@ -161163,9 +163216,9 @@ async function licenseVerifier(req, res, next) {
 var licenseVerifier_default = licenseVerifier;
 
 // server/routes/developerCrmRoutes.ts
-var import_express18 = __toESM(require_express2(), 1);
+var import_express19 = __toESM(require_express2(), 1);
 var import_client_s33 = __toESM(require_dist_cjs16(), 1);
-import crypto22 from "crypto";
+import crypto24 from "crypto";
 import tls from "node:tls";
 import fs7 from "node:fs/promises";
 import path6 from "node:path";
@@ -161314,7 +163367,7 @@ async function ensurePlatformDataProtectionSchema() {
 }
 
 // server/routes/developerCrmRoutes.ts
-var router18 = (0, import_express18.Router)();
+var router19 = (0, import_express19.Router)();
 async function requirePlatformOwner(req, res, next) {
   const configuredOwnerId = String(process.env.TEQVERSE_PLATFORM_OWNER_USER_ID || "").trim();
   const configuredOwnerInstitutionId = String(process.env.TEQVERSE_PLATFORM_OWNER_INSTITUTION_ID || "inst-teqverse-main").trim();
@@ -161350,7 +163403,7 @@ function audit(actorId, action, targetType, targetId, details = {}) {
   return db.query(
     `INSERT INTO developer_audit_events (id, actor_user_id, action, target_type, target_id, details)
      VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
-    [crypto22.randomUUID(), actorId, action, targetType, targetId, JSON.stringify(details)]
+    [crypto24.randomUUID(), actorId, action, targetType, targetId, JSON.stringify(details)]
   );
 }
 function validExpiry(value) {
@@ -161640,7 +163693,7 @@ async function readBackupObject(config, storageKey) {
 function backupEncryptionKey() {
   const secret = process.env.TEQVERSE_BACKUP_ENCRYPTION_KEY || process.env.JWT_SECRET;
   if (!secret || secret.length < 32) throw Object.assign(new Error("Set TEQVERSE_BACKUP_ENCRYPTION_KEY (32+ characters) or a strong JWT_SECRET."), { code: "BACKUP_ENCRYPTION_KEY_MISSING" });
-  return crypto22.createHash("sha256").update(secret).digest();
+  return crypto24.createHash("sha256").update(secret).digest();
 }
 async function readS3Body(body) {
   if (!body) throw new Error("Backup object has no body");
@@ -161683,22 +163736,22 @@ async function createInstitutionBackup(institutionId, actorId, backupType, force
     }
     const snapshot = { formatVersion: 1, institutionId, backupType, createdAt: (/* @__PURE__ */ new Date()).toISOString(), tables: data };
     const plaintext = Buffer.from(JSON.stringify(snapshot));
-    const iv = crypto22.randomBytes(12);
-    const cipher = crypto22.createCipheriv("aes-256-gcm", key, iv);
+    const iv = crypto24.randomBytes(12);
+    const cipher = crypto24.createCipheriv("aes-256-gcm", key, iv);
     const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
     const payload = Buffer.concat([Buffer.from("TVB1"), iv, cipher.getAuthTag(), encrypted]);
-    const checksum = crypto22.createHash("sha256").update(payload).digest("hex");
-    const snapshotId = `tvb-${institutionId}-${Date.now()}-${crypto22.randomBytes(4).toString("hex")}`;
+    const checksum = crypto24.createHash("sha256").update(payload).digest("hex");
+    const snapshotId = `tvb-${institutionId}-${Date.now()}-${crypto24.randomBytes(4).toString("hex")}`;
     const storageKey = `backups/${institutionId}/${snapshotId}.enc`;
     await writeBackupObject(storage, storageKey, payload);
     const storedPayload = await readBackupObject(storage, storageKey);
-    const storedChecksum = crypto22.createHash("sha256").update(storedPayload).digest("hex");
+    const storedChecksum = crypto24.createHash("sha256").update(storedPayload).digest("hex");
     if (storedChecksum !== checksum) throw Object.assign(new Error("Uploaded backup failed read-after-write SHA-256 verification."), { code: "BACKUP_READBACK_CHECKSUM_MISMATCH" });
     await db.query(
       `INSERT INTO developer_backup_runs
     (id,institution_id,snapshot_id,backup_type,storage_key,sha256,size_bytes,table_count,record_count,status,created_by,verified_at)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'COMPLETED',$10,CURRENT_TIMESTAMP)`,
-      [crypto22.randomUUID(), institutionId, snapshotId, backupType, storageKey, checksum, payload.length, Object.keys(data).length, recordCount, actorId]
+      [crypto24.randomUUID(), institutionId, snapshotId, backupType, storageKey, checksum, payload.length, Object.keys(data).length, recordCount, actorId]
     );
     if (backupType === "FULL") await db.query(`INSERT INTO developer_backup_schedules(institution_id,last_full_at,last_incremental_at)
     VALUES($1,CURRENT_TIMESTAMP,NULL) ON CONFLICT(institution_id) DO UPDATE SET last_full_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP`, [institutionId]);
@@ -161739,18 +163792,18 @@ async function createPlatformBackup(actorId, backupType) {
     }
   }
   const snapshot = { formatVersion: 1, scope: "PLATFORM", institutionId: null, backupType, createdAt: (/* @__PURE__ */ new Date()).toISOString(), tables };
-  const plain = Buffer.from(JSON.stringify(snapshot)), iv = crypto22.randomBytes(12), cipher = crypto22.createCipheriv("aes-256-gcm", key, iv);
+  const plain = Buffer.from(JSON.stringify(snapshot)), iv = crypto24.randomBytes(12), cipher = crypto24.createCipheriv("aes-256-gcm", key, iv);
   const encrypted = Buffer.concat([cipher.update(plain), cipher.final()]), payload = Buffer.concat([Buffer.from("TVB1"), iv, cipher.getAuthTag(), encrypted]);
-  const checksum = crypto22.createHash("sha256").update(payload).digest("hex");
-  const snapshotId = `tvp-${Date.now()}-${crypto22.randomBytes(6).toString("hex")}`, storageKey = `backups/platform/${snapshotId}.enc`;
+  const checksum = crypto24.createHash("sha256").update(payload).digest("hex");
+  const snapshotId = `tvp-${Date.now()}-${crypto24.randomBytes(6).toString("hex")}`, storageKey = `backups/platform/${snapshotId}.enc`;
   await writeBackupObject(storage, storageKey, payload);
   const readback = await readBackupObject(storage, storageKey);
-  if (crypto22.createHash("sha256").update(readback).digest("hex") !== checksum) throw Object.assign(new Error("Platform backup read-after-write checksum mismatch."), { code: "PLATFORM_BACKUP_READBACK_CHECKSUM_MISMATCH" });
+  if (crypto24.createHash("sha256").update(readback).digest("hex") !== checksum) throw Object.assign(new Error("Platform backup read-after-write checksum mismatch."), { code: "PLATFORM_BACKUP_READBACK_CHECKSUM_MISMATCH" });
   await db.query(
     `INSERT INTO developer_platform_backup_runs
     (id,snapshot_id,backup_type,storage_key,sha256,size_bytes,table_count,record_count,status,created_by,verified_at)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,'COMPLETED',$9,CURRENT_TIMESTAMP)`,
-    [crypto22.randomUUID(), snapshotId, backupType, storageKey, checksum, payload.length, Object.keys(tables).length, recordCount, actorId]
+    [crypto24.randomUUID(), snapshotId, backupType, storageKey, checksum, payload.length, Object.keys(tables).length, recordCount, actorId]
   );
   await db.query("UPDATE developer_platform_backup_schedules SET last_full_at=CASE WHEN $1='FULL' THEN CURRENT_TIMESTAMP ELSE last_full_at END,last_incremental_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id='platform'", [backupType]);
   return { snapshotId, storageKey, sha256: checksum, sizeBytes: payload.length, tableCount: Object.keys(tables).length, recordCount, backupType, scope: "PLATFORM" };
@@ -161760,7 +163813,7 @@ async function requireActiveDeveloper(userId) {
     AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP) LIMIT 1`, [userId]);
   return rows.length > 0;
 }
-router18.use(authenticateToken, async (_req, res, next) => {
+router19.use(authenticateToken, async (_req, res, next) => {
   if (db.engine !== "PostgreSQL") {
     res.status(503).json({ error: "Developer CRM requires the authoritative PostgreSQL database", code: "DEVELOPER_CRM_DATABASE_REQUIRED" });
     return;
@@ -161773,7 +163826,7 @@ router18.use(authenticateToken, async (_req, res, next) => {
     res.status(503).json({ error: "Developer control-centre schema is unavailable", code: "DEVELOPER_CONTROL_SCHEMA_UNAVAILABLE" });
   }
 });
-router18.get("/owner/developers", requirePlatformOwner, async (_req, res) => {
+router19.get("/owner/developers", requirePlatformOwner, async (_req, res) => {
   try {
     const rows = await db.query(
       `SELECT d.id, d.user_id, u.full_name, u.email, u.username, d.status, d.expires_at,
@@ -161788,7 +163841,7 @@ router18.get("/owner/developers", requirePlatformOwner, async (_req, res) => {
     res.status(503).json({ error: "Developer directory unavailable", code: "DEVELOPER_CRM_UNAVAILABLE" });
   }
 });
-router18.post("/owner/developers/invite", requirePlatformOwner, async (req, res) => {
+router19.post("/owner/developers/invite", requirePlatformOwner, async (req, res) => {
   const fullName = String(req.body?.fullName || "").trim();
   const email = String(req.body?.email || "").trim().toLowerCase();
   if (!fullName || fullName.length > 256 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -161817,10 +163870,10 @@ router18.post("/owner/developers/invite", requirePlatformOwner, async (req, res)
        RETURNING id`
     );
     const institutionId = String(platformRows[0].id);
-    const userId = crypto22.randomUUID();
-    const developerId = crypto22.randomUUID();
-    const username = `dev-${crypto22.randomBytes(5).toString("hex")}`;
-    const activationToken = `act-${crypto22.randomBytes(32).toString("hex")}`;
+    const userId = crypto24.randomUUID();
+    const developerId = crypto24.randomUUID();
+    const username = `dev-${crypto24.randomBytes(5).toString("hex")}`;
+    const activationToken = `act-${crypto24.randomBytes(32).toString("hex")}`;
     const activationExpiresAt = new Date(Date.now() + 48 * 60 * 60 * 1e3).toISOString();
     await db.query(
       `INSERT INTO users
@@ -161869,7 +163922,7 @@ router18.post("/owner/developers/invite", requirePlatformOwner, async (req, res)
     res.status(503).json({ error: "Could not create Developer invitation", code: "DEVELOPER_INVITE_FAILED" });
   }
 });
-router18.post("/owner/developers", requirePlatformOwner, async (req, res) => {
+router19.post("/owner/developers", requirePlatformOwner, async (req, res) => {
   const userId = String(req.body?.userId || "").trim();
   const expiryInput = req.body?.expiresAt;
   const expiresAt = validExpiry(expiryInput);
@@ -161890,7 +163943,7 @@ router18.post("/owner/developers", requirePlatformOwner, async (req, res) => {
       res.status(409).json({ error: "Only a separately provisioned Developer-role account can be activated. Existing school roles are never elevated by this endpoint.", code: "DEVELOPER_ROLE_REQUIRED" });
       return;
     }
-    const id = crypto22.randomUUID();
+    const id = crypto24.randomUUID();
     const rows = await db.query(
       `INSERT INTO platform_developers (id, user_id, status, expires_at, created_by_user_id)
        VALUES ($1, $2, 'ACTIVE', $3, $4)
@@ -161905,7 +163958,7 @@ router18.post("/owner/developers", requirePlatformOwner, async (req, res) => {
     res.status(503).json({ error: "Could not activate developer", code: "DEVELOPER_WRITE_FAILED" });
   }
 });
-router18.patch("/owner/developers/:developerId/status", requirePlatformOwner, async (req, res) => {
+router19.patch("/owner/developers/:developerId/status", requirePlatformOwner, async (req, res) => {
   const status = String(req.body?.status || "").toUpperCase();
   if (!["ACTIVE", "SUSPENDED", "REVOKED"].includes(status)) {
     res.status(400).json({ error: "Status must be ACTIVE, SUSPENDED, or REVOKED", code: "INVALID_STATUS" });
@@ -161932,7 +163985,7 @@ router18.patch("/owner/developers/:developerId/status", requirePlatformOwner, as
     res.status(503).json({ error: "Could not update developer status", code: "DEVELOPER_WRITE_FAILED" });
   }
 });
-router18.get("/owner/clients", requirePlatformOwner, async (_req, res) => {
+router19.get("/owner/clients", requirePlatformOwner, async (_req, res) => {
   try {
     const rows = await db.query(
       `SELECT i.id, i.code, i.name, i.city, i.state,
@@ -161944,7 +163997,7 @@ router18.get("/owner/clients", requirePlatformOwner, async (_req, res) => {
     res.status(503).json({ error: "Client directory unavailable", code: "DEVELOPER_CRM_UNAVAILABLE" });
   }
 });
-router18.put("/owner/developers/:developerId/clients/:institutionId", requirePlatformOwner, async (req, res) => {
+router19.put("/owner/developers/:developerId/clients/:institutionId", requirePlatformOwner, async (req, res) => {
   const requested = Array.isArray(req.body?.permissions) ? req.body.permissions.map((p3) => String(p3)) : [];
   const permissions = [...new Set(requested)];
   if (!permissions.length || permissions.some((p3) => !ALLOWED_CLIENT_PERMISSIONS.has(p3))) {
@@ -161975,7 +164028,7 @@ router18.put("/owner/developers/:developerId/clients/:institutionId", requirePla
          permissions = EXCLUDED.permissions, expires_at = EXCLUDED.expires_at,
          granted_by_user_id = EXCLUDED.granted_by_user_id, is_active = TRUE, updated_at = CURRENT_TIMESTAMP
        RETURNING id, developer_id, institution_id, permissions, expires_at, is_active`,
-      [crypto22.randomUUID(), req.params.developerId, req.params.institutionId, JSON.stringify(permissions), expiresAt, req.user.id]
+      [crypto24.randomUUID(), req.params.developerId, req.params.institutionId, JSON.stringify(permissions), expiresAt, req.user.id]
     );
     await audit(req.user.id, "CLIENT_GRANT_UPDATED", "developer_client_grant", rows[0].id, { permissions });
     res.json({ success: true, grant: rows[0] });
@@ -161983,7 +164036,7 @@ router18.put("/owner/developers/:developerId/clients/:institutionId", requirePla
     res.status(503).json({ error: "Could not save client grant", code: "GRANT_WRITE_FAILED" });
   }
 });
-router18.post("/owner/developers/:developerId/clients/bulk", requirePlatformOwner, async (req, res) => {
+router19.post("/owner/developers/:developerId/clients/bulk", requirePlatformOwner, async (req, res) => {
   const institutionIds = Array.isArray(req.body?.institutionIds) ? [...new Set(req.body.institutionIds.map((value) => String(value).trim()).filter(Boolean))] : [];
   const requested = Array.isArray(req.body?.permissions) ? req.body.permissions.map((value) => String(value)) : [];
   const permissions = [...new Set(requested)];
@@ -162015,7 +164068,7 @@ router18.post("/owner/developers/:developerId/clients/bulk", requirePlatformOwne
       for (const institutionId of institutionIds) {
         const rows = await client.query(
           "INSERT INTO developer_client_grants (id, developer_id, institution_id, permissions, expires_at, granted_by_user_id, is_active) VALUES ($1,$2,$3,$4::jsonb,$5,$6,TRUE) ON CONFLICT (developer_id,institution_id) DO UPDATE SET permissions=EXCLUDED.permissions, expires_at=EXCLUDED.expires_at, granted_by_user_id=EXCLUDED.granted_by_user_id, is_active=TRUE, updated_at=CURRENT_TIMESTAMP RETURNING id, institution_id",
-          [crypto22.randomUUID(), req.params.developerId, institutionId, JSON.stringify(permissions), expiresAt, req.user.id]
+          [crypto24.randomUUID(), req.params.developerId, institutionId, JSON.stringify(permissions), expiresAt, req.user.id]
         );
         results.push(rows[0]);
       }
@@ -162028,7 +164081,7 @@ router18.post("/owner/developers/:developerId/clients/bulk", requirePlatformOwne
     res.status(503).json({ success: false, error: "Bulk client permissions could not be saved.", code: "BULK_GRANT_WRITE_FAILED" });
   }
 });
-router18.delete("/owner/developers/:developerId/clients/:institutionId", requirePlatformOwner, async (req, res) => {
+router19.delete("/owner/developers/:developerId/clients/:institutionId", requirePlatformOwner, async (req, res) => {
   try {
     const rows = await db.query(
       `UPDATE developer_client_grants SET is_active = FALSE, updated_at = CURRENT_TIMESTAMP
@@ -162045,7 +164098,7 @@ router18.delete("/owner/developers/:developerId/clients/:institutionId", require
     res.status(503).json({ error: "Could not revoke client grant", code: "GRANT_WRITE_FAILED" });
   }
 });
-router18.get("/me/clients", requireRole("Developer"), async (req, res) => {
+router19.get("/me/clients", requireRole("Developer"), async (req, res) => {
   try {
     await ensureControlCentreSchema();
     await ensureLicenseSchema();
@@ -162093,7 +164146,7 @@ async function hasDeveloperClientPermission(userId, institutionId, permission) {
   }
   return Array.isArray(permissions) && permissions.map(String).includes(permission);
 }
-router18.put("/me/clients/:institutionId", requireRole("Developer"), async (req, res) => {
+router19.put("/me/clients/:institutionId", requireRole("Developer"), async (req, res) => {
   const institutionId = String(req.params.institutionId || "").trim();
   const name = String(req.body?.name || "").trim();
   const email = String(req.body?.email || "").trim().toLowerCase();
@@ -162131,7 +164184,7 @@ router18.put("/me/clients/:institutionId", requireRole("Developer"), async (req,
     res.status(503).json({ success: false, error: "Client details could not be updated.", code: "CLIENT_UPDATE_FAILED" });
   }
 });
-router18.patch("/me/clients/:institutionId/status", requireRole("Developer"), async (req, res) => {
+router19.patch("/me/clients/:institutionId/status", requireRole("Developer"), async (req, res) => {
   const institutionId = String(req.params.institutionId || "").trim();
   const isActive = req.body?.isActive;
   if (!institutionId || typeof isActive !== "boolean") {
@@ -162163,7 +164216,7 @@ router18.patch("/me/clients/:institutionId/status", requireRole("Developer"), as
     res.status(503).json({ success: false, error: "Client status could not be changed.", code: "CLIENT_STATUS_UPDATE_FAILED" });
   }
 });
-router18.delete("/me/clients/:institutionId", requireRole("Developer"), async (req, res) => {
+router19.delete("/me/clients/:institutionId", requireRole("Developer"), async (req, res) => {
   const institutionId = String(req.params.institutionId || "").trim();
   if (!institutionId || ["teqverse-platform", "inst-teqverse-main"].includes(institutionId)) {
     res.status(400).json({ success: false, error: "This institution cannot be removed from client management.", code: "INVALID_CLIENT_ID" });
@@ -162193,7 +164246,7 @@ router18.delete("/me/clients/:institutionId", requireRole("Developer"), async (r
     res.status(503).json({ success: false, error: "Client access could not be removed.", code: "CLIENT_REMOVE_FAILED" });
   }
 });
-router18.get("/me/command-center", requireRole("Developer"), async (req, res) => {
+router19.get("/me/command-center", requireRole("Developer"), async (req, res) => {
   const search = String(req.query.search || "").trim().slice(0, 160);
   const limit = Math.min(100, Math.max(10, Number.parseInt(String(req.query.limit || "25"), 10) || 25));
   const page = Math.max(1, Number.parseInt(String(req.query.page || "1"), 10) || 1);
@@ -162365,7 +164418,7 @@ router18.get("/me/command-center", requireRole("Developer"), async (req, res) =>
     res.status(503).json({ success: false, error: "Developer command-center metrics are temporarily unavailable.", code: "DEVELOPER_COMMAND_CENTER_UNAVAILABLE" });
   }
 });
-router18.get("/me/registrations", requireRole("Developer"), async (req, res) => {
+router19.get("/me/registrations", requireRole("Developer"), async (req, res) => {
   try {
     if (!await requireActiveDeveloper(req.user.id)) {
       res.status(403).json({ success: false, error: "Active Developer access required.", code: "DEVELOPER_ACCESS_DENIED" });
@@ -162404,7 +164457,7 @@ router18.get("/me/registrations", requireRole("Developer"), async (req, res) => 
     res.status(503).json({ success: false, error: "Global client registration directory is temporarily unavailable.", code: "DEVELOPER_REGISTRATION_DIRECTORY_UNAVAILABLE" });
   }
 });
-router18.post("/me/registrations/:institutionId/review", requireRole("Developer"), async (req, res) => {
+router19.post("/me/registrations/:institutionId/review", requireRole("Developer"), async (req, res) => {
   const institutionId = String(req.params.institutionId || "").trim();
   const decision = String(req.body?.decision || "").trim().toLowerCase();
   const reason = String(req.body?.reason || "").trim().slice(0, 2e3);
@@ -162452,7 +164505,7 @@ router18.post("/me/registrations/:institutionId/review", requireRole("Developer"
              permissions=EXCLUDED.permissions,expires_at=NULL,granted_by_user_id=EXCLUDED.granted_by_user_id,
              is_active=TRUE,updated_at=CURRENT_TIMESTAMP
            RETURNING id,permissions,is_active`,
-          [crypto22.randomUUID(), developer[0].id, institutionId, JSON.stringify(permissions), req.user.id]
+          [crypto24.randomUUID(), developer[0].id, institutionId, JSON.stringify(permissions), req.user.id]
         );
         grant = grants[0];
       }
@@ -162460,7 +164513,7 @@ router18.post("/me/registrations/:institutionId/review", requireRole("Developer"
         `INSERT INTO developer_audit_events(id,actor_user_id,action,target_type,target_id,details)
          VALUES($1,$2,$3,'institution',$4,$5::jsonb)`,
         [
-          crypto22.randomUUID(),
+          crypto24.randomUUID(),
           req.user.id,
           decision === "approve" ? "DEVELOPER_SCHOOL_REGISTRATION_APPROVED" : "DEVELOPER_SCHOOL_REGISTRATION_REJECTED",
           institutionId,
@@ -162483,7 +164536,7 @@ router18.post("/me/registrations/:institutionId/review", requireRole("Developer"
     res.status(503).json({ success: false, error: "Registration review could not be saved.", code: "REGISTRATION_REVIEW_FAILED" });
   }
 });
-router18.post("/me/registrations/:institutionId/grant-access", requireRole("Developer"), async (req, res) => {
+router19.post("/me/registrations/:institutionId/grant-access", requireRole("Developer"), async (req, res) => {
   const institutionId = String(req.params.institutionId || "").trim();
   try {
     if (!await requireActiveDeveloper(req.user.id)) {
@@ -162516,7 +164569,7 @@ router18.post("/me/registrations/:institutionId/grant-access", requireRole("Deve
        ON CONFLICT(developer_id,institution_id) DO UPDATE SET permissions=EXCLUDED.permissions,expires_at=NULL,
          granted_by_user_id=EXCLUDED.granted_by_user_id,is_active=TRUE,updated_at=CURRENT_TIMESTAMP
        RETURNING id,permissions,is_active`,
-      [crypto22.randomUUID(), developer[0].id, institutionId, JSON.stringify(permissions), req.user.id]
+      [crypto24.randomUUID(), developer[0].id, institutionId, JSON.stringify(permissions), req.user.id]
     );
     await audit(req.user.id, "DEVELOPER_FULL_CLIENT_ACCESS_GRANTED", "developer_client_grant", grants[0].id, { institutionId, permissions });
     res.json({ success: true, grant: grants[0] });
@@ -162566,7 +164619,7 @@ async function requireClientGrant(req, res, next, permission) {
     res.status(503).json({ success: false, error: "Client permission verification is temporarily unavailable.", code: "CLIENT_GRANT_CHECK_UNAVAILABLE" });
   }
 }
-router18.get("/me/clients/:institutionId/support/requests", requireRole("Developer"), async (req, res, next) => {
+router19.get("/me/clients/:institutionId/support/requests", requireRole("Developer"), async (req, res, next) => {
   await requireClientGrant(req, res, async () => {
     try {
       const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query.limit || "50"), 10) || 50));
@@ -162588,7 +164641,7 @@ router18.get("/me/clients/:institutionId/support/requests", requireRole("Develop
     }
   }, "client.support");
 });
-router18.get("/me/clients/:institutionId/support/requests/:requestId", requireRole("Developer"), async (req, res) => {
+router19.get("/me/clients/:institutionId/support/requests/:requestId", requireRole("Developer"), async (req, res) => {
   const institutionId = String(req.params.institutionId);
   try {
     if (!await requireActiveDeveloper(req.user.id)) {
@@ -162618,7 +164671,7 @@ router18.get("/me/clients/:institutionId/support/requests/:requestId", requireRo
     res.status(503).json({ success: false, error: "Support request details are temporarily unavailable.", code: "SUPPORT_REQUEST_UNAVAILABLE" });
   }
 });
-router18.post("/me/clients/:institutionId/support/requests/:requestId/replies", requireRole("Developer"), async (req, res) => {
+router19.post("/me/clients/:institutionId/support/requests/:requestId/replies", requireRole("Developer"), async (req, res) => {
   const institutionId = String(req.params.institutionId);
   const message = String(req.body?.message || "").trim();
   if (!message || message.length > 1e4) {
@@ -162636,7 +164689,7 @@ router18.post("/me/clients/:institutionId/support/requests/:requestId/replies", 
       res.status(404).json({ success: false, error: "Support request not found.", code: "SUPPORT_REQUEST_NOT_FOUND" });
       return;
     }
-    const replyId = `reply-${crypto22.randomUUID()}`;
+    const replyId = `reply-${crypto24.randomUUID()}`;
     await db.queryWithTenantContext(
       institutionId,
       `INSERT INTO request_replies (id, institution_id, request_id, author_user_id, author_name, author_role, is_internal_remark, message, created_at)
@@ -162650,7 +164703,7 @@ router18.post("/me/clients/:institutionId/support/requests/:requestId/replies", 
     res.status(503).json({ success: false, error: "Support reply could not be saved.", code: "SUPPORT_REPLY_FAILED" });
   }
 });
-router18.put("/me/clients/:institutionId/support/requests/:requestId/status", requireRole("Developer"), async (req, res) => {
+router19.put("/me/clients/:institutionId/support/requests/:requestId/status", requireRole("Developer"), async (req, res) => {
   const institutionId = String(req.params.institutionId);
   const status = String(req.body?.status || "");
   const allowed = ["Acknowledged", "In Progress", "Waiting for Parent/Student", "Resolved", "Closed"];
@@ -162683,7 +164736,7 @@ router18.put("/me/clients/:institutionId/support/requests/:requestId/status", re
       institutionId,
       `INSERT INTO request_replies (id, institution_id, request_id, author_user_id, author_name, author_role, is_internal_remark, message, status_transition, created_at)
        VALUES ($1, $2, $3, $4, $5, 'Developer', FALSE, $6, $7, CURRENT_TIMESTAMP)`,
-      [`reply-${crypto22.randomUUID()}`, institutionId, req.params.requestId, req.user.id, req.user.fullName || req.user.username, remarks || `Status updated to ${status}`, `${previous} -> ${status}`]
+      [`reply-${crypto24.randomUUID()}`, institutionId, req.params.requestId, req.user.id, req.user.fullName || req.user.username, remarks || `Status updated to ${status}`, `${previous} -> ${status}`]
     );
     await audit(req.user.id, "DEVELOPER_SUPPORT_STATUS_CHANGED", "service_request", req.params.requestId, { previous, status });
     res.json({ success: true, status });
@@ -162692,7 +164745,7 @@ router18.put("/me/clients/:institutionId/support/requests/:requestId/status", re
     res.status(503).json({ success: false, error: "Support status could not be updated.", code: "SUPPORT_STATUS_UPDATE_FAILED" });
   }
 });
-router18.get("/me/clients/:institutionId/security-alerts", requireRole("Developer"), async (req, res) => {
+router19.get("/me/clients/:institutionId/security-alerts", requireRole("Developer"), async (req, res) => {
   await requireClientGrant(req, res, async () => {
     try {
       await db.query(`CREATE TABLE IF NOT EXISTS teqverse_login_security_alerts (
@@ -162708,7 +164761,7 @@ router18.get("/me/clients/:institutionId/security-alerts", requireRole("Develope
     }
   }, "client.audit.view");
 });
-router18.get("/me/clients/:institutionId/workspace", requireRole("Developer"), async (req, res) => {
+router19.get("/me/clients/:institutionId/workspace", requireRole("Developer"), async (req, res) => {
   const institutionId = String(req.params.institutionId || "").trim();
   if (!institutionId) {
     res.status(400).json({ success: false, error: "A client institution ID is required.", code: "CLIENT_ID_REQUIRED" });
@@ -162749,7 +164802,7 @@ router18.get("/me/clients/:institutionId/workspace", requireRole("Developer"), a
     res.status(503).json({ success: false, error: "Client workspace is temporarily unavailable.", code: "CLIENT_WORKSPACE_UNAVAILABLE" });
   }
 });
-router18.get("/owner/targets", requirePlatformOwner, async (_req, res) => {
+router19.get("/owner/targets", requirePlatformOwner, async (_req, res) => {
   try {
     await db.query(`CREATE TABLE IF NOT EXISTS developer_platform_targets (
       target_key varchar(80) PRIMARY KEY, target_value integer NOT NULL CHECK(target_value >= 0),
@@ -162761,7 +164814,7 @@ router18.get("/owner/targets", requirePlatformOwner, async (_req, res) => {
     res.status(503).json({ success: false, error: "Platform targets are unavailable.", code: "PLATFORM_TARGETS_UNAVAILABLE" });
   }
 });
-router18.put("/owner/targets", requirePlatformOwner, async (req, res) => {
+router19.put("/owner/targets", requirePlatformOwner, async (req, res) => {
   const value = Number(req.body?.monthlySchoolRegistrations);
   if (!Number.isInteger(value) || value < 0 || value > 1e6) {
     res.status(400).json({ success: false, error: "Monthly school registration target must be a whole number from 0 to 1,000,000.", code: "INVALID_TARGET" });
@@ -162782,7 +164835,7 @@ router18.put("/owner/targets", requirePlatformOwner, async (req, res) => {
     res.status(503).json({ success: false, error: "Platform target could not be saved.", code: "PLATFORM_TARGET_SAVE_FAILED" });
   }
 });
-router18.get("/owner/security-alerts", requirePlatformOwner, async (_req, res) => {
+router19.get("/owner/security-alerts", requirePlatformOwner, async (_req, res) => {
   try {
     await db.query(`CREATE TABLE IF NOT EXISTS teqverse_login_security_alerts (
       id varchar(64) PRIMARY KEY, institution_id varchar(128), attempted_identifier varchar(320) NOT NULL,
@@ -162798,7 +164851,7 @@ router18.get("/owner/security-alerts", requirePlatformOwner, async (_req, res) =
     res.status(503).json({ success: false, error: "Login security alerts are unavailable.", code: "SECURITY_ALERTS_UNAVAILABLE" });
   }
 });
-router18.get("/owner/overview", requirePlatformOwner, async (_req, res) => {
+router19.get("/owner/overview", requirePlatformOwner, async (_req, res) => {
   try {
     await ensureLicenseSchema();
     const [summary, schools, duplicateEmails, duplicateNames] = await Promise.all([
@@ -162937,7 +164990,7 @@ router18.get("/owner/overview", requirePlatformOwner, async (_req, res) => {
     res.status(503).json({ success: false, error: "Platform overview is temporarily unavailable.", code: "OWNER_OVERVIEW_UNAVAILABLE" });
   }
 });
-router18.get("/owner/clients/:institutionId/monitoring", requirePlatformOwner, async (req, res) => {
+router19.get("/owner/clients/:institutionId/monitoring", requirePlatformOwner, async (req, res) => {
   const institutionId = String(req.params.institutionId || "").trim();
   if (!institutionId) {
     res.status(400).json({ error: "A client institution ID is required", code: "CLIENT_ID_REQUIRED" });
@@ -163060,7 +165113,7 @@ var CLIENT_EXPORTS = {
           FROM fee_payments WHERE institution_id = $1 ORDER BY payment_date, receipt_no LIMIT 100000`
   }
 };
-router18.get("/owner/clients/:institutionId/export/:dataset", requirePlatformOwner, async (req, res) => {
+router19.get("/owner/clients/:institutionId/export/:dataset", requirePlatformOwner, async (req, res) => {
   const institutionId = String(req.params.institutionId || "").trim();
   const dataset = String(req.params.dataset || "").trim().toLowerCase();
   const spec = CLIENT_EXPORTS[dataset];
@@ -163091,7 +165144,7 @@ router18.get("/owner/clients/:institutionId/export/:dataset", requirePlatformOwn
     res.status(503).json({ error: "Client data export failed", code: "CLIENT_EXPORT_FAILED" });
   }
 });
-router18.get("/owner/tasks", requirePlatformOwner, async (_req, res) => {
+router19.get("/owner/tasks", requirePlatformOwner, async (_req, res) => {
   try {
     const rows = await db.query(
       `SELECT t.id, t.developer_id, t.institution_id, t.title, t.description, t.priority,
@@ -163112,7 +165165,7 @@ router18.get("/owner/tasks", requirePlatformOwner, async (_req, res) => {
     res.status(503).json({ success: false, error: "Developer task assignments are temporarily unavailable.", code: "OWNER_TASKS_UNAVAILABLE" });
   }
 });
-router18.post("/owner/developers/:developerId/tasks", requirePlatformOwner, async (req, res) => {
+router19.post("/owner/developers/:developerId/tasks", requirePlatformOwner, async (req, res) => {
   const institutionId = String(req.body?.institutionId || "").trim();
   const title = String(req.body?.title || "").trim();
   const description = String(req.body?.description || "").trim();
@@ -163128,7 +165181,7 @@ router18.post("/owner/developers/:developerId/tasks", requirePlatformOwner, asyn
       res.status(403).json({ success: false, error: "Developer must have an active client.tasks grant for this institution.", code: "CLIENT_PERMISSION_DENIED" });
       return;
     }
-    const id = crypto22.randomUUID();
+    const id = crypto24.randomUUID();
     const rows = await db.query("INSERT INTO developer_client_tasks (id, developer_id, institution_id, title, description, priority, status, due_at, created_by_user_id) VALUES ($1,$2,$3,$4,$5,$6,'TODO',$7,$8) RETURNING id, developer_id, institution_id, title, description, priority, status, due_at, created_at, updated_at", [id, req.params.developerId, institutionId, title, description, priority, dueAt, req.user.id]);
     await audit(req.user.id, "DEVELOPER_TASK_CREATED", "developer_client_task", id, { institutionId, developerId: req.params.developerId, priority });
     res.status(201).json({ success: true, task: rows[0] });
@@ -163137,7 +165190,7 @@ router18.post("/owner/developers/:developerId/tasks", requirePlatformOwner, asyn
     res.status(503).json({ success: false, error: "Task could not be assigned.", code: "DEVELOPER_TASK_CREATE_FAILED" });
   }
 });
-router18.get("/me/clients/:institutionId/tasks", requireRole("Developer"), async (req, res) => {
+router19.get("/me/clients/:institutionId/tasks", requireRole("Developer"), async (req, res) => {
   await requireClientGrant(req, res, async () => {
     try {
       const developerId = String(req.developerClientGrant.developer_id);
@@ -163150,7 +165203,7 @@ router18.get("/me/clients/:institutionId/tasks", requireRole("Developer"), async
     }
   }, "client.tasks");
 });
-router18.patch("/me/clients/:institutionId/tasks/:taskId/status", requireRole("Developer"), async (req, res) => {
+router19.patch("/me/clients/:institutionId/tasks/:taskId/status", requireRole("Developer"), async (req, res) => {
   const status = String(req.body?.status || "").toUpperCase();
   if (!["TODO", "IN_PROGRESS", "BLOCKED", "DONE"].includes(status)) {
     res.status(400).json({ success: false, error: "Status must be TODO, IN_PROGRESS, BLOCKED, or DONE.", code: "INVALID_DEVELOPER_TASK_STATUS" });
@@ -163174,7 +165227,7 @@ router18.patch("/me/clients/:institutionId/tasks/:taskId/status", requireRole("D
     }
   }, "client.tasks");
 });
-router18.get("/me/clients/:institutionId/overview", requireRole("Developer"), async (req, res) => {
+router19.get("/me/clients/:institutionId/overview", requireRole("Developer"), async (req, res) => {
   await requireClientGrant(req, res, async () => {
     const institutionId = String(req.params.institutionId);
     try {
@@ -163202,7 +165255,7 @@ router18.get("/me/clients/:institutionId/overview", requireRole("Developer"), as
     }
   }, "client.view");
 });
-router18.get("/me/clients/:institutionId/health", requireRole("Developer"), async (req, res) => {
+router19.get("/me/clients/:institutionId/health", requireRole("Developer"), async (req, res) => {
   await requireClientGrant(req, res, async () => {
     const institutionId = String(req.params.institutionId);
     try {
@@ -163226,7 +165279,7 @@ router18.get("/me/clients/:institutionId/health", requireRole("Developer"), asyn
     }
   }, "app.health.view");
 });
-router18.get("/me/clients/:institutionId/monitoring", requireRole("Developer"), async (req, res) => {
+router19.get("/me/clients/:institutionId/monitoring", requireRole("Developer"), async (req, res) => {
   const institutionId = String(req.params.institutionId || "").trim();
   if (!institutionId) {
     res.status(400).json({ success: false, error: "A client institution ID is required.", code: "CLIENT_ID_REQUIRED" });
@@ -163334,7 +165387,7 @@ router18.get("/me/clients/:institutionId/monitoring", requireRole("Developer"), 
     }
   }, "app.health.view");
 });
-router18.get("/me/clients/:institutionId/platform-health", requireRole("Developer"), async (req, res) => {
+router19.get("/me/clients/:institutionId/platform-health", requireRole("Developer"), async (req, res) => {
   const institutionId = String(req.params.institutionId || "").trim();
   await requireClientGrant(req, res, async () => {
     const checks = {};
@@ -163403,7 +165456,7 @@ router18.get("/me/clients/:institutionId/platform-health", requireRole("Develope
     res.json(result);
   }, "app.logs.view");
 });
-router18.get("/me/clients/:institutionId/logs", requireRole("Developer"), async (req, res) => {
+router19.get("/me/clients/:institutionId/logs", requireRole("Developer"), async (req, res) => {
   await requireClientGrant(req, res, async () => {
     const institutionId = String(req.params.institutionId);
     const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query.limit || "50"), 10) || 50));
@@ -163423,7 +165476,7 @@ router18.get("/me/clients/:institutionId/logs", requireRole("Developer"), async 
     }
   }, "app.logs.view");
 });
-router18.get("/me/clients/:institutionId/diagnostics", requireRole("Developer"), async (req, res) => {
+router19.get("/me/clients/:institutionId/diagnostics", requireRole("Developer"), async (req, res) => {
   const institutionId = String(req.params.institutionId || "").trim();
   if (!institutionId) {
     res.status(400).json({ success: false, error: "A client institution ID is required.", code: "CLIENT_ID_REQUIRED" });
@@ -163541,7 +165594,7 @@ router18.get("/me/clients/:institutionId/diagnostics", requireRole("Developer"),
     }
   }, "app.logs.view");
 });
-router18.post("/telemetry/errors", authenticateToken, async (req, res) => {
+router19.post("/telemetry/errors", authenticateToken, async (req, res) => {
   const institutionId = String(req.user?.institutionId || "").trim();
   const message = String(req.body?.message || "").trim().slice(0, 1200);
   const source = ["frontend", "api", "unhandled_rejection", "window_error", "error_boundary"].includes(String(req.body?.source)) ? String(req.body.source) : "frontend";
@@ -163570,7 +165623,7 @@ router18.post("/telemetry/errors", authenticateToken, async (req, res) => {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
        RETURNING id,created_at`,
       [
-        crypto22.randomUUID(),
+        crypto24.randomUUID(),
         institutionId,
         req.user.id,
         source,
@@ -163591,7 +165644,7 @@ router18.post("/telemetry/errors", authenticateToken, async (req, res) => {
     res.status(503).json({ success: false, error: "Application error could not be recorded.", code: "ERROR_TELEMETRY_UNAVAILABLE" });
   }
 });
-router18.get("/me/clients/:institutionId/application-errors", requireRole("Developer"), async (req, res) => {
+router19.get("/me/clients/:institutionId/application-errors", requireRole("Developer"), async (req, res) => {
   const institutionId = String(req.params.institutionId || "").trim();
   const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query.limit || "25"), 10) || 25));
   const page = Math.max(1, Number.parseInt(String(req.query.page || "1"), 10) || 1);
@@ -163645,7 +165698,7 @@ router18.get("/me/clients/:institutionId/application-errors", requireRole("Devel
     }
   }, "app.logs.view");
 });
-router18.patch("/me/clients/:institutionId/application-errors/:errorId/resolve", requireRole("Developer"), async (req, res) => {
+router19.patch("/me/clients/:institutionId/application-errors/:errorId/resolve", requireRole("Developer"), async (req, res) => {
   const institutionId = String(req.params.institutionId || "").trim();
   const errorId = String(req.params.errorId || "").trim();
   const note = String(req.body?.resolutionNote || "").trim().slice(0, 1e3);
@@ -163684,7 +165737,7 @@ router18.patch("/me/clients/:institutionId/application-errors/:errorId/resolve",
     }
   }, "app.logs.view");
 });
-router18.get("/me/clients/:institutionId/data-summary", requireRole("Developer"), async (req, res) => {
+router19.get("/me/clients/:institutionId/data-summary", requireRole("Developer"), async (req, res) => {
   await requireClientGrant(req, res, async () => {
     const institutionId = String(req.params.institutionId);
     try {
@@ -163726,7 +165779,7 @@ router18.get("/me/clients/:institutionId/data-summary", requireRole("Developer")
     }
   }, "client.view");
 });
-router18.get("/me/clients/:institutionId/data-export/:dataset", requireRole("Developer"), async (req, res) => {
+router19.get("/me/clients/:institutionId/data-export/:dataset", requireRole("Developer"), async (req, res) => {
   await requireClientGrant(req, res, async () => {
     const institutionId = String(req.params.institutionId);
     const dataset = String(req.params.dataset || "").toLowerCase();
@@ -163758,7 +165811,7 @@ router18.get("/me/clients/:institutionId/data-export/:dataset", requireRole("Dev
     }
   }, "client.data.export");
 });
-router18.post("/me/clients/:institutionId/data-import/:dataset", requireRole("Developer"), async (req, res) => {
+router19.post("/me/clients/:institutionId/data-import/:dataset", requireRole("Developer"), async (req, res) => {
   await requireClientGrant(req, res, async () => {
     const institutionId = String(req.params.institutionId);
     const dataset = String(req.params.dataset || "").toLowerCase();
@@ -163785,7 +165838,7 @@ router18.post("/me/clients/:institutionId/data-import/:dataset", requireRole("De
                 (id,institution_id,admission_no,roll_no,first_name,last_name,class_grade,section,gender,dob,blood_group,parent_name,parent_phone,parent_email,father_name,father_phone,mother_name,mother_phone,emergency_contact,address,commute_type,status,created_at,updated_at)
               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
               ON CONFLICT (institution_id,admission_no) DO NOTHING
-            `, [crypto22.randomUUID(), institutionId, clean2(row.admission_no, 128), clean2(row.roll_no, 64) || null, clean2(row.first_name, 128), clean2(row.last_name, 128), clean2(row.class_grade, 64), clean2(row.section, 32) || "A", clean2(row.gender, 32), clean2(row.dob, 32) || null, clean2(row.blood_group, 16) || null, clean2(row.parent_name) || null, clean2(row.parent_phone, 64) || null, clean2(row.parent_email) || null, clean2(row.father_name) || null, clean2(row.father_phone, 64) || null, clean2(row.mother_name) || null, clean2(row.mother_phone, 64) || null, clean2(row.emergency_contact, 64) || null, clean2(row.address, 2e3) || null, clean2(row.commute_type, 64) || "Day Scholar", clean2(row.status, 32) || "Active"]);
+            `, [crypto24.randomUUID(), institutionId, clean2(row.admission_no, 128), clean2(row.roll_no, 64) || null, clean2(row.first_name, 128), clean2(row.last_name, 128), clean2(row.class_grade, 64), clean2(row.section, 32) || "A", clean2(row.gender, 32), clean2(row.dob, 32) || null, clean2(row.blood_group, 16) || null, clean2(row.parent_name) || null, clean2(row.parent_phone, 64) || null, clean2(row.parent_email) || null, clean2(row.father_name) || null, clean2(row.father_phone, 64) || null, clean2(row.mother_name) || null, clean2(row.mother_phone, 64) || null, clean2(row.emergency_contact, 64) || null, clean2(row.address, 2e3) || null, clean2(row.commute_type, 64) || "Day Scholar", clean2(row.status, 32) || "Active"]);
             if (result.rowCount) imported += 1;
             else skipped += 1;
           } else {
@@ -163794,7 +165847,7 @@ router18.post("/me/clients/:institutionId/data-import/:dataset", requireRole("De
                 (id,institution_id,emp_id,name,role,designation,department,phone,email,qualification,joining_date,status,created_at,updated_at)
               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
               ON CONFLICT (institution_id,emp_id) DO NOTHING
-            `, [crypto22.randomUUID(), institutionId, clean2(row.emp_id, 128), clean2(row.name), clean2(row.role, 64), clean2(row.designation, 128), clean2(row.department, 128), clean2(row.phone, 64), clean2(row.email, 256), clean2(row.qualification) || null, clean2(row.joining_date, 32), clean2(row.status, 32) || "Active"]);
+            `, [crypto24.randomUUID(), institutionId, clean2(row.emp_id, 128), clean2(row.name), clean2(row.role, 64), clean2(row.designation, 128), clean2(row.department, 128), clean2(row.phone, 64), clean2(row.email, 256), clean2(row.qualification) || null, clean2(row.joining_date, 32), clean2(row.status, 32) || "Active"]);
             if (result.rowCount) imported += 1;
             else skipped += 1;
           }
@@ -163830,7 +165883,7 @@ function normalizeErpRolePermissions(input) {
   }
   return output;
 }
-router18.get("/me/clients/:institutionId/roles", requireRole("Developer"), async (req, res) => {
+router19.get("/me/clients/:institutionId/roles", requireRole("Developer"), async (req, res) => {
   await requireClientGrant(req, res, async () => {
     const institutionId = String(req.params.institutionId);
     try {
@@ -163846,7 +165899,7 @@ router18.get("/me/clients/:institutionId/roles", requireRole("Developer"), async
     }
   }, "client.roles.view");
 });
-router18.post("/me/clients/:institutionId/roles", requireRole("Developer"), async (req, res) => {
+router19.post("/me/clients/:institutionId/roles", requireRole("Developer"), async (req, res) => {
   await requireClientGrant(req, res, async () => {
     const institutionId = String(req.params.institutionId);
     const name = String(req.body?.name || "").trim();
@@ -163864,7 +165917,7 @@ router18.post("/me/clients/:institutionId/roles", requireRole("Developer"), asyn
     try {
       const rows = await db.query(
         "INSERT INTO roles (id, institution_id, name, description, is_system, is_active, permissions) VALUES ($1, $2, $3, $4, FALSE, TRUE, $5::jsonb) RETURNING id, name, description, is_system, is_active, permissions, created_at, updated_at",
-        [crypto22.randomUUID(), institutionId, name, description || null, JSON.stringify(normalized)]
+        [crypto24.randomUUID(), institutionId, name, description || null, JSON.stringify(normalized)]
       );
       await audit(req.user.id, "DEVELOPER_CLIENT_ROLE_CREATED", "role", rows[0].id, { institutionId, name, permissionCount: normalized.length });
       res.status(201).json({ success: true, role: rows[0] });
@@ -163878,7 +165931,7 @@ router18.post("/me/clients/:institutionId/roles", requireRole("Developer"), asyn
     }
   }, "client.roles.manage");
 });
-router18.put("/me/clients/:institutionId/roles/:roleId", requireRole("Developer"), async (req, res) => {
+router19.put("/me/clients/:institutionId/roles/:roleId", requireRole("Developer"), async (req, res) => {
   await requireClientGrant(req, res, async () => {
     const institutionId = String(req.params.institutionId);
     const roleId = String(req.params.roleId);
@@ -163908,7 +165961,7 @@ router18.put("/me/clients/:institutionId/roles/:roleId", requireRole("Developer"
     }
   }, "client.roles.manage");
 });
-router18.get("/me/clients/:institutionId/users", requireRole("Developer"), async (req, res) => {
+router19.get("/me/clients/:institutionId/users", requireRole("Developer"), async (req, res) => {
   await requireClientGrant(req, res, async () => {
     const institutionId = String(req.params.institutionId);
     try {
@@ -163932,7 +165985,7 @@ router18.get("/me/clients/:institutionId/users", requireRole("Developer"), async
     }
   }, "client.roles.view");
 });
-router18.put("/me/clients/:institutionId/users/:userId/role", requireRole("Developer"), async (req, res) => {
+router19.put("/me/clients/:institutionId/users/:userId/role", requireRole("Developer"), async (req, res) => {
   await requireClientGrant(req, res, async () => {
     const institutionId = String(req.params.institutionId);
     const userId = String(req.params.userId);
@@ -163980,7 +166033,7 @@ router18.put("/me/clients/:institutionId/users/:userId/role", requireRole("Devel
     }
   }, "client.roles.manage");
 });
-router18.get("/me/clients/:institutionId/finance", requireRole("Developer"), async (req, res) => {
+router19.get("/me/clients/:institutionId/finance", requireRole("Developer"), async (req, res) => {
   try {
     const institutionId = String(req.params.institutionId || "");
     if (!await requireActiveDeveloper(req.user.id)) {
@@ -163997,7 +166050,7 @@ router18.get("/me/clients/:institutionId/finance", requireRole("Developer"), asy
     res.status(503).json({ success: false, error: "Client finance data unavailable", code: "CLIENT_FINANCE_UNAVAILABLE" });
   }
 });
-router18.post("/me/clients/:institutionId/quotations", requireRole("Developer"), async (req, res) => {
+router19.post("/me/clients/:institutionId/quotations", requireRole("Developer"), async (req, res) => {
   try {
     const institutionId = String(req.params.institutionId || "");
     if (!await requireActiveDeveloper(req.user.id)) {
@@ -164020,14 +166073,14 @@ router18.post("/me/clients/:institutionId/quotations", requireRole("Developer"),
       res.status(404).json({ success: false, code: "CLIENT_NOT_FOUND" });
       return;
     }
-    const quotationNo = `TVQ-${(/* @__PURE__ */ new Date()).getFullYear()}-${crypto22.randomBytes(4).toString("hex").toUpperCase()}`;
+    const quotationNo = `TVQ-${(/* @__PURE__ */ new Date()).getFullYear()}-${crypto24.randomBytes(4).toString("hex").toUpperCase()}`;
     const rows = await db.queryWithTenantContext(
       institutionId,
       `INSERT INTO developer_client_quotations
       (id,institution_id,quotation_no,title,items,subtotal,tax_amount,discount_amount,total_amount,currency,status,valid_until,notes,created_by)
       VALUES($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,'INR',$10,$11,$12,$13) RETURNING *`,
       [
-        crypto22.randomUUID(),
+        crypto24.randomUUID(),
         institutionId,
         quotationNo,
         title,
@@ -164049,7 +166102,7 @@ router18.post("/me/clients/:institutionId/quotations", requireRole("Developer"),
     res.status(503).json({ success: false, error: "Quotation could not be created", code: "QUOTATION_CREATE_FAILED" });
   }
 });
-router18.put("/me/clients/:institutionId/quotations/:quotationId/status", requireRole("Developer"), async (req, res) => {
+router19.put("/me/clients/:institutionId/quotations/:quotationId/status", requireRole("Developer"), async (req, res) => {
   try {
     const institutionId = String(req.params.institutionId || "");
     if (!await requireActiveDeveloper(req.user.id)) {
@@ -164074,7 +166127,7 @@ router18.put("/me/clients/:institutionId/quotations/:quotationId/status", requir
     res.status(503).json({ success: false, code: "QUOTATION_STATUS_UPDATE_FAILED" });
   }
 });
-router18.post("/me/clients/:institutionId/payments", requireRole("Developer"), async (req, res) => {
+router19.post("/me/clients/:institutionId/payments", requireRole("Developer"), async (req, res) => {
   try {
     const institutionId = String(req.params.institutionId || "");
     if (!await requireActiveDeveloper(req.user.id)) {
@@ -164104,7 +166157,7 @@ router18.post("/me/clients/:institutionId/payments", requireRole("Developer"), a
       VALUES($1,$2,$3,$4,'INR',$5,$6,$7,$8,CASE WHEN $8='PAID' THEN CURRENT_TIMESTAMP ELSE NULL END,
       CASE WHEN $8='PAID' THEN $9 ELSE NULL END,$10,$9) RETURNING *`,
       [
-        crypto22.randomUUID(),
+        crypto24.randomUUID(),
         institutionId,
         quotationId,
         amount,
@@ -164123,7 +166176,7 @@ router18.post("/me/clients/:institutionId/payments", requireRole("Developer"), a
     res.status(503).json({ success: false, error: "Payment record could not be created", code: "PAYMENT_CREATE_FAILED" });
   }
 });
-router18.get("/me/clients/:institutionId/backups", requireRole("Developer"), async (req, res) => {
+router19.get("/me/clients/:institutionId/backups", requireRole("Developer"), async (req, res) => {
   try {
     const institutionId = String(req.params.institutionId || "");
     if (!await requireActiveDeveloper(req.user.id)) {
@@ -164139,7 +166192,7 @@ router18.get("/me/clients/:institutionId/backups", requireRole("Developer"), asy
     res.status(503).json({ success: false, error: "Backup history unavailable", code: "BACKUP_HISTORY_UNAVAILABLE" });
   }
 });
-router18.put("/me/clients/:institutionId/backups/schedule", requireRole("Developer"), async (req, res) => {
+router19.put("/me/clients/:institutionId/backups/schedule", requireRole("Developer"), async (req, res) => {
   try {
     const institutionId = String(req.params.institutionId || "");
     if (!await requireActiveDeveloper(req.user.id)) {
@@ -164168,7 +166221,7 @@ router18.put("/me/clients/:institutionId/backups/schedule", requireRole("Develop
     res.status(503).json({ success: false, code: "BACKUP_SCHEDULE_SAVE_FAILED" });
   }
 });
-router18.post("/me/clients/:institutionId/backups/run", requireRole("Developer"), async (req, res) => {
+router19.post("/me/clients/:institutionId/backups/run", requireRole("Developer"), async (req, res) => {
   try {
     const institutionId = String(req.params.institutionId || "");
     if (!await requireActiveDeveloper(req.user.id)) {
@@ -164188,7 +166241,7 @@ router18.post("/me/clients/:institutionId/backups/run", requireRole("Developer")
     res.status(error3?.code === "BACKUP_STORAGE_NOT_CONFIGURED" || error3?.code === "BACKUP_ENCRYPTION_KEY_MISSING" ? 503 : 500).json({ success: false, code: error3?.code || "BACKUP_CREATE_FAILED", error: error3?.message || "Backup failed", requiredEnvironment: error3?.missing });
   }
 });
-router18.post("/me/clients/:institutionId/backups/:snapshotId/restore", requireRole("Developer"), async (req, res) => {
+router19.post("/me/clients/:institutionId/backups/:snapshotId/restore", requireRole("Developer"), async (req, res) => {
   try {
     const institutionId = String(req.params.institutionId || "");
     if (!await requireActiveDeveloper(req.user.id)) {
@@ -164215,7 +166268,7 @@ router18.post("/me/clients/:institutionId/backups/:snapshotId/restore", requireR
     const storage = backupStorageConfig();
     if (storage.provider !== "hostinger") await verifyBackupStorageTls(storage, true);
     const payload = await readBackupObject(storage, String(row[0].storage_key));
-    const checksum = crypto22.createHash("sha256").update(payload).digest("hex");
+    const checksum = crypto24.createHash("sha256").update(payload).digest("hex");
     if (checksum !== row[0].sha256) {
       res.status(409).json({ success: false, code: "BACKUP_CHECKSUM_MISMATCH" });
       return;
@@ -164225,7 +166278,7 @@ router18.post("/me/clients/:institutionId/backups/:snapshotId/restore", requireR
       return;
     }
     const iv = payload.subarray(4, 16), tag = payload.subarray(16, 32), ciphertext = payload.subarray(32);
-    const decipher = crypto22.createDecipheriv("aes-256-gcm", backupEncryptionKey(), iv);
+    const decipher = crypto24.createDecipheriv("aes-256-gcm", backupEncryptionKey(), iv);
     decipher.setAuthTag(tag);
     const snapshot = JSON.parse(Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8"));
     if (snapshot.institutionId !== institutionId || !snapshot.tables || typeof snapshot.tables !== "object") {
@@ -164330,7 +166383,7 @@ router18.post("/me/clients/:institutionId/backups/:snapshotId/restore", requireR
     res.status(500).json({ success: false, code: "BACKUP_RESTORE_FAILED", error: error3?.message || "Restore failed" });
   }
 });
-router18.get("/owner/backups/platform", requirePlatformOwner, async (_req, res) => {
+router19.get("/owner/backups/platform", requirePlatformOwner, async (_req, res) => {
   try {
     await ensureControlCentreSchema();
     const [backups, schedules] = await Promise.all([
@@ -164343,7 +166396,7 @@ router18.get("/owner/backups/platform", requirePlatformOwner, async (_req, res) 
     res.status(503).json({ success: false, code: "PLATFORM_BACKUP_HISTORY_UNAVAILABLE" });
   }
 });
-router18.post("/owner/backups/platform/:snapshotId/restore", requirePlatformOwner, async (req, res) => {
+router19.post("/owner/backups/platform/:snapshotId/restore", requirePlatformOwner, async (req, res) => {
   try {
     await ensureControlCentreSchema();
     if (req.body?.confirm !== true) {
@@ -164362,7 +166415,7 @@ router18.post("/owner/backups/platform/:snapshotId/restore", requirePlatformOwne
     const storage = backupStorageConfig();
     if (storage.provider !== "hostinger") await verifyBackupStorageTls(storage, true);
     const payload = await readBackupObject(storage, String(found[0].storage_key));
-    if (crypto22.createHash("sha256").update(payload).digest("hex") !== found[0].sha256) {
+    if (crypto24.createHash("sha256").update(payload).digest("hex") !== found[0].sha256) {
       res.status(409).json({ success: false, code: "BACKUP_CHECKSUM_MISMATCH" });
       return;
     }
@@ -164370,7 +166423,7 @@ router18.post("/owner/backups/platform/:snapshotId/restore", requirePlatformOwne
       res.status(400).json({ success: false, code: "BACKUP_FORMAT_INVALID" });
       return;
     }
-    const decipher = crypto22.createDecipheriv("aes-256-gcm", backupEncryptionKey(), payload.subarray(4, 16));
+    const decipher = crypto24.createDecipheriv("aes-256-gcm", backupEncryptionKey(), payload.subarray(4, 16));
     decipher.setAuthTag(payload.subarray(16, 32));
     const snapshot = JSON.parse(Buffer.concat([decipher.update(payload.subarray(32)), decipher.final()]).toString("utf8"));
     if (snapshot.scope !== "PLATFORM" || snapshot.institutionId !== null || !snapshot.tables || typeof snapshot.tables !== "object") {
@@ -164532,7 +166585,7 @@ async function listSafeTenantTables(institutionId, tableNames) {
   }
   return { tables: available, rows: rowsOut };
 }
-router18.get("/me/clients/:institutionId/profile", requireRole("Developer"), async (req, res) => {
+router19.get("/me/clients/:institutionId/profile", requireRole("Developer"), async (req, res) => {
   const id = String(req.params.institutionId || "");
   await requireClientGrant(req, res, async () => {
     try {
@@ -164548,7 +166601,7 @@ router18.get("/me/clients/:institutionId/profile", requireRole("Developer"), asy
     }
   }, "client.view");
 });
-router18.patch("/me/clients/:institutionId/profile", requireRole("Developer"), async (req, res) => {
+router19.patch("/me/clients/:institutionId/profile", requireRole("Developer"), async (req, res) => {
   const id = String(req.params.institutionId || "");
   await requireClientGrant(req, res, async () => {
     const allowed = { name: 256, affiliation_no: 128, board: 64, academic_year: 32, email: 256, phone: 64, address: 4e3, city: 128, state: 128, country: 128, primary_color: 32 };
@@ -164572,7 +166625,7 @@ router18.patch("/me/clients/:institutionId/profile", requireRole("Developer"), a
     }
   }, "client.view");
 });
-router18.get("/me/clients/:institutionId/operations/:area", requireRole("Developer"), async (req, res) => {
+router19.get("/me/clients/:institutionId/operations/:area", requireRole("Developer"), async (req, res) => {
   const id = String(req.params.institutionId || ""), area = String(req.params.area || ""), tables = DEVELOPER_OPERATION_TABLES[area];
   if (!tables) {
     res.status(404).json({ success: false, code: "UNKNOWN_OPERATION_AREA" });
@@ -164589,7 +166642,7 @@ router18.get("/me/clients/:institutionId/operations/:area", requireRole("Develop
     }
   }, area === "audit" ? "client.audit.view" : area === "documents" ? "client.documents.manage" : area === "fees" ? "client.finance.view" : "client.view");
 });
-router18.get("/me/clients/:institutionId/subscription", requireRole("Developer"), async (req, res) => {
+router19.get("/me/clients/:institutionId/subscription", requireRole("Developer"), async (req, res) => {
   const id = String(req.params.institutionId || "");
   await requireClientGrant(req, res, async () => {
     try {
@@ -164602,7 +166655,7 @@ router18.get("/me/clients/:institutionId/subscription", requireRole("Developer")
     }
   }, "client.view");
 });
-router18.patch("/me/clients/:institutionId/subscription", requireRole("Developer"), async (req, res) => {
+router19.patch("/me/clients/:institutionId/subscription", requireRole("Developer"), async (req, res) => {
   const id = String(req.params.institutionId || "");
   await requireClientGrant(req, res, async () => {
     const plan = String(req.body?.plan || "").toUpperCase(), status = String(req.body?.status || "").toUpperCase(), expiry = req.body?.expiresAt === null ? null : new Date(String(req.body?.expiresAt || ""));
@@ -164624,7 +166677,7 @@ router18.patch("/me/clients/:institutionId/subscription", requireRole("Developer
     }
   }, "client.licenses.manage");
 });
-router18.post("/me/clients/:institutionId/classes", requireRole("Developer"), async (req, res) => {
+router19.post("/me/clients/:institutionId/classes", requireRole("Developer"), async (req, res) => {
   const id = String(req.params.institutionId || "");
   await requireClientGrant(req, res, async () => {
     const name = String(req.body?.name || "").trim(), grade = Number(req.body?.gradeLevel), room = String(req.body?.roomNumber || "").trim().slice(0, 64), sections = Array.isArray(req.body?.sections) ? req.body.sections.map((v) => String(v).trim()).filter(Boolean).slice(0, 30) : ["A"];
@@ -164633,7 +166686,7 @@ router18.post("/me/clients/:institutionId/classes", requireRole("Developer"), as
       return;
     }
     try {
-      const rows = await db.queryWithTenantContext(id, `INSERT INTO classes(id,institution_id,name,grade_level,room_number,sections) VALUES($1,$2,$3,$4,$5,$6::jsonb) RETURNING id,name,grade_level,room_number,sections,class_teacher_id,created_at,updated_at`, [crypto22.randomUUID(), id, name, grade, room, JSON.stringify(sections)]);
+      const rows = await db.queryWithTenantContext(id, `INSERT INTO classes(id,institution_id,name,grade_level,room_number,sections) VALUES($1,$2,$3,$4,$5,$6::jsonb) RETURNING id,name,grade_level,room_number,sections,class_teacher_id,created_at,updated_at`, [crypto24.randomUUID(), id, name, grade, room, JSON.stringify(sections)]);
       await audit(req.user.id, "DEVELOPER_CLASS_CREATED", "class", rows[0].id, { institutionId: id, preChangeBackup: req.preChangeBackup?.snapshotId || null });
       res.status(201).json({ success: true, class: rows[0] });
     } catch (e6) {
@@ -164641,7 +166694,7 @@ router18.post("/me/clients/:institutionId/classes", requireRole("Developer"), as
     }
   }, "client.view");
 });
-router18.patch("/me/clients/:institutionId/classes/:classId", requireRole("Developer"), async (req, res) => {
+router19.patch("/me/clients/:institutionId/classes/:classId", requireRole("Developer"), async (req, res) => {
   const id = String(req.params.institutionId || "");
   await requireClientGrant(req, res, async () => {
     const allowed = { name: "name", gradeLevel: "grade_level", roomNumber: "room_number", sections: "sections" };
@@ -164665,7 +166718,7 @@ router18.patch("/me/clients/:institutionId/classes/:classId", requireRole("Devel
     }
   }, "client.view");
 });
-router18.patch("/me/clients/:institutionId/attendance/:attendanceId", requireRole("Developer"), async (req, res) => {
+router19.patch("/me/clients/:institutionId/attendance/:attendanceId", requireRole("Developer"), async (req, res) => {
   const id = String(req.params.institutionId || "");
   await requireClientGrant(req, res, async () => {
     const status = String(req.body?.status || "").trim().toUpperCase(), remarks = String(req.body?.remarks || "").trim().slice(0, 1e3);
@@ -164693,7 +166746,7 @@ async function issueManagedInstitutionLicense(institutionId, plan, durationMonth
   return db.withTransaction(async (client) => {
     const schools = await client.query("SELECT id,name FROM institutions WHERE id=$1 AND id NOT IN ('teqverse-platform','inst-teqverse-main') AND UPPER(COALESCE(code,''))<>'TEQVERSE-PLATFORM' FOR UPDATE", [institutionId]);
     if (!schools.length) throw new Error("School institution not found or not eligible for licensing.");
-    const licenseId = "TV-LIC-" + crypto22.randomUUID();
+    const licenseId = "TV-LIC-" + crypto24.randomUUID();
     const rows = await client.query(
       `INSERT INTO teqverse_institution_licenses(institution_id,license_id,plan,status,issued_at,expires_at,is_evaluation,source_key_id,updated_at)
        VALUES($1,$2,$3,'ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP+($4*INTERVAL '1 month'),FALSE,NULL,CURRENT_TIMESTAMP)
@@ -164707,7 +166760,7 @@ async function issueManagedInstitutionLicense(institutionId, plan, durationMonth
     await client.query(
       `INSERT INTO developer_audit_events(id,actor_user_id,action,target_type,target_id,details)
       VALUES($1,$2,'INSTITUTION_LICENSE_ACTIVATED','institution_license',$3,$4::jsonb)`,
-      [crypto22.randomUUID(), actorId, institutionId, JSON.stringify({ plan, durationMonths, expiresAt: rows[0].expires_at })]
+      [crypto24.randomUUID(), actorId, institutionId, JSON.stringify({ plan, durationMonths, expiresAt: rows[0].expires_at })]
     );
     return { ...rows[0], institution_name: schools[0].name };
   });
@@ -164731,12 +166784,12 @@ async function updateManagedInstitutionLicense(institutionId, action, actorId) {
     await client.query(
       `INSERT INTO developer_audit_events(id,actor_user_id,action,target_type,target_id,details)
       VALUES($1,$2,$3,'institution_license',$4,$5::jsonb)`,
-      [crypto22.randomUUID(), actorId, "INSTITUTION_LICENSE_" + action.toUpperCase(), institutionId, JSON.stringify({ action, revokedSessions })]
+      [crypto24.randomUUID(), actorId, "INSTITUTION_LICENSE_" + action.toUpperCase(), institutionId, JSON.stringify({ action, revokedSessions })]
     );
     return rows[0];
   });
 }
-router18.get("/owner/licenses", requirePlatformOwner, async (_req, res) => {
+router19.get("/owner/licenses", requirePlatformOwner, async (_req, res) => {
   try {
     await ensureLicenseSchema();
     const licenses = await db.query(
@@ -164750,7 +166803,7 @@ router18.get("/owner/licenses", requirePlatformOwner, async (_req, res) => {
     res.status(503).json({ success: false, error: error3?.message || "License directory unavailable.", code: "LICENSE_DIRECTORY_UNAVAILABLE" });
   }
 });
-router18.post("/owner/licenses/:institutionId/activate", requirePlatformOwner, async (req, res) => {
+router19.post("/owner/licenses/:institutionId/activate", requirePlatformOwner, async (req, res) => {
   try {
     const license = await issueManagedInstitutionLicense(String(req.params.institutionId), String(req.body?.plan || "").toUpperCase(), Number(req.body?.durationMonths), req.user.id);
     res.json({ success: true, license });
@@ -164759,7 +166812,7 @@ router18.post("/owner/licenses/:institutionId/activate", requirePlatformOwner, a
     res.status(/not found|not eligible/i.test(message) ? 404 : 400).json({ success: false, error: message, code: "LICENSE_ACTIVATION_FAILED" });
   }
 });
-router18.patch("/owner/licenses/:institutionId/:action", requirePlatformOwner, async (req, res) => {
+router19.patch("/owner/licenses/:institutionId/:action", requirePlatformOwner, async (req, res) => {
   try {
     const license = await updateManagedInstitutionLicense(String(req.params.institutionId), String(req.params.action).toLowerCase(), req.user.id);
     res.json({ success: true, license });
@@ -164768,7 +166821,7 @@ router18.patch("/owner/licenses/:institutionId/:action", requirePlatformOwner, a
     res.status(/not found/i.test(message) ? 404 : 400).json({ success: false, error: message, code: "LICENSE_STATUS_UPDATE_FAILED" });
   }
 });
-router18.get("/me/clients/:institutionId/license", requireRole("Developer"), async (req, res) => {
+router19.get("/me/clients/:institutionId/license", requireRole("Developer"), async (req, res) => {
   await requireClientGrant(req, res, async () => {
     try {
       await ensureLicenseSchema();
@@ -164785,7 +166838,7 @@ router18.get("/me/clients/:institutionId/license", requireRole("Developer"), asy
     }
   }, "client.licenses.manage");
 });
-router18.post("/me/clients/:institutionId/license/activate", requireRole("Developer"), async (req, res) => {
+router19.post("/me/clients/:institutionId/license/activate", requireRole("Developer"), async (req, res) => {
   await requireClientGrant(req, res, async () => {
     try {
       const license = await issueManagedInstitutionLicense(String(req.params.institutionId), String(req.body?.plan || "").toUpperCase(), Number(req.body?.durationMonths), req.user.id);
@@ -164797,7 +166850,7 @@ router18.post("/me/clients/:institutionId/license/activate", requireRole("Develo
     }
   }, "client.licenses.manage");
 });
-router18.patch("/me/clients/:institutionId/license/:action", requireRole("Developer"), async (req, res) => {
+router19.patch("/me/clients/:institutionId/license/:action", requireRole("Developer"), async (req, res) => {
   await requireClientGrant(req, res, async () => {
     try {
       const license = await updateManagedInstitutionLicense(String(req.params.institutionId), String(req.params.action).toLowerCase(), req.user.id);
@@ -164809,7 +166862,7 @@ router18.patch("/me/clients/:institutionId/license/:action", requireRole("Develo
     }
   }, "client.licenses.manage");
 });
-router18.get("/owner/registrations", requirePlatformOwner, async (_req, res) => {
+router19.get("/owner/registrations", requirePlatformOwner, async (_req, res) => {
   try {
     const rows = await db.query(
       `SELECT i.id AS institution_id, i.code AS school_code, i.name AS school_name,
@@ -164841,7 +166894,7 @@ router18.get("/owner/registrations", requirePlatformOwner, async (_req, res) => 
     res.status(503).json({ success: false, error: "School registration queue is temporarily unavailable.", code: "REGISTRATION_QUEUE_UNAVAILABLE" });
   }
 });
-router18.post("/owner/registrations/:institutionId/review", requirePlatformOwner, async (req, res) => {
+router19.post("/owner/registrations/:institutionId/review", requirePlatformOwner, async (req, res) => {
   const institutionId = String(req.params.institutionId || "").trim();
   const decision = String(req.body?.decision || "").trim().toLowerCase();
   const reason = String(req.body?.reason || "").trim().slice(0, 2e3);
@@ -164877,7 +166930,7 @@ router18.post("/owner/registrations/:institutionId/review", requirePlatformOwner
         `INSERT INTO developer_audit_events (id, actor_user_id, action, target_type, target_id, details)
          VALUES ($1,$2,$3,'institution',$4,$5::jsonb)`,
         [
-          crypto22.randomUUID(),
+          crypto24.randomUUID(),
           req.user.id,
           decision === "approve" ? "SCHOOL_REGISTRATION_APPROVED" : "SCHOOL_REGISTRATION_REJECTED",
           institutionId,
@@ -164900,11 +166953,11 @@ router18.post("/owner/registrations/:institutionId/review", requirePlatformOwner
     res.status(503).json({ success: false, error: "Registration review could not be saved.", code: "REGISTRATION_REVIEW_FAILED" });
   }
 });
-var developerCrmRoutes_default = router18;
+var developerCrmRoutes_default = router19;
 
 // server/serverApp.ts
 import_dotenv2.default.config();
-var app = (0, import_express19.default)();
+var app = (0, import_express20.default)();
 app.set("trust proxy", 1);
 var httpServer = http5.createServer(app);
 var developerBackupCyclePromise = null;
@@ -164950,8 +167003,8 @@ var getPort = () => {
 };
 var PORT = getPort();
 var isProduction = process.env.NODE_ENV === "production" && process.env.FORCE_DEV !== "true";
-app.use(import_express19.default.json({ limit: "50mb" }));
-app.use(import_express19.default.urlencoded({ extended: true, limit: "50mb" }));
+app.use(import_express20.default.json({ limit: "50mb" }));
+app.use(import_express20.default.urlencoded({ extended: true, limit: "50mb" }));
 app.use("/api", (req, res, next) => {
   const acceptEncoding = String(req.headers["accept-encoding"] || "");
   if (!/\bgzip\b/i.test(acceptEncoding) || req.path.endsWith("/events")) {
@@ -165241,6 +167294,7 @@ app.use("/api/ai/search-agent", authenticateToken, licenseVerifier_default, aiSe
 app.use("/api/v1/fees/ledger", feeLedgerRoutes_default);
 app.use("/api/v1/fee-ledger", feeLedgerRoutes_default);
 app.use("/api/v1/payroll", payrollRoutes_default);
+app.use("/api/v1/portal", portalRoutes_default);
 app.use("/api/v1", erpRoutes_default);
 app.use("/api/downloads", downloadRoutes_default);
 app.use("/downloads", downloadRoutes_default);
@@ -165390,7 +167444,7 @@ async function startServer() {
         }
         next();
       });
-      app.use(import_express19.default.static(distPath, {
+      app.use(import_express20.default.static(distPath, {
         index: false,
         extensions: ["html"],
         setHeaders: (res, filePath) => {

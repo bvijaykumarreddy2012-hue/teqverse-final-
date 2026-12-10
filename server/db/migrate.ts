@@ -1947,7 +1947,13 @@ const COLUMN_PATCH_STATEMENTS = [
   "ALTER TABLE students ADD COLUMN IF NOT EXISTS guardian_phone VARCHAR(64)",
   "ALTER TABLE students ADD COLUMN IF NOT EXISTS annual_family_income VARCHAR(64)",
   "ALTER TABLE students ADD COLUMN IF NOT EXISTS communication_address TEXT",
-  "ALTER TABLE students ADD COLUMN IF NOT EXISTS emergency_contact_relation VARCHAR(64)"
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS emergency_contact_relation VARCHAR(64)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS fee_total_assigned NUMERIC(14,2) DEFAULT NULL",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS fee_concession NUMERIC(14,2) DEFAULT 0",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS fee_breakdown JSONB DEFAULT '{}'::jsonb",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS fee_notes TEXT",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS fee_updated_at TIMESTAMP WITH TIME ZONE",
+  "ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN DEFAULT FALSE"
 ];
 
 type MigrationQuery = (sql: string, params?: any[]) => Promise<any[]>;

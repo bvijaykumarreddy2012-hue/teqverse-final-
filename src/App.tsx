@@ -1007,6 +1007,15 @@ function AppContent() {
       medicalAlerts: raw.medical_alerts ?? raw.medicalAlerts ?? base.medicalAlerts ?? '',
       photoUrl: raw.photo_url ?? raw.photoUrl ?? base.photoUrl ?? '',
       feeBalance: raw.fee_balance !== undefined ? Number(raw.fee_balance) : (raw.feeBalance !== undefined ? Number(raw.feeBalance) : (base.feeBalance || 0)),
+      feeTotalAssigned: raw.fee_total_assigned !== undefined && raw.fee_total_assigned !== null
+        ? Number(raw.fee_total_assigned)
+        : (raw.feeTotalAssigned !== undefined && raw.feeTotalAssigned !== null ? Number(raw.feeTotalAssigned) : base.feeTotalAssigned ?? null),
+      feeConcession: raw.fee_concession !== undefined && raw.fee_concession !== null
+        ? Number(raw.fee_concession)
+        : (raw.feeConcession !== undefined && raw.feeConcession !== null ? Number(raw.feeConcession) : (base.feeConcession ?? 0)),
+      feeBreakdown: raw.fee_breakdown ?? raw.feeBreakdown ?? base.feeBreakdown ?? undefined,
+      feeNotes: raw.fee_notes ?? raw.feeNotes ?? base.feeNotes ?? '',
+      feeUpdatedAt: raw.fee_updated_at ?? raw.feeUpdatedAt ?? base.feeUpdatedAt ?? undefined,
       isDeleted: Boolean(raw.is_deleted ?? raw.isDeleted ?? false),
       createdAt: raw.created_at ? String(raw.created_at).split('T')[0] : (raw.createdAt || base.createdAt || new Date().toISOString().split('T')[0]),
       institutionId: raw.institution_id ?? raw.institutionId ?? base.institutionId ?? ''

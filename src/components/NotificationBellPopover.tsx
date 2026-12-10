@@ -70,19 +70,23 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
   );
   const popoverRef = useRef<HTMLDivElement>(null);
   const notificationRequestInFlightRef = useRef(false);
+  const lastNotificationFetchAtRef = useRef(0);
   const knownServerNotificationIdsRef = useRef<Set<string> | null>(null);
 
   useEffect(() => {
     let isMounted = true;
-    const refreshNotifications = async () => {
+    const refreshNotifications = async (force = false) => {
       if (
         notificationRequestInFlightRef.current ||
         (typeof navigator !== 'undefined' && !navigator.onLine)
       ) return;
 
-      
+      const now = Date.now();
+      if (!force && now - lastNotificationFetchAtRef.current < 4000) return;
+
       if (!apiClient.getToken()) return;
 
+      lastNotificationFetchAtRef.current = now;
       notificationRequestInFlightRef.current = true;
       try {
         const response = await apiClient.get<{ notifications: any[]; unreadCount?: number }>(
@@ -168,17 +172,21 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
       }
     };
 
-    void refreshNotifications();
+    void refreshNotifications(true);
     const pollTimer = window.setInterval(() => {
-      if (navigator.onLine) void refreshNotifications();
-    }, 5000);
-    const handleOnline = () => void refreshNotifications();
-    const handleFocus = () => void refreshNotifications();
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') void refreshNotifications();
+      if (navigator.onLine && document.visibilityState !== 'hidden') {
+        void refreshNotifications(false);
+      }
+    }, 20000);
+    const handleOnline = () => void refreshNotifications(false);
+    const handleFocus = () => {
+      if (document.visibilityState !== 'hidden') void refreshNotifications(false);
     };
-    const handleNativePush = () => void refreshNotifications();
-    const handleSyncDelta = () => void refreshNotifications();
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void refreshNotifications(false);
+    };
+    const handleNativePush = () => void refreshNotifications(true);
+    const handleSyncDelta = () => void refreshNotifications(false);
     window.addEventListener('online', handleOnline);
     window.addEventListener('focus', handleFocus);
     document.addEventListener('visibilitychange', handleVisibilityChange);

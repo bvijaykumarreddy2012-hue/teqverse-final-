@@ -15,6 +15,7 @@ import { SchoolStoreData } from '../types';
 import { useTheme } from '../context/ThemeContext';
 import { apiClient } from '../services/apiClient';
 import { exportToCsv } from '../services/schoolStore';
+import { computeStoreFeeTotals } from '../utils/feeCalculator';
 
 interface RevenueTrendChartWidgetProps {
   store: SchoolStoreData;
@@ -83,7 +84,15 @@ export const RevenueTrendChartWidget: React.FC<RevenueTrendChartWidgetProps> = (
 
   const academicYear = String(store.profile?.academicYear || '').trim();
 
-  // Fetch authoritative backend ledger reconciliation whenever academic year, category, or store payment count changes
+  const studentsFeeSignature = useMemo(
+    () =>
+      (Array.isArray(store.students) ? store.students : [])
+        .map((s: any) => `${s?.id}:${s?.feeTotalAssigned ?? ''}:${s?.feeConcession ?? ''}:${s?.feeBalance ?? ''}`)
+        .join('|'),
+    [store.students]
+  );
+
+  // Fetch authoritative backend ledger reconciliation whenever academic year, category, payments, or assigned fees change
   useEffect(() => {
     let active = true;
     const fetchReconciliation = async () => {
@@ -115,7 +124,7 @@ export const RevenueTrendChartWidget: React.FC<RevenueTrendChartWidgetProps> = (
     };
     fetchReconciliation();
     return () => { active = false; };
-  }, [academicYear, selectedCategory, (store.payments || []).length, refreshTick]);
+  }, [academicYear, selectedCategory, (store.payments || []).length, studentsFeeSignature, refreshTick]);
 
   // Academic year months in chronological order derived from institution profile
   const academicMonths = useMemo(() => {
@@ -179,13 +188,20 @@ export const RevenueTrendChartWidget: React.FC<RevenueTrendChartWidgetProps> = (
     });
   }, [serverReconciliation, store.payments, selectedCategory, academicMonths]);
 
+  const storeFeeFallback = useMemo(
+    () => computeStoreFeeTotals(store),
+    [store.students, store.payments, store.feePayments, store.feeHeads]
+  );
+
   // Authoritative aggregate KPI metrics
   const totalCollectedSum = serverReconciliation
     ? serverReconciliation.totals.collected
     : monthlyData.reduce((acc, d) => acc + d.collected, 0);
   const totalPendingSum = serverReconciliation
     ? serverReconciliation.totals.pending
-    : monthlyData.reduce((acc, d) => acc + d.pending, 0);
+    : (selectedCategory === 'All'
+      ? storeFeeFallback.outstanding
+      : monthlyData.reduce((acc, d) => acc + d.pending, 0));
   const totalTransactions = serverReconciliation
     ? serverReconciliation.totals.transactionsCount
     : monthlyData.reduce((acc, d) => acc + d.transactionsCount, 0);

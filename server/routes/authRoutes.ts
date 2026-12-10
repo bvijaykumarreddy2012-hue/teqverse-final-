@@ -1052,7 +1052,8 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
         // Optional explicit student linkage is returned only when provisioned by the school.
         linkedEntityId: targetUser.linked_entity_id || targetUser.linkedEntityId || null,
         studentId: targetUser.student_id || targetUser.studentId || null,
-        linkedStudentIds: targetUser.linked_student_ids || targetUser.linkedStudentIds || targetUser.student_ids || targetUser.studentIds || []
+        linkedStudentIds: targetUser.linked_student_ids || targetUser.linkedStudentIds || targetUser.student_ids || targetUser.studentIds || [],
+        mustChangePassword: Boolean(targetUser.must_change_password)
       }
     });
   } catch (err: any) {
@@ -1651,6 +1652,7 @@ router.get('/me', authenticateToken, async (req: AuthenticatedRequest, res: Resp
     authenticated: true,
     user: {
       ...publicUser,
+      mustChangePassword: Boolean((req.user as any)?.mustChangePassword ?? (req.user as any)?.must_change_password),
       institutionName: institution?.name ?? req.user?.institutionName,
       institutionCode: institution?.code ?? req.user?.institutionCode,
       academicYear: institution?.academicYear ?? req.user?.academicYear

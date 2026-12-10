@@ -1177,13 +1177,30 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 ...res.data.student,
                 version: res.data.student.version || 1
               };
+              await refreshStudentsFromApi();
+              const stuAcct = res.data.provisionedAccount;
+              const parAcct = res.data.parentAccount;
+              const accountSummaryParts = [
+                stuAcct?.username ? `Student: @${stuAcct.username}` : '',
+                parAcct?.username ? `Parent: @${parAcct.username}` : ''
+              ].filter(Boolean);
+              if (accountSummaryParts.length > 0) {
+                setExportBanner({
+                  msg: `Enrolled ${finalCreated.firstName} ${finalCreated.lastName}. Portal accounts provisioned (${accountSummaryParts.join(' • ')}).`,
+                  type: 'success'
+                });
+                setTimeout(() => setExportBanner(null), 6000);
+              }
+              return {
+                provisionedAccount: res.data.provisionedAccount,
+                parentAccount: res.data.parentAccount,
+                guardianAccounts: res.data.guardianAccounts
+              };
             } catch (e) {
               console.error('[StudentsView] Student creation was not saved:', e);
               setExportBanner({ msg: (e as Error)?.message || 'Student creation failed. No local changes were applied.', type: 'error' });
               throw e;
             }
-            await refreshStudentsFromApi();
-            setIsFullScreenApplicationOpen(false);
           }
         }}
         onViewStudent={(student) => {

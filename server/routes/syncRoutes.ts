@@ -1839,6 +1839,18 @@ function mapDeltaStudent(raw: any): any {
     address: raw.address || '',
     photoUrl: raw.photo_url || raw.photoUrl || '',
     feeBalance: raw.fee_balance !== undefined ? Number(raw.fee_balance) : (raw.feeBalance !== undefined ? Number(raw.feeBalance) : 0),
+    feeTotalAssigned: raw.fee_total_assigned !== null && raw.fee_total_assigned !== undefined && raw.fee_total_assigned !== '' ? Number(raw.fee_total_assigned) : (raw.feeTotalAssigned !== null && raw.feeTotalAssigned !== undefined && raw.feeTotalAssigned !== '' ? Number(raw.feeTotalAssigned) : undefined),
+    feeConcession: raw.fee_concession !== null && raw.fee_concession !== undefined && raw.fee_concession !== '' ? Number(raw.fee_concession) : (raw.feeConcession !== null && raw.feeConcession !== undefined && raw.feeConcession !== '' ? Number(raw.feeConcession) : 0),
+    feeBreakdown: (() => {
+      const b = raw.fee_breakdown ?? raw.feeBreakdown;
+      if (!b) return {};
+      if (typeof b === 'string') {
+        try { const p = JSON.parse(b); return p && typeof p === 'object' && !Array.isArray(p) ? p : {}; } catch { return {}; }
+      }
+      return typeof b === 'object' && !Array.isArray(b) ? b : {};
+    })(),
+    feeNotes: raw.fee_notes || raw.feeNotes || '',
+    feeUpdatedAt: raw.fee_updated_at || raw.feeUpdatedAt || null,
     isDeleted: Boolean(raw.is_deleted ?? raw.isDeleted ?? false),
     createdAt: raw.created_at || raw.createdAt || new Date().toISOString().split('T')[0],
     institutionId: raw.institution_id || raw.institutionId || ''
@@ -1961,42 +1973,166 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
 
   // Parent and Student accounts must never receive the school-wide sync snapshot.
   // Resolve their linked student IDs from the authenticated database identity, then
-  // return only those students and their own attendance, fee, marks and class schedule.
+  // return only those students and their own attendance, fee, marks, homework, fleet, hostel and class schedule.
   if (normalizedRole === 'parent' || normalizedRole === 'student') {
-    if (db.engine !== 'PostgreSQL') {
-      res.status(503).json({ error: 'Student portal data is unavailable without the authoritative PostgreSQL store.', code: 'STUDENT_PORTAL_SYNC_UNAVAILABLE' });
-      return;
-    }
+    const emptyDelta = {
+      students: [], staff: [], attendance: [], feePayments: [], classes: [], exams: [], examMarks: [],
+      documents: [], virtualMeetings: [], serviceRequests: [], documentRequests: [], payrollRecords: [],
+      libraryBooks: [], libraryCirculations: [], transportVehicles: [], hostelAllocations: [], hostelLeaves: [],
+      schoolEvents: [], campusVouchers: [], inventoryAssets: [], timetables: [],
+      permissionSettings: [], admissionEnquiries: [], homeworkAssignments: [], supportTickets: [],
+      deletedIds: { students: [], staff: [], classes: [], exams: [] },
+      authoritativeCounts: { totalStudents: 0, nonDeletedStudents: 0, activeStudents: 0 }
+    };
+
+    const normalizeClassMatch = (a: unknown, b: unknown) => {
+      const sA = String(a || '').trim().toLowerCase().replace(/^(grade|class|std)\s+/i, '');
+      const sB = String(b || '').trim().toLowerCase().replace(/^(grade|class|std)\s+/i, '');
+      return Boolean(sA && sB && sA === sB);
+    };
+
+    const sanitizeStaffForPortal = (st: any) => ({
+      id: st.id,
+      name: st.name || st.fullName || '',
+      role: st.role || 'Teacher',
+      designation: st.designation || st.role || 'Teacher',
+      department: st.department || 'Academic',
+      email: st.email || '',
+      phone: st.phone || '',
+      assignedClasses: st.assigned_classes || st.assignedClasses || []
+    });
+
     try {
       const linkedIds = new Set<string>((user.linkedStudentIds || []).map(value => String(value || '').trim()).filter(Boolean));
       if (normalizedRole === 'student') {
         const ownStudentId = String(user.studentId || user.linkedEntityId || '').trim();
         if (ownStudentId) linkedIds.add(ownStudentId);
       } else {
-        // Parent linkedEntityId normally identifies a guardian profile. Resolve its
-        // children through the tenant-scoped relationship table, never by name/phone.
+        if (user.studentId) linkedIds.add(String(user.studentId).trim());
         const guardianId = String(user.linkedEntityId || '').trim();
-        if (guardianId) {
+        if (db.engine === 'PostgreSQL') {
           const guardianLinks = await db.query(
-            'SELECT student_id FROM student_guardians WHERE institution_id = $1 AND guardian_id = $2',
-            [user.institutionId, guardianId]
-          );
-          guardianLinks.forEach((row: any) => linkedIds.add(String(row.student_id)));
+            `SELECT DISTINCT sg.student_id
+               FROM student_guardians sg
+               LEFT JOIN guardian_profiles gp ON gp.id = sg.guardian_id AND gp.institution_id = sg.institution_id
+              WHERE sg.institution_id = $1
+                AND (gp.linked_user_id = $2 OR ($3 <> '' AND sg.guardian_id = $3))`,
+            [user.institutionId, user.id, guardianId]
+          ).catch(() => []);
+          guardianLinks.forEach((row: any) => row.student_id && linkedIds.add(String(row.student_id)));
+          const pslLinks = await db.query(
+            `SELECT student_id FROM parent_student_links WHERE institution_id = $1 AND parent_user_id = $2`,
+            [user.institutionId, user.id]
+          ).catch(() => []);
+          pslLinks.forEach((row: any) => row.student_id && linkedIds.add(String(row.student_id)));
+        } else {
+          const localState = db.getLocalState();
+          const guardianIds = new Set<string>(guardianId ? [guardianId] : []);
+          for (const gp of localState.guardian_profiles || []) {
+            if (String(gp.institution_id) === String(user.institutionId) && String(gp.linked_user_id || '') === String(user.id)) {
+              guardianIds.add(String(gp.id));
+            }
+          }
+          for (const sg of localState.student_guardians || []) {
+            if (String(sg.institution_id) === String(user.institutionId) && guardianIds.has(String(sg.guardian_id)) && sg.student_id) {
+              linkedIds.add(String(sg.student_id));
+            }
+          }
+          for (const psl of localState.parent_student_links || []) {
+            if (String(psl.institution_id) === String(user.institutionId) && String(psl.parent_user_id) === String(user.id) && psl.student_id) {
+              linkedIds.add(String(psl.student_id));
+            }
+          }
         }
       }
 
       const requestedStudentIds = Array.from(linkedIds).filter(Boolean);
       if (!requestedStudentIds.length) {
-        const emptyDelta = {
-          students: [], staff: [], attendance: [], feePayments: [], classes: [], exams: [], examMarks: [],
-          documents: [], virtualMeetings: [], serviceRequests: [], documentRequests: [], payrollRecords: [],
-          libraryBooks: [], libraryCirculations: [], transportVehicles: [], hostelAllocations: [], hostelLeaves: [],
-          schoolEvents: [], campusVouchers: [], inventoryAssets: [], timetables: [],
-          permissionSettings: [], admissionEnquiries: [], homeworkAssignments: [], supportTickets: [],
-          deletedIds: { students: [], staff: [], classes: [], exams: [] },
-          authoritativeCounts: { totalStudents: 0, nonDeletedStudents: 0, activeStudents: 0 }
-        };
         res.json({ success: true, serverTimestamp: new Date().toISOString(), institutionId: user.institutionId, authoritativeCounts: emptyDelta.authoritativeCounts, delta: emptyDelta, changes: emptyDelta });
+        return;
+      }
+
+      if (db.engine !== 'PostgreSQL') {
+        const localState = db.getLocalState();
+        const allowSet = new Set(requestedStudentIds);
+        const ownedStudents = (localState.students || []).filter(
+          (row: any) => String(row.institution_id || row.institutionId) === String(user.institutionId) && allowSet.has(String(row.id)) && !row.is_deleted && !row.isDeleted
+        );
+        if (!ownedStudents.length) {
+          res.json({ success: true, serverTimestamp: new Date().toISOString(), institutionId: user.institutionId, authoritativeCounts: emptyDelta.authoritativeCounts, delta: emptyDelta, changes: emptyDelta });
+          return;
+        }
+        const sinceOk = (item: any) => (item.updated_at ? item.updated_at > sinceTimestamp : true);
+        const instMatch = (item: any) => String(item.institution_id || item.institutionId) === String(user.institutionId);
+        const ownedIdSet = new Set(ownedStudents.map((s: any) => String(s.id)));
+        const ownedClassGrades = ownedStudents.map((s: any) => String(s.class_grade || s.classGrade || '')).filter(Boolean);
+        const ownedSections = ownedStudents.map((s: any) => String(s.section || 'A')).filter(Boolean);
+        const ownedRoutes = ownedStudents.map((s: any) => String(s.bus_route || s.busRoute || '').trim().toLowerCase()).filter(Boolean);
+        const ownedRouteNos = ownedStudents.map((s: any) => String(s.bus_route_no || s.busRouteNo || '').trim().toLowerCase()).filter(Boolean);
+
+        const matchedClasses = (localState.classes || []).filter((c: any) => instMatch(c) && ownedClassGrades.some((g) => normalizeClassMatch(c.name || c.className, g)));
+        const teacherIdSet = new Set(matchedClasses.map((c: any) => String(c.class_teacher_id || c.classTeacherId || '')).filter(Boolean));
+        const matchedStaff = (localState.staff || [])
+          .filter((st: any) => instMatch(st) && !st.is_deleted && !st.isDeleted && teacherIdSet.has(String(st.id)))
+          .map(sanitizeStaffForPortal);
+
+        const matchedVehicles = (localState.transport_vehicles || []).filter((v: any) => {
+          if (!instMatch(v)) return false;
+          const rName = String(v.route_name || v.routeName || '').trim().toLowerCase();
+          const vNo = String(v.vehicle_no || v.vehicleNo || '').trim().toLowerCase();
+          return ownedRoutes.some((r) => rName === r || rName.includes(r)) || ownedRouteNos.some((rn) => vNo === rn || rName.includes(rn));
+        });
+
+        const matchedHomework = (localState.homework_assignments || []).filter((hw: any) => {
+          if (!instMatch(hw) || !sinceOk(hw)) return false;
+          const hwClass = hw.class_grade || hw.classGrade || '';
+          const hwSec = String(hw.section || '').trim().toLowerCase();
+          return ownedStudents.some((stu: any) =>
+            normalizeClassMatch(hwClass, stu.class_grade || stu.classGrade) &&
+            (!hwSec || hwSec === 'all' || hwSec === String(stu.section || 'A').trim().toLowerCase())
+          );
+        });
+
+        const matchedHostels = (localState.hostel_allocations || []).filter(
+          (h: any) => instMatch(h) && ownedIdSet.has(String(h.student_id || h.studentId)) && sinceOk(h)
+        );
+        const matchedTimetables = (localState.class_timetables || [])
+          .filter((tt: any) => {
+            if (!instMatch(tt) || !sinceOk(tt)) return false;
+            const clsName = matchedClasses.find((c: any) => String(c.id) === String(tt.class_id || tt.classId))?.name || tt.class_name || tt.className || '';
+            return ownedClassGrades.some((g) => normalizeClassMatch(clsName, g)) &&
+              ownedSections.some((sec) => sec.toLowerCase() === String(tt.section || 'A').trim().toLowerCase());
+          })
+          .map((tt: any) => ({ ...tt, class_name: matchedClasses.find((c: any) => String(c.id) === String(tt.class_id || tt.classId))?.name || tt.class_name || '' }));
+
+        const localRestrictedDelta = {
+          ...emptyDelta,
+          students: ownedStudents.filter(sinceOk).map(mapDeltaStudent),
+          staff: matchedStaff,
+          attendance: (localState.student_attendance || []).filter((a: any) => instMatch(a) && ownedIdSet.has(String(a.student_id || a.studentId)) && sinceOk(a)),
+          feePayments: (localState.fee_payments || []).filter((p: any) => instMatch(p) && ownedIdSet.has(String(p.student_id || p.studentId)) && sinceOk(p)),
+          classes: matchedClasses,
+          exams: (localState.exams || []).filter((e: any) => instMatch(e) && sinceOk(e)),
+          examMarks: (localState.exam_marks || []).filter((m: any) => instMatch(m) && ownedIdSet.has(String(m.student_id || m.studentId)) && sinceOk(m)),
+          transportVehicles: matchedVehicles,
+          hostelAllocations: matchedHostels,
+          timetables: matchedTimetables,
+          homeworkAssignments: matchedHomework,
+          schoolEvents: (localState.school_events || []).filter((e: any) => instMatch(e) && sinceOk(e) && String(e.status || 'Published').toLowerCase() === 'published'),
+          authoritativeCounts: {
+            totalStudents: ownedStudents.length,
+            nonDeletedStudents: ownedStudents.length,
+            activeStudents: ownedStudents.filter((row: any) => String(row.status || 'Active').toLowerCase() === 'active').length
+          }
+        };
+        res.json({
+          success: true,
+          serverTimestamp: new Date().toISOString(),
+          institutionId: user.institutionId,
+          authoritativeCounts: localRestrictedDelta.authoritativeCounts,
+          delta: localRestrictedDelta,
+          changes: localRestrictedDelta
+        });
         return;
       }
 
@@ -2006,15 +2142,6 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
       );
       const ownedStudentIds = ownedStudents.map((row: any) => String(row.id));
       if (!ownedStudentIds.length) {
-        const emptyDelta = {
-          students: [], staff: [], attendance: [], feePayments: [], classes: [], exams: [], examMarks: [],
-          documents: [], virtualMeetings: [], serviceRequests: [], documentRequests: [], payrollRecords: [],
-          libraryBooks: [], libraryCirculations: [], transportVehicles: [], hostelAllocations: [], hostelLeaves: [],
-          schoolEvents: [], campusVouchers: [], inventoryAssets: [], timetables: [],
-          permissionSettings: [], admissionEnquiries: [], homeworkAssignments: [], supportTickets: [],
-          deletedIds: { students: [], staff: [], classes: [], exams: [] },
-          authoritativeCounts: { totalStudents: 0, nonDeletedStudents: 0, activeStudents: 0 }
-        };
         res.json({ success: true, serverTimestamp: new Date().toISOString(), institutionId: user.institutionId, authoritativeCounts: emptyDelta.authoritativeCounts, delta: emptyDelta, changes: emptyDelta });
         return;
       }
@@ -2022,7 +2149,7 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
       const classNames = Array.from(new Set(ownedStudents.map((row: any) => String(row.class_grade || '').trim()).filter(Boolean)));
       const sections = Array.from(new Set(ownedStudents.map((row: any) => String(row.section || '').trim()).filter(Boolean)));
       const [
-        changedStudents, attendance, feePayments, examMarks, exams, timetableRows, schoolEvents, deletedOps
+        changedStudents, attendance, feePayments, examMarks, exams, timetableRows, classRows, allVehicles, homeworkRows, hostelRows, staffRows, schoolEvents, deletedOps
       ] = await Promise.all([
         db.query('SELECT * FROM students WHERE institution_id = $1 AND id = ANY($2::varchar[]) AND updated_at > $3 AND COALESCE(is_deleted, FALSE) = FALSE', [user.institutionId, ownedStudentIds, sinceTimestamp]),
         db.query('SELECT * FROM student_attendance WHERE institution_id = $1 AND student_id = ANY($2::varchar[]) AND updated_at > $3', [user.institutionId, ownedStudentIds, sinceTimestamp]),
@@ -2034,20 +2161,50 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
         classNames.length && sections.length
           ? db.query(`SELECT ct.id, ct.institution_id, ct.class_id, c.name AS class_name, ct.section, ct.schedule, ct.updated_at FROM class_timetables ct JOIN classes c ON c.id = ct.class_id AND c.institution_id = ct.institution_id WHERE ct.institution_id = $1 AND c.name = ANY($2::varchar[]) AND ct.section = ANY($3::varchar[]) AND ct.updated_at > $4`, [user.institutionId, classNames, sections, sinceTimestamp])
           : Promise.resolve([]),
+        classNames.length
+          ? db.query(`SELECT id, institution_id, name, grade_level, room_number, sections, class_teacher_id FROM classes WHERE institution_id = $1 AND name = ANY($2::varchar[])`, [user.institutionId, classNames]).catch(() => [])
+          : Promise.resolve([]),
+        db.query(`SELECT * FROM transport_vehicles WHERE institution_id = $1`, [user.institutionId]).catch(() => []),
+        classNames.length
+          ? db.query(`SELECT * FROM homework_assignments WHERE institution_id = $1 AND class_grade = ANY($2::varchar[]) AND updated_at > $3`, [user.institutionId, classNames, sinceTimestamp]).catch(() => [])
+          : Promise.resolve([]),
+        db.query(`SELECT * FROM hostel_allocations WHERE institution_id = $1 AND student_id = ANY($2::varchar[]) AND updated_at > $3`, [user.institutionId, ownedStudentIds, sinceTimestamp]).catch(() => []),
+        db.query(`SELECT id, name, role, designation, department, email, phone, assigned_classes FROM staff WHERE institution_id = $1 AND COALESCE(is_deleted, FALSE) = FALSE`, [user.institutionId]).catch(() => []),
         db.query(`SELECT * FROM school_events WHERE institution_id = $1 AND updated_at > $2 AND LOWER(status) = 'published' AND (audience ILIKE '%all%' OR audience ILIKE '%student%' OR audience ILIKE '%parent%')`, [user.institutionId, sinceTimestamp]).catch(() => []),
         db.query(`SELECT entity_type, record_id FROM sync_operations_log WHERE institution_id = $1 AND action = 'DELETE' AND entity_type = 'student' AND record_id = ANY($2::varchar[]) AND processed_at > $3`, [user.institutionId, requestedStudentIds, sinceTimestamp])
       ]);
+
+      const teacherIds = new Set(classRows.map((c: any) => String(c.class_teacher_id || '')).filter(Boolean));
+      const matchedStaff = staffRows.filter((st: any) => teacherIds.has(String(st.id))).map(sanitizeStaffForPortal);
+      const ownedRoutes = ownedStudents.map((s: any) => String(s.bus_route || '').trim().toLowerCase()).filter(Boolean);
+      const ownedRouteNos = ownedStudents.map((s: any) => String(s.bus_route_no || '').trim().toLowerCase()).filter(Boolean);
+      const matchedVehicles = allVehicles.filter((v: any) => {
+        const rName = String(v.route_name || '').trim().toLowerCase();
+        const vNo = String(v.vehicle_no || '').trim().toLowerCase();
+        return ownedRoutes.some((r) => rName === r || rName.includes(r)) || ownedRouteNos.some((rn) => vNo === rn || rName.includes(rn));
+      });
+      const matchedHomework = homeworkRows.filter((hw: any) => {
+        const hwSec = String(hw.section || '').trim().toLowerCase();
+        return !hwSec || hwSec === 'all' || sections.some((sec) => sec.toLowerCase() === hwSec);
+      });
 
       const deletedIds = deletedOps.map((row: any) => String(row.record_id));
       const activeCount = ownedStudents.filter((row: any) => String(row.status || '').toLowerCase() === 'active').length;
       const authoritativeCounts = { totalStudents: ownedStudents.length, nonDeletedStudents: ownedStudents.length, activeStudents: activeCount };
       const restrictedDelta = {
+        ...emptyDelta,
         students: changedStudents.map(mapDeltaStudent),
-        staff: [], attendance, feePayments, classes: [], exams, examMarks, documents: [],
-        virtualMeetings: [], serviceRequests: [], documentRequests: [], payrollRecords: [],
-        libraryBooks: [], libraryCirculations: [], transportVehicles: [], hostelAllocations: [], hostelLeaves: [],
-        schoolEvents, campusVouchers: [], inventoryAssets: [], timetables: timetableRows,
-        permissionSettings: [], admissionEnquiries: [], homeworkAssignments: [], supportTickets: [],
+        staff: matchedStaff,
+        attendance,
+        feePayments,
+        classes: classRows,
+        exams,
+        examMarks,
+        transportVehicles: matchedVehicles,
+        hostelAllocations: hostelRows,
+        schoolEvents,
+        timetables: timetableRows,
+        homeworkAssignments: matchedHomework,
         deletedIds: { students: deletedIds, staff: [], classes: [], exams: [] },
         authoritativeCounts
       };

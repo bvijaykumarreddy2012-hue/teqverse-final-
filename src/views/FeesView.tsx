@@ -43,7 +43,8 @@ import {
   Upload,
   MessageSquare,
   Send,
-  Bell
+  Bell,
+  Edit3
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { FeePayment, FeePaymentItem, SchoolStoreData, Student, FeeHead } from '../types';
@@ -61,6 +62,7 @@ import { PrintReportButton } from '../components/PrintReportButton';
 import { PrintableFeeSummaryReport } from '../components/reports/PrintableFeeSummaryReport';
 import { AutomatedFeeReminderModal } from '../components/AutomatedFeeReminderModal';
 import { apiClient } from '../services/apiClient';
+import { computeStudentFeeSnapshot } from '../utils/feeCalculator';
 
 interface FeesViewProps {
   store: SchoolStoreData;
@@ -187,6 +189,19 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
   const [exportBanner, setExportBanner] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
   const [selectedReceipt, setSelectedReceipt] = useState<FeePayment | null>(null);
 
+  // Per-Student Editable Fee Assignment Modal State
+  const [isEditFeeModalOpen, setIsEditFeeModalOpen] = useState(false);
+  const [editFeeStudent, setEditFeeStudent] = useState<Student | null>(null);
+  const [editFeeBreakdown, setEditFeeBreakdown] = useState<Record<string, number>>({});
+  const [editFeeCustomTotal, setEditFeeCustomTotal] = useState<string>('');
+  const [editFeeUseCustomTotal, setEditFeeUseCustomTotal] = useState(false);
+  const [editFeeConcession, setEditFeeConcession] = useState<string>('0');
+  const [editFeeNotes, setEditFeeNotes] = useState<string>('');
+  const [isSavingEditFee, setIsSavingEditFee] = useState(false);
+  const [editFeeError, setEditFeeError] = useState<string | null>(null);
+  const [isSubmittingPayment, setIsSubmittingPayment] = useState(false);
+  const [collectError, setCollectError] = useState<string | null>(null);
+
   const resolvedRole = useMemo(() => {
     if (currentRole) return String(currentRole).trim().toLowerCase();
     try {
@@ -199,6 +214,7 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
     return '';
   }, [currentRole]);
   const canManageFeeStructures = ['super admin', 'platform owner', 'school admin', 'principal'].includes(resolvedRole);
+  const canEditStudentFees = ['super admin', 'platform owner', 'school admin', 'principal', 'vice principal', 'accountant'].includes(resolvedRole);
 
   const handleSaveFeeStructure = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -304,10 +320,35 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
     return Array.from(new Set([...fromVehicles, ...fromStudents])).sort();
   }, [store.vehicles, store.students]);
 
+  // Resolve real per-student fee head amount from saved breakdown or configured fee structures
+  const getStudentHeadAmount = (student: Student, colKey: string): number => {
+    const bd = student.feeBreakdown || (student as any).fee_breakdown;
+    if (bd && typeof bd === 'object' && bd[colKey] !== undefined && bd[colKey] !== null) {
+      const val = Number(bd[colKey]);
+      return Number.isFinite(val) && val >= 0 ? val : 0;
+    }
+    if (studentFeeOptIns[student.id]?.[colKey] === true) {
+      const col = FEE_COLUMNS.find(c => c.key === colKey);
+      const head = col
+        ? store.feeHeads.find(
+            h => h.category === col.category || Boolean((h.title || h.name) && String(h.title || h.name).toLowerCase().includes(col.key.toLowerCase()))
+          )
+        : null;
+      return head ? Number(head.amount ?? head.defaultAmount ?? 0) : 0;
+    }
+    return 0;
+  };
+
   // Helper to determine fee status per student and fee head
   const getStudentFeeStatus = (student: Student, colKey: string) => {
-    // A student is chargeable only when an explicit fee assignment exists.
-    return studentFeeOptIns[student.id]?.[colKey] === true;
+    const bd = student.feeBreakdown || (student as any).fee_breakdown;
+    if (bd && typeof bd === 'object' && Object.prototype.hasOwnProperty.call(bd, colKey)) {
+      return Number(bd[colKey] || 0) > 0;
+    }
+    if (studentFeeOptIns[student.id]?.[colKey] !== undefined) {
+      return studentFeeOptIns[student.id][colKey] === true;
+    }
+    return false;
   };
 
   const toggleStudentFeeHead = (studentId: string, colKey: string) => {
@@ -324,29 +365,25 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
     }));
   };
 
-  // Compute student financial summary
+  // Compute authoritative student financial summary (Total Assigned, Concession, Net Fee, Paid, Remaining Balance)
   const getStudentFinancials = (student: Student) => {
-    let totalApplicable = 0;
-
-    FEE_COLUMNS.forEach(col => {
-      if (getStudentFeeStatus(student, col.key)) {
-        const head = store.feeHeads.find(
-          h => h.category === col.category || Boolean(h.title && col.key && h.title.toLowerCase().includes(col.key.toLowerCase()))
-        );
-        totalApplicable += head ? Number(head.amount || 0) : 0;
-      }
-    });
-
-    const studentPayments = store.payments.filter(
-      p => (p.studentId === student.id || p.admissionNo === student.admissionNo) &&
-        !['cancelled', 'void', 'failed', 'pending', 'reversed', 'refunded'].includes(String(p.status || 'Paid').toLowerCase())
+    const snap = computeStudentFeeSnapshot(
+      student,
+      store.payments || [],
+      store.feeHeads || [],
+      studentFeeOptIns[student.id]
     );
-    const totalPaid = studentPayments.reduce((acc, p) => acc + (Number(p.paidAmount) || 0), 0);
-    const balanceDue = Math.max(0, totalApplicable - totalPaid);
-    const isOverdue = balanceDue > 0 && ((student.fee_balance !== undefined && Number(student.fee_balance) > 5000) || student.status === 'Active');
-    const status = balanceDue === 0 ? 'Paid' : totalPaid > 0 ? 'Partial' : isOverdue ? 'Overdue' : 'Pending';
-
-    return { totalApplicable, totalPaid, balanceDue, status, isOverdue, paymentsCount: studentPayments.length };
+    const isOverdue = snap.remainingBalance > 0 && (snap.remainingBalance > 5000 || student.status === 'Active');
+    return {
+      totalAssigned: snap.totalAssigned,
+      concession: snap.concession,
+      totalApplicable: snap.netFee,
+      totalPaid: snap.totalPaid,
+      balanceDue: snap.remainingBalance,
+      status: snap.status === 'Not Assigned' ? 'Pending' : snap.status,
+      isOverdue,
+      paymentsCount: snap.paymentsCount
+    };
   };
 
   // Comprehensive Student Balance Map for Reports
@@ -365,7 +402,7 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
       };
     });
     return map;
-  }, [store.students, store.payments, store.feeHeads]);
+  }, [store.students, store.payments, store.feeHeads, studentFeeOptIns]);
 
   // Filtered Students with Comprehensive Filter Matrix
   const filteredStudents = useMemo(() => {
@@ -668,7 +705,7 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
     }
 
     if (list.length === 0) {
-      alert('No student records found to export.');
+      setExportBanner({ msg: 'No student records found to export.', type: 'error' });
       return;
     }
 
@@ -680,16 +717,18 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
         'Class': s.classGrade,
         'Section': s.section || 'A',
         'Roll No': s.rollNo || '',
-        'Parent Phone': s.parentPhone,
-        'Tuition (₹35k)': getStudentFeeStatus(s, 'tuition') ? 'Yes' : 'No',
-        'ID Card (₹650)': getStudentFeeStatus(s, 'idCard') ? 'Yes' : 'No',
-        'Bus Fee (₹14k)': getStudentFeeStatus(s, 'busFee') ? 'Yes' : 'No',
-        'Books (₹6.5k)': getStudentFeeStatus(s, 'books') ? 'Yes' : 'No',
-        'Uniform (₹4.8k)': getStudentFeeStatus(s, 'uniform') ? 'Yes' : 'No',
-        'Expenses / Lab': getStudentFeeStatus(s, 'expenses') ? 'Yes' : 'No',
-        'Events Fee': getStudentFeeStatus(s, 'events') ? 'Yes' : 'No',
-        'Tour Fee': getStudentFeeStatus(s, 'tour') ? 'Yes' : 'No',
-        'Total Applicable (₹)': fin.totalApplicable,
+        'Parent Phone': s.parentPhone || '',
+        'Tuition Fee (₹)': getStudentHeadAmount(s, 'tuition'),
+        'ID Card Fee (₹)': getStudentHeadAmount(s, 'idCard'),
+        'Bus Fee (₹)': getStudentHeadAmount(s, 'busFee'),
+        'Books Fee (₹)': getStudentHeadAmount(s, 'books'),
+        'Uniform Fee (₹)': getStudentHeadAmount(s, 'uniform'),
+        'Expenses / Lab (₹)': getStudentHeadAmount(s, 'expenses'),
+        'Events Fee (₹)': getStudentHeadAmount(s, 'events'),
+        'Tour Fee (₹)': getStudentHeadAmount(s, 'tour'),
+        'Assigned Total (₹)': fin.totalAssigned,
+        'Concession (₹)': fin.concession,
+        'Net Fee (₹)': fin.totalApplicable,
         'Total Paid (₹)': fin.totalPaid,
         'Balance Due (₹)': fin.balanceDue,
         'Payment Status': fin.status
@@ -713,7 +752,7 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
     if (mode === 'selected') {
       list = filteredPayments.filter(p => selectedPaymentIds.includes(p.id));
       if (list.length === 0) {
-        alert('Please select at least one transaction receipt row.');
+        setExportBanner({ msg: 'Please select at least one transaction receipt row.', type: 'error' });
         return;
       }
     } else if (mode === 'all') {
@@ -721,7 +760,7 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
     }
 
     if (list.length === 0) {
-      alert('No payment transaction receipts found to export.');
+      setExportBanner({ msg: 'No payment transaction receipts found to export.', type: 'error' });
       return;
     }
 
@@ -994,51 +1033,140 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
 
   const isIdCardPaidComplete = idCardPaidAmount >= 650;
 
+  const handleOpenEditFeeModal = (student: Student) => {
+    setEditFeeStudent(student);
+    setEditFeeError(null);
+    const existingBd = student.feeBreakdown || (student as any).fee_breakdown || {};
+    const initialBd: Record<string, number> = {};
+    let bdSum = 0;
+    FEE_COLUMNS.forEach(col => {
+      const val = Number(existingBd[col.key] ?? 0);
+      const cleanVal = Number.isFinite(val) && val > 0 ? val : 0;
+      initialBd[col.key] = cleanVal;
+      bdSum += cleanVal;
+    });
+    const currentAssigned = Number(student.feeTotalAssigned ?? (student as any).fee_total_assigned ?? 0);
+    setEditFeeBreakdown(initialBd);
+    const hasOverride = currentAssigned > 0 && bdSum === 0;
+    setEditFeeUseCustomTotal(hasOverride);
+    setEditFeeCustomTotal(currentAssigned > 0 ? String(currentAssigned) : '');
+    setEditFeeConcession(String(Number(student.feeConcession ?? (student as any).fee_concession ?? 0)));
+    setEditFeeNotes(String(student.feeNotes || (student as any).fee_notes || ''));
+    setIsEditFeeModalOpen(true);
+  };
+
+  const editFeeBreakdownSum = useMemo(
+    () => Object.values(editFeeBreakdown).reduce((acc, v) => acc + (Number(v) > 0 ? Number(v) : 0), 0),
+    [editFeeBreakdown]
+  );
+
+  const handleSaveStudentFeeAssignment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editFeeStudent) return;
+    setEditFeeError(null);
+    const totalFeeNum = editFeeUseCustomTotal ? Number(editFeeCustomTotal || 0) : editFeeBreakdownSum;
+    const concessionNum = Math.max(0, Number(editFeeConcession || 0));
+    if (!Number.isFinite(totalFeeNum) || totalFeeNum < 0) {
+      setEditFeeError('Total assigned fee must be a valid non-negative number.');
+      return;
+    }
+    if (concessionNum > totalFeeNum) {
+      setEditFeeError('Concession cannot exceed the total assigned fee.');
+      return;
+    }
+
+    setIsSavingEditFee(true);
+    try {
+      const cleanBreakdown: Record<string, number> = {};
+      Object.entries(editFeeBreakdown).forEach(([k, v]) => {
+        if (Number(v) > 0) cleanBreakdown[k] = Number(v);
+      });
+
+      const res = await apiClient.put<{ success: boolean; summary: any }>(
+        `/api/v1/fee-ledger/students/${encodeURIComponent(String(editFeeStudent.id))}/assignment`,
+        {
+          breakdown: cleanBreakdown,
+          totalFee: totalFeeNum,
+          concession: concessionNum,
+          notes: editFeeNotes.trim() || undefined,
+          academicYear: editFeeStudent.academicYear || store.profile?.academicYear
+        }
+      );
+
+      if (res.status < 200 || res.status >= 300 || !res.data?.summary) {
+        throw new Error(res.error || 'Could not update student fee assignment on server.');
+      }
+
+      const summary = res.data.summary;
+      const resolvedTotalAssigned = summary.totalFeeAssigned ?? summary.totalFee ?? totalFeeNum;
+      const resolvedBreakdown = summary.feeBreakdown || summary.breakdown || cleanBreakdown;
+      const resolvedNotes = summary.notes ?? summary.feeNotes ?? editFeeNotes.trim() ?? '';
+      onUpdateStore(prev => ({
+        ...prev,
+        students: prev.students.map(s =>
+          s.id === editFeeStudent.id
+            ? {
+                ...s,
+                feeTotalAssigned: resolvedTotalAssigned,
+                feeConcession: summary.concession,
+                feeBreakdown: resolvedBreakdown,
+                feeNotes: resolvedNotes,
+                feeBalance: summary.remainingBalance,
+                feeUpdatedAt: new Date().toISOString()
+              }
+            : s
+        )
+      }));
+
+      setIsEditFeeModalOpen(false);
+      setExportBanner({
+        msg: `Updated custom fee for ${editFeeStudent.firstName} ${editFeeStudent.lastName}: Total ₹${Number(resolvedTotalAssigned).toLocaleString('en-IN')}, Remaining ₹${Number(summary.remainingBalance).toLocaleString('en-IN')}.`,
+        type: 'success'
+      });
+      setTimeout(() => setExportBanner(null), 5000);
+    } catch (err: any) {
+      setEditFeeError(err?.message || 'Failed to save student fee assignment.');
+    } finally {
+      setIsSavingEditFee(false);
+    }
+  };
+
   const handleOpenCollectModal = (student?: Student) => {
     const target = student || filteredStudents[0] || store.students[0];
     setSelectedStudentForCollect(target);
+    setCollectError(null);
 
     if (target) {
-      // Calculate whether ID card is already paid for this target
-      const targetPastPayments = store.payments.filter(
-        p => p.studentId === target.id || p.admissionNo === target.admissionNo
-      );
-      const targetIdCardPaid = targetPastPayments.reduce((acc, p) => {
-        if (p.category === 'ID Card Fee' || (p.feeHead && p.feeHead.toLowerCase().includes('id card'))) {
-          return acc + p.paidAmount;
-        }
-        if (p.items && p.items.length > 0) {
-          const idItem = p.items.find(
-            (it: any) =>
-              it.category === 'ID Card Fee' ||
-              String(it.title || it.name || '').toLowerCase().includes('id card')
-          );
-          if (idItem) return acc + idItem.amount;
-        }
-        return acc;
-      }, 0);
-
-      const targetIdCardLocked = targetIdCardPaid >= 650;
-
+      const targetFin = getStudentFinancials(target);
+      const existingBd = target.feeBreakdown || (target as any).fee_breakdown || {};
       const toggles: Record<string, boolean> = {};
       const amounts: Record<string, number> = {};
 
+      let anyAssignedHead = false;
       FEE_COLUMNS.forEach(col => {
-        const isOpted = getStudentFeeStatus(target, col.key);
-        // If ID Card is paid complete, LOCK and do not toggle on
-        if (col.key === 'idCard' && targetIdCardLocked) {
-          toggles[col.key] = false;
+        const bdAmt = Number(existingBd[col.key] ?? 0);
+        if (bdAmt > 0) {
+          toggles[col.key] = true;
+          amounts[col.key] = bdAmt;
+          anyAssignedHead = true;
         } else {
+          const isOpted = getStudentFeeStatus(target, col.key);
           toggles[col.key] = isOpted;
+          const head = store.feeHeads.find(h => h.category === col.category);
+          amounts[col.key] = head ? Number(head.amount ?? head.defaultAmount ?? 0) : 0;
         }
-        const head = store.feeHeads.find(h => h.category === col.category);
-        amounts[col.key] = head ? head.amount : col.defaultAmount;
       });
+
+      // If student has a totalFeeAssigned without per-head breakdown, pre-fill Tuition Fee toggle with net assigned fee
+      if (!anyAssignedHead && targetFin.totalApplicable > 0) {
+        toggles.tuition = true;
+        amounts.tuition = targetFin.totalApplicable;
+      }
 
       setSelectedFeeToggles(toggles);
       setCustomFeeAmounts(amounts);
-      setDiscountAmount(0);
-      setPaidNowAmount(null);
+      setDiscountAmount(targetFin.concession);
+      setPaidNowAmount(targetFin.balanceDue > 0 ? targetFin.balanceDue : targetFin.totalApplicable > 0 ? targetFin.totalApplicable : 0);
       setTransactionRef('');
       setRemarks('');
       setShowPastHistoryInModal(false);
@@ -1051,77 +1179,158 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
     let sub = 0;
     FEE_COLUMNS.forEach(col => {
       if (selectedFeeToggles[col.key]) {
-        const amt = customFeeAmounts[col.key] !== undefined ? customFeeAmounts[col.key] : col.defaultAmount;
-        sub += amt;
+        const amt = customFeeAmounts[col.key] !== undefined ? customFeeAmounts[col.key] : 0;
+        sub += Number(amt) || 0;
       }
     });
+    if (selectedStudentForCollect) {
+      const snap = computeStudentFeeSnapshot(selectedStudentForCollect, store.payments || [], store.feeHeads || []);
+      if (snap.totalAssigned > 0 && sub === 0) {
+        return snap.totalAssigned;
+      }
+    }
     return sub;
-  }, [selectedFeeToggles, customFeeAmounts]);
+  }, [selectedFeeToggles, customFeeAmounts, selectedStudentForCollect, store.payments, store.feeHeads]);
 
-  const collectNetPayable = Math.max(0, collectSubtotal - discountAmount);
-  const effectivePaidNow = paidNowAmount !== null ? paidNowAmount : collectNetPayable;
-  const collectDueRemaining = Math.max(0, collectNetPayable - effectivePaidNow);
+  const selectedStudentFinSnapshot = useMemo(() => {
+    if (!selectedStudentForCollect) return null;
+    return getStudentFinancials(selectedStudentForCollect);
+  }, [selectedStudentForCollect, store.payments, store.feeHeads, studentFeeOptIns]);
 
-  const handleRecordPaymentSubmit = (e: React.FormEvent) => {
+  const collectAlreadyPaid = selectedStudentFinSnapshot?.totalPaid ?? 0;
+  const collectTotalMentioned = selectedStudentFinSnapshot && selectedStudentFinSnapshot.totalAssigned > 0
+    ? selectedStudentFinSnapshot.totalAssigned
+    : collectSubtotal;
+  const collectNetPayable = Math.max(0, collectTotalMentioned - discountAmount);
+  const collectOutstandingBeforeNow = Math.max(0, collectNetPayable - collectAlreadyPaid);
+  const effectivePaidNow = Math.max(0, paidNowAmount !== null ? paidNowAmount : collectOutstandingBeforeNow);
+  const collectDueRemaining = Math.max(0, collectNetPayable - (collectAlreadyPaid + effectivePaidNow));
+
+  const handleRecordPaymentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedStudentForCollect) return;
+    setCollectError(null);
 
     const items: FeePaymentItem[] = [];
     const includedHeadTitles: string[] = [];
 
     FEE_COLUMNS.forEach(col => {
       if (selectedFeeToggles[col.key]) {
-        const amt = customFeeAmounts[col.key] !== undefined ? customFeeAmounts[col.key] : col.defaultAmount;
-        items.push({
-          title: col.label,
-          category: col.category as any,
-          amount: amt
-        });
-        includedHeadTitles.push(col.shortLabel);
+        const amt = customFeeAmounts[col.key] !== undefined ? Number(customFeeAmounts[col.key]) : 0;
+        if (amt > 0) {
+          items.push({
+            title: col.label,
+            category: col.category as any,
+            amount: amt
+          });
+          includedHeadTitles.push(col.shortLabel);
+        }
       }
     });
 
-    if (items.length === 0) {
-      alert('Please toggle and select at least one fee head item to collect.');
+    if (items.length === 0 && collectTotalMentioned > 0) {
+      items.push({
+        title: 'Assigned Student Fee',
+        category: 'Tuition Fee' as any,
+        amount: collectNetPayable
+      });
+      includedHeadTitles.push('Assigned Fee');
+    }
+
+    if (!Number.isFinite(effectivePaidNow) || effectivePaidNow <= 0) {
+      setCollectError('Please enter a valid positive Present Pay Amount.');
       return;
     }
 
     const feeHeadSummary =
       includedHeadTitles.length > 3
         ? `${includedHeadTitles.slice(0, 3).join(', ')} +${includedHeadTitles.length - 3} more`
-        : includedHeadTitles.join(', ');
+        : includedHeadTitles.join(', ') || 'Tuition Fee';
 
-    const newPayment: FeePayment = {
-      id: `pay-${Date.now()}`,
-      receiptNo: `${store.profile.receiptPrefix}-${String(store.payments.length + 101).padStart(4, '0')}`,
-      studentId: selectedStudentForCollect.id,
-      studentName: `${selectedStudentForCollect.firstName} ${selectedStudentForCollect.lastName}`,
-      admissionNo: selectedStudentForCollect.admissionNo,
-      classGrade: selectedStudentForCollect.classGrade,
-      section: selectedStudentForCollect.section,
-      date: new Date().toISOString().split('T')[0],
-      feeHead: feeHeadSummary,
-      category: items[0]?.category || 'Tuition Fee',
-      items,
-      totalAmount: collectSubtotal,
-      discount: discountAmount,
-      fine: 0,
-      paidAmount: effectivePaidNow,
-      dueAmount: collectDueRemaining,
-      paymentMode,
-      transactionRef: transactionRef || `TXN-${Date.now().toString(36).toUpperCase()}`,
-      status: collectDueRemaining === 0 ? 'Paid' : 'Partial',
-      collectedBy: 'Manoj Kumar Sahu (Bursar & Accounts)',
-      remarks: remarks || `Fee payment collected for Grade ${selectedStudentForCollect.classGrade} - ${selectedStudentForCollect.section}`
-    };
+    const paymentDate = new Date().toISOString().split('T')[0];
+    const generatedReceiptNo = `${store.profile?.receiptPrefix || 'RCP'}-${String((store.payments || []).length + 101).padStart(4, '0')}`;
+    const generatedTxRef = transactionRef || `TXN-${Date.now().toString(36).toUpperCase()}`;
 
-    onUpdateStore(prev => ({
-      ...prev,
-      payments: [newPayment, ...prev.payments]
-    }));
+    setIsSubmittingPayment(true);
+    try {
+      const apiRes = await apiClient.post<{ success: boolean; payment: any; feeSummary: any }>(
+        '/api/v1/fee-ledger/payments',
+        {
+          studentId: selectedStudentForCollect.id,
+          amountPaid: effectivePaidNow,
+          totalFee: collectNetPayable > 0 ? collectNetPayable : effectivePaidNow,
+          paymentMode,
+          category: items[0]?.category || 'Tuition Fee',
+          feeHead: feeHeadSummary,
+          date: paymentDate,
+          transactionRef: generatedTxRef,
+          receiptNo: generatedReceiptNo,
+          remarks: remarks || `Fee payment collected for ${selectedStudentForCollect.classGrade} - ${selectedStudentForCollect.section}`,
+          feeHeadsBreakdown: items.map(it => ({ head: it.title, category: it.category, amount: it.amount }))
+        }
+      );
 
-    setIsCollectModalOpen(false);
-    setSelectedReceipt(newPayment);
+      if (apiRes.status < 200 || apiRes.status >= 300 || !apiRes.data?.payment) {
+        throw new Error(apiRes.error || 'Unable to record fee payment on server.');
+      }
+
+      const savedPay = apiRes.data.payment;
+      const summary = apiRes.data.feeSummary;
+      const finalRemaining = summary ? Number(summary.remainingBalance ?? collectDueRemaining) : collectDueRemaining;
+
+      const normalizedPayment: FeePayment = {
+        id: String(savedPay.id || `pay-${Date.now()}`),
+        receiptNo: String(savedPay.receipt_no || savedPay.receiptNo || generatedReceiptNo),
+        studentId: selectedStudentForCollect.id,
+        studentName: `${selectedStudentForCollect.firstName} ${selectedStudentForCollect.lastName}`,
+        admissionNo: selectedStudentForCollect.admissionNo,
+        classGrade: selectedStudentForCollect.classGrade,
+        section: selectedStudentForCollect.section,
+        date: String(savedPay.payment_date || savedPay.date || paymentDate).slice(0, 10),
+        feeHead: String(savedPay.fee_head || savedPay.feeHead || feeHeadSummary),
+        category: String(savedPay.category || items[0]?.category || 'Tuition Fee'),
+        items,
+        totalAmount: summary ? Number(summary.netFee) : collectNetPayable,
+        discount: discountAmount,
+        fine: 0,
+        paidAmount: Number(savedPay.amount_paid ?? savedPay.paidAmount ?? effectivePaidNow),
+        dueAmount: finalRemaining,
+        paymentMode,
+        transactionRef: String(savedPay.transaction_ref || savedPay.transactionRef || generatedTxRef),
+        status: finalRemaining === 0 ? 'Paid' : 'Partial',
+        collectedBy: String(savedPay.collected_by_name || savedPay.collected_by || 'Accounts Desk'),
+        remarks: remarks || `Fee payment collected for Grade ${selectedStudentForCollect.classGrade} - ${selectedStudentForCollect.section}`
+      };
+
+      onUpdateStore(prev => ({
+        ...prev,
+        payments: [normalizedPayment, ...(prev.payments || []).filter(p => p.id !== normalizedPayment.id)],
+        students: prev.students.map(s =>
+          s.id === selectedStudentForCollect.id
+            ? {
+                ...s,
+                feeBalance: finalRemaining,
+                ...((summary?.totalFeeAssigned ?? summary?.totalFee) !== undefined
+                  ? { feeTotalAssigned: summary.totalFeeAssigned ?? summary.totalFee }
+                  : {}),
+                ...(summary?.concession !== undefined ? { feeConcession: summary.concession } : {})
+              }
+            : s
+        )
+      }));
+
+      setIsCollectModalOpen(false);
+      setSelectedReceipt(normalizedPayment);
+      setExportBanner({
+        msg: `Payment ₹${normalizedPayment.paidAmount.toLocaleString('en-IN')} recorded. Remaining: ₹${finalRemaining.toLocaleString('en-IN')}. Parent notification sent.`,
+        type: 'success'
+      });
+      setTimeout(() => setExportBanner(null), 5000);
+    } catch (err: any) {
+      setCollectError(err?.message || 'Fee payment failed. Please check details and try again.');
+    } finally {
+      setIsSubmittingPayment(false);
+    }
   };
 
   const renderCategoryIcon = (iconName: string, className = 'w-3.5 h-3.5') => {
@@ -2219,155 +2428,41 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
                           </span>
                         </td>
 
-                        {/* Tuition Column */}
-                        {visibleColumns.tuition && (
-                          <td className="px-2.5 py-3 text-center">
-                            <button
-                              onClick={() => toggleStudentFeeHead(student.id, 'tuition')}
-                              className={`px-2 py-1 rounded text-[10px] font-mono font-bold transition-all cursor-pointer ${
-                                getStudentFeeStatus(student, 'tuition')
-                                  ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800'
-                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-400 line-through'
-                              }`}
-                              title="Click to toggle Tuition Fee"
-                            >
-                              ₹35k
-                            </button>
-                          </td>
-                        )}
-
-                        {/* ID Card Column */}
-                        {visibleColumns.idCard && (
-                          <td className="px-2.5 py-3 text-center">
-                            <button
-                              onClick={() => toggleStudentFeeHead(student.id, 'idCard')}
-                              className={`px-2 py-1 rounded text-[10px] font-mono font-bold transition-all cursor-pointer ${
-                                getStudentFeeStatus(student, 'idCard')
-                                  ? 'bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300 border border-sky-300 dark:border-sky-800'
-                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-400 line-through'
-                              }`}
-                              title="Click to toggle ID Card Fee"
-                            >
-                              ₹650
-                            </button>
-                          </td>
-                        )}
-
-                        {/* Bus Fee Column */}
-                        {visibleColumns.busFee && (
-                          <td className="px-2.5 py-3 text-center">
-                            <button
-                              onClick={() => toggleStudentFeeHead(student.id, 'busFee')}
-                              className={`px-2 py-1 rounded text-[10px] font-mono font-bold transition-all cursor-pointer ${
-                                getStudentFeeStatus(student, 'busFee')
-                                  ? 'bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-800'
-                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-400 line-through'
-                              }`}
-                              title="Click to toggle Bus Transport Fee"
-                            >
-                              ₹14k
-                            </button>
-                          </td>
-                        )}
-
-                        {/* Books Column */}
-                        {visibleColumns.books && (
-                          <td className="px-2.5 py-3 text-center">
-                            <button
-                              onClick={() => toggleStudentFeeHead(student.id, 'books')}
-                              className={`px-2 py-1 rounded text-[10px] font-mono font-bold transition-all cursor-pointer ${
-                                getStudentFeeStatus(student, 'books')
-                                  ? 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800'
-                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-400 line-through'
-                              }`}
-                              title="Click to toggle Books Fee"
-                            >
-                              ₹6.5k
-                            </button>
-                          </td>
-                        )}
-
-                        {/* Uniform Column */}
-                        {visibleColumns.uniform && (
-                          <td className="px-2.5 py-3 text-center">
-                            <button
-                              onClick={() => toggleStudentFeeHead(student.id, 'uniform')}
-                              className={`px-2 py-1 rounded text-[10px] font-mono font-bold transition-all cursor-pointer ${
-                                getStudentFeeStatus(student, 'uniform')
-                                  ? 'bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-300 border border-teal-300 dark:border-teal-800'
-                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-400 line-through'
-                              }`}
-                              title="Click to toggle Uniform Fee"
-                            >
-                              ₹4.8k
-                            </button>
-                          </td>
-                        )}
-
-                        {/* Expenses Column */}
-                        {visibleColumns.expenses && (
-                          <td className="px-2.5 py-3 text-center">
-                            <button
-                              onClick={() => toggleStudentFeeHead(student.id, 'expenses')}
-                              className={`px-2 py-1 rounded text-[10px] font-mono font-bold transition-all cursor-pointer ${
-                                getStudentFeeStatus(student, 'expenses')
-                                  ? 'bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-800'
-                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-400 line-through'
-                              }`}
-                              title="Click to toggle Lab & Expenses Fee"
-                            >
-                              ₹3.2k
-                            </button>
-                          </td>
-                        )}
-
-                        {/* Events Column */}
-                        {visibleColumns.events && (
-                          <td className="px-2.5 py-3 text-center">
-                            <button
-                              onClick={() => toggleStudentFeeHead(student.id, 'events')}
-                              className={`px-2 py-1 rounded text-[10px] font-mono font-bold transition-all cursor-pointer ${
-                                getStudentFeeStatus(student, 'events')
-                                  ? 'bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-300 border border-purple-300 dark:border-purple-800'
-                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-400 line-through'
-                              }`}
-                              title="Click to toggle Events Fee"
-                            >
-                              ₹2.5k
-                            </button>
-                          </td>
-                        )}
-
-                        {/* Tour Column */}
-                        {visibleColumns.tour && (
-                          <td className="px-2.5 py-3 text-center">
-                            <button
-                              onClick={() => toggleStudentFeeHead(student.id, 'tour')}
-                              className={`px-2 py-1 rounded text-[10px] font-mono font-bold transition-all cursor-pointer ${
-                                getStudentFeeStatus(student, 'tour')
-                                  ? 'bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300 border border-blue-300 dark:border-blue-800'
-                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-400 line-through'
-                              }`}
-                              title="Click to toggle Tour & Excursion Fee"
-                            >
-                              ₹7.5k
-                            </button>
-                          </td>
-                        )}
+                        {/* Dynamic Real Fee Head Columns */}
+                        {FEE_COLUMNS.map(col => {
+                          if (!visibleColumns[col.key]) return null;
+                          const headAmt = getStudentHeadAmount(student, col.key);
+                          const isActive = getStudentFeeStatus(student, col.key) || headAmt > 0;
+                          return (
+                            <td key={col.key} className="px-2.5 py-3 text-center">
+                              <button
+                                onClick={() => canEditStudentFees ? handleOpenEditFeeModal(student) : toggleStudentFeeHead(student.id, col.key)}
+                                className={`px-2 py-1 rounded text-[10px] font-mono font-bold tabular-nums transition-all cursor-pointer ${
+                                  isActive
+                                    ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-400'
+                                }`}
+                                title={canEditStudentFees ? `Click to edit ${col.label} for ${student.firstName}` : `Click to toggle ${col.label}`}
+                              >
+                                {headAmt > 0 ? `₹${headAmt.toLocaleString('en-IN')}` : isActive ? 'Included' : '—'}
+                              </button>
+                            </td>
+                          );
+                        })}
 
                         {/* Total Expected */}
-                        <td className="px-3.5 py-3 text-right font-mono font-bold text-slate-900 dark:text-white">
-                          ₹{fin.totalApplicable.toLocaleString()}
+                        <td className="px-3.5 py-3 text-right font-mono font-bold tabular-nums text-slate-900 dark:text-white">
+                          ₹{fin.totalApplicable.toLocaleString('en-IN')}
                         </td>
 
                         {/* Paid Amount */}
-                        <td className="px-3.5 py-3 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                          ₹{fin.totalPaid.toLocaleString()}
+                        <td className="px-3.5 py-3 text-right font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                          ₹{fin.totalPaid.toLocaleString('en-IN')}
                         </td>
 
                         {/* Balance Due */}
-                        <td className="px-3.5 py-3 text-right font-mono font-bold text-amber-600 dark:text-amber-400">
-                          ₹{fin.balanceDue.toLocaleString()}
+                        <td className="px-3.5 py-3 text-right font-mono font-bold tabular-nums text-amber-600 dark:text-amber-400">
+                          ₹{fin.balanceDue.toLocaleString('en-IN')}
                         </td>
 
                         {/* Status */}
@@ -2385,9 +2480,19 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
                           </span>
                         </td>
 
-                        {/* Collect & Receipt Action */}
+                        {/* Collect, Edit Fee & Receipt Action */}
                         <td className="px-3.5 py-3 text-right">
                           <div className="flex items-center justify-end gap-1.5">
+                            {canEditStudentFees && (
+                              <button
+                                onClick={() => handleOpenEditFeeModal(student)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-[10.5px] font-bold cursor-pointer transition-colors"
+                                title="Edit Student Total Fee & Breakdown"
+                              >
+                                <Edit3 className="w-3 h-3" />
+                                Edit Fee
+                              </button>
+                            )}
                             {fin.paymentsCount > 0 && (
                               <button
                                 onClick={() => {
@@ -3011,37 +3116,37 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
                 )}
               </div>
 
-              {/* Financial Calculation Inputs */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 bg-slate-100 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800">
-                <div>
-                  <label className="block text-slate-600 dark:text-slate-400 text-[11px] font-bold mb-1">
-                    Selected Subtotal (₹)
-                  </label>
-                  <div className="text-lg font-mono font-bold text-slate-900 dark:text-white">
-                    ₹{collectSubtotal.toLocaleString()}
-                  </div>
+              {collectError && (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+                  {collectError}
                 </div>
+              )}
 
+              {/* Authoritative Total Fee / Paid / Remaining Math Card */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3.5 bg-slate-100 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 tabular-nums">
                 <div>
-                  <label className="block text-slate-600 dark:text-slate-400 text-[11px] font-bold mb-1">
-                    Concession / Discount (₹)
-                  </label>
-                  <input
-                    type="number"
-                    value={discountAmount}
-                    onChange={e => setDiscountAmount(Math.max(0, Number(e.target.value)))}
-                    className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs font-mono font-bold text-slate-900 dark:text-white outline-none focus:border-sky-500"
-                    placeholder="0"
-                  />
+                  <span className="block text-[10px] font-bold uppercase text-slate-500">Total Fee (Mentioned)</span>
+                  <span className="text-sm font-black font-mono text-slate-900 dark:text-white">
+                    ₹{collectTotalMentioned.toLocaleString('en-IN')}
+                  </span>
                 </div>
-
                 <div>
-                  <label className="block text-slate-600 dark:text-slate-400 text-[11px] font-bold mb-1">
-                    Net Payable Total
-                  </label>
-                  <div className="text-lg font-mono font-black text-sky-600 dark:text-sky-400">
-                    ₹{collectNetPayable.toLocaleString()}
-                  </div>
+                  <span className="block text-[10px] font-bold uppercase text-slate-500">Net Fee (After Conc.)</span>
+                  <span className="text-sm font-black font-mono text-sky-600 dark:text-sky-400">
+                    ₹{collectNetPayable.toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-[10px] font-bold uppercase text-slate-500">Already Paid</span>
+                  <span className="text-sm font-black font-mono text-emerald-600 dark:text-emerald-400">
+                    ₹{collectAlreadyPaid.toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-[10px] font-bold uppercase text-slate-500">Remaining Balance</span>
+                  <span className="text-sm font-black font-mono text-amber-600 dark:text-amber-400">
+                    ₹{collectDueRemaining.toLocaleString('en-IN')}
+                  </span>
                 </div>
               </div>
 
@@ -3050,28 +3155,28 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="block text-slate-700 dark:text-slate-300 font-bold">
-                      Amount Paid Now (₹) *
+                      Present Pay Amount (₹) *
                     </label>
                     <button
                       type="button"
-                      onClick={() => setPaidNowAmount(collectNetPayable)}
+                      onClick={() => setPaidNowAmount(collectOutstandingBeforeNow > 0 ? collectOutstandingBeforeNow : collectNetPayable)}
                       className="text-[10px] font-bold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
                     >
-                      Pay Full (₹{collectNetPayable.toLocaleString()})
+                      Pay Full Due (₹{(collectOutstandingBeforeNow > 0 ? collectOutstandingBeforeNow : collectNetPayable).toLocaleString('en-IN')})
                     </button>
                   </div>
                   <input
                     type="number"
-                    value={paidNowAmount !== null ? paidNowAmount : collectNetPayable}
-                    onChange={e => setPaidNowAmount(Number(e.target.value))}
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg px-3 py-2 text-slate-900 dark:text-white font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm focus:border-sky-500 outline-none"
+                    min="1"
+                    step="0.01"
+                    value={paidNowAmount !== null ? paidNowAmount : collectOutstandingBeforeNow}
+                    onChange={e => setPaidNowAmount(Math.max(0, Number(e.target.value)))}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg px-3 py-2 font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm focus:border-sky-500 outline-none tabular-nums"
                     required
                   />
-                  {collectDueRemaining > 0 && (
-                    <div className="text-[10px] text-amber-600 dark:text-amber-400 font-bold mt-1">
-                      Balance Due will remain: ₹{collectDueRemaining.toLocaleString()}
-                    </div>
-                  )}
+                  <div className="text-[10px] text-amber-600 dark:text-amber-400 font-bold mt-1 tabular-nums">
+                    Remaining After Payment: ₹{collectDueRemaining.toLocaleString('en-IN')}
+                  </div>
                 </div>
 
                 <div>
@@ -3132,9 +3237,10 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold cursor-pointer shadow-md shadow-sky-500/20"
+                  disabled={isSubmittingPayment}
+                  className="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold cursor-pointer shadow-md shadow-sky-500/20 disabled:opacity-60"
                 >
-                  Generate Invoice & Receipt
+                  {isSubmittingPayment ? 'Recording & Notifying...' : 'Record Payment & Notify Parent'}
                 </button>
               </div>
             </form>
@@ -3314,6 +3420,156 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
                   className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer disabled:opacity-60"
                 >
                   {isSavingFeeStructure ? 'Saving...' : 'Save Fee Structure'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Admin Modal: Edit Custom Student Fee Assignment */}
+      {isEditFeeModalOpen && editFeeStudent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-xl p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Edit Student Fee — {editFeeStudent.firstName} {editFeeStudent.lastName}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {editFeeStudent.admissionNo} • {editFeeStudent.classGrade} - {editFeeStudent.section}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsEditFeeModalOpen(false)}
+                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {editFeeError && (
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+                {editFeeError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveStudentFeeAssignment} className="space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {FEE_COLUMNS.map(col => (
+                  <div key={col.key}>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      {col.label} (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={editFeeBreakdown[col.key] ?? 0}
+                      onChange={e => {
+                        const val = Math.max(0, Number(e.target.value || 0));
+                        setEditFeeBreakdown(prev => ({ ...prev, [col.key]: val }));
+                      }}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 outline-none font-mono tabular-nums"
+                    />
+                  </div>
+                ))}
+              </div>
+
+              <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 space-y-3">
+                <label className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editFeeUseCustomTotal}
+                    onChange={e => setEditFeeUseCustomTotal(e.target.checked)}
+                    className="rounded text-sky-600"
+                  />
+                  <span>Override Total Mentioned Fee manually</span>
+                </label>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Total Mentioned Fee (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      disabled={!editFeeUseCustomTotal}
+                      value={editFeeUseCustomTotal ? editFeeCustomTotal : editFeeBreakdownSum}
+                      onChange={e => setEditFeeCustomTotal(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 outline-none font-mono font-bold tabular-nums disabled:opacity-75"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Concession / Discount (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={editFeeConcession}
+                      onChange={e => setEditFeeConcession(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 outline-none font-mono font-bold tabular-nums"
+                    />
+                  </div>
+                </div>
+
+                {(() => {
+                  const gross = editFeeUseCustomTotal ? Number(editFeeCustomTotal || 0) : editFeeBreakdownSum;
+                  const conc = Math.max(0, Number(editFeeConcession || 0));
+                  const net = Math.max(0, gross - conc);
+                  const alreadyPaid = getStudentFinancials(editFeeStudent).totalPaid;
+                  const nextRem = Math.max(0, net - alreadyPaid);
+                  return (
+                    <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200 dark:border-slate-800 text-[11px] tabular-nums">
+                      <div>
+                        <span className="text-slate-500 block">Net Fee</span>
+                        <strong className="font-mono text-sky-600 dark:text-sky-400">₹{net.toLocaleString('en-IN')}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Already Paid</span>
+                        <strong className="font-mono text-emerald-600 dark:text-emerald-400">₹{alreadyPaid.toLocaleString('en-IN')}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Remaining Due</span>
+                        <strong className="font-mono text-amber-600 dark:text-amber-400">₹{nextRem.toLocaleString('en-IN')}</strong>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Remarks / Concession Note (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={editFeeNotes}
+                  onChange={e => setEditFeeNotes(e.target.value)}
+                  placeholder="e.g. Merit concession applied for AY 2026-27"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 outline-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setIsEditFeeModalOpen(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingEditFee}
+                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer disabled:opacity-60"
+                >
+                  {isSavingEditFee ? 'Saving...' : 'Save Student Fee'}
                 </button>
               </div>
             </form>

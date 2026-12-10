@@ -35,6 +35,7 @@ import { StakeholderPortalSelector } from './common/StakeholderPortalSelector';
 import { PlatformCapabilitiesBanner } from './common/PlatformCapabilitiesBanner';
 import { hasPermission } from '../services/permissionService';
 import { apiClient } from '../services/apiClient';
+import { computeStoreFeeTotals } from '../utils/feeCalculator';
 
 interface ReferenceDashboardOverviewProps {
   store: SchoolStoreData;
@@ -67,6 +68,15 @@ export const ReferenceDashboardOverview: React.FC<ReferenceDashboardOverviewProp
   const totalStaff = safeStaff.length;
   const totalClasses = safeClasses.length;
 
+  const storeFeeFallback = useMemo(() => computeStoreFeeTotals(store), [store.students, store.payments, store.feePayments, store.feeHeads]);
+  const studentsFeeFingerprint = useMemo(
+    () =>
+      safeStudents
+        .map((s: any) => `${s?.id}:${s?.feeTotalAssigned ?? ''}:${s?.feeConcession ?? ''}:${s?.feeBalance ?? ''}`)
+        .join('|'),
+    [safeStudents]
+  );
+
   const [feeSummary, setFeeSummary] = useState<{ assessed: number; collected: number; outstanding: number; realizationRate: number; source: string } | null>(null);
   const [feeSummaryStatus, setFeeSummaryStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
 
@@ -76,7 +86,10 @@ export const ReferenceDashboardOverview: React.FC<ReferenceDashboardOverviewProp
     apiClient.get('/api/v1/fees/ledger/summary').then(response => {
       if (!active) return;
       const data = response.data;
-      if (response.status === 200 && data?.source === 'postgresql_fee_invoices_and_payment_allocations') {
+      const validSource =
+        data?.source === 'postgresql_fee_invoices_and_payment_allocations' ||
+        data?.source === 'local_fee_ledger';
+      if (response.status === 200 && validSource && data) {
         setFeeSummary({
           assessed: Number(data.assessed || 0),
           collected: Number(data.collected || 0),
@@ -93,12 +106,12 @@ export const ReferenceDashboardOverview: React.FC<ReferenceDashboardOverviewProp
       if (active) { setFeeSummary(null); setFeeSummaryStatus('unavailable'); }
     });
     return () => { active = false; };
-  }, [store.profile?.academicYear]);
+  }, [store.profile?.academicYear, safePayments.length, studentsFeeFingerprint]);
 
-  // Financial totals are shown only when returned by the tenant-scoped PostgreSQL fee ledger.
-  const totalFeesCollected = feeSummary?.collected ?? 0;
-  const totalFeesPending = feeSummary?.outstanding ?? 0;
-  const realizationRate = feeSummary?.realizationRate ?? 0;
+  // Prefer authoritative tenant ledger summary, falling back cleanly to live computed store totals.
+  const totalFeesCollected = feeSummaryStatus === 'ready' && feeSummary ? feeSummary.collected : storeFeeFallback.collected;
+  const totalFeesPending = feeSummaryStatus === 'ready' && feeSummary ? feeSummary.outstanding : storeFeeFallback.outstanding;
+  const realizationRate = feeSummaryStatus === 'ready' && feeSummary ? feeSummary.realizationRate : storeFeeFallback.realizationRate;
 
   // 2. Student Strength Bar Chart Data by real institution classes & enrolled grades
   const studentStrengthData = useMemo(() => {
@@ -288,11 +301,11 @@ export const ReferenceDashboardOverview: React.FC<ReferenceDashboardOverviewProp
               <IndianRupee className="w-5 h-5 stroke-[2.2]" />
             </div>
           </div>
-          <div className="text-2xl sm:text-3xl font-black font-['Outfit'] tracking-tight mb-2 truncate">
-            {feeSummaryStatus === 'ready' ? `₹ ${totalFeesCollected.toLocaleString('en-IN')}` : '—'}
+          <div className="text-2xl sm:text-3xl font-black font-['Outfit'] tracking-tight tabular-nums mb-2 truncate">
+            ₹ {totalFeesCollected.toLocaleString('en-IN')}
           </div>
-          <div className="flex items-center justify-between text-xs text-amber-100 pt-2 border-t border-white/15">
-            <span>Pending: <strong>₹ {totalFeesPending.toLocaleString()}</strong></span>
+          <div className="flex items-center justify-between text-xs text-amber-100 pt-2 border-t border-white/15 tabular-nums">
+            <span>Pending: <strong>₹ {totalFeesPending.toLocaleString('en-IN')}</strong></span>
             <span className="text-[11px] bg-white/20 px-2 py-0.5 rounded-full font-bold">{realizationRate}% Paid</span>
           </div>
         </div>

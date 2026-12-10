@@ -337,8 +337,8 @@ export const AttendanceRatioTrendCard: React.FC<AttendanceRatioTrendCardProps> =
             <Activity className="w-3.5 h-3.5 text-purple-400" />
           </div>
           <div className="flex items-baseline gap-2 mt-1">
-            <div className="text-2xl font-black font-['Outfit'] text-purple-400 tracking-tight">
-              1 : {teacherCount > 0 ? (activeStudents / teacherCount).toFixed(1) : '—'}
+            <div className="text-2xl font-black font-['Outfit'] text-purple-400 tracking-tight tabular-nums">
+              1 : {teacherCount > 0 ? (activeStudents / teacherCount).toFixed(1) : '0'}
             </div>
             <span className="text-[10px] text-slate-400 font-bold">
               On-Campus
@@ -360,8 +360,8 @@ export const AttendanceRatioTrendCard: React.FC<AttendanceRatioTrendCardProps> =
             <GraduationCap className="w-3.5 h-3.5 text-emerald-400" />
           </div>
           <div className="flex items-baseline gap-2 mt-1">
-            <div className="text-2xl font-black font-['Outfit'] text-emerald-400 tracking-tight">
-              {todayRows.length ? `${todayRate}%` : '—'}
+            <div className="text-2xl font-black font-['Outfit'] text-emerald-400 tracking-tight tabular-nums">
+              {todayRate}%
             </div>
             {todayRows.length > 0 && timeframeSummary.avgStudentRate > 0 && (
               <span className={`text-[10px] font-bold ${todayRate >= timeframeSummary.avgStudentRate ? 'text-emerald-500' : 'text-amber-500'}`}>
@@ -387,8 +387,8 @@ export const AttendanceRatioTrendCard: React.FC<AttendanceRatioTrendCardProps> =
             <Sparkles className="w-3.5 h-3.5 text-amber-400" />
           </div>
           <div className="flex items-baseline gap-2 mt-1">
-            <div className="text-2xl font-black font-['Outfit'] text-amber-400 tracking-tight">
-              {todayStaffRows.length ? `${todayStaffRate}%` : '—'}
+            <div className="text-2xl font-black font-['Outfit'] text-amber-400 tracking-tight tabular-nums">
+              {todayStaffRate}%
             </div>
             {todayStaffRows.length > 0 && (
               <span className="text-[10px] text-emerald-500 font-bold">

@@ -46,6 +46,7 @@ import {
   RefreshCw,
   FileSpreadsheet,
   CheckCircle,
+  Mail,
   HelpCircle as QuestionIcon
 } from 'lucide-react';
 import {
@@ -367,6 +368,20 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
     resetToken: string;
     expiresAt: string;
   } | null>(null);
+  const [sendCredTarget, setSendCredTarget] = useState<AppUser | null>(null);
+  const [sendCredEmail, setSendCredEmail] = useState('');
+  const [sendCredBusy, setSendCredBusy] = useState(false);
+  const [sendCredError, setSendCredError] = useState<string | null>(null);
+  const [sendCredResult, setSendCredResult] = useState<{
+    username: string;
+    email: string;
+    emailSent: boolean;
+    emailStatus: string;
+    initialPassword?: string;
+    fullName: string;
+    role: string;
+  } | null>(null);
+  const [copiedSendCred, setCopiedSendCred] = useState(false);
   const [isTokenCopied, setIsTokenCopied] = useState(false);
 
   // Account Status Change Confirmation Modal State
@@ -2120,7 +2135,73 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
       // Reset tokens must be generated and persisted by the server. Never
       // fabricate a client-only token that cannot authenticate a reset.
       console.error('Server password reset failed:', err);
-      alert(`Password reset failed: ${err?.message || 'The server could not issue a reset token. Please retry.'}`);
+      triggerMatrixNotice(`Password reset failed: ${err?.message || 'The server could not issue a reset token. Please retry.'}`);
+    }
+  };
+
+  const openSendCredentialsModal = (user: AppUser) => {
+    setSendCredTarget(user);
+    setSendCredEmail(user.email || '');
+    setSendCredError(null);
+    setSendCredResult(null);
+    setCopiedSendCred(false);
+  };
+
+  const handleConfirmSendCredentials = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sendCredTarget) return;
+    const cleanEmail = sendCredEmail.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setSendCredError('Please enter a valid recipient email address.');
+      return;
+    }
+
+    setSendCredBusy(true);
+    setSendCredError(null);
+    try {
+      const res = await identityService.sendCredentials(sendCredTarget.id, cleanEmail);
+      if (!res.data?.success) {
+        setSendCredError(res.error || 'Failed to send login credentials.');
+        return;
+      }
+
+      setSendCredResult({
+        username: res.data.username,
+        email: res.data.email,
+        emailSent: res.data.emailSent,
+        emailStatus: res.data.emailStatus,
+        initialPassword: res.data.initialPassword,
+        fullName: sendCredTarget.fullName,
+        role: sendCredTarget.role
+      });
+
+      const refreshed = await identityService.getUsers();
+      if (refreshed.length > 0) {
+        setServerUsers(refreshed);
+        onUpdateStore(prev => ({
+          ...prev,
+          appUsers: refreshed
+        }));
+      } else {
+        setServerUsers(prev =>
+          prev.map(u => (u.id === sendCredTarget.id ? { ...u, email: res.data!.email, status: 'Active' } : u))
+        );
+        onUpdateStore(prev => ({
+          ...prev,
+          appUsers: (prev.appUsers || []).map(u =>
+            u.id === sendCredTarget.id ? { ...u, email: res.data!.email, status: 'Active' } : u
+          )
+        }));
+      }
+      triggerMatrixNotice(
+        res.data.emailSent
+          ? `Credentials emailed to ${res.data.email} for @${res.data.username}.`
+          : `Credentials activated for @${res.data.username}. Share the one-time password from the dialog.`
+      );
+    } catch (err: any) {
+      setSendCredError(err?.message || 'Could not generate and send login credentials.');
+    } finally {
+      setSendCredBusy(false);
     }
   };
 
@@ -3567,6 +3648,14 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                           </button>
                           <button
                             type="button"
+                            onClick={() => openSendCredentialsModal(user)}
+                            className="p-1.5 rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/50 text-sky-700 dark:text-sky-300 text-xs font-semibold cursor-pointer"
+                            title="Email Username & Temporary Password"
+                          >
+                            <Mail className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => handleResetPassword(user.id, user.username)}
                             className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold cursor-pointer"
                             title="Trigger Password Reset (Single-use Expiring Token)"
@@ -4551,13 +4640,22 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                     <div className="font-bold text-slate-800 dark:text-slate-200">Directory link & account relationship</div>
                     <p className="text-[10px] text-slate-500 mt-0.5">Attach this existing login to the correct Teacher/Staff directory record. No duplicate account is created.</p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleResetPassword(editingUser.id, editingUser.username)}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-indigo-200 dark:border-indigo-900 text-indigo-600 dark:text-indigo-300 font-bold hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
-                  >
-                    <KeyRound className="w-3.5 h-3.5" /> Reset Password
-                  </button>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => openSendCredentialsModal(editingUser)}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 font-bold hover:bg-sky-50 dark:hover:bg-sky-950/40 cursor-pointer"
+                    >
+                      <Mail className="w-3.5 h-3.5" /> Send Credentials
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleResetPassword(editingUser.id, editingUser.username)}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-indigo-200 dark:border-indigo-900 text-indigo-600 dark:text-indigo-300 font-bold hover:bg-indigo-50 dark:hover:bg-indigo-950/40 cursor-pointer"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" /> Reset Password
+                    </button>
+                  </div>
                 </div>
                 {String(editingUser.role || '').toLowerCase() === 'parent' ? (
                   <div className="space-y-2">
@@ -5766,6 +5864,133 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                 Done &amp; Close
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Send Username & Temporary Password via Email */}
+      {sendCredTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-150">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center">
+                  <Mail className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    {sendCredResult ? 'Credentials Issued' : 'Email Login Credentials'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    {sendCredTarget.fullName} ({sendCredTarget.role}) • @{sendCredTarget.username}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSendCredTarget(null);
+                  setSendCredResult(null);
+                }}
+                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {sendCredResult ? (
+              <div className="space-y-3 text-xs">
+                <div className={`p-3 rounded-xl border ${sendCredResult.emailSent ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300' : 'bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-300'}`}>
+                  {sendCredResult.emailSent
+                    ? `Login credentials emailed to ${sendCredResult.email}. User will be prompted to set a private password on first login.`
+                    : `Account activated for @${sendCredResult.username}. Email service is not configured here — copy and share the one-time temporary password below.`}
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Username:</span>
+                    <span className="font-mono font-bold text-sky-600 dark:text-sky-400">{sendCredResult.username}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Recipient Email:</span>
+                    <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">{sendCredResult.email}</span>
+                  </div>
+                  {sendCredResult.initialPassword && (
+                    <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[10px] uppercase font-bold text-slate-400">One-Time Temporary Password</div>
+                        <div className="font-mono font-bold text-amber-600 dark:text-amber-400">{sendCredResult.initialPassword}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(
+                            `TEQVERSE Login — Username: ${sendCredResult.username} | Password: ${sendCredResult.initialPassword}`
+                          );
+                          setCopiedSendCred(true);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-sky-600 text-white font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                      >
+                        {copiedSendCred ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                        {copiedSendCred ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSendCredTarget(null);
+                    setSendCredResult(null);
+                  }}
+                  className="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold cursor-pointer"
+                >
+                  Done
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleConfirmSendCredentials} className="space-y-3 text-xs">
+                {sendCredError && (
+                  <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-300 font-semibold">
+                    {sendCredError}
+                  </div>
+                )}
+                <p className="text-slate-500">
+                  Generates a secure temporary password for <strong>@{sendCredTarget.username}</strong> only, activates login access, and delivers username &amp; password to the email address below.
+                </p>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Recipient Email Address *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={sendCredEmail}
+                    onChange={e => setSendCredEmail(e.target.value)}
+                    placeholder="user@school.edu"
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 outline-none focus:border-sky-500"
+                  />
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setSendCredTarget(null)}
+                    className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={sendCredBusy}
+                    className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    <Mail className="w-3.5 h-3.5" />
+                    {sendCredBusy ? 'Sending...' : 'Issue & Send Credentials'}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

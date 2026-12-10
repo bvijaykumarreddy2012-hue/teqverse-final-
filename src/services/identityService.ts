@@ -174,6 +174,28 @@ class IdentityService {
   }
 
   /**
+   * Generate a temporary password for the targeted user, activate account with mustChangePassword,
+   * and deliver username + temporary password via email (returns initialPassword only if email transport is unavailable).
+   */
+  public async sendCredentials(
+    userId: string,
+    email?: string
+  ): Promise<ApiResponse<{
+    success: boolean;
+    userId: string;
+    username: string;
+    email: string;
+    emailSent: boolean;
+    emailStatus: string;
+    initialPassword?: string;
+  }>> {
+    return apiClient.post(
+      `/api/v1/identity/users/${encodeURIComponent(userId)}/send-credentials`,
+      email ? { email } : {}
+    );
+  }
+
+  /**
    * Fetch institution identity policy
    */
   public async getPolicy(): Promise<IdentityPolicy | null> {
