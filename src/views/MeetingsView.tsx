@@ -183,99 +183,7 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
     }
   }, [hasActiveMediaStream, isCameraOff, isScreenSharing, activeLiveSession]);
 
-  const createStudioBroadcastStream = (mode: 'CAMERA' | 'SCREEN' = 'CAMERA'): MediaStream | null => {
-    if (typeof document === 'undefined') return null;
-    try {
-      if (studioCanvasIntervalRef.current) {
-        window.clearInterval(studioCanvasIntervalRef.current);
-        studioCanvasIntervalRef.current = null;
-      }
-      const canvas = document.createElement('canvas');
-      canvas.width = 1280;
-      canvas.height = 720;
-      const ctx = canvas.getContext('2d');
-      if (!ctx || typeof (canvas as any).captureStream !== 'function') {
-        return null;
-      }
-
-      let tick = 0;
-      const drawFrame = () => {
-        tick++;
-        const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-        if (mode === 'SCREEN') {
-          grad.addColorStop(0, '#04142c');
-          grad.addColorStop(1, '#09274c');
-        } else {
-          grad.addColorStop(0, '#020b18');
-          grad.addColorStop(0.5, '#071e3d');
-          grad.addColorStop(1, '#031329');
-        }
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-        // Subtle grid lines
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.08)';
-        ctx.lineWidth = 1;
-        for (let x = 0; x < canvas.width; x += 64) {
-          ctx.beginPath();
-          ctx.moveTo(x, 0);
-          ctx.lineTo(x, canvas.height);
-          ctx.stroke();
-        }
-        for (let y = 0; y < canvas.height; y += 64) {
-          ctx.beginPath();
-          ctx.moveTo(0, y);
-          ctx.lineTo(canvas.width, y);
-          ctx.stroke();
-        }
-
-        // Animated pulse ring
-        const centerX = canvas.width / 2;
-        const centerY = canvas.height / 2 - 25;
-        const pulseRadius = 72 + Math.sin(tick * 0.15) * 10;
-        ctx.beginPath();
-        ctx.arc(centerX, centerY, pulseRadius, 0, Math.PI * 2);
-        ctx.strokeStyle = mode === 'SCREEN' ? 'rgba(56, 189, 248, 0.35)' : 'rgba(16, 185, 129, 0.35)';
-        ctx.lineWidth = 3;
-        ctx.stroke();
-
-        ctx.beginPath();
-        ctx.arc(centerX, centerY, 54, 0, Math.PI * 2);
-        ctx.fillStyle = mode === 'SCREEN' ? 'rgba(14, 165, 233, 0.2)' : 'rgba(16, 185, 129, 0.2)';
-        ctx.fill();
-
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 28px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(mode === 'SCREEN' ? 'SCREEN SHARE' : 'LIVE STUDIO', centerX, centerY + 10);
-
-        ctx.fillStyle = '#f8fafc';
-        ctx.font = 'bold 26px system-ui, sans-serif';
-        ctx.fillText(
-          mode === 'SCREEN'
-            ? 'TEQVERSE Virtual Classroom — Interactive Screen Broadcast'
-            : 'TEQVERSE Authenticated WebRTC Classroom Feed Active',
-          centerX,
-          centerY + 105
-        );
-
-        ctx.fillStyle = '#38bdf8';
-        ctx.font = '600 18px monospace';
-        const nowStr = new Date().toLocaleTimeString();
-        ctx.fillText(
-          `HD 720p Stream • Audio Active • Live Clock: ${nowStr}`,
-          centerX,
-          centerY + 142
-        );
-      };
-
-      drawFrame();
-      studioCanvasIntervalRef.current = window.setInterval(drawFrame, 250);
-      return (canvas as any).captureStream(15) as MediaStream;
-    } catch {
-      return null;
-    }
-  };
+  // Hardware media only — synthetic canvas broadcast streams are strictly disabled.
 
   const startLocalCameraAndMic = async (videoEnabled = true, audioEnabled = true) => {
     setLiveErrorBanner(null);
@@ -349,49 +257,27 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
         if (audioEnabled) {
           try {
             const audioStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
-            const studioVideo = createStudioBroadcastStream('CAMERA');
-            if (studioVideo && audioStream.getAudioTracks().length > 0) {
-              studioVideo.addTrack(audioStream.getAudioTracks()[0]);
-            }
-            const combined = studioVideo || audioStream;
             if (localStreamRef.current) {
               localStreamRef.current.getTracks().forEach(t => t.stop());
             }
-            localStreamRef.current = combined;
+            localStreamRef.current = audioStream;
             setHasActiveMediaStream(true);
-            setIsCameraOff(!videoEnabled);
+            setIsCameraOff(true);
             setIsMicMuted(false);
-            setLiveStatusBanner('Microphone audio connected with Live Classroom Studio video feed.');
-            setTimeout(() => attachStreamToVideo(combined), 50);
-            return combined;
+            setLiveStatusBanner('Microphone audio connected (camera unavailable or turned off).');
+            setTimeout(() => attachStreamToVideo(audioStream), 50);
+            return audioStream;
           } catch {
-            // Continue to studio stream fallback
+            // Camera and microphone unavailable
           }
         }
       }
     }
 
-    // 4. Studio Broadcast Stream fallback when browser iframe or host device blocks physical camera/mic
-    const studioStream = createStudioBroadcastStream('CAMERA');
-    if (studioStream) {
-      if (localStreamRef.current) {
-        localStreamRef.current.getTracks().forEach(t => t.stop());
-      }
-      studioStream.getTracks().forEach(track => {
-        if (track.kind === 'video') track.enabled = videoEnabled;
-        if (track.kind === 'audio') track.enabled = audioEnabled;
-      });
-      localStreamRef.current = studioStream;
-      setHasActiveMediaStream(true);
-      setIsCameraOff(!videoEnabled);
-      setIsMicMuted(!audioEnabled);
-      setLiveStatusBanner('Live Classroom Studio Feed enabled and streaming.');
-      setTimeout(() => attachStreamToVideo(studioStream), 50);
-      return studioStream;
-    }
-
     setHasActiveMediaStream(false);
-    setLiveErrorBanner('Unable to initialize camera or microphone stream on this device.');
+    setIsCameraOff(true);
+    setIsMicMuted(true);
+    setLiveErrorBanner('Camera and microphone could not be accessed. Allow browser Camera/Microphone permissions or connect a media device to stream.');
     return null;
   };
 
@@ -469,14 +355,8 @@ export const MeetingsView: React.FC<MeetingsViewProps> = ({
       }
     }
 
-    const fallbackScreenStream = createStudioBroadcastStream('SCREEN');
-    if (fallbackScreenStream) {
-      screenStreamRef.current = fallbackScreenStream;
-    }
-    setIsScreenSharing(true);
-    setHasActiveMediaStream(true);
-    setTimeout(() => attachStreamToVideo(fallbackScreenStream || localStreamRef.current), 50);
-    setLiveStatusBanner('Interactive Classroom Screen Sharing mode active.');
+    setIsScreenSharing(false);
+    setLiveErrorBanner('Screen sharing is not available or was cancelled by the browser.');
   };
 
   const [permissionModal, setPermissionModal] = useState<{ isOpen: boolean; type: any }>({ isOpen: false, type: null });

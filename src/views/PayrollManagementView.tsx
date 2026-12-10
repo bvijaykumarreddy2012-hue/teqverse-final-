@@ -64,6 +64,8 @@ import {
   validatePayrollReadiness
 } from '../services/biometricPayrollEngine';
 import { hasPermission } from '../services/permissionService';
+import { apiClient } from '../services/apiClient';
+import { jsPDF } from 'jspdf';
 
 interface PayrollManagementViewProps {
   store: SchoolStoreData;
@@ -74,6 +76,7 @@ interface PayrollManagementViewProps {
 
 type PayrollMode =
   | 'overview'
+  | 'my-salaries'
   | 'generator'
   | 'half-days'
   | 'corrections'
@@ -83,27 +86,156 @@ type PayrollMode =
   | 'payslip'
   | 'reports';
 
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'
+];
+
 export const PayrollManagementView: React.FC<PayrollManagementViewProps> = ({
   store,
   onUpdateStore,
   onBack,
   currentRole = 'Super Admin'
 }) => {
-  // Current active full-screen sub-view (All major functions open as full-screen ERP pages with ← Back)
-  const [activeMode, setActiveMode] = useState<PayrollMode>('overview');
+  const normalizedRole = String(currentRole || '').trim().toLowerCase();
+  const isStaffSelfServiceOnly = !['super admin', 'platform owner', 'school admin', 'principal', 'hr/staff admin', 'accountant', 'cashier'].includes(normalizedRole);
 
-  // Selected payroll cycle month
-  const [selectedMonthName, setSelectedMonthName] = useState('October 2026');
-  const [selectedYear, setSelectedYear] = useState(2026);
-  const [selectedMonthIndex, setSelectedMonthIndex] = useState(9); // 0-indexed: 9 = October
+  // Current active full-screen sub-view (Teachers & Staff default directly to My Salary & Payslips)
+  const [activeMode, setActiveMode] = useState<PayrollMode>(isStaffSelfServiceOnly ? 'my-salaries' : 'overview');
 
-  const monthOptions = [
-    { name: 'October 2026', year: 2026, index: 9 },
-    { name: 'September 2026', year: 2026, index: 8 },
-    { name: 'August 2026', year: 2026, index: 7 },
-    { name: 'July 2026', year: 2026, index: 6 },
-    { name: 'June 2026', year: 2026, index: 5 }
-  ];
+  // Dynamic payroll cycle months centered on current date (never hardcoded)
+  const monthOptions = useMemo(() => {
+    const now = new Date();
+    const list: Array<{ name: string; year: number; index: number; ym: string }> = [];
+    for (let offset = 0; offset < 12; offset++) {
+      const d = new Date(now.getFullYear(), now.getMonth() - offset, 1);
+      const y = d.getFullYear();
+      const idx = d.getMonth();
+      list.push({
+        name: `${MONTH_NAMES[idx]} ${y}`,
+        year: y,
+        index: idx,
+        ym: `${y}-${String(idx + 1).padStart(2, '0')}`
+      });
+    }
+    return list;
+  }, []);
+
+  const [selectedMonthName, setSelectedMonthName] = useState(() => monthOptions[0]?.name || `${MONTH_NAMES[new Date().getMonth()]} ${new Date().getFullYear()}`);
+  const [selectedYear, setSelectedYear] = useState(() => monthOptions[0]?.year || new Date().getFullYear());
+  const [selectedMonthIndex, setSelectedMonthIndex] = useState(() => monthOptions[0]?.index ?? new Date().getMonth());
+
+  // Staff Self-Service Salary History state (strictly scoped to authenticated staff member)
+  const [mySalaryData, setMySalaryData] = useState<any>(null);
+  const [mySalaryLoading, setMySalaryLoading] = useState(false);
+  const [mySalaryError, setMySalaryError] = useState<string | null>(null);
+  const [myFromMonth, setMyFromMonth] = useState('');
+  const [myToMonth, setMyToMonth] = useState('');
+
+  useEffect(() => {
+    if (activeMode !== 'my-salaries') return;
+    let active = true;
+    const loadMySalaries = async () => {
+      setMySalaryLoading(true);
+      setMySalaryError(null);
+      try {
+        const params = new URLSearchParams();
+        if (myFromMonth) params.set('fromMonth', myFromMonth);
+        if (myToMonth) params.set('toMonth', myToMonth);
+        const query = params.toString() ? `?${params.toString()}` : '';
+        const res = await apiClient.get<any>(`/api/v1/payroll/my-salaries${query}`);
+        if (!active) return;
+        if (res.status >= 200 && res.status < 300 && res.data) {
+          setMySalaryData(res.data);
+        } else {
+          setMySalaryError(res.error || 'Unable to load your salary records.');
+        }
+      } catch (err: any) {
+        if (active) setMySalaryError(err?.message || 'Failed to fetch personal salary history.');
+      } finally {
+        if (active) setMySalaryLoading(false);
+      }
+    };
+    loadMySalaries();
+    return () => { active = false; };
+  }, [activeMode, myFromMonth, myToMonth]);
+
+  const downloadSalarySlipPdf = (rec: any) => {
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    const schoolName = store.profile?.name || 'TEQVERSE School';
+    doc.setFillColor(15, 23, 42);
+    doc.rect(0, 0, 210, 34, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(16);
+    doc.text(schoolName, 14, 15);
+    doc.setFontSize(10);
+    doc.text(`OFFICIAL SALARY SLIP — ${rec.month || rec.payroll_month || ''}`, 14, 24);
+    doc.text(`Slip No: ${rec.slipNo || rec.payroll_slip_no || rec.id}`, 140, 24);
+
+    doc.setTextColor(15, 23, 42);
+    doc.setFontSize(10);
+    let y = 46;
+    const drawRow = (label: string, val: string, x = 14) => {
+      doc.setFont('helvetica', 'bold');
+      doc.text(`${label}:`, x, y);
+      doc.setFont('helvetica', 'normal');
+      doc.text(String(val || '—'), x + 38, y);
+    };
+    drawRow('Staff Name', rec.staffName || rec.staff_name || '');
+    drawRow('Employee ID', rec.employeeId || rec.emp_id || '', 115);
+    y += 8;
+    drawRow('Department', rec.department || '');
+    drawRow('Designation', rec.designation || '', 115);
+    y += 8;
+    drawRow('Payment Status', String(rec.status || rec.payment_status || 'CALCULATED'));
+    drawRow('Payment Date', rec.paymentDate || rec.payment_date || 'Pending', 115);
+    y += 8;
+    drawRow('Payment Mode', rec.paymentMode || rec.payment_mode || '—');
+    drawRow('Ref / UTR', rec.transactionRef || rec.transaction_ref || '—', 115);
+
+    y += 14;
+    doc.setDrawColor(203, 213, 225);
+    doc.line(14, y, 196, y);
+    y += 10;
+    doc.setFont('helvetica', 'bold');
+    doc.text('Component', 16, y);
+    doc.text('Amount (INR)', 160, y);
+    y += 6;
+    doc.line(14, y, 196, y);
+    y += 8;
+
+    const lines = [
+      ['Basic Salary', Number(rec.basicSalary ?? rec.basic_salary ?? 0)],
+      ['Allowances (HRA / DA / Special)', Number(rec.allowances ?? 0)],
+      ['Gross Salary', Number(rec.grossSalary ?? rec.gross_salary ?? 0)],
+      ['Deductions (PF / TDS / Leave)', -Math.abs(Number(rec.deductions ?? 0))],
+    ];
+    doc.setFont('helvetica', 'normal');
+    for (const [label, amt] of lines) {
+      doc.text(String(label), 16, y);
+      doc.text(`Rs. ${Number(amt).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`, 155, y);
+      y += 8;
+    }
+
+    y += 4;
+    doc.setFillColor(240, 253, 244);
+    doc.rect(14, y - 6, 182, 12, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12);
+    const netVal = Number(rec.netSalary ?? rec.net_salary ?? 0);
+    doc.text('NET PAYABLE SALARY', 16, y + 2);
+    doc.text(`Rs. ${netVal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`, 148, y + 2);
+
+    y += 16;
+    doc.setFontSize(9);
+    doc.setFont('helvetica', 'italic');
+    doc.text(`In Words: ${numberToIndianRupeesWords(Math.round(netVal))}`, 14, y);
+    y += 14;
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(100, 116, 139);
+    doc.text('This is a system-generated salary slip issued from verified payroll records.', 14, y);
+    doc.save(`Salary_Slip_${rec.month || rec.payroll_month || 'cycle'}_${String(rec.staffName || 'staff').replace(/\s+/g, '_')}.pdf`);
+  };
 
   const handleMonthChange = (name: string) => {
     const opt = monthOptions.find(m => m.name === name);
@@ -125,8 +257,8 @@ export const PayrollManagementView: React.FC<PayrollManagementViewProps> = ({
   // Selected staff member for salary structure editing
   const [selectedStructureStaffId, setSelectedStructureStaffId] = useState<string>(store.staff[0]?.id || '');
 
-  // Punctuality date selector
-  const todayStr = '2026-10-07';
+  // Punctuality date selector (dynamic current date)
+  const todayStr = new Date().toISOString().slice(0, 10);
   const [punctualityDate, setPunctualityDate] = useState(todayStr);
 
   // Toast feedback
@@ -687,53 +819,69 @@ export const PayrollManagementView: React.FC<PayrollManagementViewProps> = ({
 
           {/* Month Selector & Global Cycle Controls */}
           <div className="flex items-center gap-2.5 flex-wrap">
-            <div className="flex items-center bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1 text-xs">
-              <Calendar className="w-3.5 h-3.5 text-slate-400 mr-1.5" />
-              <span className="text-[11px] font-bold text-slate-400 mr-2">Cycle:</span>
-              <select
-                value={selectedMonthName}
-                onChange={e => handleMonthChange(e.target.value)}
-                className="bg-transparent font-black text-slate-800 dark:text-slate-100 outline-none cursor-pointer"
-              >
-                {monthOptions.map(m => (
-                  <option key={m.name} value={m.name} className="bg-white dark:bg-slate-900">
-                    {m.name} ({getDaysInMonth(m.year, m.index)} Days)
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {kpis.isMonthLocked ? (
-              <button
-                type="button"
-                onClick={handleUnlockPayrollCycle}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 font-bold text-xs border border-amber-500/30 cursor-pointer"
-                title="Unlock payroll cycle for administrative corrections"
-              >
-                <Unlock className="w-3.5 h-3.5" />
-                <span>Unlock Cycle</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleFinalizePayrollCycle}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md shadow-emerald-600/20 cursor-pointer"
-                title="Finalize and lock payroll cycle"
-              >
-                <Lock className="w-3.5 h-3.5" />
-                <span>Finalize & Lock Payroll</span>
-              </button>
-            )}
-
             <button
               type="button"
-              onClick={exportFullPayrollCsv}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs border border-slate-200 dark:border-slate-700 cursor-pointer"
-              title="Export complete payroll register to CSV"
+              onClick={() => setActiveMode(activeMode === 'my-salaries' && !isStaffSelfServiceOnly ? 'overview' : 'my-salaries')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-bold text-xs border cursor-pointer ${
+                activeMode === 'my-salaries'
+                  ? 'bg-sky-600 text-white border-sky-500'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+              }`}
             >
-              <Download className="w-3.5 h-3.5 text-sky-600" />
-              <span className="hidden sm:inline">Export CSV</span>
+              <User className="w-3.5 h-3.5" />
+              <span>{activeMode === 'my-salaries' && !isStaffSelfServiceOnly ? 'All Staff Payroll' : 'My Salary & Payslips'}</span>
             </button>
+            {!isStaffSelfServiceOnly && (
+              <>
+                <div className="flex items-center bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1 text-xs">
+                  <Calendar className="w-3.5 h-3.5 text-slate-400 mr-1.5" />
+                  <span className="text-[11px] font-bold text-slate-400 mr-2">Cycle:</span>
+                  <select
+                    value={selectedMonthName}
+                    onChange={e => handleMonthChange(e.target.value)}
+                    className="bg-transparent font-black text-slate-800 dark:text-slate-100 outline-none cursor-pointer"
+                  >
+                    {monthOptions.map(m => (
+                      <option key={m.name} value={m.name} className="bg-white dark:bg-slate-900">
+                        {m.name} ({getDaysInMonth(m.year, m.index)} Days)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {kpis.isMonthLocked ? (
+                  <button
+                    type="button"
+                    onClick={handleUnlockPayrollCycle}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 font-bold text-xs border border-amber-500/30 cursor-pointer"
+                    title="Unlock payroll cycle for administrative corrections"
+                  >
+                    <Unlock className="w-3.5 h-3.5" />
+                    <span>Unlock Cycle</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleFinalizePayrollCycle}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md shadow-emerald-600/20 cursor-pointer"
+                    title="Finalize and lock payroll cycle"
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>Finalize & Lock Payroll</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={exportFullPayrollCsv}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs border border-slate-200 dark:border-slate-700 cursor-pointer"
+                  title="Export complete payroll register to CSV"
+                >
+                  <Download className="w-3.5 h-3.5 text-sky-600" />
+                  <span className="hidden sm:inline">Export CSV</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
       </header>
@@ -756,9 +904,161 @@ export const PayrollManagementView: React.FC<PayrollManagementViewProps> = ({
       {/* Main Container */}
       <main className="max-w-[1920px] mx-auto px-4 sm:px-6 py-6 flex-1 w-full space-y-6">
         {/* =======================================================
+            SUB-VIEW: STAFF / TEACHER SELF-SERVICE MY SALARY & PAYSLIPS
+            ======================================================= */}
+        {activeMode === 'my-salaries' && (
+          <div className="space-y-6 animate-in fade-in duration-150">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Receipt className="w-5 h-5 text-emerald-500" />
+                  <span>My Salary History &amp; Official Payslips</span>
+                </h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  Personal salary structure, month-wise payout history, deductions and downloadable PDF payslips (strictly isolated to your account).
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <label className="flex items-center gap-1.5">
+                  <span className="text-slate-500 font-semibold">From:</span>
+                  <input
+                    type="month"
+                    value={myFromMonth}
+                    onChange={e => setMyFromMonth(e.target.value)}
+                    className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 outline-none"
+                  />
+                </label>
+                <label className="flex items-center gap-1.5">
+                  <span className="text-slate-500 font-semibold">To:</span>
+                  <input
+                    type="month"
+                    value={myToMonth}
+                    onChange={e => setMyToMonth(e.target.value)}
+                    className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 outline-none"
+                  />
+                </label>
+                {(myFromMonth || myToMonth) && (
+                  <button
+                    type="button"
+                    onClick={() => { setMyFromMonth(''); setMyToMonth(''); }}
+                    className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {mySalaryError && (
+              <div className="p-4 rounded-2xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-xs text-rose-700 dark:text-rose-300">
+                {mySalaryError}
+              </div>
+            )}
+
+            {mySalaryLoading ? (
+              <div className="p-10 text-center text-xs text-slate-500">Loading your verified salary records...</div>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
+                    <div className="text-[11px] font-bold uppercase text-slate-400">Current Structure (Net)</div>
+                    <div className="text-2xl font-black font-mono text-emerald-500 mt-1">
+                      ₹{Number(mySalaryData?.salaryStructure?.netSalary || 0).toLocaleString()}
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Basic ₹{Number(mySalaryData?.salaryStructure?.basicSalary || 0).toLocaleString()} + Allowances ₹{Number(mySalaryData?.salaryStructure?.totalAllowances || 0).toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
+                    <div className="text-[11px] font-bold uppercase text-slate-400">Total Paid (Period)</div>
+                    <div className="text-2xl font-black font-mono text-sky-500 mt-1">
+                      ₹{Number(mySalaryData?.summary?.totalPaid || 0).toLocaleString()}
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">{mySalaryData?.summary?.monthsCount || 0} payroll cycle(s)</div>
+                  </div>
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
+                    <div className="text-[11px] font-bold uppercase text-slate-400">Total Gross Earnings</div>
+                    <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">
+                      ₹{Number(mySalaryData?.summary?.totalGross || 0).toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
+                    <div className="text-[11px] font-bold uppercase text-slate-400">Total Deductions</div>
+                    <div className="text-2xl font-black font-mono text-amber-500 mt-1">
+                      ₹{Number(mySalaryData?.summary?.totalDeductions || 0).toLocaleString()}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+                  <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 font-bold text-sm">
+                    Month-Wise Salary History
+                  </div>
+                  {(!mySalaryData?.records || mySalaryData.records.length === 0) ? (
+                    <div className="p-10 text-center text-xs text-slate-500">
+                      No payroll slips have been generated for your staff profile in the selected period yet.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs text-left">
+                        <thead className="bg-slate-50 dark:bg-slate-950 text-slate-500 uppercase text-[10px]">
+                          <tr>
+                            <th className="px-4 py-3">Month</th>
+                            <th className="px-4 py-3">Slip No</th>
+                            <th className="px-4 py-3 text-right">Basic</th>
+                            <th className="px-4 py-3 text-right">Allowances</th>
+                            <th className="px-4 py-3 text-right">Deductions</th>
+                            <th className="px-4 py-3 text-right">Net Pay</th>
+                            <th className="px-4 py-3">Status</th>
+                            <th className="px-4 py-3">Payment Date</th>
+                            <th className="px-4 py-3 text-right">Payslip PDF</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                          {mySalaryData.records.map((rec: any) => (
+                            <tr key={rec.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                              <td className="px-4 py-3 font-bold">{rec.month || rec.payroll_month}</td>
+                              <td className="px-4 py-3 font-mono text-slate-500">{rec.slipNo || rec.payroll_slip_no}</td>
+                              <td className="px-4 py-3 text-right font-mono">₹{Number(rec.basicSalary ?? rec.basic_salary ?? 0).toLocaleString()}</td>
+                              <td className="px-4 py-3 text-right font-mono text-emerald-500">₹{Number(rec.allowances ?? 0).toLocaleString()}</td>
+                              <td className="px-4 py-3 text-right font-mono text-rose-500">₹{Number(rec.deductions ?? 0).toLocaleString()}</td>
+                              <td className="px-4 py-3 text-right font-mono font-black">₹{Number(rec.netSalary ?? rec.net_salary ?? 0).toLocaleString()}</td>
+                              <td className="px-4 py-3">
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  String(rec.status || rec.payment_status).toUpperCase() === 'PAID'
+                                    ? 'bg-emerald-500/15 text-emerald-500'
+                                    : 'bg-amber-500/15 text-amber-500'
+                                }`}>
+                                  {rec.status || rec.payment_status}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3 text-slate-500">{rec.paymentDate || rec.payment_date || '—'}</td>
+                              <td className="px-4 py-3 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => downloadSalarySlipPdf(rec)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold cursor-pointer"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                  <span>PDF</span>
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* =======================================================
             SUB-VIEW: OVERVIEW (MAIN PAYROLL DASHBOARD)
             ======================================================= */}
-        {activeMode === 'overview' && (
+        {activeMode === 'overview' && !isStaffSelfServiceOnly && (
           <div className="space-y-6 animate-in fade-in duration-150">
             {/* ⚠️ PENDING ATTENDANCE ALERT BANNER */}
             {(!readinessCheck.isValid || readinessCheck.warnings.length > 0) && (

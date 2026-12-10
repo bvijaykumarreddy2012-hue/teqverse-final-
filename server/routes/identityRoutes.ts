@@ -911,6 +911,8 @@ router.post(
       }
     }
 
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    const normalizedPhone = String(phone || '').trim();
     const hasUsableSuppliedPassword = typeof password === 'string' && password.trim().length >= 6;
     const initialPassword = hasUsableSuppliedPassword ? password.trim() : generateSecureTempPassword();
     const { salt, hash } = hashPassword(initialPassword);
@@ -919,31 +921,46 @@ router.post(
     // must never leave the account Active without a credential delivery path.
     const activationRequired = !hasUsableSuppliedPassword || requireActivation === true;
     const userStatus = activationRequired ? 'Pending Activation' : 'Active';
+    const isActiveFlag = !activationRequired;
     const activationExpiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
     const newUserId = `usr-${crypto.randomUUID()}`;
     const nowIso = new Date().toISOString();
 
+    let resolvedRoleId: string | null = null;
     if (db.engine === 'PostgreSQL') {
+      try {
+        const matchedRoleRows = await db.query(
+          `SELECT id FROM roles WHERE institution_id = $1 AND LOWER(TRIM(name)) = LOWER(TRIM($2)) AND COALESCE(is_active, TRUE) = TRUE LIMIT 1`,
+          [actor.institutionId, role]
+        );
+        if (matchedRoleRows.length > 0) {
+          resolvedRoleId = String(matchedRoleRows[0].id);
+        }
+      } catch {
+        // Optional role_id linkage
+      }
       try {
         await db.query(
           `INSERT INTO users (
             id, institution_id, username, email, password_hash, password_salt,
-            full_name, role, permissions, phone, designation, status,
+            full_name, role, role_id, permissions, phone, designation, status, is_active,
             linked_entity_type, linked_entity_id, activation_token, activation_expires_at, is_locked, failed_attempts, created_by
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13, $14, $15, $16, FALSE, 0, $17)`,
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13, $14, $15, $16, $17, $18, FALSE, 0, $19)`,
           [
             newUserId,
             actor.institutionId,
             username,
-            email || '',
+            normalizedEmail,
             hash,
             salt,
-            fullName,
-            role,
+            String(fullName).trim(),
+            String(role).trim(),
+            resolvedRoleId,
             JSON.stringify(permissions || []),
-            phone || '',
-            designation || role,
+            normalizedPhone,
+            String(designation || role).trim(),
             userStatus,
+            isActiveFlag,
             linkedEntityType || 'None',
             linkedEntityId || null,
             activationRequired ? activationToken : null,
@@ -962,7 +979,11 @@ router.post(
             actor.id,
             actor.fullName,
             actor.role,
-            JSON.stringify({ message: `Provisioned ${role} account '${username}' for ${fullName}` }),
+            JSON.stringify({
+              message: `Provisioned ${role} account '${username}' for ${fullName}`,
+              status: userStatus,
+              activationRequired
+            }),
             getClientIp(req)
           ]
         );
@@ -970,23 +991,32 @@ router.post(
         res.status(500).json({ error: 'Database error creating user', details: err.message });
         return;
       }
+    } else {
+      const localRoleMatch = (state.roles || []).find(
+        (r: any) =>
+          String(r.institution_id || r.institutionId || actor.institutionId) === String(actor.institutionId) &&
+          String(r.name || '').trim().toLowerCase() === String(role).trim().toLowerCase()
+      );
+      if (localRoleMatch?.id) resolvedRoleId = String(localRoleMatch.id);
     }
 
     const newUser = {
       id: newUserId,
       institution_id: actor.institutionId,
       username,
-      full_name: fullName,
-      email: email || '',
-      phone: phone || '',
-      role,
-      designation: designation || role,
+      full_name: String(fullName).trim(),
+      email: normalizedEmail,
+      phone: normalizedPhone,
+      role: String(role).trim(),
+      role_id: resolvedRoleId,
+      designation: String(designation || role).trim(),
       password_hash: hash,
       password_salt: salt,
       permissions: permissions || [],
       linked_entity_type: linkedEntityType || 'None',
       linked_entity_id: linkedEntityId,
       status: userStatus,
+      is_active: isActiveFlag,
       activation_token: activationRequired ? activationToken : undefined,
       activation_expires_at: activationRequired ? activationExpiresAt : undefined,
       is_locked: false,
@@ -1008,7 +1038,7 @@ router.post(
       eventType: 'USER_PROVISIONED',
       actor_name: actor.fullName,
       actorName: actor.fullName,
-      details: `Provisioned ${role} account '${username}' for ${fullName}`,
+      details: `Provisioned ${role} account '${username}' for ${fullName} (${userStatus})`,
       timestamp: nowIso
     });
     db.saveLocalState();
@@ -1016,19 +1046,28 @@ router.post(
     const invitation = activationRequired
       ? await sendAccountActivationEmail({
           email: newUser.email,
-          fullName,
+          fullName: newUser.full_name,
           username,
-          role,
+          role: newUser.role,
           institutionId: actor.institutionId,
           activationToken,
           expiryHours: 48
         })
       : { sent: false, reason: 'ACTIVATION_NOT_REQUIRED' };
 
+    const publicOrigin = String(process.env.PUBLIC_APP_URL || process.env.PUBLIC_APP_ORIGIN || '').replace(/\/+$/, '');
+    const activationPath = `/?activate=${encodeURIComponent(activationToken)}`;
+    const activationUrl = publicOrigin ? `${publicOrigin}${activationPath}` : activationPath;
+
     res.status(201).json({
       success: true,
-      message: `User account '${username}' created successfully`,
+      message: activationRequired
+        ? `User account '${username}' created and awaiting activation.`
+        : `User account '${username}' created and ready for immediate login.`,
       invitation: { sent: invitation.sent, status: invitation.sent ? 'SENT' : invitation.reason },
+      ...(activationRequired && !invitation.sent
+        ? { activationToken, activationUrl, activationExpiresAt }
+        : {}),
       user: {
         id: newUser.id,
         institutionId: actor.institutionId,
@@ -1037,8 +1076,10 @@ router.post(
         email: newUser.email,
         phone: newUser.phone,
         role: newUser.role,
+        roleId: resolvedRoleId,
         designation: newUser.designation,
         status: newUser.status,
+        isActive: isActiveFlag,
         linkedEntityType: newUser.linked_entity_type,
         linkedEntityId: newUser.linked_entity_id
       }
@@ -2914,6 +2955,523 @@ router.get(
       parentUserId: actor.id,
       total: children.length,
       children
+    });
+  }
+);
+
+// ============================================================================
+// 19. GRANULAR ROLE & PERMISSION CONTROL APIs (Section 7)
+// Institution-scoped, backend-enforced, conflict-checked, anti-escalation, audited
+// ============================================================================
+const PROTECTED_SYSTEM_ROLES = new Set(['super admin', 'platform owner', 'developer']);
+
+function detectPermissionConflicts(permissions: any[]): Array<{ module: string; severity: 'warning' | 'error'; message: string }> {
+  const conflicts: Array<{ module: string; severity: 'warning' | 'error'; message: string }> = [];
+  if (!Array.isArray(permissions)) return conflicts;
+  for (const entry of permissions) {
+    if (!entry || typeof entry !== 'object') continue;
+    const mod = String(entry.module || 'unknown');
+    const mutating = ['create', 'edit', 'delete', 'approve', 'reject', 'import', 'manage_settings'].filter(
+      act => entry[act] === true
+    );
+    if (mutating.length > 0 && entry.view !== true) {
+      conflicts.push({
+        module: mod,
+        severity: 'warning',
+        message: `Module '${mod}' grants [${mutating.join(', ')}] without 'view' access.`
+      });
+    }
+    if (entry.delete === true && entry.edit !== true) {
+      conflicts.push({
+        module: mod,
+        severity: 'warning',
+        message: `Module '${mod}' grants 'delete' without 'edit' permission.`
+      });
+    }
+  }
+  return conflicts;
+}
+
+// GET /api/v1/identity/roles
+router.get(
+  '/roles',
+  authenticateToken,
+  requireRole('Super Admin', 'School Admin', 'Principal'),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const actor = req.user!;
+    try {
+      if (db.engine === 'PostgreSQL') {
+        const rows = await db.query(
+          `SELECT r.*,
+                  (SELECT COUNT(*)::int FROM users u
+                    WHERE u.institution_id = r.institution_id
+                      AND (u.role_id = r.id OR LOWER(TRIM(u.role)) = LOWER(TRIM(r.name)))
+                      AND COALESCE(u.is_deleted, FALSE) = FALSE) AS assigned_users
+             FROM roles r
+            WHERE r.institution_id = $1
+            ORDER BY r.is_system DESC, r.name ASC`,
+          [actor.institutionId]
+        );
+        res.json({ success: true, roles: rows });
+        return;
+      }
+      const state = db.getLocalState();
+      const instRoles = (state.roles || []).filter(
+        (r: any) => String(r.institution_id || r.institutionId || actor.institutionId) === String(actor.institutionId)
+      );
+      const instUsers = (state.users || []).filter(
+        (u: any) => String(u.institution_id || u.institutionId || '') === String(actor.institutionId) && !u.is_deleted
+      );
+      const roles = instRoles.map((r: any) => ({
+        ...r,
+        assigned_users: instUsers.filter(
+          (u: any) => u.role_id === r.id || String(u.role || '').trim().toLowerCase() === String(r.name || '').trim().toLowerCase()
+        ).length
+      }));
+      res.json({ success: true, roles });
+    } catch (err: any) {
+      res.status(500).json({ error: 'Unable to load roles.', details: err?.message });
+    }
+  }
+);
+
+// POST /api/v1/identity/roles
+router.post(
+  '/roles',
+  authenticateToken,
+  requireRole('Super Admin', 'School Admin'),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const actor = req.user!;
+    const name = String(req.body?.name || '').trim();
+    const description = String(req.body?.description || '').trim().slice(0, 500);
+    const dataScope = ['institution', 'department', 'class', 'self'].includes(String(req.body?.dataScope || '').toLowerCase())
+      ? String(req.body.dataScope).toLowerCase()
+      : 'institution';
+    const permissions = Array.isArray(req.body?.permissions) ? req.body.permissions : [];
+
+    if (!name || name.length < 2 || name.length > 80) {
+      res.status(400).json({ error: 'Role name must be 2–80 characters.', code: 'INVALID_ROLE_NAME' });
+      return;
+    }
+    if (PROTECTED_SYSTEM_ROLES.has(name.toLowerCase())) {
+      res.status(403).json({ error: `Cannot create or override protected platform role '${name}'.`, code: 'FORBIDDEN_ROLE_ESCALATION' });
+      return;
+    }
+    if (name.toLowerCase() === 'school admin' && actor.role !== 'Super Admin') {
+      res.status(403).json({ error: 'Only Super Admin can define a custom School Admin role.', code: 'FORBIDDEN_ROLE_ESCALATION' });
+      return;
+    }
+
+    const conflicts = detectPermissionConflicts(permissions);
+    const roleId = `role-${crypto.randomUUID()}`;
+    const nowIso = new Date().toISOString();
+
+    if (db.engine === 'PostgreSQL') {
+      try {
+        const dup = await db.query(
+          'SELECT id FROM roles WHERE institution_id = $1 AND LOWER(TRIM(name)) = LOWER(TRIM($2)) LIMIT 1',
+          [actor.institutionId, name]
+        );
+        if (dup.length > 0) {
+          res.status(409).json({ error: `Role '${name}' already exists in this institution.`, code: 'ROLE_ALREADY_EXISTS' });
+          return;
+        }
+        const rows = await db.query(
+          `INSERT INTO roles (id, institution_id, name, description, permissions, is_system, is_active, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5::jsonb, FALSE, TRUE, NOW(), NOW())
+           RETURNING *`,
+          [roleId, actor.institutionId, name, description, JSON.stringify(permissions)]
+        );
+        await db.query(
+          `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
+           VALUES ($1, $2, $3, 'ROLE_CREATED', $4, $5, $6, $7::jsonb, $8)`,
+          [
+            `uae-${crypto.randomUUID()}`,
+            actor.institutionId,
+            actor.id,
+            actor.id,
+            actor.fullName,
+            actor.role,
+            JSON.stringify({ roleId, roleName: name, dataScope, moduleCount: permissions.length, conflictsCount: conflicts.length }),
+            getClientIp(req)
+          ]
+        );
+        res.status(201).json({ success: true, role: { ...rows[0], dataScope }, conflicts });
+        return;
+      } catch (err: any) {
+        res.status(500).json({ error: 'Failed to save custom role.', details: err?.message });
+        return;
+      }
+    }
+
+    const state = db.getLocalState();
+    state.roles = state.roles || [];
+    if (state.roles.some((r: any) => String(r.institution_id || r.institutionId || actor.institutionId) === String(actor.institutionId) && String(r.name || '').trim().toLowerCase() === name.toLowerCase())) {
+      res.status(409).json({ error: `Role '${name}' already exists in this institution.`, code: 'ROLE_ALREADY_EXISTS' });
+      return;
+    }
+    const createdRole = {
+      id: roleId,
+      institution_id: actor.institutionId,
+      name,
+      description,
+      data_scope: dataScope,
+      permissions,
+      is_system: false,
+      is_active: true,
+      created_at: nowIso,
+      updated_at: nowIso
+    };
+    state.roles.push(createdRole);
+    state.user_audit_events = state.user_audit_events || [];
+    state.user_audit_events.unshift({
+      id: `uae-${crypto.randomUUID()}`,
+      institution_id: actor.institutionId,
+      user_id: actor.id,
+      event_type: 'ROLE_CREATED',
+      actor_id: actor.id,
+      actor_name: actor.fullName,
+      actor_role: actor.role,
+      details: { roleId, roleName: name, dataScope, moduleCount: permissions.length },
+      timestamp: nowIso
+    });
+    db.saveLocalState();
+    res.status(201).json({ success: true, role: createdRole, conflicts });
+  }
+);
+
+// PUT /api/v1/identity/roles/:roleId
+router.put(
+  '/roles/:roleId',
+  authenticateToken,
+  requireRole('Super Admin', 'School Admin'),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const actor = req.user!;
+    const roleId = String(req.params.roleId || '').trim();
+    const permissions = Array.isArray(req.body?.permissions) ? req.body.permissions : null;
+    const description = typeof req.body?.description === 'string' ? req.body.description.trim().slice(0, 500) : undefined;
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : undefined;
+
+    if (!permissions) {
+      res.status(400).json({ error: 'permissions array is required.', code: 'INVALID_PERMISSIONS' });
+      return;
+    }
+    const conflicts = detectPermissionConflicts(permissions);
+
+    if (db.engine === 'PostgreSQL') {
+      try {
+        const existing = await db.query(
+          'SELECT * FROM roles WHERE id = $1 AND institution_id = $2 LIMIT 1',
+          [roleId, actor.institutionId]
+        );
+        if (!existing.length) {
+          res.status(404).json({ error: 'Role not found in this institution.', code: 'ROLE_NOT_FOUND' });
+          return;
+        }
+        const currentRole = existing[0];
+        if (PROTECTED_SYSTEM_ROLES.has(String(currentRole.name || '').toLowerCase())) {
+          res.status(403).json({ error: 'Protected system roles cannot be modified.', code: 'FORBIDDEN_SYSTEM_ROLE' });
+          return;
+        }
+        const updated = await db.query(
+          `UPDATE roles
+              SET name = COALESCE($1, name),
+                  description = COALESCE($2, description),
+                  permissions = $3::jsonb,
+                  updated_at = NOW()
+            WHERE id = $4 AND institution_id = $5
+            RETURNING *`,
+          [name || null, description ?? null, JSON.stringify(permissions), roleId, actor.institutionId]
+        );
+        await db.query(
+          `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
+           VALUES ($1, $2, $3, 'ROLE_PERMISSIONS_UPDATED', $4, $5, $6, $7::jsonb, $8)`,
+          [
+            `uae-${crypto.randomUUID()}`,
+            actor.institutionId,
+            actor.id,
+            actor.id,
+            actor.fullName,
+            actor.role,
+            JSON.stringify({
+              roleId,
+              roleName: updated[0].name,
+              previousPermissionCount: Array.isArray(currentRole.permissions) ? currentRole.permissions.length : 0,
+              newPermissionCount: permissions.length,
+              conflictsCount: conflicts.length
+            }),
+            getClientIp(req)
+          ]
+        );
+        res.json({ success: true, role: updated[0], conflicts });
+        return;
+      } catch (err: any) {
+        res.status(500).json({ error: 'Failed to update role permissions.', details: err?.message });
+        return;
+      }
+    }
+
+    const state = db.getLocalState();
+    const target = (state.roles || []).find(
+      (r: any) => String(r.id) === roleId && String(r.institution_id || r.institutionId || actor.institutionId) === String(actor.institutionId)
+    );
+    if (!target) {
+      res.status(404).json({ error: 'Role not found in this institution.', code: 'ROLE_NOT_FOUND' });
+      return;
+    }
+    if (PROTECTED_SYSTEM_ROLES.has(String(target.name || '').toLowerCase())) {
+      res.status(403).json({ error: 'Protected system roles cannot be modified.', code: 'FORBIDDEN_SYSTEM_ROLE' });
+      return;
+    }
+    const oldCount = Array.isArray(target.permissions) ? target.permissions.length : 0;
+    if (name) target.name = name;
+    if (description !== undefined) target.description = description;
+    target.permissions = permissions;
+    target.updated_at = new Date().toISOString();
+    state.user_audit_events = state.user_audit_events || [];
+    state.user_audit_events.unshift({
+      id: `uae-${crypto.randomUUID()}`,
+      institution_id: actor.institutionId,
+      user_id: actor.id,
+      event_type: 'ROLE_PERMISSIONS_UPDATED',
+      actor_id: actor.id,
+      actor_name: actor.fullName,
+      actor_role: actor.role,
+      details: { roleId, roleName: target.name, previousPermissionCount: oldCount, newPermissionCount: permissions.length },
+      timestamp: new Date().toISOString()
+    });
+    db.saveLocalState();
+    res.json({ success: true, role: target, conflicts });
+  }
+);
+
+// DELETE /api/v1/identity/roles/:roleId
+router.delete(
+  '/roles/:roleId',
+  authenticateToken,
+  requireRole('Super Admin', 'School Admin'),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const actor = req.user!;
+    const roleId = String(req.params.roleId || '').trim();
+    if (db.engine === 'PostgreSQL') {
+      try {
+        const existing = await db.query('SELECT * FROM roles WHERE id = $1 AND institution_id = $2 LIMIT 1', [roleId, actor.institutionId]);
+        if (!existing.length) {
+          res.status(404).json({ error: 'Role not found.', code: 'ROLE_NOT_FOUND' });
+          return;
+        }
+        if (existing[0].is_system || PROTECTED_SYSTEM_ROLES.has(String(existing[0].name || '').toLowerCase())) {
+          res.status(403).json({ error: 'System roles cannot be deleted.', code: 'FORBIDDEN_SYSTEM_ROLE' });
+          return;
+        }
+        const assigned = await db.query(
+          'SELECT COUNT(*)::int AS cnt FROM users WHERE institution_id = $1 AND (role_id = $2 OR LOWER(TRIM(role)) = LOWER(TRIM($3))) AND COALESCE(is_deleted, FALSE) = FALSE',
+          [actor.institutionId, roleId, existing[0].name]
+        );
+        if (Number(assigned[0]?.cnt || 0) > 0) {
+          res.status(409).json({ error: 'Reassign active users before deleting this role.', code: 'ROLE_IN_USE' });
+          return;
+        }
+        await db.query('DELETE FROM roles WHERE id = $1 AND institution_id = $2', [roleId, actor.institutionId]);
+        res.json({ success: true, deletedRoleId: roleId });
+        return;
+      } catch (err: any) {
+        res.status(500).json({ error: 'Failed to delete role.', details: err?.message });
+        return;
+      }
+    }
+    const state = db.getLocalState();
+    const idx = (state.roles || []).findIndex(
+      (r: any) => String(r.id) === roleId && String(r.institution_id || r.institutionId || actor.institutionId) === String(actor.institutionId)
+    );
+    if (idx === -1) {
+      res.status(404).json({ error: 'Role not found.', code: 'ROLE_NOT_FOUND' });
+      return;
+    }
+    if (state.roles[idx].is_system || PROTECTED_SYSTEM_ROLES.has(String(state.roles[idx].name || '').toLowerCase())) {
+      res.status(403).json({ error: 'System roles cannot be deleted.', code: 'FORBIDDEN_SYSTEM_ROLE' });
+      return;
+    }
+    const roleName = String(state.roles[idx].name || '').toLowerCase();
+    const inUse = (state.users || []).some(
+      (u: any) => String(u.institution_id || u.institutionId) === String(actor.institutionId) && !u.is_deleted &&
+        (u.role_id === roleId || String(u.role || '').toLowerCase() === roleName)
+    );
+    if (inUse) {
+      res.status(409).json({ error: 'Reassign active users before deleting this role.', code: 'ROLE_IN_USE' });
+      return;
+    }
+    state.roles.splice(idx, 1);
+    db.saveLocalState();
+    res.json({ success: true, deletedRoleId: roleId });
+  }
+);
+
+// GET /api/v1/identity/users/:userId/effective-permissions
+router.get(
+  '/users/:userId/effective-permissions',
+  authenticateToken,
+  requireRole('Super Admin', 'School Admin', 'Principal'),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const actor = req.user!;
+    const userId = String(req.params.userId || '').trim();
+    let userRow: any = null;
+    let roleRow: any = null;
+
+    if (db.engine === 'PostgreSQL') {
+      const uRows = await db.query(
+        'SELECT id, username, full_name, role, role_id, permissions, status FROM users WHERE id = $1 AND institution_id = $2 LIMIT 1',
+        [userId, actor.institutionId]
+      );
+      userRow = uRows[0] || null;
+      if (userRow) {
+        const rRows = await db.query(
+          `SELECT id, name, permissions FROM roles
+            WHERE institution_id = $1 AND (id = $2 OR LOWER(TRIM(name)) = LOWER(TRIM($3))) AND COALESCE(is_active, TRUE) = TRUE
+            LIMIT 1`,
+          [actor.institutionId, userRow.role_id || '', userRow.role || '']
+        );
+        roleRow = rRows[0] || null;
+      }
+    } else {
+      const state = db.getLocalState();
+      userRow = (state.users || []).find(
+        (u: any) => String(u.id) === userId && String(u.institution_id || u.institutionId) === String(actor.institutionId)
+      ) || null;
+      if (userRow) {
+        roleRow = (state.roles || []).find(
+          (r: any) => String(r.institution_id || r.institutionId || actor.institutionId) === String(actor.institutionId) &&
+            (r.id === userRow.role_id || String(r.name || '').toLowerCase() === String(userRow.role || '').toLowerCase())
+        ) || null;
+      }
+    }
+
+    if (!userRow) {
+      res.status(404).json({ error: 'User not found in this institution.', code: 'USER_NOT_FOUND' });
+      return;
+    }
+
+    const userOverrides = Array.isArray(userRow.permissions) ? userRow.permissions : [];
+    const rolePermissions = Array.isArray(roleRow?.permissions) ? roleRow.permissions : [];
+    const effective = userOverrides.length > 0 ? userOverrides : rolePermissions;
+    const conflicts = detectPermissionConflicts(effective);
+
+    res.json({
+      success: true,
+      user: { id: userRow.id, username: userRow.username, fullName: userRow.full_name, role: userRow.role, status: userRow.status },
+      source: userOverrides.length > 0 ? 'USER_OVERRIDE' : roleRow ? 'INSTITUTION_ROLE' : 'BUILT_IN_ROLE_DEFAULT',
+      hasOverrides: userOverrides.length > 0,
+      effectivePermissions: effective,
+      conflicts
+    });
+  }
+);
+
+// POST /api/v1/identity/permissions/bulk-assign
+router.post(
+  '/permissions/bulk-assign',
+  authenticateToken,
+  requireRole('Super Admin', 'School Admin'),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const actor = req.user!;
+    const userIds = Array.isArray(req.body?.userIds) ? req.body.userIds.map((v: any) => String(v).trim()).filter(Boolean) : [];
+    const permissions = Array.isArray(req.body?.permissions) ? req.body.permissions : [];
+    const role = typeof req.body?.role === 'string' && req.body.role.trim() ? req.body.role.trim() : undefined;
+
+    if (!userIds.length || userIds.length > 200) {
+      res.status(400).json({ error: 'Provide between 1 and 200 userIds.', code: 'INVALID_USER_IDS' });
+      return;
+    }
+    if (role && (PROTECTED_SYSTEM_ROLES.has(role.toLowerCase()) || (role.toLowerCase() === 'school admin' && actor.role !== 'Super Admin'))) {
+      res.status(403).json({ error: 'Privilege Escalation Forbidden for bulk role assignment.', code: 'FORBIDDEN_ROLE_ESCALATION' });
+      return;
+    }
+
+    const updatedIds: string[] = [];
+    const skipped: Array<{ userId: string; reason: string }> = [];
+
+    for (const uid of userIds) {
+      if (uid === actor.id && role && role !== actor.role) {
+        skipped.push({ userId: uid, reason: 'Cannot self-escalate own role' });
+        continue;
+      }
+      if (db.engine === 'PostgreSQL') {
+        const rows = await db.query('SELECT id, role FROM users WHERE id = $1 AND institution_id = $2 LIMIT 1', [uid, actor.institutionId]);
+        if (!rows.length) {
+          skipped.push({ userId: uid, reason: 'Not found in institution' });
+          continue;
+        }
+        if (actor.role !== 'Super Admin' && String(rows[0].role || '').toLowerCase() === 'super admin') {
+          skipped.push({ userId: uid, reason: 'Cannot modify Super Admin' });
+          continue;
+        }
+        await db.query(
+          `UPDATE users SET role = COALESCE($1, role), permissions = $2::jsonb, updated_at = CURRENT_TIMESTAMP WHERE id = $3 AND institution_id = $4`,
+          [role || null, JSON.stringify(permissions), uid, actor.institutionId]
+        );
+        await db.query('UPDATE user_sessions SET is_revoked = TRUE WHERE user_id = $1 AND institution_id = $2', [uid, actor.institutionId]);
+        updatedIds.push(uid);
+      } else {
+        const state = db.getLocalState();
+        const u = (state.users || []).find(
+          (row: any) => String(row.id) === uid && String(row.institution_id || row.institutionId) === String(actor.institutionId)
+        );
+        if (!u) {
+          skipped.push({ userId: uid, reason: 'Not found in institution' });
+          continue;
+        }
+        if (actor.role !== 'Super Admin' && String(u.role || '').toLowerCase() === 'super admin') {
+          skipped.push({ userId: uid, reason: 'Cannot modify Super Admin' });
+          continue;
+        }
+        if (role) u.role = role;
+        u.permissions = permissions;
+        u.updated_at = new Date().toISOString();
+        (state.user_sessions || []).forEach((s: any) => {
+          if (s.user_id === uid) s.is_revoked = true;
+        });
+        updatedIds.push(uid);
+      }
+    }
+
+    if (db.engine !== 'PostgreSQL') {
+      const state = db.getLocalState();
+      state.user_audit_events = state.user_audit_events || [];
+      state.user_audit_events.unshift({
+        id: `uae-${crypto.randomUUID()}`,
+        institution_id: actor.institutionId,
+        user_id: actor.id,
+        event_type: 'BULK_PERMISSIONS_ASSIGNED',
+        actor_id: actor.id,
+        actor_name: actor.fullName,
+        actor_role: actor.role,
+        details: { updatedCount: updatedIds.length, skippedCount: skipped.length, role: role || null },
+        timestamp: new Date().toISOString()
+      });
+      db.saveLocalState();
+    } else if (updatedIds.length > 0) {
+      await db.query(
+        `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
+         VALUES ($1, $2, $3, 'BULK_PERMISSIONS_ASSIGNED', $4, $5, $6, $7::jsonb, $8)`,
+        [
+          `uae-${crypto.randomUUID()}`,
+          actor.institutionId,
+          actor.id,
+          actor.id,
+          actor.fullName,
+          actor.role,
+          JSON.stringify({ updatedCount: updatedIds.length, skippedCount: skipped.length, role: role || null }),
+          getClientIp(req)
+        ]
+      );
+    }
+
+    res.json({
+      success: true,
+      updatedCount: updatedIds.length,
+      updatedIds,
+      skipped,
+      conflicts: detectPermissionConflicts(permissions)
     });
   }
 );

@@ -394,8 +394,12 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
   const [newEmail, setNewEmail] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [newUserDesignation, setNewUserDesignation] = useState('');
-  const [newPassword, setNewPassword] = useState(() => (import.meta as any).env?.VITE_DEMO_PASSWORD || 'TeqVerse@2026!');
-  const [newUserRole, setNewUserRole] = useState<string>('Teacher');
+  const [newPassword, setNewPassword] = useState('');
+  const [newUserProvisionMode, setNewUserProvisionMode] = useState<'password' | 'activation'>('password');
+  const [newUserRole, setNewUserRole] = useState<string>('School Admin');
+  const [isCreatingUser, setIsCreatingUser] = useState(false);
+  const [mobileRoleError, setMobileRoleError] = useState<string | null>(null);
+  const [isSavingMobileRole, setIsSavingMobileRole] = useState(false);
   const [newStaffDirectorySearch, setNewStaffDirectorySearch] = useState('');
   const [newStaffDirectoryType, setNewStaffDirectoryType] = useState<'All' | 'Teacher' | 'Staff'>('All');
   const [newStaffDirectoryDepartmentFilter, setNewStaffDirectoryDepartmentFilter] = useState('All');
@@ -499,6 +503,8 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
     mobileNumber: string;
     activationMode?: boolean;
     invitationSent?: boolean;
+    activationUrl?: string | null;
+    activationToken?: string | null;
   } | null>(null);
   const [isCopiedNotice, setIsCopiedNotice] = useState(false);
 
@@ -1111,111 +1117,135 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
     setMobileRolePermissions(prev => prev.map(p => ({ ...p, [action]: !allChecked })));
   };
 
-  const handleCreateMobileRoleUser = (e: React.FormEvent) => {
+  const handleCreateMobileRoleUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    setMobileRoleError(null);
 
     if (!mobileRolePhone.trim()) {
-      alert('Please enter user mobile number.');
+      setMobileRoleError('Please enter user mobile number.');
       return;
     }
     if (!mobileRoleFullName.trim()) {
-      alert('Please enter user full name.');
+      setMobileRoleError('Please enter user full name.');
       return;
     }
     if (!mobileRoleTitle.trim()) {
-      alert('Please enter role title (e.g. Academic Coordinator).');
+      setMobileRoleError('Please enter role title (e.g. School Admin, Academic Coordinator).');
       return;
     }
 
-    // Validate permission matrix: require at least 1 granted permission toggle
     const hasAnyPermission = mobileRolePermissions.some(
       p => p.view || p.create || p.edit || p.delete || p.print || p.export || p.import || p.approve || p.manage || p.configure
     );
 
     if (!hasAnyPermission) {
-      alert('Mandatory Permission Matrix: Please grant at least one permission capability before saving the role.');
+      setMobileRoleError('Mandatory Permission Matrix: Please grant at least one permission capability before saving the role.');
       return;
     }
 
-    const cleanPhoneDigits = mobileRolePhone.replace(/\D/g, '');
+    setIsSavingMobileRole(true);
+    try {
+      const cleanPhoneDigits = mobileRolePhone.replace(/\D/g, '');
+      const roleName = mobileRoleTitle.trim();
 
-    // 1. Create or retrieve CustomRole in store
-    let targetRole = customRoles.find(r => r.name.toLowerCase() === mobileRoleTitle.trim().toLowerCase());
-    let newRoleId = targetRole ? targetRole.id : `role-${Date.now()}`;
+      // 1. Persist role definition on backend (skip if standard system role already exists)
+      let savedRoleId = customRoles.find(r => r.name.toLowerCase() === roleName.toLowerCase())?.id || `role-${Date.now()}`;
+      try {
+        const existingRole = customRoles.find(r => r.name.toLowerCase() === roleName.toLowerCase());
+        if (!existingRole) {
+          const roleRes = await identityService.createRoleDefinition({
+            name: roleName,
+            description: `Custom role (${roleName}) configured via Role & Account wizard`,
+            permissions: mobileRolePermissions
+          });
+          if (roleRes.data?.role?.id) {
+            savedRoleId = roleRes.data.role.id;
+          }
+        }
+      } catch {
+        // Standard system roles (e.g. School Admin, Accountant) are resolved server-side when creating the user
+      }
 
-    if (!targetRole) {
-      targetRole = {
-        id: newRoleId,
-        name: mobileRoleTitle.trim(),
-        description: `Custom role (${mobileRoleTitle.trim()}) configured via mobile registration`,
+      // 2. Generate initial credentials and persist user AUTHORITATIVELY in backend database
+      const namePart = mobileRoleFullName.trim().toLowerCase().replace(/[^a-z]/g, '').slice(0, 8);
+      const phonePart = cleanPhoneDigits.length >= 4 ? cleanPhoneDigits.slice(-4) : String(Math.floor(1000 + Math.random() * 9000));
+      const autoUsername = namePart ? `${namePart}${phonePart}` : `user${cleanPhoneDigits || phonePart}`;
+      const randomPin = Math.floor(1000 + Math.random() * 9000);
+      const autoTempPassword = `TeqVerse@${randomPin}!`;
+
+      const response = await identityService.createUser({
+        fullName: mobileRoleFullName.trim(),
+        role: roleName,
+        customUsername: autoUsername,
+        email: mobileRoleEmail.trim() || undefined,
+        phone: mobileRolePhone.trim(),
+        designation: mobileRoleDesignation.trim() || roleName,
+        permissions: mobileRolePermissions,
+        password: autoTempPassword,
+        requireActivation: false
+      });
+
+      const created = response.data?.user;
+      if (!created) {
+        throw new Error(response.error || 'Server did not confirm user account creation.');
+      }
+
+      const targetRole: CustomRole = {
+        id: savedRoleId,
+        name: roleName,
+        description: `Role (${roleName}) configured with granular permissions`,
         isSystem: false,
         isActive: true,
         createdAt: new Date().toISOString().split('T')[0],
         permissions: mobileRolePermissions
       };
-    } else {
-      targetRole = {
-        ...targetRole,
-        permissions: mobileRolePermissions
+
+      const persistedUser: AppUser = {
+        ...created,
+        roleId: savedRoleId,
+        mobileNumber: created.phone || mobileRolePhone.trim(),
+        designation: mobileRoleDesignation.trim() || created.designation || roleName,
+        isFirstLogin: true,
+        status: (created as any).status || 'Active'
       };
+
+      onUpdateStore(prev => {
+        const existingRoles = prev.roles || [];
+        const roleExists = existingRoles.some(r => r.name.toLowerCase() === roleName.toLowerCase());
+        const updatedRoles = roleExists
+          ? existingRoles.map(r => (r.name.toLowerCase() === roleName.toLowerCase() ? { ...r, permissions: mobileRolePermissions } : r))
+          : [...existingRoles, targetRole];
+
+        return {
+          ...prev,
+          roles: updatedRoles,
+          appUsers: [persistedUser, ...(prev.appUsers || []).filter(u => u.id !== persistedUser.id)]
+        };
+      });
+      setServerUsers(prev => [persistedUser, ...prev.filter(u => u.id !== persistedUser.id)]);
+
+      setIsMobileRoleModalOpen(false);
+      setMobileRoleStep(1);
+      setGeneratedCredentials({
+        username: persistedUser.username,
+        tempPassword: autoTempPassword,
+        fullName: persistedUser.fullName,
+        roleName: persistedUser.role,
+        mobileNumber: persistedUser.phone || mobileRolePhone.trim(),
+        activationMode: false,
+        invitationSent: response.data?.invitation?.sent === true
+      });
+
+      setMobileRolePhone('');
+      setMobileRoleFullName('');
+      setMobileRoleTitle('');
+      setMobileRoleDesignation('');
+      setMobileRoleEmail('');
+    } catch (error: any) {
+      setMobileRoleError(error?.message || 'Failed to create account on server. No local-only credentials were generated.');
+    } finally {
+      setIsSavingMobileRole(false);
     }
-
-    // 2. Generate Credentials
-    const namePart = mobileRoleFullName.trim().toLowerCase().replace(/[^a-z]/g, '').slice(0, 8);
-    const phonePart = cleanPhoneDigits.length >= 4 ? cleanPhoneDigits.slice(-4) : '2026';
-    const autoUsername = namePart ? `${namePart}${phonePart}` : `user${cleanPhoneDigits}`;
-
-    const randomPin = Math.floor(1000 + Math.random() * 9000);
-    const autoTempPassword = `TeqVerse@${randomPin}!`;
-
-    const newUser: AppUser = {
-      id: `usr-${Date.now()}`,
-      username: autoUsername,
-      fullName: mobileRoleFullName.trim(),
-      email: mobileRoleEmail.trim() || `${autoUsername}@teqverse.edu`,
-      phone: mobileRolePhone.trim(),
-      mobileNumber: mobileRolePhone.trim(),
-      role: mobileRoleTitle.trim(),
-      roleId: newRoleId,
-      designation: mobileRoleDesignation.trim() || mobileRoleTitle.trim(),
-      tempPassword: autoTempPassword,
-      isFirstLogin: true,
-      status: 'Active',
-      createdDate: new Date().toISOString().split('T')[0]
-    };
-
-    // 3. Update Store
-    onUpdateStore(prev => {
-      const existingRoles = prev.roles || [];
-      const roleExists = existingRoles.some(r => r.id === newRoleId);
-      const updatedRoles = roleExists
-        ? existingRoles.map(r => (r.id === newRoleId ? targetRole! : r))
-        : [...existingRoles, targetRole!];
-
-      return {
-        ...prev,
-        roles: updatedRoles,
-        appUsers: [newUser, ...(prev.appUsers || []).filter(u => u.username !== autoUsername)]
-      };
-    });
-
-    // Reset Creation State & Open Credentials Display Modal
-    setIsMobileRoleModalOpen(false);
-    setMobileRoleStep(1);
-    setGeneratedCredentials({
-      username: autoUsername,
-      tempPassword: autoTempPassword,
-      fullName: mobileRoleFullName.trim(),
-      roleName: mobileRoleTitle.trim(),
-      mobileNumber: mobileRolePhone.trim()
-    });
-
-    // Clear inputs
-    setMobileRolePhone('');
-    setMobileRoleFullName('');
-    setMobileRoleTitle('');
-    setMobileRoleDesignation('');
-    setMobileRoleEmail('');
   };
 
   // Generate preview of next automatic username according to identity policy
@@ -1287,6 +1317,16 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
       }
     }
 
+    const useActivation = newUserProvisionMode === 'activation';
+    if (!useActivation && newPassword.trim().length < 8) {
+      setNewDirectorySelectionError('Initial password must be at least 8 characters when creating an active login.');
+      return;
+    }
+    if (useActivation && !newEmail.trim()) {
+      setNewDirectorySelectionError('Official email is required for email activation mode (or switch to Set Initial Password).');
+      return;
+    }
+
     const linkedDirectoryRecord = selectedNewStaffDirectoryRecord;
     const normalizedRole = newUserRole.trim().toLowerCase();
     if (['teacher', 'staff'].includes(normalizedRole) && !linkedDirectoryRecord) {
@@ -1307,6 +1347,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
     }
 
     const matchedRole = customRoles.find(role => role.name.toLowerCase() === newUserRole.toLowerCase());
+    setIsCreatingUser(true);
 
     try {
       const response = await identityService.createUser({
@@ -1319,7 +1360,8 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
         linkedEntityType: linkedDirectoryRecord?.linkedEntityType,
         linkedEntityId: linkedDirectoryRecord?.id,
         permissions: matchedRole?.permissions,
-        requireActivation: true
+        password: useActivation ? undefined : newPassword.trim(),
+        requireActivation: useActivation
       });
 
       const created = response.data?.user;
@@ -1332,7 +1374,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
         linkedEntityType: linkedDirectoryRecord?.linkedEntityType || (created as any).linkedEntityType,
         linkedEntityId: linkedDirectoryRecord?.id || (created as any).linkedEntityId,
         designation: newUserDesignation.trim() || linkedDirectoryRecord?.designation || created.designation,
-        status: (created as any).status || 'Pending Activation'
+        status: (created as any).status || (useActivation ? 'Pending Activation' : 'Active')
       };
       onUpdateStore(prev => ({
         ...prev,
@@ -1342,12 +1384,14 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
 
       setGeneratedCredentials({
         username: createdUser.username,
-        tempPassword: 'Set password using the secure email activation link',
+        tempPassword: useActivation ? 'Set password using the secure activation link' : newPassword.trim(),
         fullName: createdUser.fullName,
         roleName: createdUser.role,
         mobileNumber: createdUser.phone || '',
-        activationMode: true,
-        invitationSent: (response.data as any)?.invitation?.sent === true
+        activationMode: useActivation,
+        invitationSent: (response.data as any)?.invitation?.sent === true,
+        activationUrl: response.data?.activationUrl || null,
+        activationToken: response.data?.activationToken || null
       });
 
       setIsAddUserModalOpen(false);
@@ -1361,12 +1405,13 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
       setNewFullName('');
       setNewEmail('');
       setNewPhone('');
+      setNewPassword('');
       setNewUserDesignation('');
-      setNewUserRole('Staff');
+      setNewUserRole('School Admin');
     } catch (error: any) {
-      // Account provisioning is authoritative on the server. Never create a
-      // local-only fallback login that cannot receive real notifications.
       setNewDirectorySelectionError(error?.message || 'Account provisioning failed. No local-only login was created.');
+    } finally {
+      setIsCreatingUser(false);
     }
   };
 
@@ -4283,7 +4328,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                     Assigned Role *
@@ -4294,29 +4339,54 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                     onChange={e => setNewUserRole(e.target.value)}
                     className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none font-medium"
                   >
-                    <option value="Teacher">Teacher</option>
-                    <option value="Staff">Staff</option>
-                    {customRoles.filter(r => !['teacher', 'staff'].includes(r.name.toLowerCase())).map(r => (
-                      <option key={r.id} value={r.name}>
-                        {r.name}
-                      </option>
+                    {['School Admin', 'Principal', 'Vice Principal', 'Accountant', 'Cashier', 'HR/Staff Admin', 'Librarian', 'Transport Manager', 'Hostel Warden', 'Receptionist', 'Teacher', 'Staff'].map(stdRole => (
+                      <option key={stdRole} value={stdRole}>{stdRole}</option>
                     ))}
+                    {customRoles
+                      .filter(r => !['super admin', 'school admin', 'principal', 'vice principal', 'accountant', 'cashier', 'hr/staff admin', 'librarian', 'transport manager', 'hostel warden', 'receptionist', 'teacher', 'staff'].includes(r.name.toLowerCase()))
+                      .map(r => (
+                        <option key={r.id} value={r.name}>
+                          {r.name}
+                        </option>
+                      ))}
                   </select>
                 </div>
 
                 <div>
                   <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Initial Password *
+                    Account Activation Mode *
+                  </label>
+                  <select
+                    value={newUserProvisionMode}
+                    onChange={e => setNewUserProvisionMode(e.target.value as 'password' | 'activation')}
+                    className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none font-medium"
+                  >
+                    <option value="password">Active Immediately (Set Initial Password)</option>
+                    <option value="activation">Send Email Activation Link</option>
+                  </select>
+                </div>
+              </div>
+
+              {newUserProvisionMode === 'password' ? (
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Initial Password * <span className="text-slate-400 font-normal">(min 8 chars, user will be prompted to change on first login)</span>
                   </label>
                   <input
-                    type="text"
+                    type="password"
                     required
+                    minLength={8}
                     value={newPassword}
                     onChange={e => setNewPassword(e.target.value)}
+                    placeholder="Enter a secure temporary password (min 8 chars)"
                     className="w-full border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 rounded-xl px-3 py-2 outline-none font-mono"
                   />
                 </div>
-              </div>
+              ) : (
+                <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300">
+                  Account will be created in <strong>Pending Activation</strong> state. The user sets their own password via the secure activation link before signing in.
+                </div>
+              )}
 
               <div>
                 <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Department / Designation</label>
@@ -4366,9 +4436,10 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl bg-sky-600 text-white font-bold cursor-pointer hover:bg-sky-500"
+                  disabled={isCreatingUser}
+                  className="px-4 py-2 rounded-xl bg-sky-600 text-white font-bold cursor-pointer hover:bg-sky-500 disabled:opacity-60"
                 >
-                  {selectedNewStaffDirectoryRecord ? 'Create Linked Login Account' : 'Create User Account'}
+                  {isCreatingUser ? 'Provisioning Account...' : (selectedNewStaffDirectoryRecord ? 'Create Linked Login Account' : 'Create User Account')}
                 </button>
               </div>
             </form>
@@ -5558,6 +5629,12 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                     </table>
                   </div>
 
+                  {mobileRoleError && (
+                    <div className="rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/30 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+                      {mobileRoleError}
+                    </div>
+                  )}
+
                   <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
                     <button
                       type="button"
@@ -5568,10 +5645,11 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                     </button>
                     <button
                       type="submit"
-                      className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold cursor-pointer shadow-md shadow-emerald-600/20 flex items-center gap-2"
+                      disabled={isSavingMobileRole}
+                      className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold cursor-pointer shadow-md shadow-emerald-600/20 flex items-center gap-2 disabled:opacity-60"
                     >
                       <CheckCircle2 className="w-4 h-4" />
-                      Save Role &amp; Generate Credentials
+                      {isSavingMobileRole ? 'Saving to Server...' : 'Save Role & Generate Credentials'}
                     </button>
                   </div>
                 </div>
@@ -5621,23 +5699,33 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                 </span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-slate-500">{generatedCredentials.activationMode ? 'Activation Email:' : 'Temporary Password:'}</span>
+                <span className="text-slate-500">{generatedCredentials.activationMode ? 'Account Activation:' : 'Initial Password:'}</span>
                 <span className={generatedCredentials.activationMode ? 'font-bold text-xs text-amber-700 dark:text-amber-300 text-right' : 'font-mono font-bold text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/60 px-2 py-0.5 rounded border border-amber-200 dark:border-amber-800'}>
                   {generatedCredentials.activationMode
-                    ? (generatedCredentials.invitationSent ? 'Sent — verify email and set password' : 'Not sent — check school email configuration')
+                    ? (generatedCredentials.invitationSent ? 'Email sent — user must verify and set password' : 'Manual activation link generated below')
                     : generatedCredentials.tempPassword}
                 </span>
               </div>
+              {generatedCredentials.activationMode && generatedCredentials.activationUrl && (
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-1">
+                  <span className="text-[11px] font-bold text-slate-500 block">Direct Activation Link (share securely):</span>
+                  <div className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-[10px] break-all select-all text-sky-600 dark:text-sky-400">
+                    {generatedCredentials.activationUrl}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Mandatory First-Time Login Notice */}
             <div className="p-3 rounded-xl bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800/60 text-sky-900 dark:text-sky-200 text-[11px] space-y-1">
               <div className="font-bold flex items-center gap-1.5">
                 <KeyRound className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                <span>Mandatory First-Time Login Security Setup Active</span>
+                <span>{generatedCredentials.activationMode ? 'Account Pending Activation' : 'Account Active & Persisted in Database'}</span>
               </div>
               <p className="text-sky-700 dark:text-sky-300/80 leading-relaxed">
-                When <strong>{generatedCredentials.fullName}</strong> logs in using their mobile number or username, the system will force mobile verification, Date of Birth (DOB), security phrases, and a mandatory private password reset.
+                {generatedCredentials.activationMode
+                  ? <><strong>{generatedCredentials.fullName}</strong> must open their activation link to set a private password before signing in.</>
+                  : <><strong>{generatedCredentials.fullName}</strong> can sign in immediately with username <span className="font-mono font-bold">{generatedCredentials.username}</span> (or registered email) and the initial password above, then set their private password on first login.</>}
               </p>
             </div>
 
@@ -5648,8 +5736,8 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
               </label>
               <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-[11px] font-mono text-slate-700 dark:text-slate-300 leading-relaxed select-all">
                 {generatedCredentials.activationMode
-                  ? `Dear ${generatedCredentials.fullName}, your TEQVERSE account username is ${generatedCredentials.username}. ${generatedCredentials.invitationSent ? 'Please check your registered email for the secure verification and password setup link.' : 'Your activation email was not sent. Please contact your school administrator to resend the invitation.'}`
-                  : `Dear ${generatedCredentials.fullName}, your Teqverse ERP login credentials for role "${generatedCredentials.roleName}" are: Username: ${generatedCredentials.username} | Temp Password: ${generatedCredentials.tempPassword}. Log in at school portal and complete your first-time password reset using your registered mobile number & DOB.`}
+                  ? `Dear ${generatedCredentials.fullName}, your TEQVERSE account username is ${generatedCredentials.username}. ${generatedCredentials.invitationSent ? 'Please check your registered email for the secure verification and password setup link.' : (generatedCredentials.activationUrl ? `Activate your account and set your password here: ${generatedCredentials.activationUrl}` : 'Please contact your school administrator for your activation link.')}`
+                  : `Dear ${generatedCredentials.fullName}, your TEQVERSE ERP login credentials for role "${generatedCredentials.roleName}" are: Username: ${generatedCredentials.username} | Temporary Password: ${generatedCredentials.tempPassword}. Please sign in and set your private password.`}
               </div>
             </div>
 
@@ -5658,8 +5746,8 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
                 type="button"
                 onClick={() => {
                   const messageText = generatedCredentials.activationMode
-                    ? `Dear ${generatedCredentials.fullName}, your TEQVERSE account username is ${generatedCredentials.username}. ${generatedCredentials.invitationSent ? 'Please check your registered email for the secure verification and password setup link.' : 'Your activation email was not sent. Please contact your school administrator to resend the invitation.'}`
-                    : `Dear ${generatedCredentials.fullName}, your Teqverse ERP login credentials for role "${generatedCredentials.roleName}" are: Username: ${generatedCredentials.username} | Temp Password: ${generatedCredentials.tempPassword}. Log in at school portal and complete your first-time password reset using your registered mobile number & DOB.`;
+                    ? `Dear ${generatedCredentials.fullName}, your TEQVERSE account username is ${generatedCredentials.username}. ${generatedCredentials.invitationSent ? 'Please check your registered email for the secure verification and password setup link.' : (generatedCredentials.activationUrl ? `Activate your account and set your password here: ${generatedCredentials.activationUrl}` : 'Please contact your school administrator for your activation link.')}`
+                    : `Dear ${generatedCredentials.fullName}, your TEQVERSE ERP login credentials for role "${generatedCredentials.roleName}" are: Username: ${generatedCredentials.username} | Temporary Password: ${generatedCredentials.tempPassword}. Please sign in and set your private password.`;
                   navigator.clipboard.writeText(messageText);
                   setIsCopiedNotice(true);
                   setTimeout(() => setIsCopiedNotice(false), 2500);

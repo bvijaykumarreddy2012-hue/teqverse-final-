@@ -2014,7 +2014,7 @@ function AppContent() {
         return <AttendanceView store={store} onUpdateStore={handleUpdateStore} />;
 
       case 'fees':
-        return <FeesView store={store} onUpdateStore={handleUpdateStore} initialTab="matrix" />;
+        return <FeesView store={store} onUpdateStore={handleUpdateStore} initialTab="matrix" currentRole={currentRole} />;
 
       case 'fee-history':
         if (!canAccess('PROFESSIONAL')) {

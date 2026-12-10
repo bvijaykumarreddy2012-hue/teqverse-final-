@@ -46,7 +46,15 @@ class IdentityService {
   /**
    * Create an individual user with auto-generated or custom username
    */
-  public async createUser(payload: CreateUserPayload): Promise<ApiResponse<{ success: boolean; user: AppUser; message: string }>> {
+  public async createUser(payload: CreateUserPayload): Promise<ApiResponse<{
+    success: boolean;
+    user: AppUser;
+    message: string;
+    invitation?: { sent: boolean; status: string };
+    activationToken?: string;
+    activationUrl?: string;
+    activationExpiresAt?: string;
+  }>> {
     return apiClient.post('/api/v1/identity/users', payload);
   }
 
@@ -368,6 +376,49 @@ class IdentityService {
    */
   public async getOnboardingAudit(): Promise<ApiResponse<{ readOnly: true; report: any }>> {
     return apiClient.get('/api/v1/identity/onboarding-audit');
+  }
+
+  public async getRoles(): Promise<ApiResponse<{ success: boolean; roles: any[] }>> {
+    return apiClient.get('/api/v1/identity/roles');
+  }
+
+  public async createRoleDefinition(payload: {
+    name: string;
+    description?: string;
+    dataScope?: 'institution' | 'department' | 'class' | 'self';
+    permissions: RoleModulePermission[];
+  }): Promise<ApiResponse<{ success: boolean; role: any; conflicts: any[] }>> {
+    return apiClient.post('/api/v1/identity/roles', payload);
+  }
+
+  public async updateRoleDefinition(
+    roleId: string,
+    payload: { name?: string; description?: string; permissions: RoleModulePermission[] }
+  ): Promise<ApiResponse<{ success: boolean; role: any; conflicts: any[] }>> {
+    return apiClient.put(`/api/v1/identity/roles/${encodeURIComponent(roleId)}`, payload);
+  }
+
+  public async deleteRoleDefinition(roleId: string): Promise<ApiResponse<{ success: boolean; deletedRoleId: string }>> {
+    return apiClient.delete(`/api/v1/identity/roles/${encodeURIComponent(roleId)}`);
+  }
+
+  public async getEffectivePermissions(userId: string): Promise<ApiResponse<{
+    success: boolean;
+    user: any;
+    source: string;
+    hasOverrides: boolean;
+    effectivePermissions: RoleModulePermission[];
+    conflicts: any[];
+  }>> {
+    return apiClient.get(`/api/v1/identity/users/${encodeURIComponent(userId)}/effective-permissions`);
+  }
+
+  public async bulkAssignPermissions(payload: {
+    userIds: string[];
+    role?: string;
+    permissions: RoleModulePermission[];
+  }): Promise<ApiResponse<{ success: boolean; updatedCount: number; updatedIds: string[]; skipped: any[]; conflicts: any[] }>> {
+    return apiClient.post('/api/v1/identity/permissions/bulk-assign', payload);
   }
 }
 

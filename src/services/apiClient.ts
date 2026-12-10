@@ -7,53 +7,122 @@
 import { APP_VERSION } from '../version';
 import { reportClientError } from './errorTelemetry';
 
-function isValidBackendOrigin(url: string | undefined | null): boolean {
-  if (!url || typeof url !== 'string') return false;
-  const trimmed = url.trim().toLowerCase();
-  if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) return false;
-  // Reject database connection URLs, Neon Auth endpoints, or internal preview proxies
-  if (
-    trimmed.includes('neon.tech') ||
-    trimmed.includes('neonauth') ||
-    trimmed.includes('ais-dev-') ||
-    trimmed.includes('ais-pre-')
-  ) {
-    return false;
-  }
-  return true;
+function isLoopbackHostname(hostname: string): boolean {
+  const host = hostname.trim().toLowerCase();
+  return host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' || host === '::1' || host === '[::1]';
 }
 
-function resolveApiBaseUrl(): string {
-  if (typeof window !== 'undefined') {
-    // 1. Prioritize user-configured server URL if valid
-    const customUrl = localStorage.getItem('teqverse_server_url');
-    if (isValidBackendOrigin(customUrl)) {
-      return customUrl!.trim().replace(/\/$/, '');
+export function isValidBackendOrigin(
+  url: string | undefined | null,
+  pageLocation?: { protocol?: string; hostname?: string }
+): boolean {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
+
+    const host = parsed.hostname.toLowerCase();
+    // Reject database connection URLs, Neon Auth endpoints, or internal preview proxies
+    if (
+      host.endsWith('.neon.tech') ||
+      host === 'neon.tech' ||
+      host.includes('neonauth') ||
+      host.includes('ais-dev-') ||
+      host.includes('ais-pre-')
+    ) {
+      return false;
     }
 
-    const isFileProtocol = window.location.protocol === 'file:';
-    const isCapacitorLocal = Boolean(
-      (window as any).Capacitor?.isNativePlatform() ||
-      (window.location.hostname === 'localhost' && window.location.protocol === 'https:' && !window.location.port)
-    );
-    const isElectron = Boolean((window as any).teqverseDesktop?.isElectron);
+    const activeLoc = pageLocation || (typeof window !== 'undefined' ? window.location : undefined);
+    const pageProto = String(activeLoc?.protocol || '').toLowerCase();
+    const pageHost = String(activeLoc?.hostname || '').toLowerCase();
+    const isRemoteHttpsWebPage = pageProto === 'https:' && Boolean(pageHost) && !isLoopbackHostname(pageHost);
 
-    // 2. Native standalone builds (Windows Electron / Android Capacitor APK)
-    if (isFileProtocol || isCapacitorLocal || isElectron) {
-      const envUrl = (import.meta as any).env?.VITE_API_BASE_URL;
-      if (isValidBackendOrigin(envUrl)) {
-        return envUrl.trim().replace(/\/$/, '');
+    if (isRemoteHttpsWebPage) {
+      // Never allow insecure http:// (mixed content blocked by Android Chrome) or localhost targets from a deployed HTTPS origin
+      if (parsed.protocol !== 'https:') return false;
+      if (isLoopbackHostname(host)) return false;
+
+      // Never allow a staging frontend (e.g. staging.teqverse.in) to silently mix with the production root origin
+      if (pageHost.startsWith('staging.') && (host === 'teqverse.in' || host === 'www.teqverse.in')) {
+        return false;
       }
-      return APP_VERSION.productionOrigin;
     }
 
-    // 3. Standard web browser (Vercel, AI Studio preview, localhost) uses same-origin /api
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function resolveApiBaseUrl(options?: {
+  pageLocation?: { protocol?: string; hostname?: string; port?: string; origin?: string };
+  envApiBaseUrl?: string;
+  customServerUrl?: string | null;
+  isNativePlatform?: boolean;
+  isElectron?: boolean;
+}): string {
+  const hasWindow = typeof window !== 'undefined';
+  const loc = options?.pageLocation || (hasWindow ? window.location : undefined);
+  const envUrl = options?.envApiBaseUrl ?? (import.meta as any).env?.VITE_API_BASE_URL;
+
+  if (loc) {
+    const protocol = String(loc.protocol || '').toLowerCase();
+    const hostname = String(loc.hostname || '').toLowerCase();
+    const port = String(loc.port || '');
+
+    const isFileProtocol = protocol === 'file:';
+    const isCapacitorLocal = Boolean(
+      options?.isNativePlatform ??
+      (hasWindow && (
+        Boolean((window as any).Capacitor?.isNativePlatform?.()) ||
+        (hostname === 'localhost' && protocol === 'https:' && !port)
+      ))
+    );
+    const isElectron = Boolean(
+      options?.isElectron ?? (hasWindow && Boolean((window as any).teqverseDesktop?.isElectron))
+    );
+
+    const isNativeStandalone = isFileProtocol || isCapacitorLocal || isElectron;
+
+    // 1. Native standalone builds (Windows Electron / Android Capacitor APK)
+    if (isNativeStandalone) {
+      let customUrl = options?.customServerUrl;
+      if (customUrl === undefined && hasWindow) {
+        try {
+          customUrl = localStorage.getItem('teqverse_server_url');
+        } catch {
+          customUrl = null;
+        }
+      }
+      if (isValidBackendOrigin(customUrl, loc)) {
+        return new URL(customUrl!.trim()).origin;
+      }
+      if (isValidBackendOrigin(envUrl, loc)) {
+        return new URL(envUrl.trim()).origin;
+      }
+      return APP_VERSION.productionOrigin.replace(/\/$/, '');
+    }
+
+    // 2. Standard Web Browser (Desktop & Android Chrome on staging.teqverse.in, teqverse.in, Hostinger, Vercel, localhost)
+    // Ignore stale localStorage server overrides on deployed HTTPS web browsers so a cached/dev URL can never break mobile login.
+    if (isValidBackendOrigin(envUrl, loc)) {
+      const normalizedEnvOrigin = new URL(envUrl.trim()).origin;
+      if (loc.origin && normalizedEnvOrigin === loc.origin) {
+        return '';
+      }
+      return normalizedEnvOrigin;
+    }
+
+    // Default to same-origin relative /api routes (zero CORS/mixed-content mismatch)
     return '';
   }
 
-  const envUrl = (import.meta as any).env?.VITE_API_BASE_URL;
   if (isValidBackendOrigin(envUrl)) {
-    return envUrl.trim().replace(/\/$/, '');
+    return new URL(envUrl.trim()).origin;
   }
   return '';
 }
@@ -111,7 +180,9 @@ class ApiClient {
     const baseUrl = resolveApiBaseUrl();
     const url = endpoint.startsWith('http') ? endpoint : `${baseUrl}${endpoint}`;
     const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
+      ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       ...(options.headers as Record<string, string> || {})
     };
 
@@ -151,20 +222,41 @@ class ApiClient {
       // Keep the request deadline active while the response body is being read.
       // Clearing it immediately after fetch() resolves can leave response.json()/text()
       // waiting forever, which keeps screens such as the Students directory in loading state.
-      const contentType = response.headers.get('content-type');
+      const contentType = String(response.headers.get('content-type') || '').toLowerCase();
       let data: any = null;
+      let rawText = '';
 
-      if (contentType && contentType.includes('application/json')) {
+      if (contentType.includes('application/json')) {
         try {
           data = await response.json();
         } catch {
           data = null;
         }
       } else {
-        data = await response.text();
+        rawText = await response.text();
+        try {
+          if (rawText.trim().startsWith('{') || rawText.trim().startsWith('[')) {
+            data = JSON.parse(rawText);
+          } else {
+            data = rawText;
+          }
+        } catch {
+          data = rawText;
+        }
       }
 
       clearTimeout(timeoutId);
+
+      // Guard against reverse proxies or static web servers returning an HTML page for /api/* routes with HTTP 200
+      const isApiEndpoint = endpoint.startsWith('/api/') || url.includes('/api/');
+      const looksLikeHtml = typeof data === 'string' && /^\s*<!doctype\s+html|^\s*<html[\s>]/i.test(data);
+      if (response.ok && isApiEndpoint && looksLikeHtml) {
+        return {
+          error: 'The server returned a web page instead of an API response. The staging backend proxy or domain routing may be misconfigured.',
+          code: 'INVALID_API_RESPONSE',
+          status: 502
+        };
+      }
 
       if (response.status === 401 && !endpoint.includes('/api/auth/login') && !endpoint.includes('/api/auth/me')) {
         // Dispatched session expired event
@@ -177,15 +269,35 @@ class ApiClient {
         if (response.status >= 500 && !endpoint.includes('/telemetry/errors')) {
           reportClientError({ source: 'api', severity: response.status >= 500 ? 'error' : 'warning', errorCode: typeof data === 'object' ? data?.code : `HTTP_${response.status}`, message: (typeof data === 'object' && data?.error) ? String(data.error) : `API returned HTTP ${response.status}`, route: endpoint, method: String(options.method || 'GET'), statusCode: response.status });
         }
+
+        if (response.status === 403 && typeof data === 'object' && data?.code === 'CORS_ORIGIN_FORBIDDEN') {
+          return {
+            error: 'This domain is not yet allowed by the backend CORS policy. Please contact TEQVERSE support.',
+            code: 'CORS_ORIGIN_FORBIDDEN',
+            status: 403,
+            data
+          };
+        }
+
+        if (isApiEndpoint && looksLikeHtml && (response.status === 404 || response.status === 403)) {
+          return {
+            error: `The API endpoint could not be reached on this host (HTTP ${response.status}). Check staging domain routing to the Node.js backend.`,
+            code: 'API_ROUTE_UNAVAILABLE',
+            status: response.status
+          };
+        }
+
         const fallbackStatusMsg =
-          response.status >= 500
-            ? 'Server temporarily unavailable. Please try again shortly.'
-            : response.statusText
-              ? `HTTP ${response.status} (${response.statusText})`
-              : `Server returned HTTP ${response.status}`;
+          response.status === 502 || response.status === 503 || response.status === 504
+            ? `The TEQVERSE backend server is temporarily unavailable or restarting (HTTP ${response.status}). Please try again shortly.`
+            : response.status >= 500
+              ? `Server error (HTTP ${response.status}). Please try again shortly.`
+              : response.statusText
+                ? `HTTP ${response.status} (${response.statusText})`
+                : `Server returned HTTP ${response.status}`;
         return {
           error: (typeof data === 'object' && data?.error) ? data.error : fallbackStatusMsg,
-          code: typeof data === 'object' ? data?.code : `HTTP_${response.status}`,
+          code: typeof data === 'object' && data?.code ? data.code : (response.status === 502 || response.status === 503 || response.status === 504 ? 'BACKEND_UNAVAILABLE' : `HTTP_${response.status}`),
           status: response.status,
           data
         };
@@ -218,9 +330,26 @@ class ApiClient {
         };
       }
 
+      const isDeviceOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      if (isDeviceOffline) {
+        return {
+          error: 'Your device appears to be offline. Please check your internet connection and try again.',
+          code: 'OFFLINE_ERROR',
+          status: 0
+        };
+      }
+
+      const targetHost = (() => {
+        try {
+          if (baseUrl) return new URL(baseUrl).host;
+          if (typeof window !== 'undefined' && window.location?.host) return window.location.host;
+        } catch {}
+        return 'the server';
+      })();
+
       return {
-        error: 'Cannot connect to the server. Please check your internet connection.',
-        code: 'NETWORK_ERROR',
+        error: `Unable to reach the TEQVERSE authentication server (${targetHost}). The backend service, SSL certificate, or CORS configuration may be unavailable. Please retry shortly.`,
+        code: 'SERVER_UNREACHABLE',
         status: 0
       };
     }

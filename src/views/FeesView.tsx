@@ -60,11 +60,13 @@ import { WhatsAppRecipient } from '../services/whatsappService';
 import { PrintReportButton } from '../components/PrintReportButton';
 import { PrintableFeeSummaryReport } from '../components/reports/PrintableFeeSummaryReport';
 import { AutomatedFeeReminderModal } from '../components/AutomatedFeeReminderModal';
+import { apiClient } from '../services/apiClient';
 
 interface FeesViewProps {
   store: SchoolStoreData;
   onUpdateStore: (updater: (prev: SchoolStoreData) => SchoolStoreData) => void;
   initialTab?: FeeViewTab;
+  currentRole?: string;
 }
 
 export type FeeViewTab = 'matrix' | 'trends' | 'reports' | 'transactions' | 'statement';
@@ -92,7 +94,7 @@ export const FEE_COLUMNS: FeeColumnConfig[] = [
   { key: 'tour', label: 'Tour Fee', shortLabel: 'Tour', defaultAmount: 0, iconName: 'tour', category: 'Tour & Excursion Fee', description: 'Annual educational field trips & outstation botanical excursion', defaultVisible: true },
 ];
 
-export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initialTab = 'matrix' }) => {
+export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initialTab = 'matrix', currentRole }) => {
   const [activeTab, setActiveTab] = useState<FeeViewTab>(initialTab);
   const [evaluatedPlan, setEvaluatedPlan] = useState<CanonicalPlan>(() => getActiveEvaluatedPlan());
 
@@ -163,10 +165,106 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
 
   // Modals
   const [isCollectModalOpen, setIsCollectModalOpen] = useState(false);
+  const [isAddFeeStructureModalOpen, setIsAddFeeStructureModalOpen] = useState(false);
+  const [isSavingFeeStructure, setIsSavingFeeStructure] = useState(false);
+  const [feeStructureError, setFeeStructureError] = useState<string | null>(null);
+  const [feeStructForm, setFeeStructForm] = useState({
+    name: '',
+    category: 'Tuition Fee',
+    academicYear: store.profile?.academicYear || '2026-2027',
+    classGrade: 'All',
+    section: 'All',
+    amount: '',
+    frequency: 'ANNUAL',
+    dueDate: '',
+    lateFeeAmount: '0',
+    lateFeeGraceDays: '0',
+    concessionRules: '',
+    description: ''
+  });
   const [isCsvImportModalOpen, setIsCsvImportModalOpen] = useState(false);
   const [isExportDropdownOpen, setIsExportDropdownOpen] = useState(false);
   const [exportBanner, setExportBanner] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
   const [selectedReceipt, setSelectedReceipt] = useState<FeePayment | null>(null);
+
+  const resolvedRole = useMemo(() => {
+    if (currentRole) return String(currentRole).trim().toLowerCase();
+    try {
+      const token = apiClient.getToken();
+      if (token && token.split('.').length >= 2) {
+        const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+        if (payload?.role) return String(payload.role).trim().toLowerCase();
+      }
+    } catch {}
+    return '';
+  }, [currentRole]);
+  const canManageFeeStructures = ['super admin', 'platform owner', 'school admin', 'principal'].includes(resolvedRole);
+
+  const handleSaveFeeStructure = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFeeStructureError(null);
+    const amountNum = Number(feeStructForm.amount);
+    if (!feeStructForm.name.trim() || !Number.isFinite(amountNum) || amountNum < 0) {
+      setFeeStructureError('Please enter a valid fee title and non-negative amount.');
+      return;
+    }
+    setIsSavingFeeStructure(true);
+    try {
+      const res = await apiClient.post<{ success: boolean; structure: any }>('/api/v1/fee-ledger/structures', {
+        name: feeStructForm.name.trim(),
+        category: feeStructForm.category,
+        academicYear: feeStructForm.academicYear,
+        classGrade: feeStructForm.classGrade,
+        section: feeStructForm.section,
+        amount: amountNum,
+        frequency: feeStructForm.frequency,
+        dueDate: feeStructForm.dueDate || undefined,
+        lateFeeAmount: Number(feeStructForm.lateFeeAmount || 0),
+        lateFeeGraceDays: Number(feeStructForm.lateFeeGraceDays || 0),
+        concessionRules: feeStructForm.concessionRules.trim() || undefined,
+        description: feeStructForm.description.trim() || undefined
+      });
+      if (res.status < 200 || res.status >= 300 || !res.data?.structure) {
+        throw new Error(res.error || 'Could not save fee structure on server.');
+      }
+      const saved = res.data.structure;
+      const newHead: FeeHead = {
+        id: saved.id || `fh-${Date.now()}`,
+        title: saved.name || feeStructForm.name.trim(),
+        category: saved.category || feeStructForm.category,
+        amount: Number(saved.amount ?? amountNum),
+        frequency: (saved.frequency || feeStructForm.frequency) as any,
+        classGrade: feeStructForm.classGrade,
+        dueDate: feeStructForm.dueDate || undefined,
+        description: feeStructForm.description.trim() || undefined
+      } as any;
+      onUpdateStore(prev => ({
+        ...prev,
+        feeHeads: [newHead, ...(prev.feeHeads || []).filter(h => h.id !== newHead.id)]
+      }));
+      setIsAddFeeStructureModalOpen(false);
+      setFeeStructForm({
+        name: '',
+        category: 'Tuition Fee',
+        academicYear: store.profile?.academicYear || '2026-2027',
+        classGrade: 'All',
+        section: 'All',
+        amount: '',
+        frequency: 'ANNUAL',
+        dueDate: '',
+        lateFeeAmount: '0',
+        lateFeeGraceDays: '0',
+        concessionRules: '',
+        description: ''
+      });
+      setExportBanner({ msg: `Fee structure "${newHead.title}" saved to database.`, type: 'success' });
+      setTimeout(() => setExportBanner(null), 4000);
+    } catch (err: any) {
+      setFeeStructureError(err?.message || 'Failed to save fee structure.');
+    } finally {
+      setIsSavingFeeStructure(false);
+    }
+  };
 
   // Student-specific Fee Overrides / Opt-in state (persisted locally or in session)
   const [studentFeeOptIns, setStudentFeeOptIns] = useState<Record<string, Record<string, boolean>>>({});
@@ -240,9 +338,10 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
     });
 
     const studentPayments = store.payments.filter(
-      p => p.studentId === student.id || p.admissionNo === student.admissionNo
+      p => (p.studentId === student.id || p.admissionNo === student.admissionNo) &&
+        !['cancelled', 'void', 'failed', 'pending', 'reversed', 'refunded'].includes(String(p.status || 'Paid').toLowerCase())
     );
-    const totalPaid = studentPayments.reduce((acc, p) => acc + p.paidAmount, 0);
+    const totalPaid = studentPayments.reduce((acc, p) => acc + (Number(p.paidAmount) || 0), 0);
     const balanceDue = Math.max(0, totalApplicable - totalPaid);
     const isOverdue = balanceDue > 0 && ((student.fee_balance !== undefined && Number(student.fee_balance) > 5000) || student.status === 'Active');
     const status = balanceDue === 0 ? 'Paid' : totalPaid > 0 ? 'Partial' : isOverdue ? 'Overdue' : 'Pending';
@@ -1181,6 +1280,19 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
         </div>
 
         <div className="flex flex-row flex-wrap items-center justify-start xl:justify-end gap-2 w-full min-w-0">
+          {canManageFeeStructures && (
+            <button
+              type="button"
+              onClick={() => {
+                setFeeStructureError(null);
+                setIsAddFeeStructureModalOpen(true);
+              }}
+              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md shadow-emerald-600/20 flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add Fee</span>
+            </button>
+          )}
           {/* Main Navigation Tabs */}
           <div className="flex p-1 bg-slate-100 dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 flex-wrap gap-1 max-w-full">
             {/* 1. Collect Fee */}
@@ -3023,6 +3135,177 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
                   className="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold cursor-pointer shadow-md shadow-sky-500/20"
                 >
                   Generate Invoice & Receipt
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Admin Modal: Add Fee Structure */}
+      {isAddFeeStructureModalOpen && canManageFeeStructures && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-xl p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">Add Fee Structure</h3>
+                <p className="text-xs text-slate-500">Define class/section fees, frequency, due date, late fee and concession rules.</p>
+              </div>
+              <button type="button" onClick={() => setIsAddFeeStructureModalOpen(false)} className="p-1 text-slate-400 hover:text-slate-600">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {feeStructureError && (
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+                {feeStructureError}
+              </div>
+            )}
+            <form onSubmit={handleSaveFeeStructure} className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Fee Title *</label>
+                  <input
+                    type="text"
+                    required
+                    value={feeStructForm.name}
+                    onChange={e => setFeeStructForm(f => ({ ...f, name: e.target.value }))}
+                    placeholder="e.g. Term 1 Tuition Fee"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Fee Category *</label>
+                  <select
+                    value={feeStructForm.category}
+                    onChange={e => setFeeStructForm(f => ({ ...f, category: e.target.value }))}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 outline-none"
+                  >
+                    {FEE_COLUMNS.map(col => (
+                      <option key={col.key} value={col.category}>{col.category}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Academic Year *</label>
+                  <select
+                    value={feeStructForm.academicYear}
+                    onChange={e => setFeeStructForm(f => ({ ...f, academicYear: e.target.value }))}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 outline-none"
+                  >
+                    {availableAcademicSessions.map(ay => <option key={ay} value={ay}>{ay}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Class</label>
+                  <select
+                    value={feeStructForm.classGrade}
+                    onChange={e => setFeeStructForm(f => ({ ...f, classGrade: e.target.value, section: 'All' }))}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 outline-none"
+                  >
+                    <option value="All">All Classes</option>
+                    {availableGrades.map(g => <option key={g} value={g}>{g}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Section</label>
+                  <select
+                    value={feeStructForm.section}
+                    onChange={e => setFeeStructForm(f => ({ ...f, section: e.target.value }))}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 outline-none"
+                  >
+                    <option value="All">All Sections</option>
+                    {(store.classes.find(c => c.name === feeStructForm.classGrade)?.sections || []).map(sec => (
+                      <option key={sec} value={sec}>{sec}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Amount (₹) *</label>
+                  <input
+                    type="number"
+                    required
+                    min="0"
+                    step="0.01"
+                    value={feeStructForm.amount}
+                    onChange={e => setFeeStructForm(f => ({ ...f, amount: e.target.value }))}
+                    placeholder="e.g. 15000"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 outline-none font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Billing Frequency *</label>
+                  <select
+                    value={feeStructForm.frequency}
+                    onChange={e => setFeeStructForm(f => ({ ...f, frequency: e.target.value }))}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 outline-none"
+                  >
+                    <option value="ONE_TIME">One-Time</option>
+                    <option value="MONTHLY">Monthly</option>
+                    <option value="QUARTERLY">Quarterly</option>
+                    <option value="TERM">Term</option>
+                    <option value="ANNUAL">Annual</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Due Date</label>
+                  <input
+                    type="date"
+                    value={feeStructForm.dueDate}
+                    onChange={e => setFeeStructForm(f => ({ ...f, dueDate: e.target.value }))}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 outline-none"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Late Fee Penalty (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={feeStructForm.lateFeeAmount}
+                    onChange={e => setFeeStructForm(f => ({ ...f, lateFeeAmount: e.target.value }))}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 outline-none font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Grace Period (Days)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={feeStructForm.lateFeeGraceDays}
+                    onChange={e => setFeeStructForm(f => ({ ...f, lateFeeGraceDays: e.target.value }))}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 outline-none font-mono"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Concession / Scholarship Rules (Optional)</label>
+                <input
+                  type="text"
+                  value={feeStructForm.concessionRules}
+                  onChange={e => setFeeStructForm(f => ({ ...f, concessionRules: e.target.value }))}
+                  placeholder="e.g. 10% sibling discount, 25% merit scholarship"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 outline-none"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setIsAddFeeStructureModalOpen(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingFeeStructure}
+                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer disabled:opacity-60"
+                >
+                  {isSavingFeeStructure ? 'Saving...' : 'Save Fee Structure'}
                 </button>
               </div>
             </form>

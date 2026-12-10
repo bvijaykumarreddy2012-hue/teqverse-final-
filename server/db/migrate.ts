@@ -778,6 +778,39 @@ ALTER TABLE virtual_meetings ADD COLUMN IF NOT EXISTS version INTEGER DEFAULT 1;
 ALTER TABLE virtual_meetings ALTER COLUMN room_code DROP NOT NULL;
 ALTER TABLE meeting_participants ADD COLUMN IF NOT EXISTS participant_role VARCHAR(64) DEFAULT 'PARTICIPANT';
 ALTER TABLE meeting_participants ADD COLUMN IF NOT EXISTS attendance_status VARCHAR(64) DEFAULT 'PRESENT';
+
+-- 34. Facilities & Campus Maintenance Requests
+CREATE TABLE IF NOT EXISTS maintenance_requests (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  ticket_no VARCHAR(64) NOT NULL,
+  asset_or_facility VARCHAR(256) NOT NULL,
+  category VARCHAR(64) NOT NULL DEFAULT 'Other',
+  description TEXT NOT NULL,
+  priority VARCHAR(32) NOT NULL DEFAULT 'Medium',
+  reported_by_id VARCHAR(64) NOT NULL,
+  reported_by_name VARCHAR(256) NOT NULL,
+  assigned_staff_id VARCHAR(64),
+  assigned_staff_name VARCHAR(256),
+  status VARCHAR(32) NOT NULL DEFAULT 'Open',
+  due_date DATE,
+  resolution_notes TEXT,
+  attachments JSONB DEFAULT '[]'::jsonb,
+  estimated_cost NUMERIC DEFAULT 0.00,
+  approved_cost NUMERIC,
+  cost_approved_by VARCHAR(256),
+  cost_approved_at TIMESTAMP WITH TIME ZONE,
+  audit_history JSONB DEFAULT '[]'::jsonb,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_maintenance_inst_status ON maintenance_requests(institution_id, status);
+
+-- Learning Hub batch academic_year, subject & teacher columns
+ALTER TABLE learning_batches ADD COLUMN IF NOT EXISTS academic_year VARCHAR(32);
+ALTER TABLE learning_batches ADD COLUMN IF NOT EXISTS subject VARCHAR(128);
+ALTER TABLE learning_batches ADD COLUMN IF NOT EXISTS teacher_id VARCHAR(64);
+ALTER TABLE learning_batches ADD COLUMN IF NOT EXISTS teacher_name VARCHAR(256);
 ALTER TABLE meeting_participants ADD COLUMN IF NOT EXISTS created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;
 CREATE UNIQUE INDEX IF NOT EXISTS uk_meeting_user ON meeting_participants (meeting_id, user_id);
 

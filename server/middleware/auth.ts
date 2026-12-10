@@ -20,6 +20,7 @@ export interface AuthenticatedUser {
   linkedStudentIds?: string[];
   studentId?: string;
   classGrade?: string;
+  permissions?: any[];
   _resolvedPermissions?: {
     userPermissions: any[];
     roleDefinitionFound: boolean;
@@ -560,6 +561,19 @@ function parsePermissionList(value: any): any[] {
   return [];
 }
 
+export type GranularPermissionAction =
+  | 'view'
+  | 'create'
+  | 'edit'
+  | 'delete'
+  | 'approve'
+  | 'reject'
+  | 'export'
+  | 'import'
+  | 'download'
+  | 'print'
+  | 'manage_settings';
+
 function permissionEntryAllows(entries: any[], moduleKey: string, action: string): boolean | null {
   if (!Array.isArray(entries) || entries.length === 0) return null;
   const normalizedModule = moduleKey.trim().toLowerCase();
@@ -572,14 +586,26 @@ function permissionEntryAllows(entries: any[], moduleKey: string, action: string
     if (entry && typeof entry === 'object') {
       const module = String(entry.module || '').trim().toLowerCase();
       if (module !== normalizedModule && module !== 'all') continue;
-      return entry[action] === true;
+      if (entry[action] === false) return false;
+      if (entry[action] === true) return true;
+      // Backward compatibility: download falls back to export/print if explicitly granted and download unset
+      if (action === 'download' && entry.download === undefined && (entry.export === true || entry.print === true)) {
+        return true;
+      }
+      if (action === 'reject' && entry.reject === undefined && entry.approve === true) {
+        return true;
+      }
+      if (action === 'manage_settings' && entry.manage_settings === undefined && entry.configure === true) {
+        return true;
+      }
+      return false;
     }
   }
   // A non-empty explicit grant list is an allow-list, not an additive grant.
   return false;
 }
 
-export function requirePermission(moduleKey: string, action: 'view' | 'create' | 'edit' | 'delete' | 'approve' | 'export' | 'print' = 'view') {
+export function requirePermission(moduleKey: string, action: GranularPermissionAction = 'view') {
   return async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
     if (!req.user) {
       res.status(401).json({ error: 'Authentication Required', code: 'AUTH_REQUIRED' });
@@ -724,7 +750,7 @@ export function requirePermission(moduleKey: string, action: 'view' | 'create' |
 export async function hasUserPermission(
   user: AuthenticatedUser,
   moduleKey: string,
-  action: 'view' | 'create' | 'edit' | 'delete' | 'approve' | 'export' | 'print'
+  action: GranularPermissionAction
 ): Promise<boolean> {
   let allowed = false;
   const request = { user } as AuthenticatedRequest;

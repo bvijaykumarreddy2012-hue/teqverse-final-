@@ -16,12 +16,17 @@ let inFlight = 0;
 
 function reportEndpoint(): string {
   if (typeof window === 'undefined') return '/api/developer-crm/telemetry/errors';
-  const configured = (() => {
-    try { return localStorage.getItem('teqverse_server_url') || ''; } catch { return ''; }
-  })();
   const native = window.location.protocol === 'file:' ||
     Boolean((window as any).Capacitor?.isNativePlatform?.()) ||
     Boolean((window as any).teqverseDesktop?.isElectron);
+
+  if (!native) {
+    return `${window.location.origin.replace(/\/$/, '')}/api/developer-crm/telemetry/errors`;
+  }
+
+  const configured = (() => {
+    try { return localStorage.getItem('teqverse_server_url') || ''; } catch { return ''; }
+  })();
   let trustedConfiguredOrigin = '';
   try {
     const parsed = new URL(configured);
@@ -33,7 +38,7 @@ function reportEndpoint(): string {
       trustedConfiguredOrigin = parsed.origin;
     }
   } catch { /* Ignore invalid custom API origins. */ }
-  const origin = trustedConfiguredOrigin || (native ? APP_VERSION.productionOrigin : window.location.origin);
+  const origin = trustedConfiguredOrigin || APP_VERSION.productionOrigin;
   return origin.replace(/\/$/, '') + '/api/developer-crm/telemetry/errors';
 }
 

@@ -54,8 +54,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     automation: ['view'],
     'teqverse-ai': ['view'],
     'ai-intelligence': ['view'],
-    'ai-document-intelligence': ['view'],
-    utilities: ['view'],
+    'document-vault': ['view', 'create', 'edit', 'delete'],
+    utilities: ['view', 'create', 'edit', 'approve'],
     'school-branding': ['view', 'edit'],
     'subscription-license': ['view'],
     'integrations-support': ['view', 'create'],
@@ -101,8 +101,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     automation: ['view'],
     'teqverse-ai': ['view'],
     'ai-intelligence': ['view'],
-    'ai-document-intelligence': ['view'],
-    utilities: ['view'],
+    'document-vault': ['view', 'create', 'edit'],
+    utilities: ['view', 'create', 'edit', 'approve'],
     'school-branding': ['view'],
     'subscription-license': ['view'],
     'integrations-support': ['view', 'create', 'edit'],
@@ -128,6 +128,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     staff: ['view', 'print'],
     meetings: ['view', 'create', 'print'],
     events: ['view', 'create', 'print'],
+    payroll: ['view'],
     requests: ['view', 'create', 'edit', 'print']
   },
   'Accountant': {
@@ -154,6 +155,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     'fee-statement': ['view', 'print'],
     'fee-reports': ['view', 'print'],
     accounts: ['view', 'print'],
+    payroll: ['view'],
     requests: ['view', 'print']
   },
   'Teacher': {
@@ -170,6 +172,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     meetings: ['view', 'print'],
     events: ['view', 'print'],
     library: ['view'],
+    payroll: ['view'],
     requests: ['view', 'edit']
   },
   'Class Teacher': {
@@ -188,6 +191,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     meetings: ['view', 'create', 'print'],
     events: ['view', 'print'],
     library: ['view'],
+    payroll: ['view'],
     requests: ['view', 'edit']
   },
   'Staff': {
@@ -204,24 +208,28 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     today: ['view'],
     students: ['view', 'print'],
     staff: ['view'],
-    library: ['view', 'create', 'edit', 'delete', 'print', 'export']
+    library: ['view', 'create', 'edit', 'delete', 'print', 'export'],
+    payroll: ['view']
   },
   'Transport Manager': {
     dashboard: ['view'],
     today: ['view'],
     students: ['view', 'print'],
-    transport: ['view', 'create', 'edit', 'delete', 'print', 'export']
+    transport: ['view', 'create', 'edit', 'delete', 'print', 'export'],
+    payroll: ['view']
   },
   'Driver': {
     dashboard: ['view'],
     today: ['view'],
-    transport: ['view', 'print']
+    transport: ['view', 'print'],
+    payroll: ['view']
   },
   'Hostel Warden': {
     dashboard: ['view'],
     today: ['view'],
     students: ['view', 'print'],
-    hostel: ['view', 'create', 'edit', 'print', 'export']
+    hostel: ['view', 'create', 'edit', 'print', 'export'],
+    payroll: ['view']
   },
   'Administrative Officer': {
     dashboard: ['view', 'print', 'export'],
@@ -239,6 +247,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     events: ['view', 'create', 'edit', 'print'],
     certificates: ['view', 'create', 'print'],
     'integrations-support': ['view', 'create'],
+    payroll: ['view'],
     requests: ['view', 'create', 'edit', 'print', 'export']
   },
   'HR/Staff Admin': {
@@ -256,6 +265,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     meetings: ['view', 'create', 'print'],
     events: ['view', 'print'],
     'id-cards': ['view', 'print'],
+    payroll: ['view'],
     requests: ['view', 'create', 'print']
   },
   // Parent and Student access is intentionally limited to the dedicated self-service

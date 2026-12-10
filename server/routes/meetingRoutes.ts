@@ -209,7 +209,7 @@ async function checkJoinEligibility(
   }
 
   const statusUpper = String(meeting.status || 'SCHEDULED').toUpperCase();
-  if (statusUpper === 'CANCELLED' || statusUpper === 'ENDED') {
+  if (statusUpper === 'CANCELLED' || statusUpper === 'ENDED' || statusUpper === 'COMPLETED' || statusUpper === 'FAILED') {
     return {
       allowed: false,
       status: 403,
@@ -295,6 +295,66 @@ async function checkJoinEligibility(
     error: 'This meeting is restricted. Ask the host to invite your account.'
   };
 }
+const STALE_LIVE_MAX_HOURS = 6;
+
+function isMeetingStaleLive(m: any, nowMs: number): boolean {
+  if (String(m?.status || '').toUpperCase() !== 'LIVE') return false;
+  if (m.started_at) {
+    const startedMs = new Date(m.started_at).getTime();
+    if (!Number.isNaN(startedMs) && nowMs - startedMs > STALE_LIVE_MAX_HOURS * 60 * 60 * 1000) {
+      return true;
+    }
+  }
+  if (m.scheduled_date) {
+    const todayIso = new Date(nowMs).toISOString().slice(0, 10);
+    const schedIso = String(m.scheduled_date).slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(schedIso) && schedIso < todayIso) {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function reconcileStaleMeetings(institutionId: string, meetings: any[]): Promise<{ reconciledCount: number; meetings: any[] }> {
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const staleIds: string[] = [];
+
+  for (const m of meetings) {
+    if (isMeetingStaleLive(m, nowMs)) {
+      m.status = 'COMPLETED';
+      m.ended_at = m.ended_at || nowIso;
+      m.updated_at = nowIso;
+      staleIds.push(String(m.id));
+    }
+  }
+
+  if (staleIds.length > 0) {
+    if (db.engine === 'PostgreSQL') {
+      await db.query(
+        `UPDATE virtual_meetings
+         SET status = 'COMPLETED', ended_at = COALESCE(ended_at, NOW()), updated_at = NOW()
+         WHERE institution_id = $1 AND id = ANY($2::text[]) AND status = 'LIVE'`,
+        [institutionId, staleIds]
+      ).catch(() => {});
+    } else {
+      const state = db.getLocalState();
+      let changed = false;
+      for (const m of (state.virtual_meetings || [])) {
+        if (m.institution_id === institutionId && staleIds.includes(String(m.id)) && m.status === 'LIVE') {
+          m.status = 'COMPLETED';
+          m.ended_at = m.ended_at || nowIso;
+          m.updated_at = nowIso;
+          changed = true;
+        }
+      }
+      if (changed) db.saveLocalState();
+    }
+  }
+
+  return { reconciledCount: staleIds.length, meetings };
+}
+
 // ============================================================================
 // 1. LIST VIRTUAL MEETINGS / LIVE CLASSES
 // ============================================================================
@@ -309,20 +369,28 @@ router.get('/', authenticateToken, async (req: AuthenticatedRequest, res: Respon
         [user.institutionId]
       );
     } catch (err: any) {
-      console.warn('[MeetingRoutes] List query fallback:', err.message);
+      console.error('[MeetingRoutes] PostgreSQL list query failed:', err.message);
+      res.status(503).json({ error: 'Unable to load live class sessions from database.', code: 'MEETINGS_DB_ERROR' });
+      return;
     }
-  }
-
-  if (meetings.length === 0) {
+  } else {
     const state = db.getLocalState();
     meetings = (state.virtual_meetings || []).filter(
       (m: any) => m.institution_id === user.institutionId
     );
   }
 
+  const { reconciledCount } = await reconcileStaleMeetings(user.institutionId, meetings);
+  const providerConfigured = Boolean(
+    process.env.CLOUDFLARE_REALTIMEKIT_APP_ID || process.env.LIVEKIT_URL || process.env.JITSI_DOMAIN
+  );
+
   res.json({
     meetings,
-    provider: process.env.CLOUDFLARE_REALTIMEKIT_APP_ID ? 'CLOUDFLARE_REALTIMEKIT' : 'TEQVERSE_WEBRTC_JITSI'
+    reconciledStaleCount: reconciledCount,
+    provider: process.env.CLOUDFLARE_REALTIMEKIT_APP_ID ? 'CLOUDFLARE_REALTIMEKIT' : 'TEQVERSE_WEBRTC_JITSI',
+    providerConfigured,
+    serverTimeUtc: new Date().toISOString()
   });
 });
 
@@ -358,6 +426,55 @@ router.post('/', authenticateToken, async (req: AuthenticatedRequest, res: Respo
   if (!title || !String(title).trim()) {
     res.status(400).json({ error: 'Meeting title is required.', code: 'VALIDATION_ERROR' });
     return;
+  }
+
+  const normalizedTitle = String(title).trim();
+  const normalizedDate = String(scheduledDate || new Date().toISOString().split('T')[0]).slice(0, 10);
+  const normalizedTime = String(scheduledTime || '10:00 AM - 11:00 AM').trim();
+  const normalizedGrade = classGrade ? String(classGrade).trim() : null;
+  const normalizedSection = section ? String(section).trim() : null;
+
+  // Duplicate session prevention for active/scheduled meetings
+  if (db.engine === 'PostgreSQL') {
+    const dupRows = await db.query(
+      `SELECT id FROM virtual_meetings
+       WHERE institution_id = $1
+         AND LOWER(TRIM(title)) = LOWER($2)
+         AND scheduled_date = $3
+         AND COALESCE(scheduled_time, '') = $4
+         AND COALESCE(class_grade, '') = $5
+         AND COALESCE(section, '') = $6
+         AND status IN ('SCHEDULED', 'LIVE')
+       LIMIT 1`,
+      [user.institutionId, normalizedTitle, normalizedDate, normalizedTime, normalizedGrade || '', normalizedSection || '']
+    ).catch(() => []);
+    if (dupRows.length > 0) {
+      res.status(409).json({
+        error: 'An identical active or scheduled live session already exists for this class, date, and time slot.',
+        code: 'DUPLICATE_MEETING_SESSION',
+        existingMeetingId: dupRows[0].id
+      });
+      return;
+    }
+  } else {
+    const state = db.getLocalState();
+    const duplicate = (state.virtual_meetings || []).find((m: any) =>
+      m.institution_id === user.institutionId &&
+      ['SCHEDULED', 'LIVE'].includes(String(m.status || '').toUpperCase()) &&
+      String(m.title || '').trim().toLowerCase() === normalizedTitle.toLowerCase() &&
+      String(m.scheduled_date || '').slice(0, 10) === normalizedDate &&
+      String(m.scheduled_time || '').trim() === normalizedTime &&
+      String(m.class_grade || '') === String(normalizedGrade || '') &&
+      String(m.section || '') === String(normalizedSection || '')
+    );
+    if (duplicate) {
+      res.status(409).json({
+        error: 'An identical active or scheduled live session already exists for this class, date, and time slot.',
+        code: 'DUPLICATE_MEETING_SESSION',
+        existingMeetingId: duplicate.id
+      });
+      return;
+    }
   }
 
   const meetingId = id || `vmeet-${crypto.randomUUID()}`;
@@ -1311,11 +1428,22 @@ router.post('/:id/end', authenticateToken, async (req: AuthenticatedRequest, res
     return;
   }
 
+  // Strictly enforce that only the meeting host OR a school/platform administrator can end the session
+  const isAdminOverride = ['super admin', 'platform owner', 'school admin', 'principal', 'admin'].includes(String(user.role || '').trim().toLowerCase());
+  const isMeetingHost = String(meeting.host_user_id || '') === String(user.id);
+  if (!isAdminOverride && !isMeetingHost) {
+    res.status(403).json({
+      error: 'Only the session host or an authorized school administrator can end this live class.',
+      code: 'FORBIDDEN_HOST_ONLY'
+    });
+    return;
+  }
+
   const nowIso = new Date().toISOString();
 
   if (db.engine === 'PostgreSQL') {
     await db.query(
-      "UPDATE virtual_meetings SET status = 'ENDED', ended_at = NOW(), updated_at = NOW() WHERE id = $1 AND institution_id = $2",
+      "UPDATE virtual_meetings SET status = 'COMPLETED', ended_at = NOW(), updated_at = NOW() WHERE id = $1 AND institution_id = $2",
       [meetingId, user.institutionId]
     );
   }
@@ -1325,7 +1453,7 @@ router.post('/:id/end', authenticateToken, async (req: AuthenticatedRequest, res
     (m: any) => m.id === meetingId && m.institution_id === user.institutionId
   );
   if (idx !== -1) {
-    state.virtual_meetings[idx].status = 'ENDED';
+    state.virtual_meetings[idx].status = 'COMPLETED';
     state.virtual_meetings[idx].ended_at = nowIso;
     state.virtual_meetings[idx].updated_at = nowIso;
     db.saveLocalState();
@@ -1334,7 +1462,7 @@ router.post('/:id/end', authenticateToken, async (req: AuthenticatedRequest, res
   res.json({
     success: true,
     meetingId,
-    status: 'ENDED',
+    status: 'COMPLETED',
     endedAt: nowIso,
     endedBy: user.fullName || user.username
   });

@@ -48,7 +48,8 @@
     "test:parent-family-linking": "tsx tests/test-parent-family-linking.ts",
     "test:idle-timeout-policy": "tsx tests/test-idle-timeout-policy.ts",
     "test:canonical-role-bootstrap": "tsx tests/test-canonical-role-bootstrap.ts",
-    "test:vite-preload-recovery": "tsx tests/test-vite-preload-recovery.ts"
+    "test:vite-preload-recovery": "tsx tests/test-vite-preload-recovery.ts",
+    "test:staging-mobile-login": "tsx tests/test-staging-mobile-login.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1156.0",

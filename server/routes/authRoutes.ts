@@ -26,16 +26,41 @@ function isSecureCookieRequest(req: Request): boolean {
   return Boolean(req.secure || forwardedProto === 'https');
 }
 
+function isCrossOriginHttpsRequest(req: Request): boolean {
+  const origin = String(req.headers.origin || '').trim();
+  if (!origin || !origin.toLowerCase().startsWith('https://')) return false;
+  try {
+    const originHost = new URL(origin).host.toLowerCase();
+    const requestHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    return Boolean(requestHost && originHost !== requestHost);
+  } catch {
+    return false;
+  }
+}
+
 function buildAuthCookieHeader(req: Request, value: string, maxAgeSeconds: number): string {
+  const isSecure = isSecureCookieRequest(req);
+  const secFetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
+  const isCrossOrigin = isCrossOriginHttpsRequest(req) || secFetchSite === 'cross-site';
+  const sameSite = isSecure && isCrossOrigin ? 'SameSite=None' : 'SameSite=Lax';
   const attributes = [
     `teqverse_auth_token=${value}`,
     'Path=/',
     'HttpOnly',
-    'SameSite=Lax',
+    sameSite,
     `Max-Age=${maxAgeSeconds}`
   ];
-  if (isSecureCookieRequest(req)) {
+  if (maxAgeSeconds <= 0) {
+    attributes.push('Expires=Thu, 01 Jan 1970 00:00:00 GMT');
+  }
+  if (isSecure) {
     attributes.push('Secure');
+    if (isCrossOrigin) {
+      attributes.push('Partitioned');
+    }
   }
   return attributes.join('; ');
 }

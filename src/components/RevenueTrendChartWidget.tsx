@@ -1,7 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   ResponsiveContainer,
-  LineChart,
   Line,
   XAxis,
   YAxis,
@@ -11,9 +10,11 @@ import {
   Area,
   ComposedChart
 } from 'recharts';
-import { TrendingUp, DollarSign, Calendar, Filter, ArrowUpRight, CheckCircle2, AlertCircle, Layers } from 'lucide-react';
-import { SchoolStoreData, FeePayment } from '../types';
+import { TrendingUp, ArrowUpRight, CheckCircle2, AlertCircle, Layers, Download, RefreshCw } from 'lucide-react';
+import { SchoolStoreData } from '../types';
 import { useTheme } from '../context/ThemeContext';
+import { apiClient } from '../services/apiClient';
+import { exportToCsv } from '../services/schoolStore';
 
 interface RevenueTrendChartWidgetProps {
   store: SchoolStoreData;
@@ -32,6 +33,7 @@ type CategoryFilter =
   | 'Tour & Excursion Fee';
 
 interface MonthlyDataPoint {
+  monthKey?: string;
   month: string;
   shortMonth: string;
   collected: number;
@@ -40,6 +42,33 @@ interface MonthlyDataPoint {
   transactionsCount: number;
 }
 
+interface ReconciliationResponse {
+  source: string;
+  academicYear: string;
+  category: string;
+  reconciledAt: string;
+  totals: {
+    assessed: number;
+    collected: number;
+    grossCollected: number;
+    refunded: number;
+    pending: number;
+    collectionEfficiency: number;
+    transactionsCount: number;
+    excludedNonCollectedCount: number;
+  };
+  peakInflowMonth: { month: string; amount: number } | null;
+  monthlyTrend: MonthlyDataPoint[];
+}
+
+const NON_COLLECTED_STATUSES = new Set(['CANCELLED', 'VOID', 'FAILED', 'PENDING', 'REVERSED', 'REFUNDED']);
+const isCollectedPayment = (p: any): boolean => {
+  if (!p) return false;
+  if (p.isCancelled || p.is_cancelled) return false;
+  const status = String(p.status || 'Paid').trim().toUpperCase();
+  return !NON_COLLECTED_STATUSES.has(status);
+};
+
 export const RevenueTrendChartWidget: React.FC<RevenueTrendChartWidgetProps> = ({
   store,
   onNavigateToFees
@@ -47,13 +76,53 @@ export const RevenueTrendChartWidget: React.FC<RevenueTrendChartWidgetProps> = (
   const { theme } = useTheme();
   const isDark = theme === 'dark';
   const [selectedCategory, setSelectedCategory] = useState<CategoryFilter>('All');
-  const [chartType, setChartType] = useState<'line' | 'area'>('area');
+  const [serverReconciliation, setServerReconciliation] = useState<ReconciliationResponse | null>(null);
+  const [reconcileLoading, setReconcileLoading] = useState(false);
+  const [reconcileError, setReconcileError] = useState<string | null>(null);
+  const [refreshTick, setRefreshTick] = useState(0);
+
+  const academicYear = String(store.profile?.academicYear || '').trim();
+
+  // Fetch authoritative backend ledger reconciliation whenever academic year, category, or store payment count changes
+  useEffect(() => {
+    let active = true;
+    const fetchReconciliation = async () => {
+      setReconcileLoading(true);
+      setReconcileError(null);
+      try {
+        const params = new URLSearchParams();
+        if (academicYear) params.set('academicYear', academicYear);
+        if (selectedCategory !== 'All') params.set('category', selectedCategory);
+        const res = await apiClient.get<ReconciliationResponse>(`/api/v1/fee-ledger/reconciliation?${params.toString()}`);
+        if (!active) return;
+        if (res.status >= 200 && res.status < 300 && res.data && Array.isArray(res.data.monthlyTrend)) {
+          setServerReconciliation(res.data);
+          setReconcileError(null);
+        } else if (res.status === 401 || res.status === 403) {
+          setServerReconciliation(null);
+          setReconcileError('Financial revenue figures require authorized fee-view permissions.');
+        } else {
+          setServerReconciliation(null);
+          setReconcileError(res.error || 'Authoritative ledger reconciliation is currently unavailable.');
+        }
+      } catch (err: any) {
+        if (!active) return;
+        setServerReconciliation(null);
+        setReconcileError(err?.message || 'Unable to verify financial ledger with backend server.');
+      } finally {
+        if (active) setReconcileLoading(false);
+      }
+    };
+    fetchReconciliation();
+    return () => { active = false; };
+  }, [academicYear, selectedCategory, (store.payments || []).length, refreshTick]);
 
   // Academic year months in chronological order derived from institution profile
   const academicMonths = useMemo(() => {
-    const rawYear = String(store.profile?.academicYear || '').trim();
-    const match = rawYear.match(/^(\d{4})\s*[-/]\s*(\d{2,4})$/);
-    const startYear = match ? Number(match[1]) : new Date().getFullYear();
+    const match = academicYear.match(/^(\d{4})\s*[-/]\s*(\d{2,4})$/);
+    const now = new Date();
+    const defaultStart = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+    const startYear = match ? Number(match[1]) : defaultStart;
     const endYear = match
       ? (match[2].length === 2 ? Math.floor(startYear / 100) * 100 + Number(match[2]) : Number(match[2]))
       : startYear + 1;
@@ -72,11 +141,15 @@ export const RevenueTrendChartWidget: React.FC<RevenueTrendChartWidgetProps> = (
       { key: '02', name: `Feb ${endYear}`, short: 'Feb' },
       { key: '03', name: `Mar ${endYear}`, short: 'Mar' },
     ];
-  }, [store.profile?.academicYear]);
+  }, [academicYear]);
 
-  // Compute monthly data strictly from real recorded store payments (zero synthetic baselines)
+  // Compute monthly data strictly from authoritative backend ledger or verified non-cancelled real payments
   const monthlyData: MonthlyDataPoint[] = useMemo(() => {
-    const allPayments = Array.isArray(store.payments) ? store.payments : [];
+    if (serverReconciliation?.monthlyTrend) {
+      return serverReconciliation.monthlyTrend;
+    }
+
+    const allPayments = (Array.isArray(store.payments) ? store.payments : []).filter(isCollectedPayment);
     const relevantPayments = allPayments.filter(p => {
       if (selectedCategory === 'All') return true;
       if (p.category === selectedCategory) return true;
@@ -104,21 +177,54 @@ export const RevenueTrendChartWidget: React.FC<RevenueTrendChartWidgetProps> = (
         transactionsCount: actualInMonth.length
       };
     });
-  }, [store.payments, selectedCategory, academicMonths]);
+  }, [serverReconciliation, store.payments, selectedCategory, academicMonths]);
 
-  // Aggregate KPI metrics from real records only
-  const totalCollectedSum = useMemo(() => monthlyData.reduce((acc, d) => acc + d.collected, 0), [monthlyData]);
-  const totalPendingSum = useMemo(() => monthlyData.reduce((acc, d) => acc + d.pending, 0), [monthlyData]);
-  const totalTransactions = useMemo(() => monthlyData.reduce((acc, d) => acc + d.transactionsCount, 0), [monthlyData]);
+  // Authoritative aggregate KPI metrics
+  const totalCollectedSum = serverReconciliation
+    ? serverReconciliation.totals.collected
+    : monthlyData.reduce((acc, d) => acc + d.collected, 0);
+  const totalPendingSum = serverReconciliation
+    ? serverReconciliation.totals.pending
+    : monthlyData.reduce((acc, d) => acc + d.pending, 0);
+  const totalTransactions = serverReconciliation
+    ? serverReconciliation.totals.transactionsCount
+    : monthlyData.reduce((acc, d) => acc + d.transactionsCount, 0);
   const hasRealFeeData = totalCollectedSum > 0 || totalPendingSum > 0 || totalTransactions > 0;
-  const collectionRate = totalCollectedSum + totalPendingSum > 0
-    ? Math.round((totalCollectedSum / (totalCollectedSum + totalPendingSum)) * 100)
-    : 0;
+  const collectionRate = serverReconciliation
+    ? Math.round(serverReconciliation.totals.collectionEfficiency)
+    : (totalCollectedSum + totalPendingSum > 0
+      ? Math.round((totalCollectedSum / (totalCollectedSum + totalPendingSum)) * 100)
+      : 0);
 
   const highestMonth = useMemo(() => {
+    if (serverReconciliation?.peakInflowMonth) {
+      return { month: serverReconciliation.peakInflowMonth.month, collected: serverReconciliation.peakInflowMonth.amount };
+    }
     const peak = monthlyData.reduce((max, d) => (d.collected > max.collected ? d : max), monthlyData[0]);
     return peak && peak.collected > 0 ? peak : null;
-  }, [monthlyData]);
+  }, [serverReconciliation, monthlyData]);
+
+  const handleExportReconciliationCsv = () => {
+    const rows = monthlyData.map(m => ({
+      'Academic Year': academicYear || 'Active',
+      'Fee Category': selectedCategory,
+      'Month': m.month,
+      'Collected (INR)': m.collected,
+      'Pending Dues (INR)': m.pending,
+      'Total Expected (INR)': m.totalExpected,
+      'Settled Receipts Count': m.transactionsCount
+    }));
+    rows.push({
+      'Academic Year': academicYear || 'Active',
+      'Fee Category': selectedCategory,
+      'Month': 'TOTAL (RECONCILED)',
+      'Collected (INR)': totalCollectedSum,
+      'Pending Dues (INR)': totalPendingSum,
+      'Total Expected (INR)': totalCollectedSum + totalPendingSum,
+      'Settled Receipts Count': totalTransactions
+    });
+    exportToCsv(rows, `TEQVERSE_Revenue_Reconciliation_${selectedCategory.replace(/\s+/g, '_')}.csv`);
+  };
 
   const categoryOptions: { label: string; value: CategoryFilter }[] = [
     { label: 'All Categories', value: 'All' },
@@ -132,8 +238,7 @@ export const RevenueTrendChartWidget: React.FC<RevenueTrendChartWidgetProps> = (
     { label: 'Tour Fee', value: 'Tour & Excursion Fee' },
   ];
 
-  // Custom Chart Tooltip
-  const CustomTooltip = ({ active, payload, label }: any) => {
+  const CustomTooltip = ({ active, payload }: any) => {
     if (active && payload && payload.length) {
       const data = payload[0].payload as MonthlyDataPoint;
       return (
@@ -166,9 +271,9 @@ export const RevenueTrendChartWidget: React.FC<RevenueTrendChartWidgetProps> = (
               </span>
             </div>
             <div className="flex items-center justify-between gap-4 pt-1.5 border-t border-slate-200 dark:border-slate-800 text-[11px] text-slate-400">
-              <span>Total Expected:</span>
+              <span>Settled Receipts:</span>
               <span className="font-mono font-bold text-slate-300">
-                ₹{data.totalExpected.toLocaleString()}
+                {data.transactionsCount}
               </span>
             </div>
           </div>
@@ -196,7 +301,7 @@ export const RevenueTrendChartWidget: React.FC<RevenueTrendChartWidgetProps> = (
                 Monthly Revenue Trend & Collection Ledger
               </h3>
               <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                Tracking total fee collections vs. outstanding dues across all fee categories
+                Reconciled from settled fee payments only (excludes cancelled, failed, pending &amp; refunded entries)
               </p>
             </div>
           </div>
@@ -204,7 +309,6 @@ export const RevenueTrendChartWidget: React.FC<RevenueTrendChartWidgetProps> = (
 
         {/* Category Filter & Actions */}
         <div className="flex flex-wrap items-center gap-2">
-          {/* Category Dropdown */}
           <div className="relative">
             <select
               value={selectedCategory}
@@ -223,6 +327,29 @@ export const RevenueTrendChartWidget: React.FC<RevenueTrendChartWidgetProps> = (
             </select>
           </div>
 
+          <button
+            type="button"
+            onClick={() => setRefreshTick(t => t + 1)}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-bold cursor-pointer ${
+              isDark ? 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white' : 'bg-slate-50 border-slate-200 text-slate-700 hover:text-slate-900'
+            }`}
+            title="Re-verify totals with server ledger"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${reconcileLoading ? 'animate-spin' : ''}`} />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportReconciliationCsv}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer ${
+              isDark ? 'bg-slate-900 border-slate-700 text-slate-200 hover:border-sky-500' : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-sky-500'
+            }`}
+            title="Export reconciled ledger CSV matching Fee Registry totals"
+          >
+            <Download className="w-3.5 h-3.5 text-emerald-500" />
+            <span>Export CSV</span>
+          </button>
+
           {onNavigateToFees && (
             <button
               onClick={onNavigateToFees}
@@ -235,25 +362,56 @@ export const RevenueTrendChartWidget: React.FC<RevenueTrendChartWidgetProps> = (
         </div>
       </div>
 
-      {/* KPI Micro Metrics Bar */}
+      {/* Explicit Ledger Error State (never hides backend failure behind fake numbers) */}
+      {reconcileError && (
+        <div className="mb-4 p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-300 text-xs flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{reconcileError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRefreshTick(t => t + 1)}
+            className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 font-bold cursor-pointer shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {/* KPI Micro Metrics Bar (click to drill down to Fee Registry) */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
-        <div className={`p-3 rounded-2xl border ${isDark ? 'bg-slate-950/60 border-slate-800/80' : 'bg-slate-50 border-slate-200'}`}>
+        <button
+          type="button"
+          onClick={onNavigateToFees}
+          className={`text-left p-3 rounded-2xl border transition-all cursor-pointer ${
+            isDark ? 'bg-slate-950/60 border-slate-800/80 hover:border-emerald-500/40' : 'bg-slate-50 border-slate-200 hover:border-emerald-400'
+          }`}
+        >
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5">
             Total Collected ({selectedCategory.replace(' Fee', '')})
           </span>
           <div className="text-xl font-black font-mono text-emerald-500">
             ₹{totalCollectedSum.toLocaleString()}
           </div>
-        </div>
+          <span className="text-[10px] text-slate-400">{totalTransactions} settled receipt{totalTransactions === 1 ? '' : 's'}</span>
+        </button>
 
-        <div className={`p-3 rounded-2xl border ${isDark ? 'bg-slate-950/60 border-slate-800/80' : 'bg-slate-50 border-slate-200'}`}>
+        <button
+          type="button"
+          onClick={onNavigateToFees}
+          className={`text-left p-3 rounded-2xl border transition-all cursor-pointer ${
+            isDark ? 'bg-slate-950/60 border-slate-800/80 hover:border-amber-500/40' : 'bg-slate-50 border-slate-200 hover:border-amber-400'
+          }`}
+        >
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5">
             Pending Dues
           </span>
           <div className="text-xl font-black font-mono text-amber-500">
             ₹{totalPendingSum.toLocaleString()}
           </div>
-        </div>
+          <span className="text-[10px] text-slate-400">From billed balances</span>
+        </button>
 
         <div className={`p-3 rounded-2xl border ${isDark ? 'bg-slate-950/60 border-slate-800/80' : 'bg-slate-50 border-slate-200'}`}>
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5">
@@ -311,93 +469,91 @@ export const RevenueTrendChartWidget: React.FC<RevenueTrendChartWidgetProps> = (
         >
           <AlertCircle className="w-8 h-8 text-sky-400/80" />
           <div className={`text-sm font-bold ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
-            No fee collection records yet{selectedCategory !== 'All' ? ` for ${selectedCategory}` : ''}
+            No settled fee collections recorded yet{selectedCategory !== 'All' ? ` for ${selectedCategory}` : ''}
           </div>
           <p className="text-xs max-w-md">
-            Monthly revenue curves and collection metrics appear automatically as soon as real student fee payments are recorded.
+            Monthly revenue curves and collection metrics appear automatically from verified database receipts.
           </p>
           {onNavigateToFees && (
             <button
               onClick={onNavigateToFees}
               className="mt-2 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs transition-colors cursor-pointer"
             >
-              <span>Record First Fee Payment</span>
+              <span>Open Fee Registry</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
       ) : (
-      <div className="w-full h-72">
-        <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={monthlyData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-            <defs>
-              <linearGradient id="collectedGradient" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#10b981" stopOpacity={0.35} />
-                <stop offset="95%" stopColor="#10b981" stopOpacity={0.0} />
-              </linearGradient>
-              <linearGradient id="pendingGradient" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.25} />
-                <stop offset="95%" stopColor="#f59e0b" stopOpacity={0.0} />
-              </linearGradient>
-            </defs>
+        <div className="w-full h-72">
+          <ResponsiveContainer width="100%" height="100%">
+            <ComposedChart data={monthlyData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }} onClick={() => onNavigateToFees?.()}>
+              <defs>
+                <linearGradient id="collectedGradient" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#10b981" stopOpacity={0.35} />
+                  <stop offset="95%" stopColor="#10b981" stopOpacity={0.0} />
+                </linearGradient>
+                <linearGradient id="pendingGradient" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.25} />
+                  <stop offset="95%" stopColor="#f59e0b" stopOpacity={0.0} />
+                </linearGradient>
+              </defs>
 
-            <CartesianGrid
-              strokeDasharray="3 3"
-              stroke={isDark ? '#1e293b' : '#e2e8f0'}
-              vertical={false}
-            />
+              <CartesianGrid
+                strokeDasharray="3 3"
+                stroke={isDark ? '#1e293b' : '#e2e8f0'}
+                vertical={false}
+              />
 
-            <XAxis
-              dataKey="shortMonth"
-              stroke={isDark ? '#64748b' : '#94a3b8'}
-              tick={{ fill: isDark ? '#94a3b8' : '#64748b', fontSize: 11, fontWeight: 600 }}
-              axisLine={{ stroke: isDark ? '#334155' : '#cbd5e1' }}
-              tickLine={false}
-            />
+              <XAxis
+                dataKey="shortMonth"
+                stroke={isDark ? '#64748b' : '#94a3b8'}
+                tick={{ fill: isDark ? '#94a3b8' : '#64748b', fontSize: 11, fontWeight: 600 }}
+                axisLine={{ stroke: isDark ? '#334155' : '#cbd5e1' }}
+                tickLine={false}
+              />
 
-            <YAxis
-              stroke={isDark ? '#64748b' : '#94a3b8'}
-              tick={{ fill: isDark ? '#94a3b8' : '#64748b', fontSize: 10 }}
-              axisLine={false}
-              tickLine={false}
-              tickFormatter={value => `₹${(value / 1000).toFixed(0)}k`}
-            />
+              <YAxis
+                stroke={isDark ? '#64748b' : '#94a3b8'}
+                tick={{ fill: isDark ? '#94a3b8' : '#64748b', fontSize: 10 }}
+                axisLine={false}
+                tickLine={false}
+                tickFormatter={value => `₹${(value / 1000).toFixed(0)}k`}
+              />
 
-            <Tooltip content={<CustomTooltip />} />
+              <Tooltip content={<CustomTooltip />} />
 
-            <Legend
-              verticalAlign="top"
-              align="right"
-              wrapperStyle={{ paddingBottom: '12px', fontSize: 11, fontWeight: 700 }}
-            />
+              <Legend
+                verticalAlign="top"
+                align="right"
+                wrapperStyle={{ paddingBottom: '12px', fontSize: 11, fontWeight: 700 }}
+              />
 
-            {/* Collected Area & Line */}
-            <Area
-              type="monotone"
-              dataKey="collected"
-              name="Total Fees Collected (₹)"
-              stroke="#10b981"
-              strokeWidth={3}
-              fillOpacity={1}
-              fill="url(#collectedGradient)"
-              dot={{ r: 4, fill: '#10b981', strokeWidth: 2, stroke: '#ffffff' }}
-              activeDot={{ r: 6, fill: '#10b981', stroke: '#ffffff', strokeWidth: 2 }}
-            />
+              <Area
+                type="monotone"
+                dataKey="collected"
+                name="Total Fees Collected (₹)"
+                stroke="#10b981"
+                strokeWidth={3}
+                fillOpacity={1}
+                fill="url(#collectedGradient)"
+                dot={{ r: 4, fill: '#10b981', strokeWidth: 2, stroke: '#ffffff' }}
+                activeDot={{ r: 6, fill: '#10b981', stroke: '#ffffff', strokeWidth: 2 }}
+              />
 
-            {/* Pending Dues Line */}
-            <Line
-              type="monotone"
-              dataKey="pending"
-              name="Pending Dues (₹)"
-              stroke="#f59e0b"
-              strokeWidth={2.5}
-              strokeDasharray="4 4"
-              dot={{ r: 3, fill: '#f59e0b', strokeWidth: 2, stroke: '#ffffff' }}
-              activeDot={{ r: 5, fill: '#f59e0b', stroke: '#ffffff', strokeWidth: 2 }}
-            />
-          </ComposedChart>
-        </ResponsiveContainer>
-      </div>
+              <Line
+                type="monotone"
+                dataKey="pending"
+                name="Pending Dues (₹)"
+                stroke="#f59e0b"
+                strokeWidth={2.5}
+                strokeDasharray="4 4"
+                dot={{ r: 3, fill: '#f59e0b', strokeWidth: 2, stroke: '#ffffff' }}
+                activeDot={{ r: 5, fill: '#f59e0b', stroke: '#ffffff', strokeWidth: 2 }}
+              />
+            </ComposedChart>
+          </ResponsiveContainer>
+        </div>
       )}
     </div>
   );

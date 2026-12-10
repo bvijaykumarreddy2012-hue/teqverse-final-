@@ -268,12 +268,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const matchedUser = username.trim() ? findMatchingUser(username) : null;
   const detectedRole = matchedUser ? (matchedUser.role as UserRole) : null;
 
-  // Mounted state ref to prevent setState on unmounted component during transition
+  // Mounted state ref & duplicate-submit guard for mobile touchscreens
   const isMountedRef = React.useRef(true);
+  const inFlightLoginRef = React.useRef(false);
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      inFlightLoginRef.current = false;
     };
   }, []);
 
@@ -367,6 +369,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (inFlightLoginRef.current) return;
     setErrorMessage(null);
     setSuccessMessage(null);
 
@@ -380,15 +383,26 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       return;
     }
 
+    inFlightLoginRef.current = true;
     setIsLoading(true);
+
+    const finishLoading = () => {
+      inFlightLoginRef.current = false;
+      if (isMountedRef.current) {
+        setIsLoading(false);
+      }
+    };
 
     const sanitizeLoginError = (msg?: string | null): string => {
       if (!msg) return 'Invalid username or password.';
       if (/signal is aborted|aborted without reason|AbortError/i.test(msg)) {
-        return 'Request timed out. Please check your connection and try again.';
+        return 'Request timed out while waiting for the server. Please try again.';
       }
       if (/failed to fetch|networkerror|load failed/i.test(msg)) {
-        return 'Cannot connect to the server. Please check your internet connection.';
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          return 'Your device appears to be offline. Please check your internet connection and try again.';
+        }
+        return 'Unable to reach the TEQVERSE authentication server. The backend service, SSL certificate, or CORS configuration may be unavailable. Please retry shortly.';
       }
       return msg;
     };
@@ -456,7 +470,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         const serverRole = typeof serverUser?.role === 'string' ? serverUser.role.trim() : '';
         if (!serverRole) {
           apiClient.setToken(null);
-          setIsLoading(false);
+          finishLoading();
           setErrorMessage('The server authenticated this account but did not return an assigned role. Ask your school administrator to correct the account role before signing in.');
           return;
         }
@@ -468,9 +482,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             : `Authenticated successfully as ${assignedRole}`
         );
 
-        if (isMountedRef.current) {
-          setIsLoading(false);
-        }
+        finishLoading();
         onLogin(
           assignedRole,
           serverUser?.username || username.trim(),
@@ -487,7 +499,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
       // 2. Specific Account Status & Security Policies from Server
       if (apiRes?.code === 'AMBIGUOUS_MOBILE_IDENTITY' || apiRes?.code === 'AMBIGUOUS_IDENTITY' || apiRes?.status === 409) {
-        setIsLoading(false);
+        finishLoading();
         setErrorMessage(
           sanitizeLoginError(apiRes.error) ||
             'Multiple family or school accounts share this mobile number or email. Please sign in using your unique Username instead.'
@@ -496,7 +508,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       }
 
       if (apiRes?.code === 'ACCOUNT_PENDING_ACTIVATION') {
-        setIsLoading(false);
+        finishLoading();
         const targetUser = findMatchingUser(username) || {
           id: apiRes.data?.userId || `usr-${Date.now()}`,
           username: apiRes.data?.username || username.trim(),
@@ -511,19 +523,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       }
 
       if (apiRes?.code === 'ACCOUNT_SUSPENDED') {
-        setIsLoading(false);
+        finishLoading();
         setErrorMessage('This account has been suspended by School Administration. Access denied.');
         return;
       }
 
       if (apiRes?.code === 'ACCOUNT_DEACTIVATED') {
-        setIsLoading(false);
+        finishLoading();
         setErrorMessage('This account has been deactivated. Contact School Administration.');
         return;
       }
 
       if (apiRes?.code === 'ACCOUNT_LOCKED') {
-        setIsLoading(false);
+        finishLoading();
         setErrorMessage(
           sanitizeLoginError(apiRes.error) ||
             'Account is temporarily locked due to excessive failed attempts. Contact Super Admin.'
@@ -531,8 +543,24 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         return;
       }
 
+      if (apiRes?.code === 'CORS_ORIGIN_FORBIDDEN') {
+        finishLoading();
+        setErrorMessage(
+          apiRes.error || 'This domain is not yet allowed by the backend CORS policy. Please contact TEQVERSE support.'
+        );
+        return;
+      }
+
+      if (apiRes?.code === 'API_ROUTE_UNAVAILABLE' || apiRes?.code === 'INVALID_API_RESPONSE') {
+        finishLoading();
+        setErrorMessage(
+          apiRes.error || 'The authentication API endpoint is not properly routed on this domain. Please contact TEQVERSE support.'
+        );
+        return;
+      }
+
       if (apiRes && apiRes.status === 403) {
-        setIsLoading(false);
+        finishLoading();
         setErrorMessage(
           sanitizeLoginError(apiRes.error) || 'Access denied for this account. Please contact School Administration.'
         );
@@ -541,56 +569,52 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
       // Handle explicit server rejection or server/database unavailability (do not mask as cloud login)
       if (apiRes && (apiRes.status === 401 || apiRes.status === 400)) {
-        setIsLoading(false);
+        finishLoading();
         setErrorMessage(sanitizeLoginError(apiRes.error) || 'Invalid username, email, mobile number, or password.');
         return;
       }
 
       if (apiRes?.code === 'SERVICE_STARTING') {
-        setIsLoading(false);
+        finishLoading();
         setErrorMessage('TEQVERSE server is still initializing its database. Please wait a moment and try signing in again. Your credentials have not been rejected.');
         return;
       }
 
       if (apiRes?.code === 'DATABASE_UNAVAILABLE' || apiRes?.code === 'AUTH_SESSION_PERSIST_FAILED') {
-        setIsLoading(false);
+        finishLoading();
         setErrorMessage('Authentication database is temporarily unavailable. Please try again in a few seconds. Your credentials have not been rejected.');
         return;
       }
 
       if (apiRes?.code === 'SERVICE_INITIALIZATION_FAILED') {
-        setIsLoading(false);
+        finishLoading();
         setErrorMessage('Service initialization is recovering. Please retry in a few seconds or contact TEQVERSE support if this persists.');
         return;
       }
 
       if (apiRes && apiRes.status >= 500) {
-        setIsLoading(false);
+        finishLoading();
         setErrorMessage(
           apiRes.error && typeof apiRes.error === 'string' && !apiRes.error.includes('FUNCTION_INVOCATION_FAILED')
             ? sanitizeLoginError(apiRes.error)
-            : 'Server temporarily unavailable. Please try again in a moment.'
+            : `Backend server error (HTTP ${apiRes.status}). Please try again in a moment.`
         );
         return;
       }
 
-      // 3. Resilient Offline Fallback (ONLY when network is genuinely offline or standalone desktop client)
-      const isNetworkOffline =
-        !apiRes ||
-        apiRes.status === 0 ||
-        apiRes.code === 'NETWORK_ERROR' ||
-        apiRes.code === 'TIMEOUT_ERROR' ||
-        apiRes.code === 'REQUEST_ABORTED' ||
-        (typeof navigator !== 'undefined' && !navigator.onLine) ||
+      // 3. Resilient Offline Fallback (ONLY when device is genuinely offline or standalone desktop client)
+      const isGenuinelyOffline =
+        apiRes?.code === 'OFFLINE_ERROR' ||
+        (typeof navigator !== 'undefined' && navigator.onLine === false) ||
         (typeof window !== 'undefined' && window.location.protocol === 'file:');
 
-      if (isNetworkOffline) {
+      if (isGenuinelyOffline) {
         const targetUser = findMatchingUser(username);
         const validPassword = targetUser?.password || targetUser?.tempPassword;
 
         if (targetUser && validPassword && password === validPassword) {
           if (targetUser.isFirstLogin || (targetUser.tempPassword && password === targetUser.tempPassword)) {
-            setIsLoading(false);
+            finishLoading();
             setFirstTimeUser(targetUser);
             setResetMobile(targetUser.mobileNumber || targetUser.phone || '');
             setIsFirstTimeModalOpen(true);
@@ -603,49 +627,31 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           apiClient.setToken(null);
           const localRole = typeof targetUser.role === 'string' ? targetUser.role.trim() : '';
           if (!localRole) {
+            finishLoading();
             setErrorMessage('This local account does not have an assigned role. Ask your school administrator to assign a role before signing in.');
             return;
           }
           const assignedRole: UserRole = localRole as UserRole;
           setSuccessMessage('Authenticated in Offline Mode (tap Sync when online to synchronize with cloud).');
           setTimeout(() => {
-            if (isMountedRef.current) {
-              setIsLoading(false);
-            }
+            finishLoading();
             onLogin(assignedRole, targetUser.username, schoolId.trim(), undefined, targetUser);
           }, 300);
           return;
         }
       }
 
-      setIsLoading(false);
+      finishLoading();
       setErrorMessage(
         sanitizeLoginError(apiRes?.error) ||
           'Invalid credentials. Please verify your School ID, Username, and Password.'
       );
-    } catch {
-      // Direct local fallback on network exception
-      const targetUser = findMatchingUser(username);
-      const validPassword = targetUser?.password || targetUser?.tempPassword;
-
-      if (targetUser && validPassword && password === validPassword) {
-        try {
-          localStorage.removeItem('teqverse_active_auth_creds');
-        } catch {}
-        apiClient.setToken(null);
-        const assignedRole: UserRole = targetUser.role as UserRole;
-        setSuccessMessage('Authenticated in Offline Mode (tap Sync when online to synchronize with cloud).');
-        setTimeout(() => {
-          if (isMountedRef.current) {
-            setIsLoading(false);
-          }
-          onLogin(assignedRole, targetUser.username, schoolId.trim());
-        }, 300);
-        return;
-      }
-
-      setIsLoading(false);
-      setErrorMessage('Cannot connect to the server. Please check your internet connection and try again.');
+    } catch (unexpectedErr: any) {
+      finishLoading();
+      setErrorMessage(
+        sanitizeLoginError(unexpectedErr?.message) ||
+          'Unable to complete sign-in due to an unexpected connection or server error. Please try again.'
+      );
     }
   };
 

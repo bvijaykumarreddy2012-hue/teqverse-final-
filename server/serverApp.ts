@@ -20,7 +20,7 @@ import whatsappRoutes from './routes/whatsappRoutes';
 import documentRoutes from './routes/documentRoutes';
 import meetingRoutes from './routes/meetingRoutes';
 import learningRoutes from './routes/learningRoutes';
-import ocrRoutes from './routes/ocrRoutes';
+import maintenanceRoutes from './routes/maintenanceRoutes';
 import aiSearchAgentRoutes from './routes/aiSearchAgentRoutes';
 import { runMigrations } from './db/migrate';
 import { APP_VERSION } from '../src/version';
@@ -146,7 +146,7 @@ app.use('/api', (req, res, next) => {
       const compressed = zlib.gzipSync(Buffer.from(serialized, 'utf-8'), { level: 6 });
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.setHeader('Content-Encoding', 'gzip');
-      res.setHeader('Vary', 'Accept-Encoding');
+      res.vary('Accept-Encoding');
       res.setHeader('Content-Length', String(compressed.length));
       return res.send(compressed);
     } catch {
@@ -162,6 +162,7 @@ const DEFAULT_TRUSTED_ORIGINS = [
   'https://school-management-software-bice.vercel.app',
   'https://teqverse.in',
   'https://www.teqverse.in',
+  'https://staging.teqverse.in',
   'http://localhost:3000',
   'http://localhost:5173',
   'http://127.0.0.1:3000',
@@ -170,23 +171,84 @@ const DEFAULT_TRUSTED_ORIGINS = [
   'https://localhost'
 ];
 
-function isTrustedOrigin(origin: string | undefined): boolean {
+function normalizeOriginCandidate(value: string | undefined): string | null {
+  if (!value || typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:' && parsed.protocol !== 'capacitor:') {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+export function isTrustedOrigin(origin: string | undefined, req?: Request): boolean {
   if (!origin) return false;
-  const envOrigins = (process.env.ALLOWED_ORIGINS || '')
-    .split(',')
-    .map(o => o.trim())
-    .filter(Boolean);
-  const allowlist = new Set([...DEFAULT_TRUSTED_ORIGINS, ...envOrigins]);
-  return allowlist.has(origin);
+  const normalizedOrigin = normalizeOriginCandidate(origin);
+  if (!normalizedOrigin) return false;
+
+  const envList = [
+    ...(process.env.ALLOWED_ORIGINS || '').split(','),
+    process.env.PUBLIC_APP_URL || '',
+    process.env.PUBLIC_APP_ORIGIN || '',
+    process.env.STAGING_APP_URL || ''
+  ]
+    .map(o => normalizeOriginCandidate(o))
+    .filter((o): o is string => Boolean(o));
+
+  const allowlist = new Set([...DEFAULT_TRUSTED_ORIGINS, ...envList]);
+  if (allowlist.has(normalizedOrigin)) {
+    return true;
+  }
+
+  try {
+    const parsedOrigin = new URL(normalizedOrigin);
+    const originHost = parsedOrigin.host.toLowerCase();
+    const originHostname = parsedOrigin.hostname.toLowerCase();
+
+    // Allow verified HTTPS subdomains of teqverse.in (e.g. staging.teqverse.in, app.teqverse.in)
+    if (
+      parsedOrigin.protocol === 'https:' &&
+      /^[a-z0-9-]+\.teqverse\.in$/i.test(originHostname)
+    ) {
+      return true;
+    }
+
+    // Always allow true same-origin requests behind reverse proxies (e.g. Hostinger preview or custom domain)
+    if (req) {
+      const forwardedHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+        .split(',')[0]
+        .trim()
+        .toLowerCase();
+      const forwardedProto = String(req.headers['x-forwarded-proto'] || (req.secure ? 'https' : 'http'))
+        .split(',')[0]
+        .trim()
+        .toLowerCase();
+
+      if (forwardedHost && originHost === forwardedHost) {
+        if (parsedOrigin.protocol === 'https:' || forwardedProto === 'http' || !isProduction) {
+          return true;
+        }
+      }
+    }
+  } catch {
+    return false;
+  }
+
+  return false;
 }
 
 // CORS & Security Headers
 app.use((req, res, next) => {
   const origin = req.headers.origin;
-  res.setHeader('Vary', 'Origin');
+  res.vary('Origin');
 
   if (origin) {
-    if (isTrustedOrigin(origin)) {
+    if (isTrustedOrigin(origin, req)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Access-Control-Allow-Credentials', 'true');
     } else if (req.method === 'OPTIONS') {
@@ -402,10 +464,11 @@ app.use('/api/whatsapp', authenticateToken, licenseVerifier, whatsappRoutes);
 app.use('/api/v1/documents', documentRoutes);
 app.use('/api/v1/meetings', meetingRoutes);
 app.use('/api/v1/learning', learningRoutes);
-app.use('/api/v1/ocr', ocrRoutes);
+app.use('/api/v1/maintenance', maintenanceRoutes);
 app.use('/api/v1/ai/search-agent', aiSearchAgentRoutes);
 app.use('/api/ai/search-agent', authenticateToken, licenseVerifier, aiSearchAgentRoutes);
 app.use('/api/v1/fees/ledger', feeLedgerRoutes);
+app.use('/api/v1/fee-ledger', feeLedgerRoutes);
 app.use('/api/v1/payroll', payrollRoutes);
 app.use('/api/v1', erpRoutes);
 app.use('/api/downloads', downloadRoutes);
