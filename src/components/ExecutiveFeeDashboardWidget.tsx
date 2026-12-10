@@ -93,7 +93,7 @@ export const ExecutiveFeeDashboardWidget: React.FC<ExecutiveFeeDashboardWidgetPr
     });
   }, [store.payments, selectedClass, dateRangePreset, customStartDate, customEndDate]);
 
-  // Aggregate Metrics Consistent with Fee Management
+  // Aggregate Metrics strictly from real recorded payments & student fee balances
   const feeMetrics = useMemo(() => {
     let totalExpected = 0;
     let totalCollected = 0;
@@ -103,19 +103,22 @@ export const ExecutiveFeeDashboardWidget: React.FC<ExecutiveFeeDashboardWidgetPr
     let overdueCount = 0;
     let overdueAmount = 0;
 
-    const studentIds = new Set(filteredStudents.map(s => s.id));
-
     filteredStudents.forEach(s => {
-      // Base expected per student: approx standard fee heads (₹60,000 baseline)
-      const expectedPerStudent = 60000 + (s.commuteType === 'Day Scholar (Bus)' ? 14000 : 0) + (s.commuteType === 'Hosteler' ? 45000 : 0);
-      totalExpected += expectedPerStudent;
+      const studentPayments = filteredPayments.filter(
+        p => p.studentId === s.id || (s.admissionNo && p.admissionNo === s.admissionNo)
+      );
+      const studentPaid = studentPayments.reduce((acc, p) => acc + (Number(p.paidAmount) || 0), 0);
+      const paymentDue = studentPayments.reduce((acc, p) => acc + (Number(p.dueAmount) || 0), 0);
+      const ledgerBalance = Number((s as any).feeBalance ?? (s as any).fee_balance ?? 0);
+      const balance = Math.max(0, paymentDue > 0 ? paymentDue : ledgerBalance);
+      const studentExpected = studentPaid + balance;
 
-      const studentPayments = store.payments.filter(p => p.studentId === s.id || p.admissionNo === s.admissionNo);
-      const studentPaid = studentPayments.reduce((acc, p) => acc + p.paidAmount, 0);
+      totalExpected += studentExpected;
       totalCollected += studentPaid;
 
-      const balance = Math.max(0, expectedPerStudent - studentPaid);
-      if (balance === 0) {
+      if (studentExpected === 0) {
+        // No fee demand assigned yet
+      } else if (balance === 0) {
         paidCount++;
       } else if (studentPaid > 0) {
         partialCount++;
@@ -123,7 +126,7 @@ export const ExecutiveFeeDashboardWidget: React.FC<ExecutiveFeeDashboardWidgetPr
         pendingCount++;
       }
 
-      if (balance > 15000 || (s.fee_balance !== undefined && Number(s.fee_balance) > 10000)) {
+      if (balance > 0 && studentPayments.some(p => p.status === 'Overdue')) {
         overdueCount++;
         overdueAmount += balance;
       }
@@ -145,9 +148,9 @@ export const ExecutiveFeeDashboardWidget: React.FC<ExecutiveFeeDashboardWidgetPr
       matchedScholars: filteredStudents.length,
       matchedPayments: filteredPayments.length
     };
-  }, [filteredStudents, store.payments]);
+  }, [filteredStudents, filteredPayments]);
 
-  // Class-wise breakdown
+  // Class-wise breakdown strictly from real recorded payments & student fee balances
   const classBreakdown = useMemo(() => {
     const map: Record<string, { name: string; count: number; expected: number; collected: number }> = {};
     filteredStudents.forEach(s => {
@@ -156,17 +159,21 @@ export const ExecutiveFeeDashboardWidget: React.FC<ExecutiveFeeDashboardWidgetPr
         map[cls] = { name: cls, count: 0, expected: 0, collected: 0 };
       }
       map[cls].count++;
-      const est = 60000 + (s.commuteType === 'Day Scholar (Bus)' ? 14000 : 0);
-      map[cls].expected += est;
 
-      const studentPaid = store.payments
-        .filter(p => p.studentId === s.id || p.admissionNo === s.admissionNo)
-        .reduce((acc, p) => acc + p.paidAmount, 0);
+      const studentPayments = filteredPayments.filter(
+        p => p.studentId === s.id || (s.admissionNo && p.admissionNo === s.admissionNo)
+      );
+      const studentPaid = studentPayments.reduce((acc, p) => acc + (Number(p.paidAmount) || 0), 0);
+      const paymentDue = studentPayments.reduce((acc, p) => acc + (Number(p.dueAmount) || 0), 0);
+      const ledgerBalance = Number((s as any).feeBalance ?? (s as any).fee_balance ?? 0);
+      const balance = Math.max(0, paymentDue > 0 ? paymentDue : ledgerBalance);
+
       map[cls].collected += studentPaid;
+      map[cls].expected += studentPaid + balance;
     });
 
     return Object.values(map).slice(0, 6);
-  }, [filteredStudents, store.payments]);
+  }, [filteredStudents, filteredPayments]);
 
   return (
     <div className={`border rounded-2xl p-5 transition-all shadow-xs space-y-4 ${

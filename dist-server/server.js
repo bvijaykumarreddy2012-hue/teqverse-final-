@@ -119729,6 +119729,49 @@ async function getFirebaseAdmin() {
   })();
   return firebaseAdminPromise;
 }
+var SENSITIVE_PUSH_CATEGORIES = /* @__PURE__ */ new Set([
+  "FEES",
+  "SALARY",
+  "PAYROLL",
+  "MEDICAL",
+  "HEALTH",
+  "PARENT_ACCOUNT",
+  "PASSWORD",
+  "SECURITY"
+]);
+var ALLOWED_FCM_DATA_KEYS = /* @__PURE__ */ new Set([
+  "notificationId",
+  "category",
+  "route",
+  "module",
+  "entityId",
+  "meetingId",
+  "inviteToken",
+  "actionUrl",
+  "targetTab"
+]);
+function sanitizePushContent(params) {
+  const cat = String(params.category || "GENERAL").trim().toUpperCase();
+  const safeTitle = String(params.title || "TEQVERSE Notification").slice(0, 120);
+  if (SENSITIVE_PUSH_CATEGORIES.has(cat)) {
+    const labelMap = {
+      FEES: "You have a new fee update. Open TEQVERSE to view details.",
+      SALARY: "Your payroll statement has been updated. Open TEQVERSE to view securely.",
+      PAYROLL: "Your payroll statement has been updated. Open TEQVERSE to view securely.",
+      MEDICAL: "A student health update has been posted. Open TEQVERSE to view securely.",
+      HEALTH: "A student health update has been posted. Open TEQVERSE to view securely.",
+      PARENT_ACCOUNT: "Your parent portal account has an update. Open TEQVERSE to continue.",
+      SECURITY: "A security alert requires your review in TEQVERSE."
+    };
+    return {
+      title: safeTitle,
+      body: labelMap[cat] || "You have a new notification. Open TEQVERSE to view details."
+    };
+  }
+  let safeBody = String(params.body || "").slice(0, 220);
+  safeBody = safeBody.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[protected]").replace(/(?:₹|INR|Rs\.?)\s*[\d,]+(?:\.\d{1,2})?/gi, "[amount]").replace(/\b(?:\+?\d[\d\s-]{8,}\d)\b/g, "[protected]");
+  return { title: safeTitle, body: safeBody || "Open TEQVERSE to view details." };
+}
 function toFcmData(dataPayload, notification) {
   const source = dataPayload && typeof dataPayload === "object" ? dataPayload : {};
   const data = {
@@ -119737,6 +119780,7 @@ function toFcmData(dataPayload, notification) {
     route: "notifications"
   };
   for (const [key, value] of Object.entries(source)) {
+    if (!ALLOWED_FCM_DATA_KEYS.has(key)) continue;
     if (value === null || value === void 0) continue;
     data[key] = typeof value === "string" ? value : JSON.stringify(value);
   }
@@ -119774,11 +119818,16 @@ async function sendPushNotificationToUser(params) {
   }
   try {
     const messaging = firebase.admin.messaging(firebase.app);
+    const sanitizedPush = sanitizePushContent({
+      title: params.title,
+      body: params.body,
+      category: params.category
+    });
     const response = await messaging.sendEachForMulticast({
       tokens: tokens.map((row) => row.device_token),
       notification: {
-        title: params.title,
-        body: params.body
+        title: sanitizedPush.title,
+        body: sanitizedPush.body
       },
       data: toFcmData(
         params.dataPayload,
@@ -119861,10 +119910,85 @@ async function getCallerLinkedStudentIds(user) {
   }
   return allowed;
 }
+var DEFAULT_NOTIFICATION_PREFERENCES = {
+  inAppEnabled: true,
+  pushEnabled: true,
+  attendanceAlerts: true,
+  feeAlerts: true,
+  examAlerts: true,
+  eventAnnouncements: true,
+  meetingInvites: true
+};
+async function ensureNotificationPreferencesSchema() {
+  if (db.engine !== "PostgreSQL") return;
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS user_notification_preferences (
+      user_id TEXT NOT NULL,
+      institution_id TEXT NOT NULL,
+      preferences JSONB NOT NULL DEFAULT '{}'::jsonb,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (institution_id, user_id)
+    )
+  `);
+}
+async function getUserNotificationPreferences(institutionId, userId) {
+  try {
+    if (db.engine === "PostgreSQL") {
+      await ensureNotificationPreferencesSchema();
+      const rows = await db.query(
+        "SELECT preferences FROM user_notification_preferences WHERE institution_id = $1 AND user_id = $2 LIMIT 1",
+        [institutionId, userId]
+      );
+      if (rows.length > 0 && rows[0].preferences && typeof rows[0].preferences === "object") {
+        return { ...DEFAULT_NOTIFICATION_PREFERENCES, ...rows[0].preferences };
+      }
+      return { ...DEFAULT_NOTIFICATION_PREFERENCES };
+    }
+    const state2 = db.getLocalState();
+    const saved = state2.notification_preferences?.[`${institutionId}:${userId}`];
+    return saved ? { ...DEFAULT_NOTIFICATION_PREFERENCES, ...saved } : { ...DEFAULT_NOTIFICATION_PREFERENCES };
+  } catch {
+    return { ...DEFAULT_NOTIFICATION_PREFERENCES };
+  }
+}
+function isCategoryEnabledForPrefs(category, prefs) {
+  const cat = String(category || "GENERAL").toUpperCase();
+  if (cat === "FEES") return prefs.feeAlerts !== false;
+  if (cat === "ATTENDANCE" || cat === "ATTENDANCE_DEFICIT") return prefs.attendanceAlerts !== false;
+  if (cat === "EXAMS" || cat === "EXAM" || cat === "RESULTS") return prefs.examAlerts !== false;
+  if (cat === "EVENT" || cat === "EVENTS" || cat === "CIRCULAR") return prefs.eventAnnouncements !== false;
+  if (cat === "MEETING_INVITE") return prefs.meetingInvites !== false;
+  return true;
+}
 async function createInAppNotification(params) {
   const id = `notif-${crypto9.randomUUID()}`;
   const now = /* @__PURE__ */ new Date();
+  const dedupeKey = String(params.dedupeKey || "").trim();
+  const windowMinutes = Math.max(1, Number(params.dedupeWindowMinutes ?? 15));
+  const mergedPayload = {
+    ...params.dataPayload && typeof params.dataPayload === "object" ? params.dataPayload : {},
+    ...dedupeKey ? { dedupeKey } : {}
+  };
+  const prefs = await getUserNotificationPreferences(params.institutionId, params.recipientUserId);
+  const categoryAllowed = isCategoryEnabledForPrefs(params.category, prefs);
   if (db.engine === "PostgreSQL") {
+    if (dedupeKey) {
+      try {
+        const existing = await db.query(
+          `SELECT id FROM in_app_notifications
+            WHERE institution_id = $1
+              AND recipient_user_id = $2
+              AND data_payload->>'dedupeKey' = $3
+              AND created_at >= NOW() - ($4::int * INTERVAL '1 minute')
+            ORDER BY created_at DESC LIMIT 1`,
+          [params.institutionId, params.recipientUserId, dedupeKey, windowMinutes]
+        );
+        if (existing.length > 0) {
+          return String(existing[0].id);
+        }
+      } catch {
+      }
+    }
     await db.query(
       `INSERT INTO in_app_notifications (
         id, institution_id, recipient_user_id, recipient_role, title, body, category, priority, data_payload, action_url, is_read, push_status, created_at
@@ -119878,12 +120002,13 @@ async function createInAppNotification(params) {
         params.body,
         params.category,
         params.priority || "NORMAL",
-        JSON.stringify(params.dataPayload || {}),
+        JSON.stringify(mergedPayload),
         params.actionUrl || "",
         now
       ]
     );
-    if (params.sendPush !== false) {
+    const shouldSendPush = params.sendPush !== false && prefs.pushEnabled !== false && categoryAllowed;
+    if (shouldSendPush) {
       try {
         const pushResult = await sendPushNotificationToUser({
           institutionId: params.institutionId,
@@ -119893,7 +120018,7 @@ async function createInAppNotification(params) {
           body: params.body,
           category: params.category,
           priority: params.priority,
-          dataPayload: params.dataPayload || {},
+          dataPayload: mergedPayload,
           actionUrl: params.actionUrl || ""
         });
         const deliveryChannel = pushResult.sentCount > 0 ? "IN_APP,PUSH" : "IN_APP";
@@ -119920,6 +120045,15 @@ async function createInAppNotification(params) {
   } else {
     const state2 = db.getLocalState();
     if (!state2.notifications) state2.notifications = [];
+    if (dedupeKey) {
+      const cutoffMs = Date.now() - windowMinutes * 60 * 1e3;
+      const dup = state2.notifications.find(
+        (n3) => String(n3.institution_id || n3.institutionId) === String(params.institutionId) && String(n3.recipient_user_id || n3.recipientUserId) === String(params.recipientUserId) && n3.data_payload?.dedupeKey === dedupeKey && new Date(n3.created_at || 0).getTime() >= cutoffMs
+      );
+      if (dup) {
+        return String(dup.id);
+      }
+    }
     state2.notifications.push({
       id,
       institution_id: params.institutionId,
@@ -119929,7 +120063,7 @@ async function createInAppNotification(params) {
       body: params.body,
       category: params.category,
       priority: params.priority || "NORMAL",
-      data_payload: params.dataPayload || {},
+      data_payload: mergedPayload,
       action_url: params.actionUrl || "",
       is_read: false,
       push_status: params.sendPush === false ? "SKIPPED" : "PENDING",
@@ -121048,7 +121182,45 @@ router5.get("/notifications", authenticateToken, async (req, res) => {
     });
   }
 });
-router5.put("/notifications/:id/read", authenticateToken, async (req, res) => {
+router5.get("/notifications/preferences", authenticateToken, async (req, res) => {
+  const user = req.user;
+  const preferences = await getUserNotificationPreferences(user.institutionId, user.id);
+  res.json({ success: true, preferences });
+});
+router5.put("/notifications/preferences", authenticateToken, async (req, res) => {
+  const user = req.user;
+  const incoming = req.body && typeof req.body === "object" ? req.body.preferences || req.body : {};
+  const nextPrefs = {
+    inAppEnabled: incoming.inAppEnabled !== false,
+    pushEnabled: incoming.pushEnabled !== false,
+    attendanceAlerts: incoming.attendanceAlerts !== false,
+    feeAlerts: incoming.feeAlerts !== false,
+    examAlerts: incoming.examAlerts !== false,
+    eventAnnouncements: incoming.eventAnnouncements !== false,
+    meetingInvites: incoming.meetingInvites !== false
+  };
+  try {
+    if (db.engine === "PostgreSQL") {
+      await ensureNotificationPreferencesSchema();
+      await db.query(
+        `INSERT INTO user_notification_preferences (institution_id, user_id, preferences, updated_at)
+         VALUES ($1, $2, $3::jsonb, CURRENT_TIMESTAMP)
+         ON CONFLICT (institution_id, user_id)
+         DO UPDATE SET preferences = EXCLUDED.preferences, updated_at = CURRENT_TIMESTAMP`,
+        [user.institutionId, user.id, JSON.stringify(nextPrefs)]
+      );
+    } else {
+      const state2 = db.getLocalState();
+      if (!state2.notification_preferences) state2.notification_preferences = {};
+      state2.notification_preferences[`${user.institutionId}:${user.id}`] = nextPrefs;
+      db.saveLocalState();
+    }
+    res.json({ success: true, preferences: nextPrefs });
+  } catch (error3) {
+    res.status(500).json({ error: "Unable to save notification preferences", details: error3?.message });
+  }
+});
+var markSingleNotificationRead = async (req, res) => {
   const user = req.user;
   const { id } = req.params;
   const now = /* @__PURE__ */ new Date();
@@ -121068,8 +121240,10 @@ router5.put("/notifications/:id/read", authenticateToken, async (req, res) => {
     db.saveLocalState();
   }
   res.json({ success: true, message: "Notification marked read" });
-});
-router5.put("/notifications/mark-all-read", authenticateToken, async (req, res) => {
+};
+router5.put("/notifications/:id/read", authenticateToken, markSingleNotificationRead);
+router5.patch("/notifications/:id/read", authenticateToken, markSingleNotificationRead);
+var markAllNotificationsRead = async (req, res) => {
   const user = req.user;
   const now = /* @__PURE__ */ new Date();
   if (db.engine === "PostgreSQL") {
@@ -121088,7 +121262,9 @@ router5.put("/notifications/mark-all-read", authenticateToken, async (req, res) 
     db.saveLocalState();
   }
   res.json({ success: true, message: "All notifications marked read" });
-});
+};
+router5.put("/notifications/mark-all-read", authenticateToken, markAllNotificationsRead);
+router5.post("/notifications/read-all", authenticateToken, markAllNotificationsRead);
 router5.post("/payroll/confirm", authenticateToken, requireRole("Super Admin", "School Admin", "Principal", "Accountant"), async (req, res) => {
   const user = req.user;
   const {
@@ -193285,10 +193461,73 @@ router18.get("/owner/overview", requirePlatformOwner, async (_req, res) => {
         HAVING COUNT(*) > 1 ORDER BY COUNT(*) DESC
       `)
     ]);
+    const safeScalar = async (sql, fallback2) => {
+      try {
+        const rows = await db.query(sql);
+        const val = rows?.[0]?.val;
+        return val !== void 0 && val !== null ? val : fallback2;
+      } catch {
+        return fallback2;
+      }
+    };
+    const [
+      totalStudents,
+      totalStaff,
+      totalParents,
+      totalClasses,
+      totalAttendanceRecords,
+      todayAttendanceRecords,
+      totalFeeCollected,
+      totalFeePending,
+      totalExams,
+      unreadNotifications,
+      pendingSyncConflicts,
+      activeSessions,
+      recentAuditEvents24h
+    ] = await Promise.all([
+      safeScalar(`SELECT COUNT(*)::int AS val FROM students s JOIN institutions i ON i.id = s.institution_id WHERE i.id <> 'teqverse-platform' AND UPPER(COALESCE(i.code,'')) <> 'TEQVERSE-PLATFORM' AND COALESCE(s.is_deleted,FALSE) = FALSE`, 0),
+      safeScalar(`SELECT COUNT(*)::int AS val FROM staff st JOIN institutions i ON i.id = st.institution_id WHERE i.id <> 'teqverse-platform' AND UPPER(COALESCE(i.code,'')) <> 'TEQVERSE-PLATFORM'`, 0),
+      safeScalar(`SELECT COUNT(*)::int AS val FROM users u JOIN institutions i ON i.id = u.institution_id WHERE i.id <> 'teqverse-platform' AND UPPER(COALESCE(i.code,'')) <> 'TEQVERSE-PLATFORM' AND LOWER(COALESCE(u.role,'')) = 'parent'`, 0),
+      safeScalar(`SELECT COUNT(*)::int AS val FROM classes c JOIN institutions i ON i.id = c.institution_id WHERE i.id <> 'teqverse-platform' AND UPPER(COALESCE(i.code,'')) <> 'TEQVERSE-PLATFORM'`, 0),
+      safeScalar(`SELECT COUNT(*)::int AS val FROM student_attendance a JOIN institutions i ON i.id = a.institution_id WHERE i.id <> 'teqverse-platform'`, 0),
+      safeScalar(`SELECT COUNT(*)::int AS val FROM student_attendance a JOIN institutions i ON i.id = a.institution_id WHERE i.id <> 'teqverse-platform' AND a.attendance_date = CURRENT_DATE`, 0),
+      safeScalar(`SELECT COALESCE(SUM(fp.amount_paid),0)::float8 AS val FROM fee_payments fp JOIN institutions i ON i.id = fp.institution_id WHERE i.id <> 'teqverse-platform' AND COALESCE(fp.is_cancelled,FALSE) = FALSE`, 0),
+      safeScalar(`SELECT COALESCE(SUM(GREATEST(0, COALESCE(s.fee_balance,0))),0)::float8 AS val FROM students s JOIN institutions i ON i.id = s.institution_id WHERE i.id <> 'teqverse-platform' AND COALESCE(s.is_deleted,FALSE) = FALSE`, 0),
+      safeScalar(`SELECT COUNT(*)::int AS val FROM exams e JOIN institutions i ON i.id = e.institution_id WHERE i.id <> 'teqverse-platform'`, 0),
+      safeScalar(`SELECT COUNT(*)::int AS val FROM in_app_notifications n WHERE COALESCE(n.is_read,FALSE) = FALSE`, 0),
+      safeScalar(`SELECT COUNT(*)::int AS val FROM sync_conflicts sc WHERE UPPER(COALESCE(sc.resolution_status,'PENDING')) = 'PENDING'`, 0),
+      safeScalar(`SELECT COUNT(*)::int AS val FROM user_sessions us WHERE COALESCE(us.is_revoked,FALSE) = FALSE AND us.expires_at > CURRENT_TIMESTAMP`, 0),
+      safeScalar(`SELECT COUNT(*)::int AS val FROM audit_logs al WHERE al.created_at >= NOW() - INTERVAL '24 hours'`, 0)
+    ]);
+    const summaryPayload = {
+      ...summary[0] || {},
+      total_students: totalStudents,
+      total_staff: totalStaff,
+      total_parents: totalParents,
+      total_classes: totalClasses,
+      total_attendance_records: totalAttendanceRecords,
+      today_attendance_records: todayAttendanceRecords,
+      total_fee_collected: Number(totalFeeCollected || 0),
+      total_fee_pending: Number(totalFeePending || 0),
+      total_exams: totalExams,
+      unread_notifications: unreadNotifications,
+      pending_sync_conflicts: pendingSyncConflicts,
+      active_sessions: activeSessions,
+      recent_audit_events_24h: recentAuditEvents24h
+    };
     res.json({
       success: true,
       generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
-      summary: summary[0] || {},
+      summary: summaryPayload,
+      platformHealth: {
+        apiStatus: "HEALTHY",
+        dbEngine: db.engine,
+        webVersion: APP_VERSION.versionName,
+        webVersionCode: APP_VERSION.versionCode,
+        apkVersion: APP_VERSION.versionName,
+        apkVersionCode: APP_VERSION.versionCode,
+        checkedAt: (/* @__PURE__ */ new Date()).toISOString()
+      },
       schools,
       duplicateAlerts: { emails: duplicateEmails, schoolNames: duplicateNames }
     });

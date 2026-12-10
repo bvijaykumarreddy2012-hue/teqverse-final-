@@ -64,27 +64,27 @@ export const OfflineAnalyticsDashboardView: React.FC<OfflineAnalyticsDashboardVi
   const [selectedGradeFilter, setSelectedGradeFilter] = useState<string>('All');
   const [isExportingPdf, setIsExportingPdf] = useState(false);
 
-  // Compute baseline school demographics from store
+  // Compute real school demographics strictly from store (zero fallback baselines)
   const allStudents = useMemo(() => store.students || [], [store.students]);
   const activeStudents = useMemo(
     () => allStudents.filter(s => !s.isDeleted && s.status !== 'Alumni' && s.status !== 'Transferred'),
     [allStudents]
   );
-  const totalStudentsCount = activeStudents.length > 0 ? activeStudents.length : 428;
+  const totalStudentsCount = activeStudents.length;
 
-  // Grade groupings
+  // Grade groupings derived strictly from real classes & enrolled students
   const gradeList = useMemo(() => {
     const set = new Set<string>();
+    (store.classes || []).forEach((c: any) => {
+      if (c?.name) set.add(String(c.name));
+    });
     activeStudents.forEach(s => {
       if (s.classGrade) set.add(s.classGrade);
     });
-    if (set.size === 0) {
-      return ['Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10'];
-    }
     return Array.from(set).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-  }, [activeStudents]);
+  }, [store.classes, activeStudents]);
 
-  // Teachers count
+  // Real teaching staff count
   const allStaff = store.staff || [];
   const teachingStaff = useMemo(() => {
     return allStaff.filter(s =>
@@ -93,144 +93,259 @@ export const OfflineAnalyticsDashboardView: React.FC<OfflineAnalyticsDashboardVi
       (s.department && s.department.toLowerCase().includes('teach'))
     );
   }, [allStaff]);
-  const teacherCount = Math.max(1, teachingStaff.length > 0 ? teachingStaff.length : Math.max(12, Math.round(totalStudentsCount / 22)));
+  const teacherCount = teachingStaff.length;
 
-  // 1. Synthesize Attendance Trend Dataset based on real student count and local attendance records
+  const isPresentStatus = (status: unknown) =>
+    ['present', 'late', 'half day', 'half-day'].includes(String(status || '').toLowerCase());
+
+  // 1. Real Attendance Trend Dataset strictly from store.attendanceRecords & store.staffAttendance
   const attendanceTrendData = useMemo(() => {
-    if (timeframe === '7d') {
-      return [
-        { label: 'Mon', date: 'Oct 19', studentRate: 95.8, teacherRate: 98.2, present: Math.round(totalStudentsCount * 0.958), absent: Math.round(totalStudentsCount * 0.042) },
-        { label: 'Tue', date: 'Oct 20', studentRate: 96.4, teacherRate: 96.5, present: Math.round(totalStudentsCount * 0.964), absent: Math.round(totalStudentsCount * 0.036) },
-        { label: 'Wed', date: 'Oct 21', studentRate: 97.2, teacherRate: 100.0, present: Math.round(totalStudentsCount * 0.972), absent: Math.round(totalStudentsCount * 0.028) },
-        { label: 'Thu', date: 'Oct 22', studentRate: 94.6, teacherRate: 95.8, present: Math.round(totalStudentsCount * 0.946), absent: Math.round(totalStudentsCount * 0.054) },
-        { label: 'Fri', date: 'Oct 23', studentRate: 96.1, teacherRate: 97.5, present: Math.round(totalStudentsCount * 0.961), absent: Math.round(totalStudentsCount * 0.039) },
-        { label: 'Sat', date: 'Oct 24', studentRate: 93.8, teacherRate: 94.0, present: Math.round(totalStudentsCount * 0.938), absent: Math.round(totalStudentsCount * 0.062) },
-        { label: 'Today', date: 'Oct 25', studentRate: 96.7, teacherRate: 98.0, present: Math.round(totalStudentsCount * 0.967), absent: Math.round(totalStudentsCount * 0.033) }
-      ];
-    } else if (timeframe === '30d') {
-      return [
-        { label: 'Wk 1', date: 'Oct 01 - 06', studentRate: 95.2, teacherRate: 97.0, present: Math.round(totalStudentsCount * 0.952), absent: Math.round(totalStudentsCount * 0.048) },
-        { label: 'Wk 2', date: 'Oct 07 - 13', studentRate: 96.8, teacherRate: 98.5, present: Math.round(totalStudentsCount * 0.968), absent: Math.round(totalStudentsCount * 0.032) },
-        { label: 'Wk 3', date: 'Oct 14 - 20', studentRate: 96.1, teacherRate: 97.2, present: Math.round(totalStudentsCount * 0.961), absent: Math.round(totalStudentsCount * 0.039) },
-        { label: 'Wk 4', date: 'Oct 21 - 25', studentRate: 97.0, teacherRate: 98.2, present: Math.round(totalStudentsCount * 0.970), absent: Math.round(totalStudentsCount * 0.030) }
-      ];
-    } else if (timeframe === 'term') {
-      return [
-        { label: 'Month 1 (Jun)', date: 'June', studentRate: 94.5, teacherRate: 96.0, present: Math.round(totalStudentsCount * 0.945), absent: Math.round(totalStudentsCount * 0.055) },
-        { label: 'Month 2 (Jul)', date: 'July', studentRate: 95.8, teacherRate: 97.5, present: Math.round(totalStudentsCount * 0.958), absent: Math.round(totalStudentsCount * 0.042) },
-        { label: 'Month 3 (Aug)', date: 'August', studentRate: 96.2, teacherRate: 98.0, present: Math.round(totalStudentsCount * 0.962), absent: Math.round(totalStudentsCount * 0.038) },
-        { label: 'Month 4 (Sep)', date: 'September', studentRate: 96.9, teacherRate: 98.5, present: Math.round(totalStudentsCount * 0.969), absent: Math.round(totalStudentsCount * 0.031) },
-        { label: 'Month 5 (Oct)', date: 'October', studentRate: 96.7, teacherRate: 98.0, present: Math.round(totalStudentsCount * 0.967), absent: Math.round(totalStudentsCount * 0.033) }
-      ];
-    } else {
-      return [
-        { label: 'Term 1', date: 'Jun - Aug', studentRate: 95.5, teacherRate: 97.1, present: Math.round(totalStudentsCount * 0.955), absent: Math.round(totalStudentsCount * 0.045) },
-        { label: 'Term 2', date: 'Sep - Nov', studentRate: 96.6, teacherRate: 98.2, present: Math.round(totalStudentsCount * 0.966), absent: Math.round(totalStudentsCount * 0.034) },
-        { label: 'Term 3', date: 'Dec - Feb', studentRate: 96.0, teacherRate: 97.8, present: Math.round(totalStudentsCount * 0.960), absent: Math.round(totalStudentsCount * 0.040) },
-        { label: 'Term 4', date: 'Mar - Apr', studentRate: 97.4, teacherRate: 98.9, present: Math.round(totalStudentsCount * 0.974), absent: Math.round(totalStudentsCount * 0.026) }
-      ];
-    }
-  }, [timeframe, totalStudentsCount]);
+    const now = new Date();
+    const lookbackDays = timeframe === '7d' ? 7 : timeframe === '30d' ? 30 : timeframe === 'term' ? 120 : 365;
+    const cutoff = new Date(now);
+    cutoff.setDate(cutoff.getDate() - lookbackDays + 1);
 
-  // 2. Grade-wise Attendance Comparison Bar Chart
+    const byDate = new Map<string, { sTotal: number; sPresent: number; sAbsent: number; tTotal: number; tPresent: number }>();
+
+    (store.attendanceRecords || []).forEach((row: any) => {
+      const dateStr = String(row?.date || row?.attendance_date || row?.attendanceDate || '').slice(0, 10);
+      if (!dateStr) return;
+      const d = new Date(dateStr + 'T00:00:00');
+      if (Number.isNaN(d.getTime()) || d < cutoff || d > now) return;
+      const entry = byDate.get(dateStr) || { sTotal: 0, sPresent: 0, sAbsent: 0, tTotal: 0, tPresent: 0 };
+      entry.sTotal += 1;
+      if (isPresentStatus(row?.status || row?.attendance_status || row?.attendanceStatus)) {
+        entry.sPresent += 1;
+      } else {
+        entry.sAbsent += 1;
+      }
+      byDate.set(dateStr, entry);
+    });
+
+    (store.staffAttendance || []).forEach((row: any) => {
+      const dateStr = String(row?.date || row?.attendance_date || row?.attendanceDate || '').slice(0, 10);
+      if (!dateStr) return;
+      const d = new Date(dateStr + 'T00:00:00');
+      if (Number.isNaN(d.getTime()) || d < cutoff || d > now) return;
+      const entry = byDate.get(dateStr) || { sTotal: 0, sPresent: 0, sAbsent: 0, tTotal: 0, tPresent: 0 };
+      entry.tTotal += 1;
+      if (isPresentStatus(row?.status || row?.attendance_status || row?.attendanceStatus)) {
+        entry.tPresent += 1;
+      }
+      byDate.set(dateStr, entry);
+    });
+
+    return [...byDate.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([dateStr, entry]) => {
+        const d = new Date(dateStr + 'T00:00:00');
+        const label = timeframe === '7d'
+          ? d.toLocaleDateString('en-IN', { weekday: 'short' })
+          : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+        return {
+          label,
+          date: dateStr,
+          studentRate: entry.sTotal > 0 ? Number(((entry.sPresent / entry.sTotal) * 100).toFixed(1)) : 0,
+          teacherRate: entry.tTotal > 0 ? Number(((entry.tPresent / entry.tTotal) * 100).toFixed(1)) : 0,
+          present: entry.sPresent,
+          absent: entry.sAbsent
+        };
+      });
+  }, [store.attendanceRecords, store.staffAttendance, timeframe]);
+
+  // Overall average attendance from real attendance records
+  const avgAttendanceStats = useMemo(() => {
+    const records = store.attendanceRecords || [];
+    if (records.length === 0) {
+      return { avgRate: 0, todayPresent: 0, todayTotal: 0, hasRecords: false };
+    }
+    const presentAll = records.filter((r: any) =>
+      isPresentStatus(r?.status || r?.attendance_status || r?.attendanceStatus)
+    ).length;
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const todayRecs = records.filter(
+      (r: any) => String(r?.date || r?.attendance_date || r?.attendanceDate || '').slice(0, 10) === todayKey
+    );
+    const todayPresent = todayRecs.filter((r: any) =>
+      isPresentStatus(r?.status || r?.attendance_status || r?.attendanceStatus)
+    ).length;
+    return {
+      avgRate: Number(((presentAll / records.length) * 100).toFixed(1)),
+      todayPresent,
+      todayTotal: todayRecs.length,
+      hasRecords: true
+    };
+  }, [store.attendanceRecords]);
+
+  // 2. Grade-wise Attendance Comparison Bar Chart strictly from real records
   const gradeAttendanceData = useMemo(() => {
-    return gradeList.map((g, idx) => {
-      // Deterministic realistic variation between 92.5% and 98.2%
-      const baseVariation = 94.0 + ((idx * 7) % 45) / 10;
-      const classStudents = activeStudents.filter(s => s.classGrade === g).length || Math.round(totalStudentsCount / gradeList.length);
-      const present = Math.round(classStudents * (baseVariation / 100));
+    const studentGradeById = new Map<string, string>();
+    activeStudents.forEach(s => studentGradeById.set(s.id, s.classGrade || 'Unassigned'));
+
+    return gradeList.map(g => {
+      const classStudents = activeStudents.filter(s => s.classGrade === g);
+      const classStudentIds = new Set(classStudents.map(s => s.id));
+      const gradeRecords = (store.attendanceRecords || []).filter((r: any) => {
+        const sid = String(r?.studentId || r?.student_id || '');
+        const recGrade = String(r?.classGrade || r?.class_grade || studentGradeById.get(sid) || '');
+        return classStudentIds.has(sid) || recGrade === g;
+      });
+      const presentCount = gradeRecords.filter((r: any) =>
+        isPresentStatus(r?.status || r?.attendance_status || r?.attendanceStatus)
+      ).length;
+      const rate = gradeRecords.length > 0 ? Number(((presentCount / gradeRecords.length) * 100).toFixed(1)) : 0;
       return {
         grade: g,
-        rate: Number(baseVariation.toFixed(1)),
-        present,
-        total: classStudents
+        rate,
+        present: presentCount,
+        total: classStudents.length
       };
     });
-  }, [gradeList, activeStudents, totalStudentsCount]);
+  }, [gradeList, activeStudents, store.attendanceRecords]);
 
-  // 3. Roll Call Status Breakdown Pie
+  // 3. Roll Call Status Breakdown Pie strictly from real records
   const rollCallStatusData = useMemo(() => {
-    const presentRate = 95.8;
-    const lateRate = 1.8;
-    const leaveRate = 1.2;
-    const absentRate = 1.2;
-
+    const records = store.attendanceRecords || [];
+    let present = 0;
+    let late = 0;
+    let leave = 0;
+    let absent = 0;
+    records.forEach((r: any) => {
+      const st = String(r?.status || r?.attendance_status || r?.attendanceStatus || '').toLowerCase();
+      if (st === 'present') present++;
+      else if (st === 'late') late++;
+      else if (st === 'leave' || st === 'medical' || st === 'half day' || st === 'half-day') leave++;
+      else if (st) absent++;
+    });
+    const total = present + late + leave + absent;
+    const pct = (v: number) => (total > 0 ? Number(((v / total) * 100).toFixed(1)) : 0);
     return [
-      { name: 'Present On-Time', value: Math.round(totalStudentsCount * (presentRate / 100)), percent: presentRate, color: '#10b981' }, // emerald
-      { name: 'Late Arrival', value: Math.round(totalStudentsCount * (lateRate / 100)), percent: lateRate, color: '#f59e0b' }, // amber
-      { name: 'Medical / Leave', value: Math.round(totalStudentsCount * (leaveRate / 100)), percent: leaveRate, color: '#0284c7' }, // sky
-      { name: 'Unexcused Absent', value: Math.max(1, Math.round(totalStudentsCount * (absentRate / 100))), percent: absentRate, color: '#ef4444' } // red
+      { name: 'Present On-Time', value: present, percent: pct(present), color: '#10b981' },
+      { name: 'Late Arrival', value: late, percent: pct(late), color: '#f59e0b' },
+      { name: 'Medical / Leave', value: leave, percent: pct(leave), color: '#0284c7' },
+      { name: 'Unexcused Absent', value: absent, percent: pct(absent), color: '#ef4444' }
     ];
-  }, [totalStudentsCount]);
+  }, [store.attendanceRecords]);
 
-  // 4. Fee Collections: Compute real vs synthetic totals
-  const feePayments = useMemo(() => store.feePayments || store.payments || [], [store.feePayments, store.payments]);
-  const actualPaidTotal = useMemo(() => {
-    return feePayments.reduce((acc, p) => acc + (Number(p.paidAmount || p.amount || 0)), 0);
+  // 4. Fee Collections strictly from real store payments & student fee balances
+  const feePayments = useMemo(
+    () => (Array.isArray(store.feePayments) && store.feePayments.length > 0 ? store.feePayments : (store.payments || [])),
+    [store.feePayments, store.payments]
+  );
+  const realizedCollection = useMemo(() => {
+    return feePayments.reduce((acc, p: any) => acc + (Number(p?.paidAmount ?? p?.amount ?? 0) || 0), 0);
   }, [feePayments]);
 
-  // Expected demand based on active scholars (e.g. average fee ₹45,000 per scholar per year)
-  const averageFeePerStudent = 45000;
-  const totalAnnualDemand = totalStudentsCount * averageFeePerStudent;
-  const targetCollectionToDate = Math.round(totalAnnualDemand * 0.75); // 75% due by Term 2
-  const realizedCollection = actualPaidTotal > 50000 ? actualPaidTotal : Math.round(targetCollectionToDate * 0.915);
-  const pendingDues = Math.max(0, targetCollectionToDate - realizedCollection);
-  const collectionEfficiency = Number(((realizedCollection / targetCollectionToDate) * 100).toFixed(1));
+  const paymentPendingTotal = useMemo(() => {
+    return feePayments.reduce((acc, p: any) => acc + (Number(p?.dueAmount ?? 0) || 0), 0);
+  }, [feePayments]);
 
-  // 5. Monthly Fee Velocity Data (Composed Target vs Realized)
+  const studentBalanceTotal = useMemo(() => {
+    return activeStudents.reduce((acc, s: any) => acc + Math.max(0, Number(s?.feeBalance ?? s?.fee_balance ?? 0) || 0), 0);
+  }, [activeStudents]);
+
+  const pendingDues = Math.max(paymentPendingTotal, studentBalanceTotal);
+  const targetCollectionToDate = realizedCollection + pendingDues;
+  const collectionEfficiency = targetCollectionToDate > 0
+    ? Number(((realizedCollection / targetCollectionToDate) * 100).toFixed(1))
+    : 0;
+
+  // 5. Monthly Fee Velocity Data strictly from real payments
   const monthlyFeeTrend = useMemo(() => {
-    const baseTarget = Math.round(targetCollectionToDate / 5);
-    return [
-      { month: 'Jun', target: baseTarget, collected: Math.round(baseTarget * 0.94), rate: 94.0 },
-      { month: 'Jul', target: baseTarget, collected: Math.round(baseTarget * 0.91), rate: 91.0 },
-      { month: 'Aug', target: baseTarget, collected: Math.round(baseTarget * 0.96), rate: 96.0 },
-      { month: 'Sep', target: baseTarget, collected: Math.round(baseTarget * 0.88), rate: 88.0 },
-      { month: 'Oct', target: baseTarget, collected: Math.round(baseTarget * 0.92), rate: 92.0 }
-    ];
-  }, [targetCollectionToDate]);
+    const byMonth = new Map<string, { label: string; target: number; collected: number }>();
+    feePayments.forEach((p: any) => {
+      const dateStr = String(p?.date || p?.payment_date || '').slice(0, 7);
+      if (!dateStr || !/^\d{4}-\d{2}$/.test(dateStr)) return;
+      const d = new Date(`${dateStr}-01T00:00:00`);
+      const label = Number.isNaN(d.getTime())
+        ? dateStr
+        : d.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
+      const entry = byMonth.get(dateStr) || { label, target: 0, collected: 0 };
+      const paid = Number(p?.paidAmount ?? p?.amount ?? 0) || 0;
+      const due = Number(p?.dueAmount ?? 0) || 0;
+      entry.collected += paid;
+      entry.target += paid + due;
+      byMonth.set(dateStr, entry);
+    });
 
-  // 6. Payment Modes Distribution
+    return [...byMonth.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([, entry]) => ({
+        month: entry.label,
+        target: entry.target,
+        collected: entry.collected,
+        rate: entry.target > 0 ? Number(((entry.collected / entry.target) * 100).toFixed(1)) : 0
+      }));
+  }, [feePayments]);
+
+  // 6. Payment Modes Distribution strictly from real payments
   const paymentModesData = useMemo(() => {
-    return [
-      { name: 'UPI (GPay/PhonePe)', value: Math.round(realizedCollection * 0.52), percent: 52, color: '#0ea5e9' },
-      { name: 'Cash Counter', value: Math.round(realizedCollection * 0.22), percent: 22, color: '#10b981' },
-      { name: 'Net Banking / NEFT', value: Math.round(realizedCollection * 0.14), percent: 14, color: '#6366f1' },
-      { name: 'POS / Debit Card', value: Math.round(realizedCollection * 0.08), percent: 8, color: '#f59e0b' },
-      { name: 'Cheque / DD', value: Math.round(realizedCollection * 0.04), percent: 4, color: '#a855f7' }
-    ];
-  }, [realizedCollection]);
+    const palette = ['#0ea5e9', '#10b981', '#6366f1', '#f59e0b', '#a855f7', '#14b8a6'];
+    const totals = new Map<string, number>();
+    feePayments.forEach((p: any) => {
+      const mode = String(p?.paymentMode || p?.mode || p?.payment_mode || 'Unspecified').trim() || 'Unspecified';
+      const paid = Number(p?.paidAmount ?? p?.amount ?? 0) || 0;
+      if (paid > 0) {
+        totals.set(mode, (totals.get(mode) || 0) + paid);
+      }
+    });
+    const sum = [...totals.values()].reduce((a, b) => a + b, 0);
+    return [...totals.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, value], idx) => ({
+        name,
+        value,
+        percent: sum > 0 ? Number(((value / sum) * 100).toFixed(1)) : 0,
+        color: palette[idx % palette.length]
+      }));
+  }, [feePayments]);
 
-  // 7. Fee Heads Distribution
+  // 7. Fee Heads Distribution strictly from real payments
   const feeHeadsData = useMemo(() => {
-    return [
-      { head: 'Tuition Fee', collected: Math.round(realizedCollection * 0.58), pending: Math.round(pendingDues * 0.55) },
-      { head: 'Transport Bus', collected: Math.round(realizedCollection * 0.18), pending: Math.round(pendingDues * 0.20) },
-      { head: 'Books & Kit', collected: Math.round(realizedCollection * 0.10), pending: Math.round(pendingDues * 0.08) },
-      { head: 'Uniforms', collected: Math.round(realizedCollection * 0.06), pending: Math.round(pendingDues * 0.07) },
-      { head: 'Science & Lab', collected: Math.round(realizedCollection * 0.05), pending: Math.round(pendingDues * 0.06) },
-      { head: 'Events & Sports', collected: Math.round(realizedCollection * 0.03), pending: Math.round(pendingDues * 0.04) }
-    ];
-  }, [realizedCollection, pendingDues]);
+    const heads = new Map<string, { collected: number; pending: number }>();
+    feePayments.forEach((p: any) => {
+      const head = String(p?.category || p?.feeHeadName || p?.feeHead || 'General Fee').trim() || 'General Fee';
+      const entry = heads.get(head) || { collected: 0, pending: 0 };
+      entry.collected += Number(p?.paidAmount ?? p?.amount ?? 0) || 0;
+      entry.pending += Number(p?.dueAmount ?? 0) || 0;
+      heads.set(head, entry);
+    });
+    return [...heads.entries()]
+      .sort((a, b) => b[1].collected - a[1].collected)
+      .map(([head, vals]) => ({
+        head,
+        collected: vals.collected,
+        pending: vals.pending
+      }));
+  }, [feePayments]);
 
-  // 8. Class-wise Fee Matrix Table
+  // 8. Class-wise Fee Matrix Table strictly from real students & payments
   const classFeeMatrix = useMemo(() => {
-    return gradeList.map((g, idx) => {
-      const scholars = activeStudents.filter(s => s.classGrade === g).length || Math.round(totalStudentsCount / gradeList.length);
-      const demand = scholars * averageFeePerStudent * 0.75;
-      const variation = 0.88 + ((idx * 3) % 11) / 100;
-      const collected = Math.round(demand * variation);
-      const dues = demand - collected;
-      const colRate = Number(((collected / demand) * 100).toFixed(1));
+    return gradeList.map(g => {
+      const classStudents = activeStudents.filter(s => s.classGrade === g);
+      const classStudentIds = new Set(classStudents.map(s => s.id));
+      const classAdmNos = new Set(classStudents.map(s => s.admissionNo).filter(Boolean));
+      const classPayments = feePayments.filter((p: any) =>
+        classStudentIds.has(p?.studentId) ||
+        (p?.admissionNo && classAdmNos.has(p.admissionNo)) ||
+        p?.classGrade === g
+      );
+      const collected = classPayments.reduce((acc, p: any) => acc + (Number(p?.paidAmount ?? p?.amount ?? 0) || 0), 0);
+      const payDues = classPayments.reduce((acc, p: any) => acc + (Number(p?.dueAmount ?? 0) || 0), 0);
+      const stuDues = classStudents.reduce((acc, s: any) => acc + Math.max(0, Number(s?.feeBalance ?? s?.fee_balance ?? 0) || 0), 0);
+      const dues = Math.max(payDues, stuDues);
+      const demand = collected + dues;
+      const colRate = demand > 0 ? Number(((collected / demand) * 100).toFixed(1)) : 0;
       return {
         grade: g,
-        scholars,
+        scholars: classStudents.length,
         demand,
         collected,
         dues,
         colRate
       };
     });
-  }, [gradeList, activeStudents, totalStudentsCount, averageFeePerStudent]);
+  }, [gradeList, activeStudents, feePayments]);
 
   // Client-Side PDF Export Handler
   const handleExportAnalyticsPdf = (autoPrint = false) => {
@@ -240,7 +355,7 @@ export const OfflineAnalyticsDashboardView: React.FC<OfflineAnalyticsDashboardVi
         {
           schoolProfile: store.profile,
           totalStudents: totalStudentsCount,
-          averageAttendance: 96.4,
+          averageAttendance: avgAttendanceStats.avgRate,
           totalFeesCollected: realizedCollection,
           totalFeesPending: pendingDues,
           collectionRate: collectionEfficiency,
@@ -340,13 +455,16 @@ export const OfflineAnalyticsDashboardView: React.FC<OfflineAnalyticsDashboardVi
             </div>
           </div>
           <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-slate-900 dark:text-white">96.4%</span>
-            <span className="text-xs font-bold text-emerald-500 flex items-center">
-              <ArrowUpRight className="w-3.5 h-3.5" /> +1.2%
+            <span className="text-2xl font-black text-slate-900 dark:text-white">
+              {avgAttendanceStats.hasRecords ? `${avgAttendanceStats.avgRate}%` : '—'}
             </span>
           </div>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-            {Math.round(totalStudentsCount * 0.964)} of {totalStudentsCount} scholars present today
+            {avgAttendanceStats.todayTotal > 0
+              ? `${avgAttendanceStats.todayPresent} of ${avgAttendanceStats.todayTotal} marked present today`
+              : totalStudentsCount > 0
+                ? `No attendance marked today (${totalStudentsCount} active scholars)`
+                : 'No students or attendance records yet'}
           </p>
         </div>
 
@@ -388,11 +506,11 @@ export const OfflineAnalyticsDashboardView: React.FC<OfflineAnalyticsDashboardVi
               ₹ {(pendingDues / 100000).toFixed(2)} Lakh
             </span>
             <span className="text-xs font-bold text-amber-500">
-              {(100 - collectionEfficiency).toFixed(1)}% due
+              {targetCollectionToDate > 0 ? `${(100 - collectionEfficiency).toFixed(1)}% due` : '0.0% due'}
             </span>
           </div>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-            Across {Math.round(totalStudentsCount * 0.12)} pending parent accounts
+            Across {activeStudents.filter((s: any) => Number(s?.feeBalance ?? s?.fee_balance ?? 0) > 0).length || feePayments.filter((p: any) => Number(p?.dueAmount || 0) > 0).length} pending accounts
           </p>
         </div>
 
@@ -408,11 +526,13 @@ export const OfflineAnalyticsDashboardView: React.FC<OfflineAnalyticsDashboardVi
           </div>
           <div className="mt-3 flex items-baseline gap-2">
             <span className="text-2xl font-black text-slate-900 dark:text-white">
-              1 : {(totalStudentsCount / teacherCount).toFixed(1)}
+              {teacherCount > 0 ? `1 : ${(totalStudentsCount / teacherCount).toFixed(1)}` : '—'}
             </span>
-            <span className="text-xs font-bold text-purple-400 px-1.5 py-0.5 rounded bg-purple-500/15">
-              RTE Compliant
-            </span>
+            {teacherCount > 0 && (
+              <span className="text-xs font-bold text-purple-400 px-1.5 py-0.5 rounded bg-purple-500/15">
+                {totalStudentsCount / teacherCount <= 25 ? 'RTE Compliant' : 'High Ratio'}
+              </span>
+            )}
           </div>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
             {teacherCount} faculty members for {totalStudentsCount} scholars
@@ -458,7 +578,7 @@ export const OfflineAnalyticsDashboardView: React.FC<OfflineAnalyticsDashboardVi
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#334155' : '#e2e8f0'} />
                 <XAxis dataKey="label" stroke={isDark ? '#94a3b8' : '#64748b'} fontSize={11} />
-                <YAxis domain={[80, 100]} stroke={isDark ? '#94a3b8' : '#64748b'} fontSize={11} unit="%" />
+                <YAxis domain={[0, 100]} stroke={isDark ? '#94a3b8' : '#64748b'} fontSize={11} unit="%" />
                 <Tooltip
                   contentStyle={{
                     backgroundColor: isDark ? '#0f172a' : '#ffffff',

@@ -92,23 +92,35 @@ export const QuickStatsCardWidget: React.FC<QuickStatsCardWidgetProps> = ({
 
   // Only recorded attendance is charted. Empty days remain absent rather than being simulated.
   const attendanceTrendData = useMemo(() => {
-    const byDate = new Map<string, {total:number;present:number}>();
+    const isPresent = (row: any) =>
+      ['present', 'late', 'half day', 'half-day'].includes(
+        String(row.status || row.attendance_status || row.attendanceStatus || '').toLowerCase()
+      );
+    const byDate = new Map<string, { sTotal: number; sPresent: number; tTotal: number; tPresent: number }>();
     for (const row of store.attendanceRecords || []) {
-      const date = String((row as any).date || (row as any).attendance_date || (row as any).attendanceDate || '').slice(0,10);
+      const date = String((row as any).date || (row as any).attendance_date || (row as any).attendanceDate || '').slice(0, 10);
       if (!date) continue;
-      const entry = byDate.get(date) || {total:0,present:0};
-      entry.total += 1;
-      if (['present','late','half day','half-day'].includes(String((row as any).status || (row as any).attendance_status || (row as any).attendanceStatus || '').toLowerCase())) entry.present += 1;
-      byDate.set(date,entry);
+      const entry = byDate.get(date) || { sTotal: 0, sPresent: 0, tTotal: 0, tPresent: 0 };
+      entry.sTotal += 1;
+      if (isPresent(row)) entry.sPresent += 1;
+      byDate.set(date, entry);
     }
-    return [...byDate.entries()].sort((a,b)=>a[0].localeCompare(b[0])).slice(-5).map(([date,value])=>({
-      day:new Date(date+'T00:00:00').toLocaleDateString('en-IN',{weekday:'short'}),
-      rate:Number((value.present/value.total*100).toFixed(1)),
-      teacherRate:0,
-      ratio:0,
-      present:value.present
+    for (const row of store.staffAttendance || []) {
+      const date = String((row as any).date || (row as any).attendance_date || (row as any).attendanceDate || '').slice(0, 10);
+      if (!date) continue;
+      const entry = byDate.get(date) || { sTotal: 0, sPresent: 0, tTotal: 0, tPresent: 0 };
+      entry.tTotal += 1;
+      if (isPresent(row)) entry.tPresent += 1;
+      byDate.set(date, entry);
+    }
+    return [...byDate.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-5).map(([date, value]) => ({
+      day: new Date(date + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short' }),
+      rate: value.sTotal > 0 ? Number(((value.sPresent / value.sTotal) * 100).toFixed(1)) : 0,
+      teacherRate: value.tTotal > 0 ? Number(((value.tPresent / value.tTotal) * 100).toFixed(1)) : 0,
+      ratio: value.tPresent > 0 ? Number((value.sPresent / value.tPresent).toFixed(1)) : 0,
+      present: value.sPresent
     }));
-  }, [store.attendanceRecords]);
+  }, [store.attendanceRecords, store.staffAttendance]);
 
   // 3. UPCOMING EVENTS & EXAMINATIONS COMPUTATIONS
   const upcomingEventsList = useMemo(() => {
@@ -151,13 +163,18 @@ export const QuickStatsCardWidget: React.FC<QuickStatsCardWidgetProps> = ({
 
   const totalUpcomingCount = upcomingEventsList.length;
 
-  // Category distribution for Events Recharts BarChart
-  const eventDistributionData = useMemo(() => [
-    { name: 'Exams', count: store.exams?.length || 0, fill: '#38bdf8' },
-    { name: 'Events', count: store.events?.length || 0, fill: '#a855f7' },
-    { name: 'Meetings', count: store.meetings?.length || 0, fill: '#f43f5e' },
-    { name: 'Sports', count: 0, fill: '#10b981' }
-  ], [store.exams, store.events, store.meetings]);
+  // Category distribution for Events Recharts BarChart (strictly from real records)
+  const eventDistributionData = useMemo(() => {
+    const sportsCount = (store.events || []).filter((e: any) =>
+      String(e?.category || e?.title || '').toLowerCase().includes('sport')
+    ).length;
+    return [
+      { name: 'Exams', count: store.exams?.length || 0, fill: '#38bdf8' },
+      { name: 'Events', count: store.events?.length || 0, fill: '#a855f7' },
+      { name: 'Meetings', count: store.meetings?.length || 0, fill: '#f43f5e' },
+      { name: 'Sports', count: sportsCount, fill: '#10b981' }
+    ];
+  }, [store.exams, store.events, store.meetings]);
 
   return (
     <div className="space-y-3">
@@ -406,7 +423,7 @@ export const QuickStatsCardWidget: React.FC<QuickStatsCardWidgetProps> = ({
                   {totalUpcomingCount} <span className={`text-xs font-normal font-sans ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Events</span>
                 </div>
                 <div className="text-[10.5px] text-slate-400 truncate max-w-[150px] mt-0.5">
-                  {upcomingEventsList[0]?.title || 'Mid-Term Examinations'}
+                  {upcomingEventsList[0]?.title || 'No upcoming events scheduled'}
                 </div>
               </div>
 

@@ -269,12 +269,14 @@ export const StaffProfileModal: React.FC<StaffProfileModalProps> = ({
             <div className="space-y-4 text-xs">
               <div className="p-4 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between">
                 <div>
-                  <div className="font-bold text-slate-900 dark:text-slate-100">Monthly Biometric Attendance</div>
-                  <div className="text-lg font-extrabold text-teal-600 dark:text-teal-400 mt-0.5">96.8% Present</div>
+                  <div className="font-bold text-slate-900 dark:text-slate-100">Biometric &amp; Staff Attendance</div>
+                  <div className="text-sm font-semibold text-slate-600 dark:text-slate-300 mt-1">
+                    {staff.biometricEnrolled ? 'Biometric template enrolled' : 'No biometric attendance logs recorded yet'}
+                  </div>
                 </div>
                 <div className="text-right text-slate-500">
-                  <div>Punches: <strong>Biometric Kiosk 1</strong></div>
-                  <div>Status: <strong>Punctual</strong></div>
+                  <div>Status: <strong>{staff.status || 'Active'}</strong></div>
+                  <div>Employee ID: <strong>{staff.empId || '—'}</strong></div>
                 </div>
               </div>
             </div>
@@ -287,21 +289,20 @@ export const StaffProfileModal: React.FC<StaffProfileModalProps> = ({
                 <div className="p-6 text-center border border-dashed border-slate-200 dark:border-slate-700 rounded-xl text-slate-400">
                   You do not have administrative permission to view other staff members' payroll slips.
                 </div>
-              ) : (
+              ) : staff.basicSalary && Number(staff.basicSalary) > 0 ? (
                 <div className="space-y-3">
                   <div className="p-4 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between">
                     <div>
-                      <div className="font-bold text-sm text-slate-900 dark:text-slate-100">Payroll Month: October 2026</div>
-                      <div className="text-slate-500 mt-0.5">Net Pay: <strong className="text-green-600 dark:text-green-400">₹{(staff.basicSalary || 45000).toLocaleString('en-IN')}</strong></div>
+                      <div className="font-bold text-sm text-slate-900 dark:text-slate-100">Configured Base Salary Structure</div>
+                      <div className="text-slate-500 mt-0.5">
+                        Basic Pay: <strong className="text-green-600 dark:text-green-400">₹{Number(staff.basicSalary).toLocaleString('en-IN')}</strong>
+                      </div>
                     </div>
-                    <button
-                      onClick={() => alert(`Generating PDF Payslip for ${staff.name} (October 2026)...`)}
-                      className="px-3.5 py-1.5 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      Download Payslip
-                    </button>
                   </div>
+                </div>
+              ) : (
+                <div className="p-6 text-center border border-dashed border-slate-200 dark:border-slate-700 rounded-xl text-slate-400">
+                  No salary structure or payroll slips recorded for {staff.name} yet.
                 </div>
               )}
             </div>

@@ -385,8 +385,8 @@ export const BiometricAttendanceModal: React.FC<BiometricAttendanceModalProps> =
       'Class / Department': p.roleOrClass || '',
       'Punch Type': p.punchType,
       'Verification Mode': p.verificationMode,
-      'Quality Score (NFIQ)': `${p.qualityScore || 95}%`,
-      'Match Score': `${p.matchScore || 98.5}%`,
+      'Quality Score (NFIQ)': p.qualityScore != null ? `${p.qualityScore}%` : '—',
+      'Match Score': p.matchScore != null ? `${p.matchScore}%` : '—',
       'Scanner Device': p.deviceId
     }));
 
@@ -1232,10 +1232,10 @@ export const BiometricAttendanceModal: React.FC<BiometricAttendanceModalProps> =
                             </span>
                           </td>
                           <td className="p-3 font-mono text-emerald-500 font-bold">
-                            {p.matchScore || 98.7}%
+                            {p.matchScore != null ? `${p.matchScore}%` : '—'}
                           </td>
                           <td className="p-3 font-mono text-slate-400">
-                            {p.qualityScore || 95}% NFIQ
+                            {p.qualityScore != null ? `${p.qualityScore}% NFIQ` : '—'}
                           </td>
                         </tr>
                       ))}

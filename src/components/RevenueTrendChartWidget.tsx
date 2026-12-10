@@ -49,29 +49,35 @@ export const RevenueTrendChartWidget: React.FC<RevenueTrendChartWidgetProps> = (
   const [selectedCategory, setSelectedCategory] = useState<CategoryFilter>('All');
   const [chartType, setChartType] = useState<'line' | 'area'>('area');
 
-  // Academic year months in chronological order
-  const academicMonths = useMemo(
-    () => [
-      { key: '04', name: 'Apr 2026', short: 'Apr' },
-      { key: '05', name: 'May 2026', short: 'May' },
-      { key: '06', name: 'Jun 2026', short: 'Jun' },
-      { key: '07', name: 'Jul 2026', short: 'Jul' },
-      { key: '08', name: 'Aug 2026', short: 'Aug' },
-      { key: '09', name: 'Sep 2026', short: 'Sep' },
-      { key: '10', name: 'Oct 2026', short: 'Oct' },
-      { key: '11', name: 'Nov 2026', short: 'Nov' },
-      { key: '12', name: 'Dec 2026', short: 'Dec' },
-      { key: '01', name: 'Jan 2027', short: 'Jan' },
-      { key: '02', name: 'Feb 2027', short: 'Feb' },
-      { key: '03', name: 'Mar 2027', short: 'Mar' },
-    ],
-    []
-  );
+  // Academic year months in chronological order derived from institution profile
+  const academicMonths = useMemo(() => {
+    const rawYear = String(store.profile?.academicYear || '').trim();
+    const match = rawYear.match(/^(\d{4})\s*[-/]\s*(\d{2,4})$/);
+    const startYear = match ? Number(match[1]) : new Date().getFullYear();
+    const endYear = match
+      ? (match[2].length === 2 ? Math.floor(startYear / 100) * 100 + Number(match[2]) : Number(match[2]))
+      : startYear + 1;
 
-  // Compute monthly data based on real store payments and category filter
+    return [
+      { key: '04', name: `Apr ${startYear}`, short: 'Apr' },
+      { key: '05', name: `May ${startYear}`, short: 'May' },
+      { key: '06', name: `Jun ${startYear}`, short: 'Jun' },
+      { key: '07', name: `Jul ${startYear}`, short: 'Jul' },
+      { key: '08', name: `Aug ${startYear}`, short: 'Aug' },
+      { key: '09', name: `Sep ${startYear}`, short: 'Sep' },
+      { key: '10', name: `Oct ${startYear}`, short: 'Oct' },
+      { key: '11', name: `Nov ${startYear}`, short: 'Nov' },
+      { key: '12', name: `Dec ${startYear}`, short: 'Dec' },
+      { key: '01', name: `Jan ${endYear}`, short: 'Jan' },
+      { key: '02', name: `Feb ${endYear}`, short: 'Feb' },
+      { key: '03', name: `Mar ${endYear}`, short: 'Mar' },
+    ];
+  }, [store.profile?.academicYear]);
+
+  // Compute monthly data strictly from real recorded store payments (zero synthetic baselines)
   const monthlyData: MonthlyDataPoint[] = useMemo(() => {
-    // Filter payments if a specific category is chosen
-    const relevantPayments = store.payments.filter(p => {
+    const allPayments = Array.isArray(store.payments) ? store.payments : [];
+    const relevantPayments = allPayments.filter(p => {
       if (selectedCategory === 'All') return true;
       if (p.category === selectedCategory) return true;
       if (p.feeHead && p.feeHead.toLowerCase().includes(selectedCategory.toLowerCase().replace(' fee', ''))) return true;
@@ -79,71 +85,39 @@ export const RevenueTrendChartWidget: React.FC<RevenueTrendChartWidgetProps> = (
       return false;
     });
 
-    // Base mock baseline for smooth visualization across 12 months if historical records are few
-    const baselineMonthlyTarget: Record<string, { collected: number; pending: number }> = {
-      '04': { collected: 145000, pending: 42000 },
-      '05': { collected: 188000, pending: 38000 },
-      '06': { collected: 295000, pending: 52000 },
-      '07': { collected: 340000, pending: 46000 },
-      '08': { collected: 412000, pending: 65000 },
-      '09': { collected: 385000, pending: 49000 },
-      '10': { collected: 210000, pending: 78000 },
-      '11': { collected: 175000, pending: 62000 },
-      '12': { collected: 160000, pending: 45000 },
-      '01': { collected: 290000, pending: 51000 },
-      '02': { collected: 220000, pending: 35000 },
-      '03': { collected: 310000, pending: 22000 },
-    };
-
-    // Factor if specific category is selected
-    const categoryFactor: Record<CategoryFilter, number> = {
-      'All': 1.0,
-      'Tuition Fee': 0.65,
-      'ID Card Fee': 0.03,
-      'Bus Transport Fee': 0.18,
-      'Books & Material Fee': 0.08,
-      'Uniform & Kit Fee': 0.06,
-      'Expenses & Lab Fee': 0.04,
-      'Events & Activities Fee': 0.03,
-      'Tour & Excursion Fee': 0.07,
-    };
-
-    const factor = categoryFactor[selectedCategory] || 1.0;
-
     return academicMonths.map(m => {
-      // Find actual payments in this month
       const actualInMonth = relevantPayments.filter(p => {
         if (!p.date) return false;
-        const parts = p.date.split('-');
+        const parts = String(p.date).split('-');
         return parts[1] === m.key;
       });
 
-      const actualCollected = actualInMonth.reduce((acc, p) => acc + p.paidAmount, 0);
-      const actualDue = actualInMonth.reduce((acc, p) => acc + p.dueAmount, 0);
-
-      const base = baselineMonthlyTarget[m.key] || { collected: 150000, pending: 40000 };
-
-      const totalColl = actualCollected > 0 ? actualCollected : Math.round(base.collected * factor);
-      const totalPend = actualDue > 0 ? actualDue : Math.round(base.pending * factor);
+      const actualCollected = actualInMonth.reduce((acc, p) => acc + (Number(p.paidAmount) || 0), 0);
+      const actualDue = actualInMonth.reduce((acc, p) => acc + (Number(p.dueAmount) || 0), 0);
 
       return {
         month: m.name,
         shortMonth: m.short,
-        collected: totalColl,
-        pending: totalPend,
-        totalExpected: totalColl + totalPend,
-        transactionsCount: actualInMonth.length || Math.floor(totalColl / 12000)
+        collected: actualCollected,
+        pending: actualDue,
+        totalExpected: actualCollected + actualDue,
+        transactionsCount: actualInMonth.length
       };
     });
   }, [store.payments, selectedCategory, academicMonths]);
 
-  // Aggregate KPI metrics
+  // Aggregate KPI metrics from real records only
   const totalCollectedSum = useMemo(() => monthlyData.reduce((acc, d) => acc + d.collected, 0), [monthlyData]);
   const totalPendingSum = useMemo(() => monthlyData.reduce((acc, d) => acc + d.pending, 0), [monthlyData]);
-  const collectionRate = Math.round((totalCollectedSum / (totalCollectedSum + totalPendingSum)) * 100) || 0;
+  const totalTransactions = useMemo(() => monthlyData.reduce((acc, d) => acc + d.transactionsCount, 0), [monthlyData]);
+  const hasRealFeeData = totalCollectedSum > 0 || totalPendingSum > 0 || totalTransactions > 0;
+  const collectionRate = totalCollectedSum + totalPendingSum > 0
+    ? Math.round((totalCollectedSum / (totalCollectedSum + totalPendingSum)) * 100)
+    : 0;
 
   const highestMonth = useMemo(() => {
-    return monthlyData.reduce((max, d) => (d.collected > max.collected ? d : max), monthlyData[0]);
+    const peak = monthlyData.reduce((max, d) => (d.collected > max.collected ? d : max), monthlyData[0]);
+    return peak && peak.collected > 0 ? peak : null;
   }, [monthlyData]);
 
   const categoryOptions: { label: string; value: CategoryFilter }[] = [
@@ -296,10 +270,10 @@ export const RevenueTrendChartWidget: React.FC<RevenueTrendChartWidgetProps> = (
             Peak Inflow Month
           </span>
           <div className={`text-sm font-black truncate ${isDark ? 'text-white' : 'text-slate-900'}`}>
-            {highestMonth.month}
+            {highestMonth ? highestMonth.month : '—'}
           </div>
           <span className="text-[10px] text-emerald-400 font-mono font-bold">
-            ₹{highestMonth.collected.toLocaleString()}
+            {highestMonth ? `₹${highestMonth.collected.toLocaleString()}` : 'No collections yet'}
           </span>
         </div>
       </div>
@@ -327,6 +301,32 @@ export const RevenueTrendChartWidget: React.FC<RevenueTrendChartWidgetProps> = (
       </div>
 
       {/* Recharts Trend Line & Area Visualization */}
+      {!hasRealFeeData ? (
+        <div
+          className={`w-full h-72 rounded-2xl border border-dashed flex flex-col items-center justify-center text-center px-6 gap-2 ${
+            isDark
+              ? 'border-slate-800 bg-slate-950/40 text-slate-400'
+              : 'border-slate-200 bg-slate-50/70 text-slate-500'
+          }`}
+        >
+          <AlertCircle className="w-8 h-8 text-sky-400/80" />
+          <div className={`text-sm font-bold ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+            No fee collection records yet{selectedCategory !== 'All' ? ` for ${selectedCategory}` : ''}
+          </div>
+          <p className="text-xs max-w-md">
+            Monthly revenue curves and collection metrics appear automatically as soon as real student fee payments are recorded.
+          </p>
+          {onNavigateToFees && (
+            <button
+              onClick={onNavigateToFees}
+              className="mt-2 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs transition-colors cursor-pointer"
+            >
+              <span>Record First Fee Payment</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      ) : (
       <div className="w-full h-72">
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={monthlyData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
@@ -368,7 +368,7 @@ export const RevenueTrendChartWidget: React.FC<RevenueTrendChartWidgetProps> = (
             <Legend
               verticalAlign="top"
               align="right"
-              wrapperStyle={{ paddingBottom: '12px', fontSize: '11px', fontWeight: 700 }}
+              wrapperStyle={{ paddingBottom: '12px', fontSize: 11, fontWeight: 700 }}
             />
 
             {/* Collected Area & Line */}
@@ -398,6 +398,7 @@ export const RevenueTrendChartWidget: React.FC<RevenueTrendChartWidgetProps> = (
           </ComposedChart>
         </ResponsiveContainer>
       </div>
+      )}
     </div>
   );
 };

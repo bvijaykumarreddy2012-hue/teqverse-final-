@@ -81,25 +81,51 @@ export const AttendanceRatioTrendCard: React.FC<AttendanceRatioTrendCardProps> =
     const days = timeframe === '7d' ? 7 : timeframe === 'monthly' ? 30 : 90;
     const cutoff = new Date(now);
     cutoff.setDate(cutoff.getDate() - days + 1);
-    const rows = (store.attendanceRecords || []).filter((row: any) => {
-      const dateText = String(row.date || row.attendance_date || row.attendanceDate || '').slice(0,10);
-      if (!dateText) return false;
+    const isPresentStatus = (row: any) =>
+      ['present', 'late', 'half day', 'half-day'].includes(
+        String(row.status || row.attendance_status || row.attendanceStatus || '').toLowerCase()
+      );
+    const byDate = new Map<string, { sTotal: number; sPresent: number; tTotal: number; tPresent: number }>();
+
+    for (const row of store.attendanceRecords || []) {
+      const dateText = String((row as any).date || (row as any).attendance_date || (row as any).attendanceDate || '').slice(0, 10);
+      if (!dateText) continue;
       const date = new Date(dateText + 'T00:00:00');
-      return !Number.isNaN(date.getTime()) && date >= cutoff && date <= now;
-    });
-    const byDate = new Map<string,{total:number;present:number}>();
-    for (const row of rows) {
-      const date = String((row as any).date || (row as any).attendance_date || (row as any).attendanceDate || '').slice(0,10);
-      const item = byDate.get(date) || {total:0,present:0};
-      item.total += 1;
-      if (['present','late','half day','half-day'].includes(String((row as any).status || (row as any).attendance_status || (row as any).attendanceStatus || '').toLowerCase())) item.present += 1;
-      byDate.set(date,item);
+      if (Number.isNaN(date.getTime()) || date < cutoff || date > now) continue;
+      const item = byDate.get(dateText) || { sTotal: 0, sPresent: 0, tTotal: 0, tPresent: 0 };
+      item.sTotal += 1;
+      if (isPresentStatus(row)) item.sPresent += 1;
+      byDate.set(dateText, item);
     }
-    return [...byDate.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([date,item])=>{
-      const studentRate = Number((item.present / item.total * 100).toFixed(1));
-      return {day:new Date(date+'T00:00:00').toLocaleDateString('en-IN',{weekday:'short'}),date,studentRate,teacherRate:0,sPresent:item.present,tPresent:0,ratio:0,benchmark:benchmarkRatio,label:'—'};
+
+    for (const row of store.staffAttendance || []) {
+      const dateText = String((row as any).date || (row as any).attendance_date || (row as any).attendanceDate || '').slice(0, 10);
+      if (!dateText) continue;
+      const date = new Date(dateText + 'T00:00:00');
+      if (Number.isNaN(date.getTime()) || date < cutoff || date > now) continue;
+      const item = byDate.get(dateText) || { sTotal: 0, sPresent: 0, tTotal: 0, tPresent: 0 };
+      item.tTotal += 1;
+      if (isPresentStatus(row)) item.tPresent += 1;
+      byDate.set(dateText, item);
+    }
+
+    return [...byDate.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([date, item]) => {
+      const studentRate = item.sTotal > 0 ? Number(((item.sPresent / item.sTotal) * 100).toFixed(1)) : 0;
+      const teacherRate = item.tTotal > 0 ? Number(((item.tPresent / item.tTotal) * 100).toFixed(1)) : 0;
+      const ratio = item.tPresent > 0 ? Number((item.sPresent / item.tPresent).toFixed(1)) : 0;
+      return {
+        day: new Date(date + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short' }),
+        date,
+        studentRate,
+        teacherRate,
+        sPresent: item.sPresent,
+        tPresent: item.tPresent,
+        ratio,
+        benchmark: benchmarkRatio,
+        label: date
+      };
     });
-  }, [store.attendanceRecords,timeframe]);
+  }, [store.attendanceRecords, store.staffAttendance, timeframe]);
 
 
   // Aggregate averages for current active timeframe dataset
@@ -335,14 +361,18 @@ export const AttendanceRatioTrendCard: React.FC<AttendanceRatioTrendCardProps> =
           </div>
           <div className="flex items-baseline gap-2 mt-1">
             <div className="text-2xl font-black font-['Outfit'] text-emerald-400 tracking-tight">
-              {todayRows.length ? todayRate + '%' : 'No attendance records'}
+              {todayRows.length ? `${todayRate}%` : '—'}
             </div>
-            <span className="text-[10px] text-emerald-500 font-bold">
-              +1.2% vs avg
-            </span>
+            {todayRows.length > 0 && timeframeSummary.avgStudentRate > 0 && (
+              <span className={`text-[10px] font-bold ${todayRate >= timeframeSummary.avgStudentRate ? 'text-emerald-500' : 'text-amber-500'}`}>
+                {todayRate >= timeframeSummary.avgStudentRate ? '+' : ''}{(todayRate - timeframeSummary.avgStudentRate).toFixed(1)}% vs avg
+              </span>
+            )}
           </div>
           <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-1">
-            {todayPresent} Present • {Math.max(0, todayRows.length - todayPresent)} Absent
+            {todayRows.length > 0
+              ? `${todayPresent} Present • ${Math.max(0, todayRows.length - todayPresent)} Absent`
+              : 'No attendance marked today'}
           </div>
         </div>
 
@@ -358,20 +388,41 @@ export const AttendanceRatioTrendCard: React.FC<AttendanceRatioTrendCardProps> =
           </div>
           <div className="flex items-baseline gap-2 mt-1">
             <div className="text-2xl font-black font-['Outfit'] text-amber-400 tracking-tight">
-              {todayStaffRows.length ? todayStaffRate + '%' : 'No staff attendance records'}
+              {todayStaffRows.length ? `${todayStaffRate}%` : '—'}
             </div>
-            <span className="text-[10px] text-emerald-500 font-bold">
-              Full Shift
-            </span>
+            {todayStaffRows.length > 0 && (
+              <span className="text-[10px] text-emerald-500 font-bold">
+                {todayStaffPresent}/{todayStaffRows.length} Active
+              </span>
+            )}
           </div>
           <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-1">
-            {todayStaffPresent} of {todayStaffRows.length} Staff recorded present
+            {todayStaffRows.length > 0
+              ? `${todayStaffPresent} of ${todayStaffRows.length} Staff recorded present`
+              : 'No staff attendance marked today'}
           </div>
         </div>
       </div>
 
       {/* Main Recharts Visualization Canvas */}
       <div className="p-4 sm:p-5">
+        {trendData.length === 0 ? (
+          <div
+            className={`h-72 w-full rounded-2xl border border-dashed flex flex-col items-center justify-center text-center px-6 gap-2 ${
+              isDark
+                ? 'border-slate-800 bg-slate-950/40 text-slate-400'
+                : 'border-slate-200 bg-slate-50/70 text-slate-500'
+            }`}
+          >
+            <CalendarCheck className="w-8 h-8 text-emerald-500/80" />
+            <div className={`text-sm font-bold ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+              No attendance records in this timeframe
+            </div>
+            <p className="text-xs max-w-md">
+              Student and faculty attendance trends will appear here once daily roll call or staff attendance is recorded.
+            </p>
+          </div>
+        ) : (
         <div className="h-72 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart
@@ -406,7 +457,7 @@ export const AttendanceRatioTrendCard: React.FC<AttendanceRatioTrendCardProps> =
               {/* Left Y-Axis for Attendance % */}
               <YAxis
                 yAxisId="left"
-                domain={[85, 100]}
+                domain={[0, 100]}
                 stroke={isDark ? '#64748b' : '#94a3b8'}
                 fontSize={11}
                 tickLine={false}
@@ -419,7 +470,7 @@ export const AttendanceRatioTrendCard: React.FC<AttendanceRatioTrendCardProps> =
                 <YAxis
                   yAxisId="right"
                   orientation="right"
-                  domain={[10, 35]}
+                  domain={[0, 35]}
                   stroke={isDark ? '#a855f7' : '#9333ea'}
                   fontSize={11}
                   tickLine={false}
@@ -539,6 +590,7 @@ export const AttendanceRatioTrendCard: React.FC<AttendanceRatioTrendCardProps> =
             </ComposedChart>
           </ResponsiveContainer>
         </div>
+        )}
 
         {/* Bottom Insights Footer */}
         <div className={`mt-4 pt-3.5 border-t flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${

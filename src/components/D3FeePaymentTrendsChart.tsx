@@ -100,8 +100,10 @@ export const D3FeePaymentTrendsChart: React.FC<D3FeePaymentTrendsChartProps> = (
   const totalVariance = totalActual - totalTarget;
   const overallRealizationRate = totalTarget > 0 ? Math.round((totalActual / totalTarget) * 100) : 0;
 
+  const hasPaymentData = totalTarget > 0 || totalActual > 0;
   const bestMonth = useMemo(() => {
-    return [...monthlyData].sort((a, b) => b.rate - a.rate)[0] || monthlyData[0];
+    const sorted = [...monthlyData].filter(m => m.actual > 0).sort((a, b) => b.actual - a.actual);
+    return sorted[0] || null;
   }, [monthlyData]);
 
   // Resize listener
@@ -182,7 +184,7 @@ export const D3FeePaymentTrendsChart: React.FC<D3FeePaymentTrendsChartProps> = (
       .range([0, innerWidth])
       .padding(0.25);
 
-    const maxVal = d3.max(monthlyData, d => Math.max(d.target, d.actual)) || 500000;
+    const maxVal = d3.max(monthlyData, d => Math.max(d.target, d.actual)) || 1000;
     const yScale = d3
       .scaleLinear()
       .domain([0, maxVal * 1.15])
@@ -515,15 +517,35 @@ export const D3FeePaymentTrendsChart: React.FC<D3FeePaymentTrendsChartProps> = (
             Top Performing Month
           </span>
           <div className="text-xl font-black font-['Outfit'] text-sky-400 mt-0.5">
-            {bestMonth.month.split(' ')[0]} ({bestMonth.rate}%)
+            {bestMonth ? `${bestMonth.month.split(' ')[0]} (${bestMonth.rate}%)` : '—'}
           </div>
-          <span className="text-[10.5px] text-slate-400">₹{bestMonth.actual.toLocaleString()} collected</span>
+          <span className="text-[10.5px] text-slate-400">
+            {bestMonth ? `₹${bestMonth.actual.toLocaleString()} collected` : 'No collections recorded yet'}
+          </span>
         </div>
       </div>
 
       {/* D3 SVG Chart Container */}
       <div ref={containerRef} className="relative w-full overflow-hidden">
+        {!hasPaymentData ? (
+          <div
+            className={`w-full h-[340px] rounded-2xl border border-dashed flex flex-col items-center justify-center text-center px-6 gap-2 ${
+              isDark
+                ? 'border-slate-800 bg-slate-950/40 text-slate-400'
+                : 'border-slate-200 bg-slate-50/70 text-slate-500'
+            }`}
+          >
+            <AlertCircle className="w-8 h-8 text-emerald-500/80" />
+            <div className={`text-sm font-bold ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+              No fee payment records yet
+            </div>
+            <p className="text-xs max-w-md">
+              Monthly D3 trend lines and grouped target-vs-actual bars populate automatically from recorded fee receipts.
+            </p>
+          </div>
+        ) : (
         <svg ref={svgRef} className="w-full h-[340px] overflow-visible" />
+        )}
 
         {/* Interactive Floating Hover Tooltip */}
         {hoveredPoint && (

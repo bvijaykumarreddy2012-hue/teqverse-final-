@@ -242,40 +242,63 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ store, onUpdateStore
               </p>
             </div>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {[
-              { dept: 'Academic & Laboratory Infrastructure', allocated: 1200000, utilized: 780000 },
-              { dept: 'Campus Operations, Electricity & Maintenance', allocated: 850000, utilized: Math.max(320000, totalExpenseVouchers) },
-              { dept: 'Transport Fleet Fuel & Servicing', allocated: 650000, utilized: 410000 },
-              { dept: 'Digital Campus, IT & Smart Classrooms', allocated: 500000, utilized: 295000 },
-              { dept: 'Sports, Cultural Events & Annual Day', allocated: 350000, utilized: 190000 },
-              { dept: 'Library & Learning Resource Center', allocated: 250000, utilized: 145000 }
-            ].map(item => {
-              const pct = Math.min(100, Math.round((item.utilized / item.allocated) * 100));
+          {(() => {
+            const deptMap = new Map<string, { spent: number; receipts: number; count: number }>();
+            vouchers.forEach((v: any) => {
+              const head = String(v?.accountHead || v?.category || 'General Operations').trim() || 'General Operations';
+              const entry = deptMap.get(head) || { spent: 0, receipts: 0, count: 0 };
+              const amt = Number(v?.amount || 0) || 0;
+              if (v?.type === 'Payment' || v?.type === 'Expense') entry.spent += amt;
+              else if (v?.type === 'Receipt' || v?.type === 'Income') entry.receipts += amt;
+              entry.count += 1;
+              deptMap.set(head, entry);
+            });
+            const entries = [...deptMap.entries()].sort((a, b) => b[1].spent - a[1].spent);
+            const totalSpentAll = entries.reduce((sum, [, e]) => sum + e.spent, 0);
+
+            if (entries.length === 0) {
               return (
-                <div
-                  key={item.dept}
-                  className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 space-y-2.5 text-xs"
-                >
-                  <div className="flex items-center justify-between font-bold text-slate-900 dark:text-white">
-                    <span>{item.dept}</span>
-                    <span className="font-mono text-emerald-600 dark:text-emerald-400">{pct}% Utilized</span>
+                <div className="p-8 rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-center space-y-1.5">
+                  <div className="text-sm font-bold text-slate-700 dark:text-slate-200">
+                    No departmental voucher activity recorded yet
                   </div>
-                  <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full ${pct > 85 ? 'bg-amber-500' : 'bg-emerald-500'}`}
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono">
-                    <span>Allocated: ₹{item.allocated.toLocaleString()}</span>
-                    <span>Actual Spent: ₹{item.utilized.toLocaleString()}</span>
-                    <span>Available: ₹{Math.max(0, item.allocated - item.utilized).toLocaleString()}</span>
-                  </div>
+                  <p className="text-xs text-slate-500 max-w-md mx-auto">
+                    Record Payment or Receipt vouchers in the Daybook to view real departmental spending and budget utilization here.
+                  </p>
                 </div>
               );
-            })}
-          </div>
+            }
+
+            return (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {entries.map(([dept, stats]) => {
+                  const sharePct = totalSpentAll > 0 ? Math.min(100, Math.round((stats.spent / totalSpentAll) * 100)) : 0;
+                  return (
+                    <div
+                      key={dept}
+                      className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 space-y-2.5 text-xs"
+                    >
+                      <div className="flex items-center justify-between font-bold text-slate-900 dark:text-white">
+                        <span>{dept}</span>
+                        <span className="font-mono text-emerald-600 dark:text-emerald-400">{sharePct}% of Spend</span>
+                      </div>
+                      <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${sharePct > 50 ? 'bg-amber-500' : 'bg-emerald-500'}`}
+                          style={{ width: `${sharePct}%` }}
+                        />
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono">
+                        <span>Actual Spent: ₹{stats.spent.toLocaleString('en-IN')}</span>
+                        <span>Receipts: ₹{stats.receipts.toLocaleString('en-IN')}</span>
+                        <span>Vouchers: {stats.count}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
         </div>
       )}
 

@@ -81,6 +81,65 @@ async function getFirebaseAdmin(): Promise<any | null> {
   return firebaseAdminPromise;
 }
 
+const SENSITIVE_PUSH_CATEGORIES = new Set([
+  'FEES',
+  'SALARY',
+  'PAYROLL',
+  'MEDICAL',
+  'HEALTH',
+  'PARENT_ACCOUNT',
+  'PASSWORD',
+  'SECURITY'
+]);
+
+const ALLOWED_FCM_DATA_KEYS = new Set([
+  'notificationId',
+  'category',
+  'route',
+  'module',
+  'entityId',
+  'meetingId',
+  'inviteToken',
+  'actionUrl',
+  'targetTab'
+]);
+
+export function sanitizePushContent(params: {
+  title: string;
+  body: string;
+  category: string;
+}): { title: string; body: string } {
+  const cat = String(params.category || 'GENERAL').trim().toUpperCase();
+  const safeTitle = String(params.title || 'TEQVERSE Notification').slice(0, 120);
+
+  // Never expose financial amounts, salary figures, phone numbers, emails, Aadhaar/ID numbers,
+  // or medical details in insecure lock-screen push payloads.
+  if (SENSITIVE_PUSH_CATEGORIES.has(cat)) {
+    const labelMap: Record<string, string> = {
+      FEES: 'You have a new fee update. Open TEQVERSE to view details.',
+      SALARY: 'Your payroll statement has been updated. Open TEQVERSE to view securely.',
+      PAYROLL: 'Your payroll statement has been updated. Open TEQVERSE to view securely.',
+      MEDICAL: 'A student health update has been posted. Open TEQVERSE to view securely.',
+      HEALTH: 'A student health update has been posted. Open TEQVERSE to view securely.',
+      PARENT_ACCOUNT: 'Your parent portal account has an update. Open TEQVERSE to continue.',
+      SECURITY: 'A security alert requires your review in TEQVERSE.'
+    };
+    return {
+      title: safeTitle,
+      body: labelMap[cat] || 'You have a new notification. Open TEQVERSE to view details.'
+    };
+  }
+
+  let safeBody = String(params.body || '').slice(0, 220);
+  // Redact phone numbers, email addresses, currency figures, and 10+ digit IDs from push text
+  safeBody = safeBody
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[protected]')
+    .replace(/(?:₹|INR|Rs\.?)\s*[\d,]+(?:\.\d{1,2})?/gi, '[amount]')
+    .replace(/\b(?:\+?\d[\d\s-]{8,}\d)\b/g, '[protected]');
+
+  return { title: safeTitle, body: safeBody || 'Open TEQVERSE to view details.' };
+}
+
 function toFcmData(dataPayload: any, notification: {
   id: string;
   category: string;
@@ -94,6 +153,7 @@ function toFcmData(dataPayload: any, notification: {
   };
 
   for (const [key, value] of Object.entries(source)) {
+    if (!ALLOWED_FCM_DATA_KEYS.has(key)) continue;
     if (value === null || value === undefined) continue;
     data[key] = typeof value === 'string' ? value : JSON.stringify(value);
   }
@@ -153,11 +213,16 @@ export async function sendPushNotificationToUser(params: {
 
   try {
     const messaging = firebase.admin.messaging(firebase.app);
+    const sanitizedPush = sanitizePushContent({
+      title: params.title,
+      body: params.body,
+      category: params.category
+    });
     const response = await messaging.sendEachForMulticast({
       tokens: tokens.map(row => row.device_token),
       notification: {
-        title: params.title,
-        body: params.body
+        title: sanitizedPush.title,
+        body: sanitizedPush.body
       },
       data: toFcmData(
         params.dataPayload,

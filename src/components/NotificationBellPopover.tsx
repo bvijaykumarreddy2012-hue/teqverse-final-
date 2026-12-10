@@ -52,6 +52,16 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
   const isDark = theme === 'dark';
 
   const [isOpen, setIsOpen] = useState(false);
+  const [showPrefs, setShowPrefs] = useState(false);
+  const [prefsSaving, setPrefsSaving] = useState(false);
+  const [prefs, setPrefs] = useState({
+    pushEnabled: true,
+    attendanceAlerts: true,
+    feeAlerts: true,
+    examAlerts: true,
+    eventAnnouncements: true,
+    meetingInvites: true
+  });
   const [activeFilter, setActiveFilter] = useState<'all' | 'fees' | 'events' | 'inventory' | 'attendance' | 'meetings'>('all');
   const [serverNotifications, setServerNotifications] = useState<AlertItem[]>([]);
   const [serverUnreadCount, setServerUnreadCount] = useState(0);
@@ -91,10 +101,11 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
           const targetTab: NavItemKey =
             category === 'MEETING_INVITE' ? 'meetings' :
             category === 'PARENT_ACCOUNT' ? 'parent-portal' :
-            category === 'SALARY' ? 'payroll' :
+            category === 'SALARY' || category === 'PAYROLL' ? 'payroll' :
             category === 'FEES' ? 'fees' :
+            category === 'EXAMS' || category === 'EXAM' || category === 'RESULTS' ? 'exams' :
             category === 'ATTENDANCE_DEFICIT' || category === 'ATTENDANCE' ? 'attendance' :
-            category === 'REQUEST' ? 'requests' :
+            category === 'REQUEST' || category === 'LEAVE' ? 'requests' :
             category === 'EVENT' || category === 'EVENTS' ? 'events' : 'dashboard';
 
           return {
@@ -167,10 +178,12 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
       if (document.visibilityState === 'visible') void refreshNotifications();
     };
     const handleNativePush = () => void refreshNotifications();
+    const handleSyncDelta = () => void refreshNotifications();
     window.addEventListener('online', handleOnline);
     window.addEventListener('focus', handleFocus);
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('teqverse_notification_received', handleNativePush);
+    window.addEventListener('teqverse_cloud_delta_received', handleSyncDelta);
 
     return () => {
       isMounted = false;
@@ -179,8 +192,33 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
       window.removeEventListener('focus', handleFocus);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('teqverse_notification_received', handleNativePush);
+      window.removeEventListener('teqverse_cloud_delta_received', handleSyncDelta);
     };
   }, []);
+
+  useEffect(() => {
+    if (!isOpen || !apiClient.getToken()) return;
+    apiClient.get<{ success?: boolean; preferences?: typeof prefs }>('/api/v1/notifications/preferences')
+      .then(res => {
+        if (res.status === 200 && res.data?.preferences) {
+          setPrefs(prev => ({ ...prev, ...res.data!.preferences }));
+        }
+      })
+      .catch(() => {});
+  }, [isOpen]);
+
+  const handleTogglePreference = async (key: keyof typeof prefs) => {
+    const next = { ...prefs, [key]: !prefs[key] };
+    setPrefs(next);
+    setPrefsSaving(true);
+    try {
+      await apiClient.put('/api/v1/notifications/preferences', { preferences: next });
+    } catch {
+      // Keep local preference state if offline
+    } finally {
+      setPrefsSaving(false);
+    }
+  };
 
   // This bell displays only persisted, authenticated backend notifications.
   // No sample fee, event, inventory or meeting alerts are generated on the client.
@@ -253,9 +291,7 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
       return;
     }
 
-    if (alert.actionUrl && /^https?:\/\//i.test(alert.actionUrl)) {
-      window.open(alert.actionUrl, '_blank', 'noopener,noreferrer');
-    } else if (onNavigate) {
+    if (onNavigate) {
       onNavigate(alert.targetTab);
     }
   };
@@ -387,6 +423,20 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
               )}
               <button
                 type="button"
+                onClick={() => setShowPrefs(prev => !prev)}
+                className={`text-[10px] font-bold px-2 py-1 rounded-lg transition-colors cursor-pointer ${
+                  showPrefs
+                    ? 'bg-sky-500/20 text-sky-400'
+                    : isDark
+                    ? 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+                title="Notification preferences"
+              >
+                Prefs
+              </button>
+              <button
+                type="button"
                 onClick={() => setIsOpen(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800 cursor-pointer"
               >
@@ -394,6 +444,35 @@ export const NotificationBellPopover: React.FC<NotificationBellPopoverProps> = (
               </button>
             </div>
           </div>
+
+          {showPrefs && (
+            <div className={`mb-3 p-3 rounded-xl border text-[11px] space-y-2 ${
+              isDark ? 'bg-slate-900/80 border-slate-800' : 'bg-slate-50 border-slate-200'
+            }`}>
+              <div className="flex items-center justify-between font-bold">
+                <span>Notification Preferences</span>
+                {prefsSaving && <span className="text-[10px] text-sky-400">Saving…</span>}
+              </div>
+              {([
+                { key: 'pushEnabled', label: 'Mobile & Push Alerts' },
+                { key: 'attendanceAlerts', label: 'Attendance Alerts' },
+                { key: 'feeAlerts', label: 'Fee Receipts & Dues' },
+                { key: 'examAlerts', label: 'Exam & Result Updates' },
+                { key: 'eventAnnouncements', label: 'Circulars & Events' },
+                { key: 'meetingInvites', label: 'Meeting Invites' }
+              ] as const).map(item => (
+                <label key={item.key} className="flex items-center justify-between cursor-pointer">
+                  <span>{item.label}</span>
+                  <input
+                    type="checkbox"
+                    checked={prefs[item.key]}
+                    onChange={() => void handleTogglePreference(item.key)}
+                    className="rounded border-slate-600 text-sky-500 focus:ring-sky-500"
+                  />
+                </label>
+              ))}
+            </div>
+          )}
 
           {/* Category Filter Pills */}
           <div className="flex items-center gap-1.5 pb-2.5 overflow-x-auto custom-scrollbar text-[11px] font-bold">

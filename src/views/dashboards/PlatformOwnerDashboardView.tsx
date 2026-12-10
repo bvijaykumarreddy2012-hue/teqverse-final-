@@ -34,6 +34,28 @@ interface OwnerOverview {
     active_licenses?: number;
     expired_or_blocked_licenses?: number;
     licenses_expiring_7_days?: number;
+    total_students?: number;
+    total_staff?: number;
+    total_parents?: number;
+    total_classes?: number;
+    total_attendance_records?: number;
+    today_attendance_records?: number;
+    total_fee_collected?: number;
+    total_fee_pending?: number;
+    total_exams?: number;
+    unread_notifications?: number;
+    pending_sync_conflicts?: number;
+    active_sessions?: number;
+    recent_audit_events_24h?: number;
+  };
+  platformHealth?: {
+    apiStatus: string;
+    dbEngine: string;
+    webVersion: string;
+    webVersionCode: number;
+    apkVersion: string;
+    apkVersionCode: number;
+    checkedAt: string;
   };
   schools: SchoolRow[];
   duplicateAlerts: {
@@ -475,12 +497,17 @@ export const PlatformOwnerDashboardView: React.FC<Props> = ({ fullName, email, o
   const metrics = [
     { label: 'Registered schools', value: summary.total_schools ?? '—', icon: Building2 },
     { label: 'Total users', value: summary.total_users ?? '—', icon: Users },
+    { label: 'Active students (all schools)', value: summary.total_students ?? 0, icon: Users },
+    { label: 'Staff members (all schools)', value: summary.total_staff ?? 0, icon: Users },
     { label: 'Approved schools', value: summary.approved ?? '—', icon: ShieldCheck },
     { label: 'Pending approvals', value: summary.approval_pending ?? '—', icon: Clock3 },
     { label: 'Active 7-day trials', value: summary.active_trials ?? '—', icon: Clock3 },
     { label: 'Active paid licenses', value: summary.active_licenses ?? '—', icon: ShieldCheck },
-    { label: 'Expired / blocked', value: summary.expired_or_blocked_licenses ?? '—', icon: AlertTriangle },
-    { label: 'Expiring in 7 days', value: summary.licenses_expiring_7_days ?? '—', icon: Clock3 },
+    { label: 'Expiring in 7 days', value: summary.licenses_expiring_7_days ?? '—', icon: AlertTriangle },
+    { label: 'Fees collected (all schools)', value: `₹${Number(summary.total_fee_collected || 0).toLocaleString('en-IN')}`, icon: ShieldCheck },
+    { label: 'Pending dues (all schools)', value: `₹${Number(summary.total_fee_pending || 0).toLocaleString('en-IN')}`, icon: AlertTriangle },
+    { label: 'Pending sync conflicts', value: summary.pending_sync_conflicts ?? 0, icon: AlertTriangle },
+    { label: 'Web / APK version', value: data?.platformHealth ? `v${data.platformHealth.webVersion} (${data.platformHealth.apkVersionCode})` : '—', icon: Code2 },
   ];
 
   return (

@@ -30,12 +30,14 @@ import {
   History,
   RotateCcw,
   Percent,
-  Equal
+  Equal,
+  Info
 } from 'lucide-react';
 import { SchoolStoreData, UserRole, StudentDocument, DocumentCategory } from '../types';
 import { apiClient } from '../services/apiClient';
 import { DevicePermissionsSettingsModal } from '../components/common/DevicePermissionsSettingsModal';
 import { androidPermissionService, HardwarePermissionType } from '../services/androidPermissionService';
+import { AppInformationUpdateCard } from '../components/AppInformationUpdateCard';
 
 interface UtilitiesViewProps {
   store: SchoolStoreData;
@@ -138,7 +140,7 @@ export const UtilitiesView: React.FC<UtilitiesViewProps> = ({
   currentRole,
   onNavigate
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'ocr' | 'calculator' | 'data_backup' | 'diagnostics' | 'permissions'>('ocr');
+  const [activeSubTab, setActiveSubTab] = useState<'ocr' | 'calculator' | 'data_backup' | 'diagnostics' | 'permissions' | 'app_info'>('ocr');
   const [isPermissionsModalOpen, setIsPermissionsModalOpen] = useState(false);
 
   // Campus Calculator State
@@ -459,8 +461,22 @@ export const UtilitiesView: React.FC<UtilitiesViewProps> = ({
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
             Hardware &amp; Permissions
           </button>
+          <button
+            onClick={() => setActiveSubTab('app_info')}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors flex items-center gap-1.5 ${
+              activeSubTab === 'app_info'
+                ? 'bg-white dark:bg-slate-800 text-teal-600 dark:text-teal-400 shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            }`}
+          >
+            <Info className="w-3.5 h-3.5 text-sky-500" />
+            App Info &amp; Updates
+          </button>
         </div>
       </div>
+
+      {/* SUB-TAB: APP INFORMATION & UPDATES */}
+      {activeSubTab === 'app_info' && <AppInformationUpdateCard />}
 
       {/* SUB-TAB 1: DOCUMENT OCR & INTELLIGENCE */}
       {activeSubTab === 'ocr' && (

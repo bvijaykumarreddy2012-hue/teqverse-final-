@@ -10,6 +10,7 @@ import { PlanGate } from './components/PlanGate';
 const FirstRunModal = React.lazy(() => import('./components/FirstRunModal').then(module => ({ default: module.FirstRunModal })));
 const IdleTimeoutWarningModal = React.lazy(() => import('./components/IdleTimeoutWarningModal').then(module => ({ default: module.IdleTimeoutWarningModal })));
 import { useIdleTimeout } from './hooks/useIdleTimeout';
+import { usePullToRefresh } from './hooks/usePullToRefresh';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { APP_VERSION } from './version';
 import { hasPermission } from './services/permissionService';
@@ -1474,6 +1475,18 @@ function AppContent() {
     }
   }, []);
 
+  const lastFocusSyncRef = React.useRef<number>(0);
+
+  const handlePullRefresh = React.useCallback(async () => {
+    if (!isAuthenticated || !apiClient.getToken()) return;
+    await syncEngine.triggerSync(false);
+  }, [isAuthenticated]);
+
+  const pullToRefresh = usePullToRefresh({
+    enabled: isAuthenticated,
+    onRefresh: handlePullRefresh
+  });
+
   useEffect(() => {
     if (isAuthenticated) {
       syncAuthoritativeStudents();
@@ -1481,9 +1494,22 @@ function AppContent() {
     const handleForceSync = () => {
       void syncEngine.triggerSync(true).catch((e) => console.warn('[App] Forced full sync notice:', e));
     };
+    const triggerThrottledFocusSync = () => {
+      if (!isAuthenticated || !apiClient.getToken()) return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastFocusSyncRef.current < 15000) return;
+      lastFocusSyncRef.current = now;
+      void syncEngine.triggerSync(false).catch((e) => console.warn('[App] Focus delta sync notice:', e));
+    };
+
     window.addEventListener('teqverse_force_cloud_sync', handleForceSync);
+    window.addEventListener('focus', triggerThrottledFocusSync);
+    document.addEventListener('visibilitychange', triggerThrottledFocusSync);
     return () => {
       window.removeEventListener('teqverse_force_cloud_sync', handleForceSync);
+      window.removeEventListener('focus', triggerThrottledFocusSync);
+      document.removeEventListener('visibilitychange', triggerThrottledFocusSync);
     };
   }, [isAuthenticated, syncAuthoritativeStudents]);
 
@@ -2791,6 +2817,30 @@ function AppContent() {
               Exit KeyTips (Alt / Esc)
             </button>
           </div>
+        </div>
+      )}
+
+      {/* Touch Pull-to-Refresh Indicator (Non-Disruptive, Preserves Session & Active Forms) */}
+      {(pullToRefresh.isPulling || pullToRefresh.isRefreshing) && (
+        <div
+          className="fixed top-3 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-full bg-slate-900/95 border border-sky-500/40 text-sky-200 text-xs font-semibold shadow-xl flex items-center gap-2 backdrop-blur-md pointer-events-none"
+        >
+          <span
+            className={`w-2 h-2 rounded-full ${
+              pullToRefresh.isRefreshing
+                ? 'bg-emerald-400 animate-ping'
+                : pullToRefresh.readyToRelease
+                ? 'bg-sky-400'
+                : 'bg-slate-400'
+            }`}
+          />
+          <span>
+            {pullToRefresh.isRefreshing
+              ? 'Syncing latest school data...'
+              : pullToRefresh.readyToRelease
+              ? 'Release to refresh'
+              : 'Pull down to refresh'}
+          </span>
         </div>
       )}
 

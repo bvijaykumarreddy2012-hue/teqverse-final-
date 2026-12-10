@@ -47,7 +47,71 @@ async function getCallerLinkedStudentIds(user: any): Promise<Set<string>> {
   return allowed;
 }
 
-// Helper: send in-app notification
+export interface NotificationPreferences {
+  inAppEnabled: boolean;
+  pushEnabled: boolean;
+  attendanceAlerts: boolean;
+  feeAlerts: boolean;
+  examAlerts: boolean;
+  eventAnnouncements: boolean;
+  meetingInvites: boolean;
+}
+
+export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
+  inAppEnabled: true,
+  pushEnabled: true,
+  attendanceAlerts: true,
+  feeAlerts: true,
+  examAlerts: true,
+  eventAnnouncements: true,
+  meetingInvites: true
+};
+
+async function ensureNotificationPreferencesSchema(): Promise<void> {
+  if (db.engine !== 'PostgreSQL') return;
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS user_notification_preferences (
+      user_id TEXT NOT NULL,
+      institution_id TEXT NOT NULL,
+      preferences JSONB NOT NULL DEFAULT '{}'::jsonb,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (institution_id, user_id)
+    )
+  `);
+}
+
+async function getUserNotificationPreferences(institutionId: string, userId: string): Promise<NotificationPreferences> {
+  try {
+    if (db.engine === 'PostgreSQL') {
+      await ensureNotificationPreferencesSchema();
+      const rows = await db.query(
+        'SELECT preferences FROM user_notification_preferences WHERE institution_id = $1 AND user_id = $2 LIMIT 1',
+        [institutionId, userId]
+      );
+      if (rows.length > 0 && rows[0].preferences && typeof rows[0].preferences === 'object') {
+        return { ...DEFAULT_NOTIFICATION_PREFERENCES, ...rows[0].preferences };
+      }
+      return { ...DEFAULT_NOTIFICATION_PREFERENCES };
+    }
+    const state = db.getLocalState() as any;
+    const saved = state.notification_preferences?.[`${institutionId}:${userId}`];
+    return saved ? { ...DEFAULT_NOTIFICATION_PREFERENCES, ...saved } : { ...DEFAULT_NOTIFICATION_PREFERENCES };
+  } catch {
+    return { ...DEFAULT_NOTIFICATION_PREFERENCES };
+  }
+}
+
+function isCategoryEnabledForPrefs(category: string, prefs: NotificationPreferences): boolean {
+  const cat = String(category || 'GENERAL').toUpperCase();
+  if (cat === 'FEES') return prefs.feeAlerts !== false;
+  if (cat === 'ATTENDANCE' || cat === 'ATTENDANCE_DEFICIT') return prefs.attendanceAlerts !== false;
+  if (cat === 'EXAMS' || cat === 'EXAM' || cat === 'RESULTS') return prefs.examAlerts !== false;
+  if (cat === 'EVENT' || cat === 'EVENTS' || cat === 'CIRCULAR') return prefs.eventAnnouncements !== false;
+  if (cat === 'MEETING_INVITE') return prefs.meetingInvites !== false;
+  return true;
+}
+
+// Helper: send in-app notification with deduplication & user preference awareness
 export async function createInAppNotification(params: {
   institutionId: string;
   recipientUserId: string;
@@ -59,10 +123,41 @@ export async function createInAppNotification(params: {
   dataPayload?: any;
   actionUrl?: string;
   sendPush?: boolean;
+  dedupeKey?: string;
+  dedupeWindowMinutes?: number;
 }): Promise<string> {
   const id = `notif-${crypto.randomUUID()}`;
   const now = new Date();
+  const dedupeKey = String(params.dedupeKey || '').trim();
+  const windowMinutes = Math.max(1, Number(params.dedupeWindowMinutes ?? 15));
+  const mergedPayload = {
+    ...(params.dataPayload && typeof params.dataPayload === 'object' ? params.dataPayload : {}),
+    ...(dedupeKey ? { dedupeKey } : {})
+  };
+
+  const prefs = await getUserNotificationPreferences(params.institutionId, params.recipientUserId);
+  const categoryAllowed = isCategoryEnabledForPrefs(params.category, prefs);
+
   if (db.engine === 'PostgreSQL') {
+    if (dedupeKey) {
+      try {
+        const existing = await db.query(
+          `SELECT id FROM in_app_notifications
+            WHERE institution_id = $1
+              AND recipient_user_id = $2
+              AND data_payload->>'dedupeKey' = $3
+              AND created_at >= NOW() - ($4::int * INTERVAL '1 minute')
+            ORDER BY created_at DESC LIMIT 1`,
+          [params.institutionId, params.recipientUserId, dedupeKey, windowMinutes]
+        );
+        if (existing.length > 0) {
+          return String(existing[0].id);
+        }
+      } catch {
+        // Proceed if JSONB lookup is unavailable
+      }
+    }
+
     await db.query(
       `INSERT INTO in_app_notifications (
         id, institution_id, recipient_user_id, recipient_role, title, body, category, priority, data_payload, action_url, is_read, push_status, created_at
@@ -76,14 +171,15 @@ export async function createInAppNotification(params: {
         params.body,
         params.category,
         params.priority || 'NORMAL',
-        JSON.stringify(params.dataPayload || {}),
+        JSON.stringify(mergedPayload),
         params.actionUrl || '',
         now
       ]
     );
 
+    const shouldSendPush = params.sendPush !== false && prefs.pushEnabled !== false && categoryAllowed;
     // Persist in-app first; push delivery is optional and cannot block the inbox.
-    if (params.sendPush !== false) {
+    if (shouldSendPush) {
       try {
         const pushResult = await sendPushNotificationToUser({
           institutionId: params.institutionId,
@@ -93,7 +189,7 @@ export async function createInAppNotification(params: {
           body: params.body,
           category: params.category,
           priority: params.priority,
-          dataPayload: params.dataPayload || {},
+          dataPayload: mergedPayload,
           actionUrl: params.actionUrl || ''
         });
         const deliveryChannel = pushResult.sentCount > 0 ? 'IN_APP,PUSH' : 'IN_APP';
@@ -119,6 +215,18 @@ export async function createInAppNotification(params: {
   } else {
     const state = db.getLocalState();
     if (!state.notifications) state.notifications = [];
+    if (dedupeKey) {
+      const cutoffMs = Date.now() - windowMinutes * 60 * 1000;
+      const dup = state.notifications.find((n: any) =>
+        String(n.institution_id || n.institutionId) === String(params.institutionId) &&
+        String(n.recipient_user_id || n.recipientUserId) === String(params.recipientUserId) &&
+        (n.data_payload?.dedupeKey === dedupeKey) &&
+        new Date(n.created_at || 0).getTime() >= cutoffMs
+      );
+      if (dup) {
+        return String(dup.id);
+      }
+    }
     state.notifications.push({
       id,
       institution_id: params.institutionId,
@@ -128,7 +236,7 @@ export async function createInAppNotification(params: {
       body: params.body,
       category: params.category,
       priority: params.priority || 'NORMAL',
-      data_payload: params.dataPayload || {},
+      data_payload: mergedPayload,
       action_url: params.actionUrl || '',
       is_read: false,
       push_status: params.sendPush === false ? 'SKIPPED' : 'PENDING',
@@ -1422,8 +1530,50 @@ router.get('/notifications', authenticateToken, async (req: AuthenticatedRequest
   }
 });
 
-// Mark notification as read
-router.put('/notifications/:id/read', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+// Get/update current user's notification preferences (role/tenant-isolated)
+router.get('/notifications/preferences', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const preferences = await getUserNotificationPreferences(user.institutionId, user.id);
+  res.json({ success: true, preferences });
+});
+
+router.put('/notifications/preferences', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const incoming = req.body && typeof req.body === 'object' ? (req.body.preferences || req.body) : {};
+  const nextPrefs: NotificationPreferences = {
+    inAppEnabled: incoming.inAppEnabled !== false,
+    pushEnabled: incoming.pushEnabled !== false,
+    attendanceAlerts: incoming.attendanceAlerts !== false,
+    feeAlerts: incoming.feeAlerts !== false,
+    examAlerts: incoming.examAlerts !== false,
+    eventAnnouncements: incoming.eventAnnouncements !== false,
+    meetingInvites: incoming.meetingInvites !== false
+  };
+
+  try {
+    if (db.engine === 'PostgreSQL') {
+      await ensureNotificationPreferencesSchema();
+      await db.query(
+        `INSERT INTO user_notification_preferences (institution_id, user_id, preferences, updated_at)
+         VALUES ($1, $2, $3::jsonb, CURRENT_TIMESTAMP)
+         ON CONFLICT (institution_id, user_id)
+         DO UPDATE SET preferences = EXCLUDED.preferences, updated_at = CURRENT_TIMESTAMP`,
+        [user.institutionId, user.id, JSON.stringify(nextPrefs)]
+      );
+    } else {
+      const state = db.getLocalState() as any;
+      if (!state.notification_preferences) state.notification_preferences = {};
+      state.notification_preferences[`${user.institutionId}:${user.id}`] = nextPrefs;
+      db.saveLocalState();
+    }
+    res.json({ success: true, preferences: nextPrefs });
+  } catch (error: any) {
+    res.status(500).json({ error: 'Unable to save notification preferences', details: error?.message });
+  }
+});
+
+// Mark notification as read (PUT and PATCH aliases)
+const markSingleNotificationRead = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const { id } = req.params;
   const now = new Date();
@@ -1448,10 +1598,13 @@ router.put('/notifications/:id/read', authenticateToken, async (req: Authenticat
     db.saveLocalState();
   }
   res.json({ success: true, message: 'Notification marked read' });
-});
+};
 
-// Mark all as read
-router.put('/notifications/mark-all-read', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.put('/notifications/:id/read', authenticateToken, markSingleNotificationRead);
+router.patch('/notifications/:id/read', authenticateToken, markSingleNotificationRead);
+
+// Mark all as read (PUT /mark-all-read and POST /read-all aliases)
+const markAllNotificationsRead = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
   const now = new Date();
 
@@ -1475,7 +1628,10 @@ router.put('/notifications/mark-all-read', authenticateToken, async (req: Authen
     db.saveLocalState();
   }
   res.json({ success: true, message: 'All notifications marked read' });
-});
+};
+
+router.put('/notifications/mark-all-read', authenticateToken, markAllNotificationsRead);
+router.post('/notifications/read-all', authenticateToken, markAllNotificationsRead);
 
 // ==========================================
 // 4. STAFF PAYROLL & SALARY SLIPS

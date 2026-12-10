@@ -806,16 +806,15 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
         return false;
       });
 
-      const actualCollectedFromPayments = catPayments.reduce((acc, p) => acc + p.paidAmount, 0);
+      const actualCollectedFromPayments = catPayments.reduce((acc, p) => acc + (Number(p.paidAmount) || 0), 0);
+      const actualPendingFromPayments = catPayments.reduce((acc, p) => acc + (Number(p.dueAmount) || 0), 0);
+      const effectiveExpected = totalExpected > 0 ? totalExpected : actualCollectedFromPayments + actualPendingFromPayments;
+      const estimatedCollected = actualCollectedFromPayments;
 
-      // Estimate collected proportion if multi-head payments were recorded globally
-      const totalGlobalCollected = store.payments.reduce((acc, p) => acc + p.paidAmount, 0);
-      const totalGlobalExpected = store.students.length * 60000;
-      const proportion = totalExpected / (totalGlobalExpected || 1);
-      const estimatedCollected = Math.min(totalExpected, Math.max(actualCollectedFromPayments, Math.round(totalGlobalCollected * proportion)));
-
-      const totalPending = Math.max(0, totalExpected - estimatedCollected);
-      const rate = totalExpected > 0 ? Math.round((estimatedCollected / totalExpected) * 100) : 0;
+      const totalPending = totalExpected > 0
+        ? Math.max(0, totalExpected - actualCollectedFromPayments)
+        : actualPendingFromPayments;
+      const rate = effectiveExpected > 0 ? Math.round((estimatedCollected / effectiveExpected) * 100) : 0;
 
       return {
         ...col,

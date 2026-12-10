@@ -470,23 +470,6 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ store, onUpdateStore }) =>
     showToast('Marks saved locally and queued for cloud synchronization.');
   };
 
-  // Auto-Fill Sample Marks for Fast Demo / Testing
-  const handleAutoFillSampleMarks = () => {
-    setLocalMarks(prev => {
-      const copy = { ...prev };
-      classStudents.forEach(s => {
-        if (!copy[s.id]) copy[s.id] = {};
-        paperSubjects.forEach(subj => {
-          const paper = activePapers.find(p => p.subject === subj);
-          const max = paper ? paper.maxMarks : 100;
-          const base = Math.floor(max * 0.65 + Math.random() * (max * 0.33));
-          copy[s.id][subj] = Math.min(max, base);
-        });
-      });
-      return copy;
-    });
-    showToast('Auto-populated realistic exam marks for all scholars.');
-  };
 
   // Clear Marks for Class
   const handleClearMarksForClass = () => {
@@ -1219,15 +1202,6 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ store, onUpdateStore }) =>
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
-              <button
-                type="button"
-                onClick={handleAutoFillSampleMarks}
-                className="px-3 py-2 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs border border-slate-300 dark:border-slate-700 cursor-pointer transition-all flex items-center gap-1.5"
-                title="Populate test scores automatically for quick grading demo"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                <span>Auto-Fill Sample Scores</span>
-              </button>
 
               <button
                 type="button"

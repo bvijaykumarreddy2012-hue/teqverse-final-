@@ -100,21 +100,23 @@ export const ReferenceDashboardOverview: React.FC<ReferenceDashboardOverviewProp
   const totalFeesPending = feeSummary?.outstanding ?? 0;
   const realizationRate = feeSummary?.realizationRate ?? 0;
 
-  // 2. Student Strength Bar Chart Data by Grade (real counts)
+  // 2. Student Strength Bar Chart Data by real institution classes & enrolled grades
   const studentStrengthData = useMemo(() => {
-    const grades = ['G-1', 'G-2', 'G-3', 'G-4', 'G-5', 'G-6', 'G-7', 'G-8', 'G-9', 'G-10'];
-    return grades.map((g, idx) => {
-      const gradeNum = String(idx + 1);
-      const matchCount = safeStudents.filter(s => {
-        const cg = s?.classGrade || '';
-        return cg === `Grade ${gradeNum}` || cg === `Class ${gradeNum}` || cg.endsWith(` ${gradeNum}`);
-      }).length;
-      return {
-        grade: g,
-        students: matchCount
-      };
+    const countsByGrade = new Map<string, number>();
+    (store.classes || []).forEach((cls: any) => {
+      const name = String(cls?.name || '').trim();
+      if (name && !countsByGrade.has(name)) {
+        countsByGrade.set(name, 0);
+      }
     });
-  }, [safeStudents]);
+    safeStudents.forEach(s => {
+      const cg = String(s?.classGrade || 'Unassigned').trim() || 'Unassigned';
+      countsByGrade.set(cg, (countsByGrade.get(cg) || 0) + 1);
+    });
+    return [...countsByGrade.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }))
+      .map(([grade, students]) => ({ grade, students }));
+  }, [store.classes, safeStudents]);
 
   // 3. Fee Collection Donut Data
   const feeDonutData = useMemo(() => ([

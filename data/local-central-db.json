@@ -60,8 +60,8 @@
       "institution_id": "inst-teqverse-main",
       "username": "admin",
       "email": "admin@teqverse.in",
-      "password_hash": "scrypt$5bfcb038938705f7975a266370e04fb3cbdf40d77f10c024f9eb5e72a68a9d2dd7ac11effca0b80be18a46a2fee22ad2aeee908be3e9a600791c6429fcd7468b",
-      "password_salt": "9b3f37e1b34633e6e5a35ce43a6067ea",
+      "password_hash": "scrypt$4d4577be5541ebd586a2ab04ab49676df3af57b73dbb9c9545bb4b8d7e4f0d934caad9460ce67a5ec5495a3b0bacb43201d9a5e4843351820f7532e74fd0c225",
+      "password_salt": "422de0e711af7f072865c33a3a263ff8",
       "full_name": "Principal Dr. Rajesh Sharma",
       "role": "Super Admin",
       "phone": "+91 98765 43210",
@@ -69,7 +69,7 @@
       "status": "Active",
       "is_locked": false,
       "failed_attempts": 0,
-      "created_at": "2026-12-10T08:02:36.301Z"
+      "created_at": "2026-12-10T08:37:36.064Z"
     }
   ],
   "user_sessions": [],
@@ -251,6 +251,63 @@
         "isDeleted": false,
         "permanent": true
       }
+    },
+    {
+      "operation_id": "op-del-c3e174d6-e5d8-451b-9c44-62105bd30196",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1796893619794-DELETE-1796893619873",
+      "entity_type": "student",
+      "record_id": "std-test-del-1796893619794",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-12-10T09:06:59.873Z",
+      "processed_at": "2026-12-10T09:06:59.873Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1796893619794",
+        "isDeleted": true,
+        "permanent": false
+      }
+    },
+    {
+      "operation_id": "op-del-ccd65190-94c8-4894-93d6-5747211489b3",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1796893619794-DELETE-1796893619879",
+      "entity_type": "student",
+      "record_id": "std-test-del-1796893619794",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-12-10T09:06:59.879Z",
+      "processed_at": "2026-12-10T09:06:59.879Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1796893619794",
+        "isDeleted": true,
+        "permanent": false
+      }
+    },
+    {
+      "operation_id": "op-del-5b5c7b70-af06-459c-ae8d-0bd131462302",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1796893619794-DELETE-1796893619886",
+      "entity_type": "student",
+      "record_id": "std-test-del-1796893619794",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-12-10T09:06:59.886Z",
+      "processed_at": "2026-12-10T09:06:59.886Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1796893619794",
+        "isDeleted": false,
+        "permanent": true
+      }
     }
   ],
   "sync_conflicts": [],
@@ -349,6 +406,23 @@
       },
       "ip_address": "127.0.0.1",
       "timestamp": "2026-12-10T08:30:59.881Z"
+    },
+    {
+      "id": "aud-1796893620028-c18bc6",
+      "institution_id": "inst-001",
+      "user_id": "usr-a3d6218a-4868-4f7c-89d2-513e763e63aa",
+      "username": "stu.optional.8730",
+      "event_type": "CREATED",
+      "actor_id": "usr-superadmin-test",
+      "actor_name": "Master Super Admin",
+      "actor_role": "Super Admin",
+      "details": {
+        "autoProvisionedFromAdmission": true,
+        "studentId": "std-api-regression-1796893619919",
+        "admissionNo": "TV-API-1796893619919"
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-12-10T09:07:00.028Z"
     }
   ],
   "documents": [],
@@ -362,5 +436,24 @@
   "hostel_leaves": [],
   "admission_enquiries": [],
   "homework_assignments": [],
-  "school_events": []
+  "school_events": [],
+  "notifications": [
+    {
+      "id": "notif-8312d9cf-7b13-4bb5-9714-eee10d7125e4",
+      "institution_id": "inst-test-1796893738468",
+      "recipient_user_id": "user-test-1796893738468",
+      "recipient_role": "Parent",
+      "title": "Attendance Notice",
+      "body": "Attendance has been updated.",
+      "category": "ATTENDANCE",
+      "priority": "NORMAL",
+      "data_payload": {
+        "dedupeKey": "fee-reminder-1796893738468"
+      },
+      "action_url": "",
+      "is_read": false,
+      "push_status": "SKIPPED",
+      "created_at": "2026-12-10T09:08:58.468Z"
+    }
+  ]
 }

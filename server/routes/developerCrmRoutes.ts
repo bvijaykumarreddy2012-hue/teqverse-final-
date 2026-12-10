@@ -9,6 +9,7 @@ import { authenticateToken, AuthenticatedRequest, requireRole } from '../middlew
 import { ensureLicenseSchema } from '../services/licenseAuthority';
 import { DEFAULT_ROLE_PERMISSIONS } from '../../src/services/permissionService';
 import { ensurePlatformDataProtectionSchema } from '../services/platformDataProtection';
+import { APP_VERSION } from '../../src/version';
 
 const router = Router();
 
@@ -1580,10 +1581,77 @@ router.get('/owner/overview', requirePlatformOwner, async (_req: AuthenticatedRe
         HAVING COUNT(*) > 1 ORDER BY COUNT(*) DESC
       `)
     ]);
+    // Gather real platform-wide operational, sync, and notification metrics across client institutions.
+    const safeScalar = async <T,>(sql: string, fallback: T): Promise<T> => {
+      try {
+        const rows = await db.query(sql);
+        const val = rows?.[0]?.val;
+        return val !== undefined && val !== null ? (val as T) : fallback;
+      } catch {
+        return fallback;
+      }
+    };
+
+    const [
+      totalStudents,
+      totalStaff,
+      totalParents,
+      totalClasses,
+      totalAttendanceRecords,
+      todayAttendanceRecords,
+      totalFeeCollected,
+      totalFeePending,
+      totalExams,
+      unreadNotifications,
+      pendingSyncConflicts,
+      activeSessions,
+      recentAuditEvents24h
+    ] = await Promise.all([
+      safeScalar<number>(`SELECT COUNT(*)::int AS val FROM students s JOIN institutions i ON i.id = s.institution_id WHERE i.id <> 'teqverse-platform' AND UPPER(COALESCE(i.code,'')) <> 'TEQVERSE-PLATFORM' AND COALESCE(s.is_deleted,FALSE) = FALSE`, 0),
+      safeScalar<number>(`SELECT COUNT(*)::int AS val FROM staff st JOIN institutions i ON i.id = st.institution_id WHERE i.id <> 'teqverse-platform' AND UPPER(COALESCE(i.code,'')) <> 'TEQVERSE-PLATFORM'`, 0),
+      safeScalar<number>(`SELECT COUNT(*)::int AS val FROM users u JOIN institutions i ON i.id = u.institution_id WHERE i.id <> 'teqverse-platform' AND UPPER(COALESCE(i.code,'')) <> 'TEQVERSE-PLATFORM' AND LOWER(COALESCE(u.role,'')) = 'parent'`, 0),
+      safeScalar<number>(`SELECT COUNT(*)::int AS val FROM classes c JOIN institutions i ON i.id = c.institution_id WHERE i.id <> 'teqverse-platform' AND UPPER(COALESCE(i.code,'')) <> 'TEQVERSE-PLATFORM'`, 0),
+      safeScalar<number>(`SELECT COUNT(*)::int AS val FROM student_attendance a JOIN institutions i ON i.id = a.institution_id WHERE i.id <> 'teqverse-platform'`, 0),
+      safeScalar<number>(`SELECT COUNT(*)::int AS val FROM student_attendance a JOIN institutions i ON i.id = a.institution_id WHERE i.id <> 'teqverse-platform' AND a.attendance_date = CURRENT_DATE`, 0),
+      safeScalar<number>(`SELECT COALESCE(SUM(fp.amount_paid),0)::float8 AS val FROM fee_payments fp JOIN institutions i ON i.id = fp.institution_id WHERE i.id <> 'teqverse-platform' AND COALESCE(fp.is_cancelled,FALSE) = FALSE`, 0),
+      safeScalar<number>(`SELECT COALESCE(SUM(GREATEST(0, COALESCE(s.fee_balance,0))),0)::float8 AS val FROM students s JOIN institutions i ON i.id = s.institution_id WHERE i.id <> 'teqverse-platform' AND COALESCE(s.is_deleted,FALSE) = FALSE`, 0),
+      safeScalar<number>(`SELECT COUNT(*)::int AS val FROM exams e JOIN institutions i ON i.id = e.institution_id WHERE i.id <> 'teqverse-platform'`, 0),
+      safeScalar<number>(`SELECT COUNT(*)::int AS val FROM in_app_notifications n WHERE COALESCE(n.is_read,FALSE) = FALSE`, 0),
+      safeScalar<number>(`SELECT COUNT(*)::int AS val FROM sync_conflicts sc WHERE UPPER(COALESCE(sc.resolution_status,'PENDING')) = 'PENDING'`, 0),
+      safeScalar<number>(`SELECT COUNT(*)::int AS val FROM user_sessions us WHERE COALESCE(us.is_revoked,FALSE) = FALSE AND us.expires_at > CURRENT_TIMESTAMP`, 0),
+      safeScalar<number>(`SELECT COUNT(*)::int AS val FROM audit_logs al WHERE al.created_at >= NOW() - INTERVAL '24 hours'`, 0)
+    ]);
+
+    const summaryPayload = {
+      ...(summary[0] || {}),
+      total_students: totalStudents,
+      total_staff: totalStaff,
+      total_parents: totalParents,
+      total_classes: totalClasses,
+      total_attendance_records: totalAttendanceRecords,
+      today_attendance_records: todayAttendanceRecords,
+      total_fee_collected: Number(totalFeeCollected || 0),
+      total_fee_pending: Number(totalFeePending || 0),
+      total_exams: totalExams,
+      unread_notifications: unreadNotifications,
+      pending_sync_conflicts: pendingSyncConflicts,
+      active_sessions: activeSessions,
+      recent_audit_events_24h: recentAuditEvents24h
+    };
+
     res.json({
       success: true,
       generatedAt: new Date().toISOString(),
-      summary: summary[0] || {},
+      summary: summaryPayload,
+      platformHealth: {
+        apiStatus: 'HEALTHY',
+        dbEngine: db.engine,
+        webVersion: APP_VERSION.versionName,
+        webVersionCode: APP_VERSION.versionCode,
+        apkVersion: APP_VERSION.versionName,
+        apkVersionCode: APP_VERSION.versionCode,
+        checkedAt: new Date().toISOString()
+      },
       schools,
       duplicateAlerts: { emails: duplicateEmails, schoolNames: duplicateNames }
     });
