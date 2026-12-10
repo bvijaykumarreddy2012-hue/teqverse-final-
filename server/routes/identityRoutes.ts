@@ -5,6 +5,19 @@ import { authenticateToken, AuthenticatedRequest, hashPassword, requireRole } fr
 import { getClientIp } from '../utils/clientIp';
 import { validateUsername, normalizeMobileNumber } from '../../src/utils/usernameValidation';
 import { createInAppNotification } from './serviceRequestRoutes';
+import {
+  allocateSchoolPublicId,
+  generateGuaranteedUniqueUsername,
+  resolveActivationChannel,
+  detectIdentityDuplicates,
+  recordIdentityAccessAudit,
+  buildSchoolOnboardingAuditReport,
+  buildInitialCredentialMaterial,
+  formatMaskedAadhaar,
+  registerGlobalIdentityEntry,
+  findGlobalIdentityByAadhaar,
+  computeAadhaarHmac
+} from '../services/identityProvisioningService';
 
 const router = Router();
 
@@ -75,13 +88,95 @@ export function generateUniqueUsername(institutionId: string, role: string, base
   return check.valid ? check.normalized : `usr.${rand}`;
 }
 
+export async function upsertGuardianRelationship(params: {
+  institutionId: string;
+  studentId: string;
+  fullName: string;
+  phone?: string;
+  email?: string;
+  relationship: string;
+  isPrimary: boolean;
+  linkedUserId?: string;
+  aadhaarLast4?: string | null;
+  aadhaarVerificationStatus?: string;
+}): Promise<{ guardianId: string; publicId: string } | null> {
+  const fullName = String(params.fullName || '').trim();
+  const cleanPhone = normalizeMobileNumber(params.phone || '');
+  const cleanEmail = String(params.email || '').trim().toLowerCase();
+  if (!params.institutionId || !params.studentId || !fullName || (!cleanPhone && !cleanEmail)) return null;
+
+  if (db.engine === 'PostgreSQL') {
+    return null; // Handled transactionally inside PostgreSQL admission path
+  }
+
+  const state = db.getLocalState();
+  if (!Array.isArray(state.guardian_profiles)) state.guardian_profiles = [];
+  if (!Array.isArray(state.student_guardians)) state.student_guardians = [];
+
+  let guardian = state.guardian_profiles.find((g: any) =>
+    String(g.institution_id || g.institutionId) === String(params.institutionId) &&
+    (
+      (cleanPhone && normalizeMobileNumber(g.phone || '') === cleanPhone && String(g.full_name || '').trim().toLowerCase() === fullName.toLowerCase()) ||
+      (cleanEmail && String(g.email || '').trim().toLowerCase() === cleanEmail)
+    )
+  );
+
+  if (!guardian) {
+    const publicId = await allocateSchoolPublicId(params.institutionId, 'GUARDIAN');
+    guardian = {
+      id: `gdn-${crypto.randomUUID()}`,
+      public_id: publicId,
+      institution_id: params.institutionId,
+      full_name: fullName,
+      phone: cleanPhone || params.phone || '',
+      email: cleanEmail || '',
+      aadhaar_last4: params.aadhaarLast4 || null,
+      aadhaar_verification_status: params.aadhaarVerificationStatus || 'NOT_VERIFIED',
+      linked_user_id: params.linkedUserId || null,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString()
+    };
+    state.guardian_profiles.push(guardian);
+  } else if (params.linkedUserId && !guardian.linked_user_id) {
+    guardian.linked_user_id = params.linkedUserId;
+    guardian.updated_at = new Date().toISOString();
+  }
+
+  const existingLink = state.student_guardians.find((sg: any) =>
+    String(sg.institution_id) === String(params.institutionId) &&
+    String(sg.student_id) === String(params.studentId) &&
+    String(sg.guardian_id) === String(guardian.id)
+  );
+  if (!existingLink) {
+    state.student_guardians.push({
+      id: `sgl-${crypto.randomUUID()}`,
+      institution_id: params.institutionId,
+      student_id: params.studentId,
+      guardian_id: guardian.id,
+      relationship: params.relationship || 'Parent',
+      is_primary: Boolean(params.isPrimary),
+      can_receive_notifications: true,
+      created_at: new Date().toISOString()
+    });
+  }
+  db.saveLocalState();
+  return { guardianId: String(guardian.id), publicId: String(guardian.public_id) };
+}
+
 export async function provisionOrLinkParentAccount(params: {
   institutionId: string;
   studentId: string;
   studentName?: string;
+  classGrade?: string;
+  section?: string;
+  admissionNo?: string;
+  studentPublicId?: string | null;
   parentName?: string;
   parentPhone?: string;
   parentEmail?: string;
+  parentAadhaar?: string;
+  relationship?: string;
+  isPrimary?: boolean;
   requireActivation?: boolean;
   expiryHours?: number;
   actorId?: string;
@@ -90,51 +185,136 @@ export async function provisionOrLinkParentAccount(params: {
   ipAddress?: string;
 }): Promise<{
   userId: string;
+  publicId?: string | null;
   username: string;
   linkedStudentIds: string[];
+  activationChannel?: string;
   invitationSent?: boolean;
   invitationStatus?: string;
   createdNew: boolean;
   existingAccountLinked?: boolean;
+  crossSchoolLinked?: boolean;
 } | null> {
-  const { institutionId, studentId, parentName, parentPhone, parentEmail, actorId } = params;
+  const { institutionId, studentId, parentName, parentPhone, parentEmail, parentAadhaar, actorId } = params;
   const cleanPhone = normalizeMobileNumber(parentPhone || '');
   const cleanEmail = (parentEmail || '').trim().toLowerCase();
+  const hasValidEmail = Boolean(cleanEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail));
+  const hasValidPhone = Boolean(cleanPhone && cleanPhone.length === 10);
   const cleanStudentId = String(studentId || '').trim();
 
-  if (!institutionId || !cleanStudentId || (!cleanPhone && !cleanEmail)) return null;
+  // Validate optional parent Aadhaar and check central global_identity_registry for cross-school parent reuse
+  let parentAadhaarInfo: { hmac: string | null; last4: string | null; masked: string | null; valid: boolean } = {
+    hmac: null,
+    last4: null,
+    masked: null,
+    valid: false
+  };
+  let globalGuardianUserId: string | null = null;
+  if (parentAadhaar && String(parentAadhaar).trim()) {
+    const aadhaarComputed = computeAadhaarHmac(parentAadhaar);
+    parentAadhaarInfo = aadhaarComputed;
+    const globalLookup = await findGlobalIdentityByAadhaar(parentAadhaar);
+    const nonGuardianMatch = globalLookup.entries.find(e => e.entityType !== 'GUARDIAN');
+    if (nonGuardianMatch) {
+      throw new Error('PARENT_AADHAAR_ROLE_CONFLICT: This Aadhaar number is already registered to a student or staff record.');
+    }
+    const existingGuardianEntry = globalLookup.entries.find(e => e.entityType === 'GUARDIAN');
+    if (existingGuardianEntry) {
+      globalGuardianUserId = existingGuardianEntry.entityId;
+    }
+  }
+
+  if (!institutionId || !cleanStudentId || (!hasValidPhone && !hasValidEmail && !parentAadhaarInfo.valid)) return null;
 
   const fullName = (parentName || 'Parent Guardian').trim();
   const expiryHours = Math.max(1, Math.min(168, Number(params.expiryHours || 48)));
   const now = new Date();
-  const activationToken = `act-${crypto.randomBytes(16).toString('hex')}`;
+  const { salt, hash, activationToken, activationExpiresAt: expiresAt } = buildInitialCredentialMaterial(expiryHours);
   const newUserId = `usr-par-${crypto.randomUUID()}`;
-  const username = generateUniqueUsername(institutionId, 'Parent', fullName);
-  const tempPassword = generateSecureTempPassword();
-  const { salt, hash } = hashPassword(tempPassword);
-  const expiresAt = new Date(now.getTime() + expiryHours * 60 * 60 * 1000).toISOString();
+  const username = await generateGuaranteedUniqueUsername(institutionId, 'Parent', fullName);
+  const activationChannel = resolveActivationChannel({ email: cleanEmail, phone: cleanPhone, role: 'Parent' });
 
-  let account: { userId: string; username: string; linkedStudentIds: string[]; createdNew: boolean } | null = null;
+  const childMetaEntry = {
+    studentId: cleanStudentId,
+    institutionId,
+    studentName: String(params.studentName || '').trim(),
+    classGrade: String(params.classGrade || '').trim(),
+    section: String(params.section || '').trim(),
+    admissionNo: String(params.admissionNo || '').trim(),
+    publicId: params.studentPublicId || null
+  };
+
+  const mergeLinkedChildrenMeta = (rawMeta: any): any[] => {
+    const arr = Array.isArray(rawMeta)
+      ? rawMeta
+      : typeof rawMeta === 'string'
+        ? (() => { try { const parsed = JSON.parse(rawMeta); return Array.isArray(parsed) ? parsed : []; } catch { return []; } })()
+        : [];
+    const filtered = arr.filter((item: any) => String(item?.studentId || '') !== cleanStudentId);
+    filtered.push(childMetaEntry);
+    return filtered;
+  };
+
+  let account: { userId: string; publicId?: string | null; username: string; linkedStudentIds: string[]; createdNew: boolean; crossSchoolLinked?: boolean } | null = null;
 
   if (db.engine === 'PostgreSQL') {
-    // Serialize parent identity resolution within a school. This prevents two
-    // simultaneous sibling admissions from creating two accounts for the same guardian.
     account = await db.withTransaction(async (client: any) => {
-      // Lock both supplied identifiers in deterministic order. A request with
-      // phone+email and a concurrent request with email-only must serialize too.
-      const identityLocks = [cleanPhone && `phone:${cleanPhone}`, cleanEmail && `email:${cleanEmail}`]
+      const identityLocks = [
+        parentAadhaarInfo.hmac && `global:parent:aadhaar:${parentAadhaarInfo.hmac}`,
+        cleanPhone && `${institutionId}:parent:phone:${cleanPhone}`,
+        cleanEmail && `${institutionId}:parent:email:${cleanEmail}`
+      ]
         .filter(Boolean)
-        .map((key: string) => `${institutionId}:parent:${key}`)
-        .sort();
+        .sort() as string[];
       for (const identityLock of identityLocks) {
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [identityLock]);
       }
 
-      // Filter in PostgreSQL before taking row locks. Locking the entire parent
-      // directory makes unrelated admissions serialize as the school grows.
-      // Phone matching canonicalizes common Indian formats (+91, 91, and leading 0).
+      // 1. Cross-school parent reuse by global Aadhaar guardian identity
+      if (globalGuardianUserId) {
+        const globalParentRows = await client.query(
+          `SELECT id, institution_id, public_id, username, student_id, linked_student_ids, linked_children_meta
+             FROM users
+            WHERE id = $1 AND LOWER(role) = 'parent'
+            FOR UPDATE`,
+          [globalGuardianUserId]
+        );
+        if (globalParentRows.rows.length > 0) {
+          const existing = globalParentRows.rows[0];
+          let linked: string[] = [];
+          if (Array.isArray(existing.linked_student_ids)) linked = existing.linked_student_ids.map(String);
+          else if (typeof existing.linked_student_ids === 'string') {
+            try { const parsed = JSON.parse(existing.linked_student_ids); if (Array.isArray(parsed)) linked = parsed.map(String); } catch { linked = []; }
+          }
+          if (existing.student_id) linked.push(String(existing.student_id));
+          if (!linked.includes(cleanStudentId)) linked.push(cleanStudentId);
+          linked = Array.from(new Set(linked.filter(Boolean)));
+          const nextMeta = mergeLinkedChildrenMeta(existing.linked_children_meta);
+          await client.query(
+            `UPDATE users
+                SET linked_student_ids = $1::jsonb,
+                    linked_children_meta = $2::jsonb,
+                    student_id = COALESCE(NULLIF(student_id, ''), $3),
+                    linked_entity_type = 'Parent',
+                    linked_entity_id = COALESCE(NULLIF(linked_entity_id, ''), $3),
+                    updated_at = NOW()
+              WHERE id = $4`,
+            [JSON.stringify(linked), JSON.stringify(nextMeta), cleanStudentId, existing.id]
+          );
+          return {
+            userId: String(existing.id),
+            publicId: existing.public_id || null,
+            username: String(existing.username),
+            linkedStudentIds: linked,
+            createdNew: false,
+            crossSchoolLinked: String(existing.institution_id) !== String(institutionId)
+          };
+        }
+      }
+
+      // 2. Same-school parent reuse by normalized phone or email
       const candidates = await client.query(
-        `SELECT id, username, phone, email, student_id, linked_student_ids
+        `SELECT id, public_id, username, phone, email, student_id, linked_student_ids, linked_children_meta
          FROM users
          WHERE institution_id = $1
            AND LOWER(role) = 'parent'
@@ -167,91 +347,172 @@ export async function provisionOrLinkParentAccount(params: {
         if (existing.student_id) linked.push(String(existing.student_id));
         if (!linked.includes(cleanStudentId)) linked.push(cleanStudentId);
         linked = Array.from(new Set(linked.filter(Boolean)));
+        const nextMeta = mergeLinkedChildrenMeta(existing.linked_children_meta);
         await client.query(
-          "UPDATE users SET linked_student_ids = $1::jsonb, student_id = COALESCE(NULLIF(student_id, ''), $2), linked_entity_type = 'Parent', linked_entity_id = COALESCE(NULLIF(linked_entity_id, ''), $2), updated_at = NOW() WHERE id = $3 AND institution_id = $4",
-          [JSON.stringify(linked), cleanStudentId, existing.id, institutionId]
+          "UPDATE users SET linked_student_ids = $1::jsonb, linked_children_meta = $2::jsonb, student_id = COALESCE(NULLIF(student_id, ''), $3), linked_entity_type = 'Parent', linked_entity_id = COALESCE(NULLIF(linked_entity_id, ''), $3), updated_at = NOW() WHERE id = $4 AND institution_id = $5",
+          [JSON.stringify(linked), JSON.stringify(nextMeta), cleanStudentId, existing.id, institutionId]
         );
-        return { userId: String(existing.id), username: String(existing.username), linkedStudentIds: linked, createdNew: false };
+        return { userId: String(existing.id), publicId: existing.public_id || null, username: String(existing.username), linkedStudentIds: linked, createdNew: false, crossSchoolLinked: false };
       }
 
-      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) return null;
-
+      // 3. Create new parent account (supports email OR mobile-only onboarding)
+      const parentPublicId = await allocateSchoolPublicId(institutionId, 'GUARDIAN', client).catch(() => null);
       await client.query(
         `INSERT INTO users (
-          id, institution_id, username, email, phone, password_hash, password_salt,
-          full_name, role, designation, status, is_active, student_id, linked_student_ids,
-          linked_entity_type, linked_entity_id, activation_token, activation_expires_at, created_by
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'Parent', 'Parent / Guardian', 'Pending Activation', TRUE, $9, $10::jsonb, 'Parent', $9, $11, $12, $13)`,
-        [newUserId, institutionId, username, cleanEmail, cleanPhone, hash, salt, fullName, cleanStudentId, JSON.stringify([cleanStudentId]), activationToken, expiresAt, actorId || 'system']
+          id, public_id, institution_id, username, email, phone, password_hash, password_salt,
+          full_name, role, designation, status, is_active, student_id, linked_student_ids, linked_children_meta,
+          linked_entity_type, linked_entity_id, activation_token, activation_expires_at,
+          activation_channel, recovery_channel, created_by
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'Parent', $10, 'Pending Activation', TRUE, $11, $12::jsonb, $13::jsonb, 'Parent', $11, $14, $15, $16, $16, $17)`,
+        [
+          newUserId, parentPublicId, institutionId, username, hasValidEmail ? cleanEmail : '', cleanPhone, hash, salt,
+          fullName, params.relationship ? `${params.relationship} / Guardian` : 'Parent / Guardian',
+          cleanStudentId, JSON.stringify([cleanStudentId]), JSON.stringify([childMetaEntry]),
+          activationToken, expiresAt, activationChannel, actorId || 'system'
+        ]
       );
-      return { userId: newUserId, username, linkedStudentIds: [cleanStudentId], createdNew: true };
+      return { userId: newUserId, publicId: parentPublicId, username, linkedStudentIds: [cleanStudentId], createdNew: true, crossSchoolLinked: false };
     }, institutionId);
   } else {
     const state = db.getLocalState();
-    const matches = (state.users || []).filter((u: any) => {
-      if ((u.institution_id || u.institutionId) !== institutionId || String(u.role || '').toLowerCase() !== 'parent') return false;
-      return Boolean((cleanPhone && normalizeMobileNumber(u.phone || '') === cleanPhone) ||
-        (cleanEmail && String(u.email || '').trim().toLowerCase() === cleanEmail));
-    });
-    if (matches.length > 1) throw new Error('PARENT_IDENTITY_CONFLICT: multiple local parent accounts match this guardian.');
-    if (matches.length === 1) {
-      const existing = matches[0];
-      const linked = Array.isArray(existing.linked_student_ids) ? existing.linked_student_ids.map(String) : [];
-      if (existing.student_id) linked.push(String(existing.student_id));
+
+    // 1. Cross-school parent reuse by global Aadhaar guardian identity
+    let existingGlobalParent: any = null;
+    if (globalGuardianUserId) {
+      existingGlobalParent = (state.users || []).find(
+        (u: any) => String(u.id) === String(globalGuardianUserId) && String(u.role || '').toLowerCase() === 'parent' && !u.is_deleted && !u.deleted_at
+      ) || null;
+    }
+
+    if (existingGlobalParent) {
+      const linked = Array.isArray(existingGlobalParent.linked_student_ids) ? existingGlobalParent.linked_student_ids.map(String) : [];
+      if (existingGlobalParent.student_id) linked.push(String(existingGlobalParent.student_id));
       linked.push(cleanStudentId);
-      const uniqueLinked: string[] = [...new Set<string>(linked.map((value: any) => String(value || '')).filter((value: string) => Boolean(value)))];
-      existing.linked_student_ids = uniqueLinked;
-      existing.student_id = existing.student_id || cleanStudentId;
-      existing.linked_entity_type = 'Parent';
-      existing.linked_entity_id = existing.linked_entity_id || cleanStudentId;
-      existing.updated_at = now.toISOString();
+      const uniqueLinked: string[] = [...new Set<string>(linked.map((value: any) => String(value || '')).filter(Boolean))];
+      existingGlobalParent.linked_student_ids = uniqueLinked;
+      existingGlobalParent.linked_children_meta = mergeLinkedChildrenMeta(existingGlobalParent.linked_children_meta);
+      existingGlobalParent.student_id = existingGlobalParent.student_id || cleanStudentId;
+      existingGlobalParent.linked_entity_type = 'Parent';
+      existingGlobalParent.linked_entity_id = existingGlobalParent.linked_entity_id || cleanStudentId;
+      existingGlobalParent.updated_at = now.toISOString();
       db.saveLocalState();
-      account = { userId: String(existing.id), username: String(existing.username), linkedStudentIds: uniqueLinked, createdNew: false };
-    } else if (cleanEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      const localAccount: any = {
-        id: newUserId, institution_id: institutionId, username, email: cleanEmail, phone: cleanPhone,
-        password_hash: hash, password_salt: salt, full_name: fullName, role: 'Parent',
-        designation: 'Parent / Guardian', status: 'Pending Activation', is_active: true,
-        student_id: cleanStudentId, linked_student_ids: [cleanStudentId], linked_entity_type: 'Parent',
-        linked_entity_id: cleanStudentId, activation_token: activationToken,
-        activation_expires_at: expiresAt, created_at: now.toISOString(), updated_at: now.toISOString()
+      account = {
+        userId: String(existingGlobalParent.id),
+        publicId: existingGlobalParent.public_id || null,
+        username: String(existingGlobalParent.username),
+        linkedStudentIds: uniqueLinked,
+        createdNew: false,
+        crossSchoolLinked: String(existingGlobalParent.institution_id || existingGlobalParent.institutionId) !== String(institutionId)
       };
-      state.users.push(localAccount);
-      db.saveLocalState();
-      account = { userId: newUserId, username, linkedStudentIds: [cleanStudentId], createdNew: true };
+    } else {
+      // 2. Same-school parent reuse by phone or email
+      const matches = (state.users || []).filter((u: any) => {
+        if ((u.institution_id || u.institutionId) !== institutionId || String(u.role || '').toLowerCase() !== 'parent') return false;
+        if (u.is_deleted || u.deleted_at) return false;
+        return Boolean((hasValidPhone && normalizeMobileNumber(u.phone || '') === cleanPhone) ||
+          (hasValidEmail && String(u.email || '').trim().toLowerCase() === cleanEmail));
+      });
+      if (matches.length > 1) throw new Error('PARENT_IDENTITY_CONFLICT: multiple local parent accounts match this guardian.');
+      if (matches.length === 1) {
+        const existing = matches[0];
+        const linked = Array.isArray(existing.linked_student_ids) ? existing.linked_student_ids.map(String) : [];
+        if (existing.student_id) linked.push(String(existing.student_id));
+        linked.push(cleanStudentId);
+        const uniqueLinked: string[] = [...new Set<string>(linked.map((value: any) => String(value || '')).filter((value: string) => Boolean(value)))];
+        existing.linked_student_ids = uniqueLinked;
+        existing.linked_children_meta = mergeLinkedChildrenMeta(existing.linked_children_meta);
+        existing.student_id = existing.student_id || cleanStudentId;
+        existing.linked_entity_type = 'Parent';
+        existing.linked_entity_id = existing.linked_entity_id || cleanStudentId;
+        existing.updated_at = now.toISOString();
+        db.saveLocalState();
+        account = { userId: String(existing.id), publicId: existing.public_id || null, username: String(existing.username), linkedStudentIds: uniqueLinked, createdNew: false, crossSchoolLinked: false };
+      } else {
+        const parentPublicId = await allocateSchoolPublicId(institutionId, 'GUARDIAN');
+        const localAccount: any = {
+          id: newUserId, public_id: parentPublicId, institution_id: institutionId, username,
+          email: hasValidEmail ? cleanEmail : '', phone: cleanPhone,
+          password_hash: hash, password_salt: salt, full_name: fullName, role: 'Parent',
+          designation: params.relationship ? `${params.relationship} / Guardian` : 'Parent / Guardian',
+          status: 'Pending Activation', is_active: true,
+          student_id: cleanStudentId, linked_student_ids: [cleanStudentId],
+          linked_children_meta: [childMetaEntry],
+          linked_entity_type: 'Parent',
+          linked_entity_id: cleanStudentId, activation_token: activationToken,
+          activation_expires_at: expiresAt, activation_channel: activationChannel,
+          recovery_channel: activationChannel, created_by: actorId || 'system',
+          created_at: now.toISOString(), updated_at: now.toISOString()
+        };
+        state.users.push(localAccount);
+        db.saveLocalState();
+        account = { userId: newUserId, publicId: parentPublicId, username, linkedStudentIds: [cleanStudentId], createdNew: true, crossSchoolLinked: false };
+      }
     }
   }
 
   if (!account) return null;
-  if (!account.createdNew) return { ...account, existingAccountLinked: true };
+
+  // Register parent Aadhaar in central global_identity_registry keyed to this guardian userId
+  if (parentAadhaar && parentAadhaarInfo.valid) {
+    await registerGlobalIdentityEntry({
+      entityType: 'GUARDIAN',
+      institutionId,
+      entityId: account.userId,
+      aadhaarNo: parentAadhaar
+    });
+  }
+
+  await upsertGuardianRelationship({
+    institutionId,
+    studentId: cleanStudentId,
+    fullName,
+    phone: cleanPhone,
+    email: hasValidEmail ? cleanEmail : '',
+    relationship: params.relationship || 'Parent',
+    isPrimary: params.isPrimary !== false,
+    linkedUserId: account.userId,
+    aadhaarLast4: parentAadhaarInfo.last4,
+    aadhaarVerificationStatus: parentAadhaarInfo.valid ? 'RECORDED_UNVERIFIED' : 'NOT_VERIFIED'
+  });
+
+  if (!account.createdNew) {
+    return { ...account, activationChannel, existingAccountLinked: true };
+  }
 
   // Account creation is committed. Delivery failures must not turn a valid admission
   // into an error response while leaving a newly-created parent account orphaned.
-  let invitation: { sent: boolean; reason?: string } = { sent: false, reason: 'DELIVERY_PENDING' };
-  try {
-    invitation = await sendAccountActivationEmail({
-      email: cleanEmail, fullName, username, role: 'Parent', institutionId, activationToken, expiryHours
-    });
-  } catch (deliveryError: any) {
-    console.error('[Identity] Parent activation email delivery failed:', deliveryError?.message || deliveryError);
-    invitation = { sent: false, reason: 'EMAIL_DELIVERY_FAILED' };
+  let invitation: { sent: boolean; reason?: string } = hasValidEmail
+    ? { sent: false, reason: 'DELIVERY_PENDING' }
+    : { sent: true, reason: 'MOBILE_ACTIVATION_READY' };
+  if (hasValidEmail) {
+    try {
+      invitation = await sendAccountActivationEmail({
+        email: cleanEmail, fullName, username, role: 'Parent', institutionId, activationToken, expiryHours
+      });
+    } catch (deliveryError: any) {
+      console.error('[Identity] Parent activation email delivery failed:', deliveryError?.message || deliveryError);
+      invitation = { sent: false, reason: 'EMAIL_DELIVERY_FAILED' };
+    }
   }
   try {
     await createInAppNotification({
       institutionId, recipientUserId: account.userId, recipientRole: 'Parent',
       title: 'Your parent account invitation is ready',
-      body: 'Your parent portal account has been created. Use the activation email to verify your account and set your password.',
+      body: hasValidEmail
+        ? 'Your parent portal account has been created. Use the activation email to verify your account and set your password.'
+        : 'Your parent portal account has been created for mobile activation. Complete first-time password setup using your one-time activation code.',
       category: 'INVITATION', priority: 'NORMAL', actionUrl: '/?activate-account=true',
       sendPush: false,
-      dataPayload: { accountUserId: account.userId, role: 'Parent', username, studentId: cleanStudentId, invitationSent: invitation.sent }
+      dataPayload: { accountUserId: account.userId, role: 'Parent', username, studentId: cleanStudentId, activationChannel, invitationSent: invitation.sent }
     });
   } catch (notificationError: any) {
     console.error('[Identity] Parent invitation notification failed:', notificationError?.message || notificationError);
   }
   return {
     ...account,
+    activationChannel,
     invitationSent: invitation.sent,
-    invitationStatus: invitation.sent ? 'SENT' : invitation.reason,
+    invitationStatus: invitation.sent ? (hasValidEmail ? 'SENT' : 'MOBILE_ACTIVATION_READY') : invitation.reason,
     existingAccountLinked: false
   };
 }
@@ -1843,5 +2104,818 @@ router.get('/audit-logs', authenticateToken, requireRole('Super Admin', 'School 
   );
   res.json({ total: logs.length, logs });
 });
+
+// 11. POST /api/v1/identity/duplicate-check
+// Lawful, privacy-preserving duplicate detection for admission & staff hiring.
+// Cross-school checks return minimum disclosure only (zero PII from other institutions).
+router.post(
+  '/duplicate-check',
+  authenticateToken,
+  requireRole('Super Admin', 'School Admin', 'Principal', 'Receptionist'),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const actor = req.user!;
+    const entityType = String(req.body?.entityType || 'student').toLowerCase() === 'staff' ? 'staff' : 'student';
+    try {
+      const result = await detectIdentityDuplicates({
+        institutionId: actor.institutionId,
+        entityType,
+        excludeEntityId: req.body?.excludeEntityId,
+        aadhaarNo: req.body?.aadhaarNo,
+        altIdentityType: req.body?.altIdentityType,
+        altIdentityRef: req.body?.altIdentityRef,
+        fullName: req.body?.fullName,
+        dob: req.body?.dob,
+        actor: { id: actor.id, fullName: actor.fullName, role: actor.role },
+        ipAddress: getClientIp(req)
+      });
+      res.json({ success: true, ...result });
+    } catch (err: any) {
+      if (err?.code === 'INVALID_AADHAAR_FORMAT' || err?.code === 'INVALID_AADHAAR_PLACEHOLDER') {
+        res.status(400).json({ error: err.message, code: err.code });
+        return;
+      }
+      res.status(500).json({ error: 'Duplicate identity check failed.' });
+    }
+  }
+);
+
+// 12. GET /api/v1/identity/duplicate-reviews
+router.get(
+  '/duplicate-reviews',
+  authenticateToken,
+  requireRole('Super Admin', 'School Admin', 'Principal'),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const actor = req.user!;
+    if (db.engine === 'PostgreSQL') {
+      try {
+        const rows = await db.query(
+          `SELECT * FROM identity_duplicate_reviews WHERE institution_id = $1 ORDER BY created_at DESC LIMIT 100`,
+          [actor.institutionId]
+        );
+        res.json({ success: true, reviews: rows });
+        return;
+      } catch {
+        // Fallback cleanly if table not migrated yet
+      }
+    }
+    const state = db.getLocalState();
+    const reviews = (state.identity_duplicate_reviews || []).filter(
+      (r: any) => String(r.institution_id) === String(actor.institutionId)
+    );
+    res.json({ success: true, reviews });
+  }
+);
+
+// 13. PUT /api/v1/identity/duplicate-reviews/:reviewId
+router.put(
+  '/duplicate-reviews/:reviewId',
+  authenticateToken,
+  requireRole('Super Admin', 'School Admin', 'Principal'),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const actor = req.user!;
+    const reviewId = String(req.params.reviewId || '').trim();
+    const rawDecision = String(req.body?.decision || req.body?.status || '').trim().toUpperCase();
+    const decision = rawDecision === 'RESOLVED' ? 'RESOLVED_EXISTING' : rawDecision;
+    const notes = String(req.body?.notes || req.body?.resolutionNotes || '').trim();
+
+    if (!['APPROVED_OVERRIDE', 'RESOLVED_EXISTING', 'REJECTED'].includes(decision)) {
+      res.status(400).json({ error: 'Decision must be APPROVED_OVERRIDE, RESOLVED_EXISTING, or REJECTED.', code: 'INVALID_DECISION' });
+      return;
+    }
+
+    if (db.engine === 'PostgreSQL') {
+      try {
+        const rows = await db.query(
+          `UPDATE identity_duplicate_reviews
+              SET status = $1, reviewed_by = $2, reviewed_by_name = $3, review_notes = $4, reviewed_at = NOW(), updated_at = NOW()
+            WHERE id = $5 AND institution_id = $6
+            RETURNING *`,
+          [decision, actor.id, actor.fullName, notes, reviewId, actor.institutionId]
+        );
+        if (!rows.length) {
+          res.status(404).json({ error: 'Duplicate review record not found in this school.', code: 'REVIEW_NOT_FOUND' });
+          return;
+        }
+        await recordIdentityAccessAudit({
+          institutionId: actor.institutionId,
+          actorId: actor.id,
+          actorName: actor.fullName,
+          actorRole: actor.role,
+          action: 'DUPLICATE_REVIEW_DECISION',
+          entityType: rows[0].entity_type,
+          entityId: reviewId,
+          outcome: decision,
+          metadata: { notes },
+          ipAddress: getClientIp(req)
+        });
+        res.json({ success: true, review: rows[0] });
+        return;
+      } catch (err: any) {
+        res.status(500).json({ error: 'Could not update duplicate review.', details: err.message });
+        return;
+      }
+    }
+
+    const state = db.getLocalState();
+    const review = (state.identity_duplicate_reviews || []).find(
+      (r: any) => String(r.id) === reviewId && String(r.institution_id) === String(actor.institutionId)
+    );
+    if (!review) {
+      res.status(404).json({ error: 'Duplicate review record not found in this school.', code: 'REVIEW_NOT_FOUND' });
+      return;
+    }
+    review.status = decision;
+    review.reviewed_by = actor.id;
+    review.reviewed_by_name = actor.fullName;
+    review.review_notes = notes;
+    review.reviewed_at = new Date().toISOString();
+    review.updated_at = new Date().toISOString();
+    db.saveLocalState();
+
+    await recordIdentityAccessAudit({
+      institutionId: actor.institutionId,
+      actorId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      action: 'DUPLICATE_REVIEW_DECISION',
+      entityType: review.entity_type,
+      entityId: reviewId,
+      outcome: decision,
+      metadata: { notes },
+      ipAddress: getClientIp(req)
+    });
+
+    res.json({ success: true, review });
+  }
+);
+
+// 14. GET /api/v1/identity/onboarding-overview
+// Admin User Management & Identity Dashboard summary (zero full Aadhaar, zero password hashes/salts).
+router.get(
+  '/onboarding-overview',
+  authenticateToken,
+  requireRole('Platform Owner', 'Developer', 'Super Admin', 'School Admin', 'Principal'),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const actor = req.user!;
+    const instId = actor.institutionId;
+
+    let studentsRaw: any[] = [];
+    let staffRaw: any[] = [];
+    let usersRaw: any[] = [];
+    let guardiansRaw: any[] = [];
+    let reviewsRaw: any[] = [];
+
+    if (db.engine === 'PostgreSQL') {
+      try {
+        [studentsRaw, staffRaw, usersRaw] = await Promise.all([
+          db.query('SELECT * FROM students WHERE institution_id = $1 AND COALESCE(is_deleted, FALSE) = FALSE ORDER BY created_at DESC', [instId]),
+          db.query('SELECT * FROM staff WHERE institution_id = $1 ORDER BY created_at DESC', [instId]),
+          db.query('SELECT id, public_id, institution_id, username, email, phone, full_name, role, designation, status, is_active, is_locked, linked_entity_type, linked_entity_id, student_id, linked_student_ids, activation_channel, recovery_channel, reset_token, reset_expires_at, last_login_at, created_at FROM users WHERE institution_id = $1 ORDER BY created_at DESC', [instId])
+        ]);
+        guardiansRaw = await db.query('SELECT id, public_id, full_name, phone, email, aadhaar_last4, aadhaar_verification_status, linked_user_id FROM guardian_profiles WHERE institution_id = $1 ORDER BY created_at DESC', [instId]).catch(() => []);
+        reviewsRaw = await db.query('SELECT * FROM identity_duplicate_reviews WHERE institution_id = $1 ORDER BY created_at DESC LIMIT 100', [instId]).catch(() => []);
+      } catch (err: any) {
+        res.status(500).json({ error: 'Could not load onboarding overview.', details: err.message });
+        return;
+      }
+    } else {
+      const state = db.getLocalState();
+      studentsRaw = (state.students || []).filter((s: any) => String(s.institution_id || s.institutionId) === String(instId) && !(s.is_deleted || s.isDeleted));
+      staffRaw = (state.staff || []).filter((s: any) => String(s.institution_id || s.institutionId) === String(instId));
+      usersRaw = (state.users || []).filter((u: any) => String(u.institution_id || u.institutionId) === String(instId) && !(u.is_deleted || u.deleted_at));
+      guardiansRaw = (state.guardian_profiles || []).filter((g: any) => String(g.institution_id || g.institutionId) === String(instId));
+      reviewsRaw = (state.identity_duplicate_reviews || []).filter((r: any) => String(r.institution_id) === String(instId));
+    }
+
+    const userByStudentId = new Map<string, any>();
+    const userByStaffId = new Map<string, any>();
+    const parentUsers: any[] = [];
+    const pendingActivations: any[] = [];
+    const recoveryRequests: any[] = [];
+
+    for (const u of usersRaw) {
+      const roleLower = String(u.role || '').toLowerCase();
+      const linkedType = String(u.linked_entity_type || '').toLowerCase();
+      const linkedId = String(u.linked_entity_id || u.student_id || '');
+      const statusStr = String(u.status || 'Active');
+
+      if (roleLower === 'student' || linkedType === 'student') {
+        if (linkedId) userByStudentId.set(linkedId, u);
+        if (u.student_id) userByStudentId.set(String(u.student_id), u);
+      }
+      if (['teacher', 'staff'].includes(linkedType)) {
+        if (linkedId) userByStaffId.set(linkedId, u);
+      }
+      if (roleLower === 'parent') {
+        const linkedArr: string[] = Array.isArray(u.linked_student_ids)
+          ? u.linked_student_ids.map(String)
+          : typeof u.linked_student_ids === 'string'
+            ? (() => { try { const p = JSON.parse(u.linked_student_ids); return Array.isArray(p) ? p.map(String) : []; } catch { return []; } })()
+            : [];
+        if (u.student_id && !linkedArr.includes(String(u.student_id))) linkedArr.push(String(u.student_id));
+        const linkedStudentsList = linkedArr.map(sid => {
+          const st = studentsRaw.find((s: any) => String(s.id) === sid);
+          return st ? { id: st.id, admissionNo: st.admission_no || st.admissionNo, name: `${st.first_name || st.firstName || ''} ${st.last_name || st.lastName || ''}`.trim(), classGrade: st.class_grade || st.classGrade } : { id: sid, admissionNo: '', name: sid, classGrade: '' };
+        });
+        parentUsers.push({
+          userId: u.id,
+          publicId: u.public_id || null,
+          username: u.username,
+          fullName: u.full_name,
+          phone: u.phone || '',
+          email: u.email || '',
+          status: statusStr,
+          activationChannel: u.activation_channel || (u.email ? 'EMAIL' : 'MOBILE_OTP'),
+          linkedStudentIds: linkedArr,
+          linkedStudents: linkedStudentsList,
+          linkedChildren: linkedStudentsList
+        });
+      }
+
+      if (statusStr.toLowerCase().includes('pending') || statusStr.toLowerCase() === 'provisioning required') {
+        pendingActivations.push({
+          userId: u.id,
+          username: u.username,
+          fullName: u.full_name,
+          role: u.role,
+          status: statusStr,
+          activationChannel: u.activation_channel || (u.email ? 'EMAIL' : u.phone ? 'MOBILE_OTP' : 'ADMIN_GUARDIAN_HANDOVER'),
+          createdAt: u.created_at
+        });
+      }
+      if (u.reset_token) {
+        recoveryRequests.push({
+          userId: u.id,
+          username: u.username,
+          fullName: u.full_name,
+          role: u.role,
+          recoveryChannel: u.recovery_channel || (u.email ? 'EMAIL' : 'MOBILE_OTP'),
+          expiresAt: u.reset_expires_at || null
+        });
+      }
+    }
+
+    const students = studentsRaw.map((s: any) => {
+      const linkedLogin = userByStudentId.get(String(s.id));
+      const last4 = s.aadhaar_last4 || (String(s.aadhaar_no || s.aadhaarNo || '').replace(/\D/g, '').slice(-4) || null);
+      const displayName = `${s.first_name || s.firstName || ''} ${s.last_name || s.lastName || ''}`.trim();
+      const loginStatus = linkedLogin?.status || 'Not Provisioned';
+      return {
+        id: s.id,
+        publicId: s.public_id || s.publicId || null,
+        admissionNo: s.admission_no || s.admissionNo || '',
+        name: displayName,
+        fullName: displayName,
+        classGrade: s.class_grade || s.classGrade || '',
+        section: s.section || 'A',
+        aadhaarMasked: formatMaskedAadhaar(last4),
+        aadhaarVerificationStatus: s.aadhaar_verification_status || 'NOT_VERIFIED',
+        altIdentityType: s.alt_identity_type || null,
+        altIdentityRef: s.alt_identity_ref || null,
+        provisioningStatus: linkedLogin ? 'PROVISIONED' : (s.provisioning_status || 'MISSING_LOGIN'),
+        loginUserId: linkedLogin?.id || null,
+        accountUserId: linkedLogin?.id || null,
+        username: linkedLogin?.username || null,
+        loginStatus,
+        accountStatus: loginStatus,
+        activationChannel: linkedLogin?.activation_channel || null
+      };
+    });
+
+    const staff = staffRaw.map((st: any) => {
+      const linkedLogin = userByStaffId.get(String(st.id));
+      const last4 = st.aadhaar_last4 || (String(st.aadhaar_no || st.aadhaarNo || '').replace(/\D/g, '').slice(-4) || null);
+      const displayName = st.name || st.full_name || '';
+      const loginStatus = linkedLogin?.status || 'Not Provisioned';
+      return {
+        id: st.id,
+        publicId: st.public_id || st.publicId || null,
+        empId: st.emp_id || st.empId || '',
+        name: displayName,
+        fullName: displayName,
+        role: st.role || 'Staff',
+        department: st.department || '',
+        designation: st.designation || '',
+        aadhaarMasked: formatMaskedAadhaar(last4),
+        aadhaarVerificationStatus: st.aadhaar_verification_status || 'NOT_VERIFIED',
+        altIdentityType: st.alt_identity_type || null,
+        altIdentityRef: st.alt_identity_ref || null,
+        provisioningStatus: linkedLogin ? 'PROVISIONED' : (st.provisioning_status || 'MISSING_LOGIN'),
+        loginUserId: linkedLogin?.id || null,
+        accountUserId: linkedLogin?.id || null,
+        username: linkedLogin?.username || null,
+        loginStatus,
+        accountStatus: loginStatus,
+        activationChannel: linkedLogin?.activation_channel || null
+      };
+    });
+
+    const failedProvisioning = [
+      ...students.filter(s => s.provisioningStatus !== 'PROVISIONED').map(s => ({ entityType: 'student' as const, entityId: s.id, publicId: s.publicId, label: `${s.fullName} (${s.admissionNo})`, status: s.provisioningStatus })),
+      ...staff.filter(s => s.provisioningStatus !== 'PROVISIONED').map(s => ({ entityType: 'staff' as const, entityId: s.id, publicId: s.publicId, label: `${s.fullName} (${s.empId})`, status: s.provisioningStatus }))
+    ];
+
+    const state = db.getLocalState();
+    const instList = (state.institutions || []).filter((i: any) => String(i.id) === String(instId));
+    const audit = buildSchoolOnboardingAuditReport({
+      scope: 'INSTITUTION',
+      institutions: instList.length ? instList : [{ id: instId }],
+      students: studentsRaw,
+      staff: staffRaw,
+      users: usersRaw,
+      guardianProfiles: guardiansRaw
+    });
+
+    const studentsProvisioned = students.filter(s => Boolean(s.accountUserId)).length;
+    const staffProvisioned = staff.filter(st => Boolean(st.accountUserId)).length;
+    const pendingDuplicateReviewsCount = reviewsRaw.filter((r: any) => String(r.status || 'PENDING').toUpperCase() === 'PENDING').length;
+
+    res.json({
+      success: true,
+      summary: {
+        totalStudents: students.length,
+        studentsProvisioned,
+        studentsMissingLogin: students.length - studentsProvisioned,
+        totalParents: parentUsers.length,
+        totalStaff: staff.length,
+        staffProvisioned,
+        staffMissingLogin: staff.length - staffProvisioned,
+        pendingActivationsCount: pendingActivations.length,
+        pendingDuplicateReviewsCount,
+        recoveryRequestsCount: recoveryRequests.length
+      },
+      students,
+      parents: parentUsers,
+      staff,
+      duplicateReviews: reviewsRaw,
+      duplicateWarnings: reviewsRaw,
+      pendingActivations,
+      recoveryRequests,
+      failedProvisioning,
+      auditSummary: audit.summary
+    });
+  }
+);
+
+// 15. POST /api/v1/identity/provisioning/retry
+// Safe idempotent retry to provision missing login credentials for an existing student or staff record
+// without ever creating duplicate student, staff, or user rows.
+router.post(
+  '/provisioning/retry',
+  authenticateToken,
+  requireRole('Super Admin', 'School Admin', 'Principal'),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const actor = req.user!;
+    const entityType = String(req.body?.entityType || '').toLowerCase();
+    const entityId = String(req.body?.entityId || '').trim();
+    if (!['student', 'staff'].includes(entityType) || !entityId) {
+      res.status(400).json({ error: 'entityType (student|staff) and entityId are required.', code: 'VALIDATION_ERROR' });
+      return;
+    }
+
+    const policy = getInstitutionPolicy(actor.institutionId);
+    const expiryHours = Number(policy.activation_token_expiry_hours || 48);
+    const state = db.getLocalState();
+
+    if (entityType === 'student') {
+      let student: any = null;
+      if (db.engine === 'PostgreSQL') {
+        const rows = await db.query('SELECT * FROM students WHERE id = $1 AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE LIMIT 1', [entityId, actor.institutionId]);
+        student = rows[0] || null;
+      } else {
+        student = (state.students || []).find((s: any) => String(s.id) === entityId && String(s.institution_id || s.institutionId) === String(actor.institutionId) && !(s.is_deleted || s.isDeleted));
+      }
+      if (!student) {
+        res.status(404).json({ error: 'Student record not found in this school.', code: 'STUDENT_NOT_FOUND' });
+        return;
+      }
+
+      // Idempotent check: reuse if login already exists
+      let existingUser: any = null;
+      if (db.engine === 'PostgreSQL') {
+        const uRows = await db.query(
+          `SELECT id, username, role, status, activation_channel FROM users WHERE institution_id = $1 AND linked_entity_type = 'Student' AND linked_entity_id = $2 LIMIT 1`,
+          [actor.institutionId, entityId]
+        );
+        existingUser = uRows[0] || null;
+      } else {
+        existingUser = (state.users || []).find((u: any) =>
+          String(u.institution_id || u.institutionId) === String(actor.institutionId) &&
+          String(u.linked_entity_type || '') === 'Student' &&
+          String(u.linked_entity_id || '') === entityId
+        );
+      }
+
+      if (existingUser) {
+        student.provisioning_status = 'PROVISIONED';
+        db.saveLocalState();
+        const acctPayload = {
+          userId: existingUser.id,
+          username: existingUser.username,
+          role: 'Student',
+          status: existingUser.status,
+          activationChannel: existingUser.activation_channel || 'ADMIN_GUARDIAN_HANDOVER'
+        };
+        res.json({
+          success: true,
+          alreadyProvisioned: true,
+          account: acctPayload,
+          provisionedAccount: acctPayload
+        });
+        return;
+      }
+
+      const fullName = `${student.first_name || student.firstName || ''} ${student.last_name || student.lastName || ''}`.trim() || 'Student';
+      const username = await generateGuaranteedUniqueUsername(actor.institutionId, 'Student', student.first_name || student.firstName || fullName);
+      const userId = `usr-${crypto.randomUUID()}`;
+      const { salt, hash, activationToken, activationExpiresAt } = buildInitialCredentialMaterial(expiryHours);
+      const email = String(student.student_email || '').trim().toLowerCase();
+      const phone = normalizeMobileNumber(student.parent_phone || student.parentPhone || '');
+      const activationChannel = resolveActivationChannel({ email, phone, role: 'Student' });
+
+      if (db.engine === 'PostgreSQL') {
+        await db.query(
+          `INSERT INTO users (
+            id, institution_id, username, email, password_hash, password_salt, full_name, role, designation, phone,
+            status, is_active, is_locked, failed_attempts, linked_entity_type, linked_entity_id, student_id,
+            activation_token, activation_expires_at, activation_channel, recovery_channel, created_by
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'Student', $8, $9, 'Pending Activation', TRUE, FALSE, 0, 'Student', $10, $10, $11, $12, $13, $13, $14)`,
+          [userId, actor.institutionId, username, email, hash, salt, fullName, `Scholar (${student.class_grade || ''}-${student.section || 'A'})`, phone, entityId, activationToken, activationExpiresAt, activationChannel, actor.id]
+        );
+        await db.query(`UPDATE students SET provisioning_status = 'PROVISIONED', updated_at = NOW() WHERE id = $1 AND institution_id = $2`, [entityId, actor.institutionId]).catch(() => {});
+      } else {
+        state.users.push({
+          id: userId, institution_id: actor.institutionId, username, email, password_hash: hash, password_salt: salt,
+          full_name: fullName, role: 'Student', designation: `Scholar (${student.class_grade || ''}-${student.section || 'A'})`,
+          phone, status: 'Pending Activation', is_active: true, is_locked: false, failed_attempts: 0,
+          linked_entity_type: 'Student', linked_entity_id: entityId, student_id: entityId,
+          activation_token: activationToken, activation_expires_at: activationExpiresAt,
+          activation_channel: activationChannel, recovery_channel: activationChannel,
+          created_by: actor.id, created_at: new Date().toISOString(), updated_at: new Date().toISOString()
+        });
+        student.provisioning_status = 'PROVISIONED';
+        db.saveLocalState();
+      }
+
+      const parentResult = await provisionOrLinkParentAccount({
+        institutionId: actor.institutionId,
+        studentId: entityId,
+        studentName: fullName,
+        parentName: student.father_name || student.parent_name || 'Parent Guardian',
+        parentPhone: student.father_phone || student.parent_phone || '',
+        parentEmail: student.father_email || student.parent_email || '',
+        actorId: actor.id,
+        actorName: actor.fullName,
+        actorRole: actor.role,
+        ipAddress: getClientIp(req)
+      });
+
+      const acctPayload = { userId, username, role: 'Student', status: 'Pending Activation', activationChannel };
+      res.status(200).json({
+        success: true,
+        retried: true,
+        account: acctPayload,
+        provisionedAccount: acctPayload,
+        parentAccount: parentResult
+      });
+      return;
+    }
+
+    // Staff retry
+    let staffRow: any = null;
+    if (db.engine === 'PostgreSQL') {
+      const rows = await db.query('SELECT * FROM staff WHERE id = $1 AND institution_id = $2 LIMIT 1', [entityId, actor.institutionId]);
+      staffRow = rows[0] || null;
+    } else {
+      staffRow = (state.staff || []).find((s: any) => String(s.id) === entityId && String(s.institution_id || s.institutionId) === String(actor.institutionId));
+    }
+    if (!staffRow) {
+      res.status(404).json({ error: 'Staff record not found in this school.', code: 'STAFF_NOT_FOUND' });
+      return;
+    }
+
+    const role = String(staffRow.role || 'Staff');
+    const prefixType = role === 'Teacher' || role === 'Class Teacher' ? 'Teacher' : 'Staff';
+    let existingStaffUser: any = null;
+    if (db.engine === 'PostgreSQL') {
+      const uRows = await db.query(
+        `SELECT id, username, role, status, activation_channel FROM users WHERE institution_id = $1 AND linked_entity_type IN ('Teacher','Staff') AND linked_entity_id = $2 LIMIT 1`,
+        [actor.institutionId, entityId]
+      );
+      existingStaffUser = uRows[0] || null;
+    } else {
+      existingStaffUser = (state.users || []).find((u: any) =>
+        String(u.institution_id || u.institutionId) === String(actor.institutionId) &&
+        ['Teacher', 'Staff'].includes(String(u.linked_entity_type || '')) &&
+        String(u.linked_entity_id || '') === entityId
+      );
+    }
+
+    if (existingStaffUser) {
+      staffRow.provisioning_status = 'PROVISIONED';
+      db.saveLocalState();
+      const acctPayload = {
+        userId: existingStaffUser.id,
+        username: existingStaffUser.username,
+        role: existingStaffUser.role,
+        status: existingStaffUser.status,
+        activationChannel: existingStaffUser.activation_channel || 'EMAIL'
+      };
+      res.json({
+        success: true,
+        alreadyProvisioned: true,
+        account: acctPayload,
+        provisionedAccount: acctPayload
+      });
+      return;
+    }
+
+    const username = await generateGuaranteedUniqueUsername(actor.institutionId, prefixType, staffRow.name || 'staff');
+    const userId = `usr-${crypto.randomUUID()}`;
+    const { salt, hash, activationToken, activationExpiresAt } = buildInitialCredentialMaterial(expiryHours);
+    const email = String(staffRow.email || '').trim().toLowerCase();
+    const phone = normalizeMobileNumber(staffRow.phone || '');
+    const activationChannel = resolveActivationChannel({ email, phone, role });
+
+    if (db.engine === 'PostgreSQL') {
+      await db.query(
+        `INSERT INTO users (
+          id, institution_id, username, email, password_hash, password_salt, full_name, role, designation, phone,
+          status, is_active, is_locked, failed_attempts, linked_entity_type, linked_entity_id,
+          activation_token, activation_expires_at, activation_channel, recovery_channel, created_by
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'Pending Activation', TRUE, FALSE, 0, $11, $12, $13, $14, $15, $15, $16)`,
+        [userId, actor.institutionId, username, email, hash, salt, staffRow.name, role, staffRow.designation || role, phone, prefixType, entityId, activationToken, activationExpiresAt, activationChannel, actor.id]
+      );
+      await db.query(`UPDATE staff SET provisioning_status = 'PROVISIONED', updated_at = NOW() WHERE id = $1 AND institution_id = $2`, [entityId, actor.institutionId]).catch(() => {});
+    } else {
+      state.users.push({
+        id: userId, institution_id: actor.institutionId, username, email, password_hash: hash, password_salt: salt,
+        full_name: staffRow.name, role, designation: staffRow.designation || role, phone,
+        status: 'Pending Activation', is_active: true, is_locked: false, failed_attempts: 0,
+        linked_entity_type: prefixType, linked_entity_id: entityId,
+        activation_token: activationToken, activation_expires_at: activationExpiresAt,
+        activation_channel: activationChannel, recovery_channel: activationChannel,
+        created_by: actor.id, created_at: new Date().toISOString(), updated_at: new Date().toISOString()
+      });
+      staffRow.provisioning_status = 'PROVISIONED';
+      db.saveLocalState();
+    }
+
+    const staffAcctPayload = { userId, username, role, status: 'Pending Activation', activationChannel };
+    res.status(200).json({
+      success: true,
+      retried: true,
+      account: staffAcctPayload,
+      provisionedAccount: staffAcctPayload
+    });
+  }
+);
+
+// 16. POST /api/v1/identity/users/:userId/handover-activation
+// School-admin-controlled one-time activation handover for students/parents/staff without email.
+// Never creates or returns plaintext passwords; issues a single-use expiring activation token only.
+router.post(
+  '/users/:userId/handover-activation',
+  authenticateToken,
+  requireRole('Super Admin', 'School Admin', 'Principal'),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const actor = req.user!;
+    const userId = String(req.params.userId || '').trim();
+    const guardianVerified = Boolean(req.body?.guardianVerified);
+    const channel = String(req.body?.channel || 'ADMIN_GUARDIAN_HANDOVER').toUpperCase();
+    const activationToken = `act-${crypto.randomBytes(20).toString('hex')}`;
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+    if (db.engine === 'PostgreSQL') {
+      const rows = await db.query(
+        `UPDATE users
+            SET activation_token = $1, activation_expires_at = $2, status = 'Pending Activation',
+                activation_channel = $3, handover_verified_by = $4, handover_verified_at = NOW(), updated_at = NOW()
+          WHERE id = $5 AND institution_id = $6
+          RETURNING id, username, full_name, role`,
+        [activationToken, expiresAt, channel, actor.id, userId, actor.institutionId]
+      );
+      if (!rows.length) {
+        res.status(404).json({ error: 'User account not found in this school.', code: 'USER_NOT_FOUND' });
+        return;
+      }
+      await recordIdentityAccessAudit({
+        institutionId: actor.institutionId,
+        actorId: actor.id,
+        actorName: actor.fullName,
+        actorRole: actor.role,
+        action: 'ADMIN_ACTIVATION_HANDOVER_ISSUED',
+        entityType: 'user',
+        entityId: userId,
+        outcome: 'ISSUED',
+        metadata: { channel, guardianVerified },
+        ipAddress: getClientIp(req)
+      });
+      res.json({
+        success: true,
+        userId: rows[0].id,
+        username: rows[0].username,
+        role: rows[0].role,
+        activationToken,
+        expiresAt,
+        channel,
+        activationChannel: channel,
+        guardianVerified
+      });
+      return;
+    }
+
+    const state = db.getLocalState();
+    const target = (state.users || []).find(
+      (u: any) => String(u.id) === userId && String(u.institution_id || u.institutionId) === String(actor.institutionId)
+    );
+    if (!target) {
+      res.status(404).json({ error: 'User account not found in this school.', code: 'USER_NOT_FOUND' });
+      return;
+    }
+    target.activation_token = activationToken;
+    target.activation_expires_at = expiresAt;
+    target.status = 'Pending Activation';
+    target.activation_channel = channel;
+    target.handover_verified_by = actor.id;
+    target.handover_verified_at = new Date().toISOString();
+    target.updated_at = new Date().toISOString();
+    db.saveLocalState();
+
+    await recordIdentityAccessAudit({
+      institutionId: actor.institutionId,
+      actorId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      action: 'ADMIN_ACTIVATION_HANDOVER_ISSUED',
+      entityType: 'user',
+      entityId: userId,
+      outcome: 'ISSUED',
+      metadata: { channel, guardianVerified },
+      ipAddress: getClientIp(req)
+    });
+
+    res.json({
+      success: true,
+      userId: target.id,
+      username: target.username,
+      role: target.role,
+      activationToken,
+      expiresAt,
+      channel,
+      activationChannel: channel,
+      guardianVerified
+    });
+  }
+);
+
+// 17. GET /api/v1/identity/onboarding-audit
+// Strictly read-only existing school & account audit (zero writes, zero credential exposure).
+router.get(
+  '/onboarding-audit',
+  authenticateToken,
+  requireRole('Platform Owner', 'Developer', 'Super Admin', 'School Admin', 'Principal'),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const actor = req.user!;
+    const isPlatformScope = ['Platform Owner', 'Developer'].includes(actor.role) && req.query.scope === 'platform';
+
+    let institutions: any[] = [];
+    let students: any[] = [];
+    let staff: any[] = [];
+    let users: any[] = [];
+    let guardians: any[] = [];
+
+    if (db.engine === 'PostgreSQL') {
+      if (isPlatformScope) {
+        [institutions, students, staff, users] = await Promise.all([
+          db.query('SELECT id, code, name FROM institutions'),
+          db.query('SELECT id, public_id, institution_id, admission_no, first_name, last_name, parent_name, parent_phone, parent_email, father_name, father_phone, father_email, aadhaar_hmac, provisioning_status, is_deleted FROM students'),
+          db.query('SELECT id, public_id, institution_id, emp_id, name, role, status, aadhaar_hmac, provisioning_status FROM staff'),
+          db.query('SELECT id, institution_id, username, email, phone, full_name, role, status, is_active, linked_entity_type, linked_entity_id, student_id, linked_student_ids, (password_hash IS NOT NULL AND password_hash <> \'\') AS password_hash, (password_salt IS NOT NULL AND password_salt <> \'\') AS password_salt FROM users')
+        ]);
+        guardians = await db.query('SELECT id, institution_id FROM guardian_profiles').catch(() => []);
+      } else {
+        [institutions, students, staff, users] = await Promise.all([
+          db.query('SELECT id, code, name FROM institutions WHERE id = $1', [actor.institutionId]),
+          db.query('SELECT id, public_id, institution_id, admission_no, first_name, last_name, parent_name, parent_phone, parent_email, father_name, father_phone, father_email, aadhaar_hmac, provisioning_status, is_deleted FROM students WHERE institution_id = $1', [actor.institutionId]),
+          db.query('SELECT id, public_id, institution_id, emp_id, name, role, status, aadhaar_hmac, provisioning_status FROM staff WHERE institution_id = $1', [actor.institutionId]),
+          db.query('SELECT id, institution_id, username, email, phone, full_name, role, status, is_active, linked_entity_type, linked_entity_id, student_id, linked_student_ids, (password_hash IS NOT NULL AND password_hash <> \'\') AS password_hash, (password_salt IS NOT NULL AND password_salt <> \'\') AS password_salt FROM users WHERE institution_id = $1', [actor.institutionId])
+        ]);
+        guardians = await db.query('SELECT id, institution_id FROM guardian_profiles WHERE institution_id = $1', [actor.institutionId]).catch(() => []);
+      }
+    } else {
+      const state = db.getLocalState();
+      institutions = isPlatformScope ? (state.institutions || []) : (state.institutions || []).filter((i: any) => String(i.id) === String(actor.institutionId));
+      students = isPlatformScope ? (state.students || []) : (state.students || []).filter((s: any) => String(s.institution_id || s.institutionId) === String(actor.institutionId));
+      staff = isPlatformScope ? (state.staff || []) : (state.staff || []).filter((s: any) => String(s.institution_id || s.institutionId) === String(actor.institutionId));
+      users = isPlatformScope ? (state.users || []) : (state.users || []).filter((u: any) => String(u.institution_id || u.institutionId) === String(actor.institutionId));
+      guardians = isPlatformScope ? (state.guardian_profiles || []) : (state.guardian_profiles || []).filter((g: any) => String(g.institution_id || g.institutionId) === String(actor.institutionId));
+    }
+
+    const report = buildSchoolOnboardingAuditReport({
+      scope: isPlatformScope ? 'PLATFORM' : 'INSTITUTION',
+      institutions,
+      students,
+      staff,
+      users,
+      guardianProfiles: guardians
+    });
+
+    res.json({ success: true, readOnly: true, report });
+  }
+);
+
+// 18. GET /api/v1/identity/parent/children
+// Returns ONLY the authenticated Parent's authorized linked children across the same school
+// or multiple TEQVERSE schools (supports parent child-switcher without ever exposing unlinked students).
+router.get(
+  '/parent/children',
+  authenticateToken,
+  requireRole('Parent'),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const actor = req.user!;
+    let linkedIds: string[] = [];
+    let children: Array<{
+      studentId: string;
+      publicId: string | null;
+      admissionNo: string;
+      studentName: string;
+      classGrade: string;
+      section: string;
+      institutionId: string;
+      institutionName: string;
+    }> = [];
+
+    if (db.engine === 'PostgreSQL') {
+      const userRows = await db.query(
+        'SELECT student_id, linked_student_ids FROM users WHERE id = $1 LIMIT 1',
+        [actor.id]
+      );
+      const u = userRows[0];
+      if (u) {
+        const arr = Array.isArray(u.linked_student_ids)
+          ? u.linked_student_ids.map(String)
+          : typeof u.linked_student_ids === 'string'
+            ? (() => { try { const parsed = JSON.parse(u.linked_student_ids); return Array.isArray(parsed) ? parsed.map(String) : []; } catch { return []; } })()
+            : [];
+        if (u.student_id) arr.push(String(u.student_id));
+        linkedIds = Array.from(new Set(arr.filter(Boolean)));
+      }
+      if (linkedIds.length > 0) {
+        const rows = await db.query(
+          `SELECT s.id, s.public_id, s.admission_no, s.first_name, s.last_name, s.class_grade, s.section, s.institution_id, i.name AS institution_name
+             FROM students s
+             LEFT JOIN institutions i ON i.id = s.institution_id
+            WHERE s.id = ANY($1::text[]) AND COALESCE(s.is_deleted, FALSE) = FALSE
+            ORDER BY s.first_name ASC`,
+          [linkedIds]
+        );
+        children = rows.map((s: any) => ({
+          studentId: String(s.id),
+          publicId: s.public_id || null,
+          admissionNo: String(s.admission_no || ''),
+          studentName: `${s.first_name || ''} ${s.last_name || ''}`.trim(),
+          classGrade: String(s.class_grade || ''),
+          section: String(s.section || ''),
+          institutionId: String(s.institution_id || ''),
+          institutionName: String(s.institution_name || '')
+        }));
+      }
+    } else {
+      const state = db.getLocalState();
+      const u = (state.users || []).find((row: any) => String(row.id) === String(actor.id));
+      if (u) {
+        const arr = Array.isArray(u.linked_student_ids) ? u.linked_student_ids.map(String) : [];
+        if (u.student_id) arr.push(String(u.student_id));
+        linkedIds = Array.from(new Set(arr.filter(Boolean)));
+      }
+      const instMap = new Map<string, string>(
+        (state.institutions || []).map((inst: any) => [String(inst.id), String(inst.name || inst.id)])
+      );
+      children = (state.students || [])
+        .filter((s: any) => linkedIds.includes(String(s.id)) && !(s.is_deleted || s.isDeleted))
+        .map((s: any) => {
+          const instId = String(s.institution_id || s.institutionId || '');
+          return {
+            studentId: String(s.id),
+            publicId: s.public_id || s.publicId || null,
+            admissionNo: String(s.admission_no || s.admissionNo || ''),
+            studentName: `${s.first_name || s.firstName || ''} ${s.last_name || s.lastName || ''}`.trim(),
+            classGrade: String(s.class_grade || s.classGrade || ''),
+            section: String(s.section || ''),
+            institutionId: instId,
+            institutionName: instMap.get(instId) || instId
+          };
+        });
+    }
+
+    res.json({
+      success: true,
+      parentUserId: actor.id,
+      total: children.length,
+      children
+    });
+  }
+);
 
 export default router;

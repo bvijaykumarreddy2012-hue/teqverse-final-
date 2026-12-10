@@ -32,12 +32,60 @@ import {
 import { Student, SchoolStoreData, StudentDocument, DocumentCategory, CommuteType } from '../types';
 import { processDocumentOcr, OcrExtractionResult } from '../services/ocrIntelligenceService';
 import { apiClient } from '../services/apiClient';
-const getDobParts = (value: string) => {
-  const raw = String(value || '');
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return { day: raw.slice(8, 10), month: raw.slice(5, 7), year: raw.slice(0, 4) };
-  const parts = raw.split('-');
-  if (parts.length === 3 && parts[2].length === 4) return { day: parts[0], month: parts[1], year: parts[2] };
-  return { day: parts[0] || '', month: parts[1] || '', year: parts[2] || '' };
+const parseDobToParts = (value: string): { day: string; month: string; year: string } => {
+  const raw = String(value || '').trim();
+  if (!raw) return { day: '', month: '', year: '' };
+
+  // ISO date or ISO timestamp: YYYY-MM-DD or YYYY-MM-DDTHH:mm:ss...
+  const isoPrefix = raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s].*)?$/);
+  if (isoPrefix) {
+    return {
+      day: isoPrefix[3].padStart(2, '0'),
+      month: isoPrefix[2].padStart(2, '0'),
+      year: isoPrefix[1]
+    };
+  }
+
+  // DD-MM-YYYY or DD/MM/YYYY (including partial selection from dropdowns like "14--2014")
+  const dmyMatch = raw.match(/^(\d{0,2})[-/](\d{0,2})[-/](\d{0,4})$/);
+  if (dmyMatch) {
+    return {
+      day: dmyMatch[1] ? dmyMatch[1].padStart(2, '0') : '',
+      month: dmyMatch[2] ? dmyMatch[2].padStart(2, '0') : '',
+      year: dmyMatch[3] || ''
+    };
+  }
+
+  // Fallback for human-readable dates like "May 14, 2014"
+  const parsed = new Date(raw);
+  if (!Number.isNaN(parsed.getTime())) {
+    return {
+      day: String(parsed.getUTCDate()).padStart(2, '0'),
+      month: String(parsed.getUTCMonth() + 1).padStart(2, '0'),
+      year: String(parsed.getUTCFullYear())
+    };
+  }
+
+  return { day: '', month: '', year: '' };
+};
+
+const normalizeDobToIso = (value: string): string => {
+  const { day, month, year } = parseDobToParts(value);
+  if (!day || !month || year.length !== 4) return '';
+  const candidate = `${year}-${month}-${day}`;
+  const parsed = new Date(`${candidate}T00:00:00.000Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== candidate) {
+    return '';
+  }
+  return candidate;
+};
+
+const getDobParts = (value: string) => parseDobToParts(value);
+
+const maskAadhaarDisplay = (raw?: string, last4?: string): string => {
+  const digits = String(raw || '').replace(/[^0-9]/g, '');
+  const tail = last4 && /^\d{4}$/.test(last4) ? last4 : digits.length >= 4 ? digits.slice(-4) : '';
+  return tail ? `XXXX-XXXX-${tail}` : '—';
 };
 
 import { DocumentViewerModal } from './DocumentViewerModal';
@@ -114,16 +162,25 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
     return list;
   }, [store.classes, initialStudent?.classGrade]);
 
+  const [admissionIdempotencyKey] = useState<string>(() =>
+    `adm-${typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`}`
+  );
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
   // Form State (initialized from initialStudent when editing an existing scholar)
   const [formData, setFormData] = useState(() => ({
     // Personal Information
     firstName: initialStudent?.firstName || '',
     middleName: initialStudent?.middleName || '',
     lastName: initialStudent?.lastName || '',
-    dob: initialStudent?.dob || '',
+    dob: normalizeDobToIso(initialStudent?.dob || '') || initialStudent?.dob || '',
     gender: (initialStudent?.gender || 'Male') as 'Male' | 'Female' | 'Other',
     bloodGroup: initialStudent?.bloodGroup || '',
     aadhaarNo: initialStudent?.aadhaarNo || '',
+    aadhaarVerificationStatus: ((initialStudent as any)?.aadhaarVerificationStatus || 'NOT_VERIFIED') as 'NOT_VERIFIED' | 'OFFLINE_VERIFIED' | 'NOT_REQUIRED',
+    aadhaarVerificationRef: (initialStudent as any)?.aadhaarVerificationRef || '',
+    altIdentityType: (initialStudent as any)?.altIdentityType || '',
+    altIdentityRef: (initialStudent as any)?.altIdentityRef || '',
     candidateEmail: initialStudent?.parentEmail || '',
     candidateMobile: initialStudent?.parentPhone || '',
     emergencyContact: initialStudent?.emergencyContact || initialStudent?.parentPhone || '',
@@ -231,64 +288,40 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
   };
   const cleanEmail = (val: string) => (val || '').trim().toLowerCase();
 
-  // 🛡️ Automatic Duplicate Admission Restriction Check (excludes self when editing an existing student)
+  // 🛡️ Automatic Duplicate Student Check (Aadhaar/same child only; never blocks siblings sharing parent contact!)
   const duplicateMatch = useMemo(() => {
     if (isEditMode) return null;
     const inputAadhaar = cleanAadhaar(formData.aadhaarNo);
-    const inputMobile = cleanPhone(formData.candidateMobile || formData.fatherPhone || formData.motherPhone);
-    const inputEmail = cleanEmail(formData.candidateEmail || formData.fatherEmail || formData.motherEmail);
-
-    if (!inputAadhaar && !inputMobile && !inputEmail) {
-      return null;
-    }
+    const inputFirst = formData.firstName.trim().toLowerCase();
+    const inputLast = formData.lastName.trim().toLowerCase();
+    const inputDob = normalizeDobToIso(formData.dob);
 
     for (const student of store.students) {
       if (initialStudent && student.id === initialStudent.id) continue;
-      // 1. Aadhaar match
-      if (inputAadhaar && inputAadhaar.length >= 12) {
+      // 1. Exact 12-digit Student Aadhaar match (masked in display)
+      if (inputAadhaar && inputAadhaar.length === 12) {
         const studentAadhaar = cleanAadhaar(student.aadhaarNo || '');
         if (studentAadhaar && studentAadhaar === inputAadhaar) {
           return {
             student,
-            matchType: 'Aadhaar Number',
-            matchValue: formData.aadhaarNo,
-            reason: `Matching 12-digit Aadhaar UID (${student.aadhaarNo}) already belongs to registered scholar ${student.firstName} ${student.lastName} in ${student.classGrade} (${student.section}).`
+            matchType: 'Aadhaar Identity',
+            matchValue: maskAadhaarDisplay(inputAadhaar),
+            reason: `Masked Aadhaar (${maskAadhaarDisplay(inputAadhaar)}) already matches registered scholar ${student.firstName} ${student.lastName} in ${student.classGrade} (${student.section}).`
           };
         }
       }
 
-      // 2. Mobile match
-      if (inputMobile && inputMobile.length >= 10) {
-        const studentPhones = [
-          cleanPhone(student.parentPhone || ''),
-          cleanPhone(student.emergencyContact || ''),
-          cleanPhone(student.fatherPhone || ''),
-          cleanPhone(student.motherPhone || '')
-        ].filter(Boolean);
-
-        if (studentPhones.includes(inputMobile)) {
+      // 2. Same student full name + exact DOB within same school
+      if (inputFirst && inputLast && inputDob) {
+        const stFirst = String(student.firstName || '').trim().toLowerCase();
+        const stLast = String(student.lastName || '').trim().toLowerCase();
+        const stDob = normalizeDobToIso(student.dob || '');
+        if (stFirst === inputFirst && stLast === inputLast && stDob && stDob === inputDob) {
           return {
             student,
-            matchType: 'Mobile Contact',
-            matchValue: formData.candidateMobile || formData.fatherPhone || formData.motherPhone,
-            reason: `Mobile number (${student.parentPhone}) is registered under active scholar ${student.firstName} ${student.lastName} (Admission No: ${student.admissionNo}).`
-          };
-        }
-      }
-
-      // 3. Email match
-      if (inputEmail && inputEmail.includes('@') && inputEmail.length > 5) {
-        const studentEmails = [
-          cleanEmail(student.parentEmail || ''),
-          cleanEmail((student as any).email || '')
-        ].filter(Boolean);
-
-        if (studentEmails.includes(inputEmail)) {
-          return {
-            student,
-            matchType: 'Email Address',
-            matchValue: inputEmail,
-            reason: `Institutional or guardian email (${student.parentEmail}) is already mapped to scholar ${student.firstName} ${student.lastName}.`
+            matchType: 'Student Name & DOB',
+            matchValue: `${student.firstName} ${student.lastName} (${stDob})`,
+            reason: `A scholar with the same full name and date of birth is already enrolled (${student.admissionNo}, ${student.classGrade}-${student.section}).`
           };
         }
       }
@@ -296,13 +329,51 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
 
     return null;
   }, [
+    isEditMode,
+    initialStudent,
     formData.aadhaarNo,
-    formData.candidateMobile,
-    formData.candidateEmail,
+    formData.firstName,
+    formData.lastName,
+    formData.dob,
+    store.students
+  ]);
+
+  // Existing verified family/parent match (siblings sharing parent phone/email reuse parent login cleanly)
+  const existingFamilyMatch = useMemo(() => {
+    if (isEditMode) return null;
+    const inputMobile = cleanPhone(formData.fatherPhone || formData.motherPhone || formData.guardianPhone || formData.candidateMobile);
+    const inputEmail = cleanEmail(formData.fatherEmail || formData.motherEmail || formData.candidateEmail);
+    if ((!inputMobile || inputMobile.length < 10) && (!inputEmail || !inputEmail.includes('@'))) return null;
+
+    const siblings = store.students.filter(student => {
+      if (initialStudent && student.id === initialStudent.id) return false;
+      const phones = [
+        cleanPhone(student.parentPhone || ''),
+        cleanPhone(student.fatherPhone || ''),
+        cleanPhone(student.motherPhone || '')
+      ].filter(Boolean);
+      const emails = [
+        cleanEmail(student.parentEmail || ''),
+        cleanEmail((student as any).fatherEmail || ''),
+        cleanEmail((student as any).motherEmail || '')
+      ].filter(Boolean);
+      return Boolean((inputMobile.length >= 10 && phones.includes(inputMobile)) || (inputEmail && emails.includes(inputEmail)));
+    });
+    if (siblings.length === 0) return null;
+    return {
+      siblings,
+      parentName: siblings[0].fatherName || siblings[0].parentName || 'Existing Guardian'
+    };
+  }, [
+    isEditMode,
+    initialStudent,
     formData.fatherPhone,
     formData.motherPhone,
+    formData.guardianPhone,
+    formData.candidateMobile,
     formData.fatherEmail,
     formData.motherEmail,
+    formData.candidateEmail,
     store.students
   ]);
 
@@ -517,6 +588,7 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
 
   // Handle Form Submission (supports both New Admission and Full Student Edit)
   const commitStudentSave = async () => {
+    if (isSubmitting) return;
     setSubmissionError('');
     if (!isEditMode && duplicateMatch) {
       setSubmissionError('Duplicate student record detected. Please inspect the existing student record before continuing.');
@@ -535,19 +607,9 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
       return;
     }
 
-    const dobInput = String(formData.dob || '').trim();
-    const isoDobMatch = dobInput.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    const dmyDobMatch = dobInput.match(/^(\d{2})[-/](\d{2})[-/](\d{4})$/);
-    const dobText = isoDobMatch
-      ? `${isoDobMatch[1]}-${isoDobMatch[2]}-${isoDobMatch[3]}`
-      : dmyDobMatch
-      ? `${dmyDobMatch[3]}-${dmyDobMatch[2]}-${dmyDobMatch[1]}`
-      : '';
-    const parsedDob = dobText ? new Date(`${dobText}T00:00:00.000Z`) : new Date(Number.NaN);
+    const dobText = normalizeDobToIso(formData.dob);
     const todayUtc = new Date().toISOString().slice(0, 10);
-    if (!dobText ||
-        Number.isNaN(parsedDob.getTime()) ||
-        parsedDob.toISOString().slice(0, 10) !== dobText) {
+    if (!dobText) {
       setSubmissionError('Enter date of birth as DD-MM-YYYY (day-month-year).');
       setActiveSection('personal');
       return;
@@ -556,6 +618,16 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
       setSubmissionError('Date of birth cannot be in the future. Please correct the date.');
       setActiveSection('personal');
       return;
+    }
+
+    if (!isEditMode) {
+      const primaryGuardianName = (formData.fatherName || formData.motherName || formData.guardianName || '').trim();
+      const primaryGuardianMobile = cleanPhone(formData.fatherPhone || formData.motherPhone || formData.guardianPhone || formData.candidateMobile);
+      if (!primaryGuardianName || primaryGuardianMobile.length < 10) {
+        setSubmissionError('Parent/guardian full name and a valid 10-digit primary mobile number are required for admission.');
+        setActiveSection('parent');
+        return;
+      }
     }
 
     const newStudentId = initialStudent?.studentId || `STU${store.students.length + 1001}`;
@@ -568,9 +640,10 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
       .map(d => d.serverDocId || d.id)
       .filter((id): id is string => Boolean(id));
 
-    const savedStudent: Student & { documentIds?: string[] } = {
+    const savedStudent: Student & { documentIds?: string[]; idempotencyKey?: string } = {
       ...(initialStudent || {}),
       id: draftStudentId,
+      idempotencyKey: isEditMode ? undefined : admissionIdempotencyKey,
       admissionNo: newAdmissionNo,
       studentId: newStudentId,
       rollNo:
@@ -584,6 +657,10 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
       gender: formData.gender,
       bloodGroup: formData.bloodGroup,
       aadhaarNo: formData.aadhaarNo.trim() || undefined,
+      aadhaarVerificationStatus: formData.aadhaarVerificationStatus,
+      aadhaarVerificationRef: formData.aadhaarVerificationRef.trim() || undefined,
+      altIdentityType: formData.altIdentityType.trim() || undefined,
+      altIdentityRef: formData.altIdentityRef.trim() || undefined,
       address: formData.permanentAddress || initialStudent?.address || '',
       communicationAddress: formData.sameAsPermanent
         ? (formData.permanentAddress || initialStudent?.address || '')
@@ -603,8 +680,8 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
       guardianRelation: formData.guardianRelation || undefined,
       guardianPhone: formData.guardianPhone || undefined,
       annualFamilyIncome: formData.annualFamilyIncome || undefined,
-      parentPhone: formData.fatherPhone || formData.candidateMobile || initialStudent?.parentPhone || '',
-      parentEmail: formData.fatherEmail || formData.candidateEmail || initialStudent?.parentEmail || '',
+      parentPhone: formData.fatherPhone || formData.motherPhone || formData.guardianPhone || formData.candidateMobile || initialStudent?.parentPhone || '',
+      parentEmail: formData.fatherEmail || formData.motherEmail || formData.candidateEmail || initialStudent?.parentEmail || '',
       emergencyContact: formData.emergencyContact || formData.fatherPhone || initialStudent?.emergencyContact || '',
       emergencyContactRelation: formData.emergencyRelation,
       previousSchool: formData.previousSchool || undefined,
@@ -641,11 +718,14 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
       }))
     };
 
+    setIsSubmitting(true);
     try {
       await onSaveStudent(savedStudent);
       if (!isEditMode) setSubmissionSuccess(true);
     } catch (error: any) {
       setSubmissionError(error?.message || 'Student could not be saved to the school database. Please try again.');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -764,6 +844,17 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
             </div>
           </div>
         )}
+
+        {existingFamilyMatch && !duplicateMatch && (
+          <div className="max-w-[1920px] mx-auto mt-3 p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-2xl text-emerald-900 dark:text-emerald-100 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-xs">
+              <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+              <span>
+                <strong>Existing Family Matched ({existingFamilyMatch.parentName}):</strong> Linked to {existingFamilyMatch.siblings.map(s => `${s.firstName} ${s.lastName} (${s.classGrade})`).join(', ')}. The existing parent login account will be reused automatically without creating a duplicate parent account.
+              </span>
+            </div>
+          </div>
+        )}
       </header>
 
       {/* Main Container */}
@@ -817,14 +908,24 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
           </div>
         </aside>
 
-        {submissionError && (
-        <div role="alert" className="mx-4 mt-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm font-semibold text-rose-600 dark:text-rose-300">
-          {submissionError}
-        </div>
-      )}
-
-      {/* Content Panel */}
-        <section className="flex-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm p-6 sm:p-8 flex flex-col justify-between">
+        {/* Content Panel */}
+        <section className="flex-1 min-w-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm p-6 sm:p-8 flex flex-col justify-between">
+          {submissionError && (
+            <div role="alert" className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm font-semibold text-rose-600 dark:text-rose-300">
+              <div className="flex items-center gap-2.5">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-rose-500" />
+                <span>{submissionError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSubmissionError('')}
+                className="p-1 rounded-lg hover:bg-rose-500/20 text-rose-500 dark:text-rose-300 cursor-pointer"
+                aria-label="Dismiss error"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
           <form onSubmit={handleSubmitApplication} className="space-y-6">
             {/* 1. PERSONAL INFORMATION */}
             {activeSection === 'personal' && (
@@ -928,37 +1029,86 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
                   </div>
                 </div>
 
-                {/* Aadhaar with Auto-Duplicate Trigger */}
+                {/* Aadhaar Verification Status & Lawful Identity Verification */}
                 <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
                     <label className="block font-bold text-slate-700 dark:text-slate-300 text-xs">
-                      12-Digit Aadhaar UID Number (Candidate)
+                      Aadhaar Identity Number &amp; Alternative ID (Duplicate Prevention Only)
                     </label>
                     <span className="text-[11px] text-sky-600 dark:text-sky-400 font-semibold flex items-center gap-1">
                       <ShieldCheck className="w-3.5 h-3.5" />
-                      Live College Roll Duplicate Check
+                      Encrypted &amp; Keyed-HMAC Protected (Not UIDAI Verification)
                     </span>
                   </div>
-                  <div className="relative">
-                    <input
-                      type="text"
-                      placeholder="XXXX-XXXX-XXXX (e.g. 5678-1234-9012)"
-                      value={formData.aadhaarNo}
-                      onChange={e => {
-                        let val = e.target.value.replace(/[^0-9]/g, '');
-                        if (val.length > 12) val = val.slice(0, 12);
-                        // Format into XXXX-XXXX-XXXX
-                        const parts = [];
-                        for (let i = 0; i < val.length; i += 4) {
-                          parts.push(val.slice(i, i + 4));
-                        }
-                        setFormData({ ...formData, aadhaarNo: parts.join('-') });
-                      }}
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-slate-100 font-mono text-sm focus:border-sky-500 outline-none font-bold"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                    <div>
+                      <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">Aadhaar Record Status *</label>
+                      <select
+                        value={formData.aadhaarVerificationStatus}
+                        onChange={e => setFormData({ ...formData, aadhaarVerificationStatus: e.target.value as any })}
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 outline-none focus:border-sky-500"
+                      >
+                        <option value="RECORDED_UNVERIFIED">Recorded for Duplicate Prevention (Not UIDAI Verified)</option>
+                        <option value="NOT_VERIFIED">Pending / Not Yet Recorded</option>
+                        <option value="EXCEPTION_ALT_ID">Authorized Alternative ID Exception</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">Aadhaar Number (Masked on Save)</label>
+                      <input
+                        type="text"
+                        placeholder="XXXX-XXXX-XXXX (optional if exempt)"
+                        value={formData.aadhaarNo}
+                        onChange={e => {
+                          let val = e.target.value.replace(/[^0-9]/g, '');
+                          if (val.length > 12) val = val.slice(0, 12);
+                          const parts = [];
+                          for (let i = 0; i < val.length; i += 4) parts.push(val.slice(i, i + 4));
+                          setFormData({ ...formData, aadhaarNo: parts.join('-') });
+                        }}
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-mono focus:border-sky-500 outline-none font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">Verification Reference No.</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. OFFLINE-XML-2026-01"
+                        value={formData.aadhaarVerificationRef}
+                        onChange={e => setFormData({ ...formData, aadhaarVerificationRef: e.target.value })}
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 outline-none focus:border-sky-500"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div>
+                      <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">Alternative Identity Document (when Aadhaar unavailable)</label>
+                      <select
+                        value={formData.altIdentityType}
+                        onChange={e => setFormData({ ...formData, altIdentityType: e.target.value })}
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 outline-none focus:border-sky-500"
+                      >
+                        <option value="">None / Not Needed</option>
+                        <option value="BIRTH_CERTIFICATE">Birth Certificate</option>
+                        <option value="APAAR_ID">APAAR / PEN ID</option>
+                        <option value="PASSPORT">Passport</option>
+                        <option value="RATION_CARD">Family Ration Card</option>
+                        <option value="SCHOOL_TRANSFER_ID">Previous School TC / ID</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">Alternative ID Reference</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. BC-2016-HYD-8812"
+                        value={formData.altIdentityRef}
+                        onChange={e => setFormData({ ...formData, altIdentityRef: e.target.value })}
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 outline-none focus:border-sky-500"
+                      />
+                    </div>
                   </div>
                   <p className="text-[11px] text-slate-500">
-                    Entering Aadhaar triggers instantaneous matching against all existing batches. Try testing with an existing scholar's Aadhaar (e.g., <code>5678-1234-9012</code>).
+                    Full Aadhaar numbers are never stored in plaintext or exposed in API responses/exports. Only masked last-4 digits, verification status, and a server-side keyed HMAC duplicate fingerprint are stored.
                   </p>
                 </div>
 
@@ -1862,8 +2012,8 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
               {/* Data attributes */}
               <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50/50 dark:bg-slate-950/50 border border-slate-200 dark:border-slate-800">
                 <div>
-                  <span className="text-[10px] text-slate-400 block font-bold uppercase">Aadhaar UID:</span>
-                  <span className="font-mono font-bold text-slate-800 dark:text-slate-200">{inspectStudentModal.aadhaarNo || '—'}</span>
+                  <span className="text-[10px] text-slate-400 block font-bold uppercase">Aadhaar (Masked):</span>
+                  <span className="font-mono font-bold text-slate-800 dark:text-slate-200">{maskAadhaarDisplay(inspectStudentModal.aadhaarNo, (inspectStudentModal as any).aadhaarLast4)}</span>
                 </div>
                 <div>
                   <span className="text-[10px] text-slate-400 block font-bold uppercase">Date of Birth:</span>

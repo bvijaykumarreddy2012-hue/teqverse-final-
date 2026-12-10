@@ -63,6 +63,7 @@ import { recordAuditLog } from '../services/auditService';
 import { printElementOrWindow } from '../utils/pdfExport';
 import { identityService } from '../services/identityService';
 import { validateUsername } from '../utils/usernameValidation';
+import { IdentityOnboardingHub } from '../components/IdentityOnboardingHub';
 
 interface UserRolesViewProps {
   store: SchoolStoreData;
@@ -302,7 +303,7 @@ const PERMISSION_ACTIONS: Array<{ key: PermissionActionKey; label: string; color
 ];
 
 export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateStore }) => {
-  const [activeTab, setActiveTab] = useState<'matrix' | 'roles' | 'users' | 'history' | 'policy'>('matrix');
+  const [activeTab, setActiveTab] = useState<'matrix' | 'roles' | 'users' | 'onboarding' | 'history' | 'policy'>('matrix');
   const [searchTerm, setSearchTerm] = useState('');
   const [roleFilter, setRoleFilter] = useState('All');
 
@@ -2275,6 +2276,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
           { key: 'matrix', label: `Visual Permission Matrix (Interactive)` },
           { key: 'roles', label: `Role Definitions & Overview (${customRoles.length})` },
           { key: 'users', label: `Staff & User Accounts (${appUsers.length})` },
+          { key: 'onboarding', label: `Identity & Onboarding Hub` },
           { key: 'policy', label: `Identity & Username Policy` },
           { key: 'history', label: `Permission Audit History (${historyLogs.length})` }
         ].map(tab => (
@@ -2290,6 +2292,7 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
             {tab.key === 'matrix' && <Sliders className="w-4 h-4 text-sky-500" />}
             {tab.key === 'roles' && <ShieldCheck className="w-4 h-4 text-emerald-500" />}
             {tab.key === 'users' && <UserCheck className="w-4 h-4 text-indigo-500" />}
+            {tab.key === 'onboarding' && <ShieldAlert className="w-4 h-4 text-teal-500" />}
             {tab.key === 'policy' && <Settings className="w-4 h-4 text-amber-500" />}
             {tab.key === 'history' && <History className="w-4 h-4 text-purple-500" />}
             <span>{tab.label}</span>
@@ -3756,6 +3759,9 @@ export const UserRolesView: React.FC<UserRolesViewProps> = ({ store, onUpdateSto
           </div>
         </div>
       )}
+
+      {/* TAB 4B: IDENTITY & ONBOARDING HUB */}
+      {activeTab === 'onboarding' && <IdentityOnboardingHub />}
 
       {/* TAB 5: CENTRALIZED IDENTITY & USERNAME POLICY */}
       {activeTab === 'policy' && (

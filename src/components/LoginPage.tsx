@@ -412,16 +412,29 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         // that window the API intentionally returns 503/SERVICE_STARTING until
         // PostgreSQL migrations and licensing initialization are complete.
         // Wait briefly for the public health endpoint to become ready, then retry
-        // the original login once; never fall back to local credentials online.
+        // the original login once; exit immediately if startup reports failed.
         if (apiRes?.code === 'SERVICE_STARTING') {
-          const maxReadinessChecks = 50; // allow up to 100 seconds for Hostinger cold-start database initialization
+          const maxReadinessChecks = 50; // bounded check budget with immediate break on failure
           for (let attempt = 0; attempt < maxReadinessChecks; attempt += 1) {
-            await new Promise(resolve => window.setTimeout(resolve, 2000));
-            const health = await apiClient.get('/api/health', 6000);
+            const delayMs = attempt < 5 ? 500 : 1200;
+            await new Promise(resolve => window.setTimeout(resolve, delayMs));
+            const health = await apiClient.get('/api/health', 4500);
+            if (health.status === 200 && health.data?.startup?.status === 'failed') {
+              apiRes = {
+                status: 503,
+                code: 'SERVICE_INITIALIZATION_FAILED',
+                error: 'Authentication service is temporarily unavailable while the database initializes. Please retry in a few seconds.'
+              };
+              break;
+            }
             if (health.status === 200 && health.data?.status === 'healthy' &&
                 health.data?.startup?.status === 'ready' &&
                 health.data?.database?.status === 'healthy') {
               apiRes = await apiClient.post('/api/auth/login', loginPayload);
+              break;
+            }
+            if (attempt >= 12) {
+              // Avoid trapping the user in a 100-second spinner if readiness is stalled
               break;
             }
           }
@@ -455,31 +468,29 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             : `Authenticated successfully as ${assignedRole}`
         );
 
-        setTimeout(() => {
-          if (isMountedRef.current) {
-            setIsLoading(false);
-          }
-          onLogin(
-            assignedRole,
-            serverUser?.username || username.trim(),
-            serverUser?.institutionId || 'inst-teqverse-main',
-            {
-              name: serverUser?.institutionName,
-              code: serverUser?.institutionCode,
-              academicYear: serverUser?.academicYear
-            },
-            serverUser
-          );
-        }, 300);
+        if (isMountedRef.current) {
+          setIsLoading(false);
+        }
+        onLogin(
+          assignedRole,
+          serverUser?.username || username.trim(),
+          serverUser?.institutionId || 'inst-teqverse-main',
+          {
+            name: serverUser?.institutionName,
+            code: serverUser?.institutionCode,
+            academicYear: serverUser?.academicYear
+          },
+          serverUser
+        );
         return;
       }
 
       // 2. Specific Account Status & Security Policies from Server
-      if (apiRes?.code === 'AMBIGUOUS_IDENTITY' || apiRes?.status === 409) {
+      if (apiRes?.code === 'AMBIGUOUS_MOBILE_IDENTITY' || apiRes?.code === 'AMBIGUOUS_IDENTITY' || apiRes?.status === 409) {
         setIsLoading(false);
         setErrorMessage(
           sanitizeLoginError(apiRes.error) ||
-            'Multiple accounts share this mobile number or email. Please sign in using your unique Username instead.'
+            'Multiple family or school accounts share this mobile number or email. Please sign in using your unique Username instead.'
         );
         return;
       }
@@ -538,6 +549,18 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       if (apiRes?.code === 'SERVICE_STARTING') {
         setIsLoading(false);
         setErrorMessage('TEQVERSE server is still initializing its database. Please wait a moment and try signing in again. Your credentials have not been rejected.');
+        return;
+      }
+
+      if (apiRes?.code === 'DATABASE_UNAVAILABLE' || apiRes?.code === 'AUTH_SESSION_PERSIST_FAILED') {
+        setIsLoading(false);
+        setErrorMessage('Authentication database is temporarily unavailable. Please try again in a few seconds. Your credentials have not been rejected.');
+        return;
+      }
+
+      if (apiRes?.code === 'SERVICE_INITIALIZATION_FAILED') {
+        setIsLoading(false);
+        setErrorMessage('Service initialization is recovering. Please retry in a few seconds or contact TEQVERSE support if this persists.');
         return;
       }
 

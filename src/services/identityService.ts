@@ -196,11 +196,12 @@ class IdentityService {
   }
 
   /**
-   * User Account Activation (forced password change with one-time token)
+   * User Account Activation (forced password change with one-time token + optional custom username)
    */
   public async activateAccount(payload: {
     token: string;
     newPassword: string;
+    customUsername?: string;
     securityPhrases?: any;
     phone?: string;
   }): Promise<ApiResponse<{ success: boolean; message: string; token: string; user: any }>> {
@@ -209,6 +210,34 @@ class IdentityService {
       apiClient.setToken(res.data.token);
     }
     return res;
+  }
+
+  /**
+   * Post-login custom username change (preserves permanent internal user ID and all ERP links)
+   */
+  public async changeUsername(newUsername: string): Promise<ApiResponse<{ success: boolean; message: string; userId: string; username: string }>> {
+    return apiClient.put('/api/auth/username', { newUsername });
+  }
+
+  /**
+   * Fetch all authorized linked children for the authenticated Parent (same school or across multiple schools)
+   */
+  public async getParentChildren(): Promise<ApiResponse<{
+    success: boolean;
+    parentUserId: string;
+    total: number;
+    children: Array<{
+      studentId: string;
+      publicId: string | null;
+      admissionNo: string;
+      studentName: string;
+      classGrade: string;
+      section: string;
+      institutionId: string;
+      institutionName: string;
+    }>;
+  }>> {
+    return apiClient.get('/api/v1/identity/parent/children');
   }
 
   /**
@@ -223,6 +252,122 @@ class IdentityService {
    */
   public async confirmPasswordReset(resetToken: string, newPassword: string): Promise<ApiResponse<{ success: boolean; message: string }>> {
     return apiClient.post('/api/auth/reset-password/confirm', { resetToken, newPassword });
+  }
+
+  /**
+   * Check for potential same-school or minimum-disclosure cross-school duplicate identities
+   */
+  public async checkDuplicates(payload: {
+    entityType: 'student' | 'staff' | 'guardian';
+    aadhaarNo?: string;
+    altIdentityType?: string;
+    altIdentityRef?: string;
+    fullName?: string;
+    dob?: string;
+    createReviewOnMatch?: boolean;
+  }): Promise<ApiResponse<{
+    hasDuplicates: boolean;
+    matches: Array<{
+      scope: 'SAME_INSTITUTION' | 'CROSS_INSTITUTION';
+      entityType: string;
+      matchReason: string;
+      recordId?: string;
+      publicId?: string | null;
+      maskedName?: string;
+      aadhaarMasked?: string | null;
+      message: string;
+    }>;
+    crossInstitutionMatchCount: number;
+    reviewId?: string;
+  }>> {
+    return apiClient.post('/api/v1/identity/duplicate-check', payload);
+  }
+
+  /**
+   * Fetch pending/resolved duplicate identity reviews for this school
+   */
+  public async getDuplicateReviews(): Promise<ApiResponse<{ total: number; reviews: any[] }>> {
+    return apiClient.get('/api/v1/identity/duplicate-reviews');
+  }
+
+  /**
+   * Approve override, reject, or resolve a duplicate identity warning
+   */
+  public async resolveDuplicateReview(
+    reviewId: string,
+    payload: { status: 'APPROVED_OVERRIDE' | 'REJECTED' | 'RESOLVED'; resolutionNotes?: string }
+  ): Promise<ApiResponse<{ success: boolean; review: any }>> {
+    return apiClient.put(`/api/v1/identity/duplicate-reviews/${encodeURIComponent(reviewId)}`, payload);
+  }
+
+  /**
+   * Fetch centralized onboarding overview (students, parents, staff, pending activations, duplicate reviews, recovery requests)
+   */
+  public async getOnboardingOverview(): Promise<ApiResponse<{
+    summary: {
+      totalStudents: number;
+      studentsProvisioned: number;
+      studentsMissingLogin: number;
+      totalParents: number;
+      totalStaff: number;
+      staffProvisioned: number;
+      staffMissingLogin: number;
+      pendingActivationsCount: number;
+      pendingDuplicateReviewsCount: number;
+      recoveryRequestsCount: number;
+    };
+    students: any[];
+    parents: any[];
+    staff: any[];
+    pendingActivations: any[];
+    duplicateReviews: any[];
+    recoveryRequests: any[];
+  }>> {
+    return apiClient.get('/api/v1/identity/onboarding-overview');
+  }
+
+  /**
+   * Retry failed or missing login provisioning without duplicating the student or staff record
+   */
+  public async retryProvisioning(payload: {
+    entityType: 'student' | 'staff';
+    entityId: string;
+  }): Promise<ApiResponse<{
+    success: boolean;
+    alreadyProvisioned?: boolean;
+    account: {
+      userId: string;
+      username: string;
+      publicId?: string | null;
+      role: string;
+      status: string;
+      activationChannel?: string;
+    };
+  }>> {
+    return apiClient.post('/api/v1/identity/provisioning/retry', payload);
+  }
+
+  /**
+   * Issue a fresh single-use activation handover token for users without email (never returns a plaintext password)
+   */
+  public async issueHandoverActivation(userId: string): Promise<ApiResponse<{
+    success: boolean;
+    userId: string;
+    username: string;
+    role: string;
+    activationChannel: string;
+    activationToken: string;
+    expiresAt: string;
+    message: string;
+  }>> {
+    return apiClient.post(`/api/v1/identity/users/${encodeURIComponent(userId)}/handover-activation`);
+  }
+
+  /**
+   * Run read-only existing school and account onboarding audit (zero mutations)
+   */
+  public async getOnboardingAudit(): Promise<ApiResponse<{ readOnly: true; report: any }>> {
+    return apiClient.get('/api/v1/identity/onboarding-audit');
   }
 }
 

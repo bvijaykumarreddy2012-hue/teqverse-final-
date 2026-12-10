@@ -6,10 +6,26 @@ export type TeqversePlan = 'BASIC' | 'PRO' | 'PREMIUM' | 'ENTERPRISE';
 let schemaPromise: Promise<void> | null = null;
 
 export async function ensureLicenseSchema(): Promise<void> {
-  const migrationDb = getMigrationDb();
-  if (migrationDb.engine !== 'PostgreSQL') throw new Error('Central licensing requires the authoritative PostgreSQL database.');
   if (!schemaPromise) {
     schemaPromise = (async () => {
+      const hasMigrationUrl = Boolean(String(process.env.MIGRATION_DATABASE_URL || '').trim());
+      const isProdRuntime = Boolean(process.env.VERCEL) || process.env.NODE_ENV === 'production';
+
+      // When running in production without privileged migration credentials (e.g. Hostinger
+      // runtime-only app role), verify the license tables already exist via read-only lookup
+      // instead of throwing MIGRATION_DATABASE_URL errors on runtime requests.
+      if (isProdRuntime && !hasMigrationUrl && db.engine === 'PostgreSQL') {
+        const rows = await db.query(
+          `SELECT to_regclass('public.teqverse_global_license_keys') AS keys_tbl,
+                  to_regclass('public.teqverse_institution_licenses') AS licenses_tbl`
+        );
+        if (rows[0]?.keys_tbl && rows[0]?.licenses_tbl) {
+          return;
+        }
+      }
+
+      const migrationDb = getMigrationDb();
+      if (migrationDb.engine !== 'PostgreSQL') throw new Error('Central licensing requires the authoritative PostgreSQL database.');
       await migrationDb.withTransaction(async (client) => {
         // Serialize license DDL across concurrently starting app instances.
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['teqverse_license_schema']);

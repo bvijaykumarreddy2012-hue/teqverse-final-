@@ -178,6 +178,60 @@ export function verifyPassword(password: string, salt: string, storedHash: strin
   }
 }
 
+/**
+ * Non-blocking async password verification using libuv's worker thread pool with
+ * the EXACT same cryptographic parameters as verifyPassword (scrypt N=16384,r=8,p=1
+ * and legacy PBKDF2-SHA512 100,000 iterations) so concurrent logins never stall
+ * the Node.js event loop or health probes.
+ */
+export async function verifyPasswordAsync(password: string, salt: string, storedHash: string): Promise<boolean> {
+  if (typeof password !== 'string' || password.length === 0) return false;
+  if (typeof salt !== 'string' || typeof storedHash !== 'string') return false;
+
+  const trimmedHash = storedHash.trim();
+  const trimmedSalt = salt.trim();
+  if (!trimmedHash || !trimmedSalt) return false;
+
+  const saltCandidates = salt === trimmedSalt ? [salt] : [salt, trimmedSalt];
+
+  try {
+    if (trimmedHash.startsWith('scrypt$')) {
+      const hexHash = trimmedHash.slice(7).trim();
+      if (!isValid64ByteHex(hexHash)) return false;
+      const storedBuf = Buffer.from(hexHash, 'hex');
+      for (const candidateSalt of saltCandidates) {
+        const derivedKey = await new Promise<Buffer>((resolve, reject) => {
+          crypto.scrypt(password, candidateSalt, 64, SCRYPT_PARAMS, (err, key) => {
+            if (err) reject(err);
+            else resolve(key);
+          });
+        });
+        if (derivedKey.length === storedBuf.length && crypto.timingSafeEqual(derivedKey, storedBuf)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    if (!isValid64ByteHex(trimmedHash)) return false;
+    const storedBuf = Buffer.from(trimmedHash, 'hex');
+    for (const candidateSalt of saltCandidates) {
+      const derivedKey = await new Promise<Buffer>((resolve, reject) => {
+        crypto.pbkdf2(password, candidateSalt, 100000, 64, 'sha512', (err, key) => {
+          if (err) reject(err);
+          else resolve(key);
+        });
+      });
+      if (derivedKey.length === storedBuf.length && crypto.timingSafeEqual(derivedKey, storedBuf)) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export function resolveEffectiveUserRole(dbUser: any, institutionId?: string): string {
   const effectiveInstId = String(institutionId ?? dbUser?.institution_id ?? dbUser?.institutionId ?? '').trim();
   const configuredOwnerId = String(process.env.TEQVERSE_PLATFORM_OWNER_USER_ID || '').trim();
@@ -275,10 +329,10 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
     return;
   }
 
-  // Check if session is revoked in DB or local store
+  // Check if session is revoked in DB or local store (skip local file read in PostgreSQL mode)
   const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-  const state = db.getLocalState();
-  const localSession = state.user_sessions.find((s: any) => s.token_hash === tokenHash);
+  const state = db.engine === 'PostgreSQL' ? null : db.getLocalState();
+  const localSession = state ? state.user_sessions.find((s: any) => s.token_hash === tokenHash) : null;
   if (localSession && localSession.is_revoked) {
     res.status(401).json({
       error: 'Session Revoked',
@@ -372,7 +426,7 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
       res.status(401).json({ error: 'Session is not active', code: 'SESSION_REVOKED' });
       return;
     }
-    dbUser = (state.users || []).find((u: any) => {
+    dbUser = (state?.users || []).find((u: any) => {
       if (String(u.id) !== String(payload.id)) return false;
       const uInst = String(u.institution_id || u.institutionId || '').trim();
       if (uInst === String(payload.institutionId)) return true;

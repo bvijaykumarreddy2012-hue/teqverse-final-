@@ -47,6 +47,55 @@ let developerBackupInterval: NodeJS.Timeout | null = null;
 // remains gated until PostgreSQL schema and licensing initialization are ready.
 let startupStatus: 'starting' | 'ready' | 'failed' =
   db.engine === 'PostgreSQL' && process.env.IS_TEST !== 'true' ? 'starting' : 'ready';
+let startupDiagnosticCode: string =
+  startupStatus === 'ready' ? 'READY' : 'INITIALIZING';
+let startupMode: 'full_migration' | 'existing_schema_verified' | 'local' =
+  db.engine === 'PostgreSQL' ? 'full_migration' : 'local';
+let startupDurationMs: number | null = null;
+let startupAttempts = 0;
+let startupLastAttemptAt = 0;
+let startupWarnings: string[] = [];
+let activeStartupPromise: Promise<void> | null = null;
+
+function classifySafeStartupErrorCode(err: any): string {
+  const msg = String(err?.message || '').toLowerCase();
+  const code = String(err?.code || '').toUpperCase();
+  if (msg.includes('migration_database_url')) return 'MIGRATION_URL_REQUIRED';
+  if (msg.includes('jwt_secret')) return 'JWT_SECRET_MISSING';
+  if (msg.includes('timeout') || code === 'ETIMEDOUT' || code === '57014') return 'DATABASE_CONNECT_TIMEOUT';
+  if (
+    code === 'ECONNREFUSED' ||
+    code === 'ENOTFOUND' ||
+    code === '08001' ||
+    code === '08006' ||
+    msg.includes('enotfound') ||
+    msg.includes('econnrefused') ||
+    msg.includes('getaddrinfo')
+  ) {
+    return 'DATABASE_UNREACHABLE';
+  }
+  if (code === '28P01' || code === '28000') return 'DATABASE_AUTH_FAILED';
+  if (code === '42501') return 'DATABASE_PRIVILEGE_INSUFFICIENT';
+  if (msg.includes('missing public tables') || msg.includes('schema bootstrap incomplete')) return 'SCHEMA_INCOMPLETE';
+  return 'STARTUP_DEPENDENCY_ERROR';
+}
+
+export function __getStartupState() {
+  return {
+    status: startupStatus,
+    code: startupDiagnosticCode,
+    mode: startupMode,
+    durationMs: startupDurationMs,
+    attempts: startupAttempts,
+    warnings: [...startupWarnings]
+  };
+}
+
+export function __setStartupStateForTest(next: { status: 'starting' | 'ready' | 'failed'; code?: string }) {
+  if (process.env.IS_TEST !== 'true') return;
+  startupStatus = next.status;
+  startupDiagnosticCode = next.code || (next.status === 'ready' ? 'READY' : next.status === 'starting' ? 'INITIALIZING' : 'STARTUP_DEPENDENCY_ERROR');
+}
 
 const getPort = (): number => {
   const portArgIdx = process.argv.indexOf('--port');
@@ -208,13 +257,55 @@ app.post('/api/mcp', (req: Request, res: Response) => {
   fail(-32601, 'Method not found');
 });
 
+// Instant liveness probe for Hostinger / container orchestrators (zero DB round-trip).
+app.get('/api/health/live', (_req: Request, res: Response) => {
+  res.status(200).json({
+    status: 'alive',
+    uptimeSeconds: Math.floor(process.uptime()),
+    timestamp: new Date().toISOString()
+  });
+});
+
+// Readiness probe returning HTTP 200 only when startup and PostgreSQL are ready.
+app.get('/api/health/ready', async (_req: Request, res: Response) => {
+  if (startupStatus === 'failed' && db.engine === 'PostgreSQL' && Date.now() - startupLastAttemptAt >= 15000) {
+    void triggerPostgreSQLInitialization();
+  }
+  const dbHealth = await db.checkHealth();
+  const ready = startupStatus === 'ready' && dbHealth.status === 'healthy';
+  res.status(ready ? 200 : 503).json({
+    ready,
+    status: ready ? 'ready' : startupStatus === 'starting' ? 'starting' : 'not_ready',
+    startup: { status: startupStatus },
+    diagnostics: {
+      code: startupDiagnosticCode,
+      mode: startupMode,
+      initDurationMs: startupDurationMs,
+      attempts: startupAttempts,
+      warnings: startupWarnings
+    },
+    database: dbHealth,
+    timestamp: new Date().toISOString()
+  });
+});
+
 app.get('/api/health', async (req: Request, res: Response) => {
+  if (startupStatus === 'failed' && db.engine === 'PostgreSQL' && Date.now() - startupLastAttemptAt >= 15000) {
+    void triggerPostgreSQLInitialization();
+  }
   const dbHealth = await db.checkHealth();
   const uptimeSeconds = Math.floor(process.uptime());
 
   res.json({
     status: startupStatus === 'ready' && dbHealth.status === 'healthy' ? 'healthy' : 'degraded',
     startup: { status: startupStatus },
+    startupDiagnostics: {
+      code: startupDiagnosticCode,
+      mode: startupMode,
+      initDurationMs: startupDurationMs,
+      attempts: startupAttempts,
+      warnings: startupWarnings
+    },
     product: 'TEQVERSE School Management ERP — Authoritative Cloud API',
     version: APP_VERSION.versionName,
     versionCode: APP_VERSION.versionCode,
@@ -246,6 +337,11 @@ app.get('/api/health', async (req: Request, res: Response) => {
 // above remain available so hosting probes can observe startup state.
 app.use('/api', (req: Request, res: Response, next: express.NextFunction) => {
   if (startupStatus !== 'ready') {
+    // Self-heal automatically if a previous cold-start initialization failed due to a
+    // transient Neon wake-up/network error and the retry cooldown has elapsed.
+    if (startupStatus === 'failed' && db.engine === 'PostgreSQL' && process.env.IS_TEST !== 'true' && Date.now() - startupLastAttemptAt >= 15000) {
+      void triggerPostgreSQLInitialization();
+    }
     const starting = startupStatus === 'starting';
     res.setHeader('Retry-After', '5');
     if (req.method === 'GET' && req.path === '/auth/verify-email') {
@@ -262,6 +358,7 @@ app.use('/api', (req: Request, res: Response, next: express.NextFunction) => {
     res.status(503).json({
       error: starting ? 'Service is starting. Please retry shortly.' : 'Service initialization failed',
       code: starting ? 'SERVICE_STARTING' : 'SERVICE_INITIALIZATION_FAILED',
+      diagnosticCode: startupDiagnosticCode,
       retryAfterSeconds: 5
     });
     return;
@@ -531,62 +628,9 @@ async function startServer() {
   listen();
 
   if (db.engine === 'PostgreSQL') {
-    runMigrations(true)
-      .then(async () => {
-        const roleBootstrap = await ensureInstitutionRoles();
-        console.log(`[Role Bootstrap] Ensured tenant roles for ${roleBootstrap.institutions} institution(s); created ${roleBootstrap.rolesCreated} role(s).`);
-        await ensureLicenseSchema();
-        await ensurePlatformDataProtectionSchema();
-      })
-      .then(() => {
-        startupStatus = 'ready';
-        console.log('[Startup] Database schema and license authority are ready.');
-        startNotificationSchedulers();
-        // Scheduled tenant backups must not run inside the Hostinger web process:
-        // its process manager may stop an idle listener while a long snapshot is active.
-        // Run them through the dedicated one-shot worker (npm run backup:run) instead.
-        // Inline scheduling remains available only as an explicit opt-in for deployments
-        // that guarantee a continuously running process.
-        if (process.env.TEQVERSE_ENABLE_INLINE_BACKUP_SCHEDULER === 'true') {
-          developerBackupSchedulerStopping = false;
-          const runDeveloperBackupCycle = async () => {
-            if (developerBackupSchedulerStopping) return;
-            if (developerBackupCyclePromise) {
-              console.log('[Developer Backup Scheduler] Previous cycle is still running; this tick was skipped.');
-              return;
-            }
-            const cycle = (async () => {
-              try {
-                const result = await runDueDeveloperBackups(() => !developerBackupSchedulerStopping);
-                console.log(`[Developer Backup Scheduler] Cycle: ${JSON.stringify(result)}`);
-                if (result.failed > 0) {
-                  console.error(`[Developer Backup Scheduler] ${result.failed} tenant backup(s) failed. Review storage connectivity and tenant backup logs.`);
-                }
-              } catch (backupError: any) {
-                console.error('[Developer Backup Scheduler] Cycle failed:', backupError?.message || backupError);
-              }
-            })();
-            developerBackupCyclePromise = cycle;
-            try {
-              await cycle;
-            } finally {
-              if (developerBackupCyclePromise === cycle) developerBackupCyclePromise = null;
-            }
-          };
-          void runDeveloperBackupCycle();
-          developerBackupInterval = setInterval(() => { void runDeveloperBackupCycle(); }, 5 * 60 * 1000);
-          developerBackupInterval.unref();
-          console.log('[Developer Backup Scheduler] Inline mode explicitly enabled.');
-        } else {
-          console.log('[Developer Backup Scheduler] Inline mode disabled; use the dedicated backup worker via Hostinger Cron Jobs.');
-        }
-      })
-      .catch((err: any) => {
-        startupStatus = 'failed';
-        console.error('[Startup Migration / License Schema Failure]:', err);
-        console.error('[Startup] HTTP listener remains available; application APIs stay gated until a successful restart.');
-      });
+    void triggerPostgreSQLInitialization();
   } else {
+    startupDurationMs = 0;
     ensureInstitutionRoles()
       .then(result => {
         console.log(`[Role Bootstrap] Ensured tenant roles for ${result.institutions} institution(s); created ${result.rolesCreated} role(s).`);
@@ -643,6 +687,146 @@ async function startServer() {
 
   process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
   process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+}
+
+function startBackgroundSchedulersAfterReady(): void {
+  startNotificationSchedulers();
+  // Scheduled tenant backups must not run inside the Hostinger web process:
+  // its process manager may stop an idle listener while a long snapshot is active.
+  // Run them through the dedicated one-shot worker (npm run backup:run) instead.
+  // Inline scheduling remains available only as an explicit opt-in for deployments
+  // that guarantee a continuously running process.
+  if (process.env.TEQVERSE_ENABLE_INLINE_BACKUP_SCHEDULER === 'true') {
+    developerBackupSchedulerStopping = false;
+    const runDeveloperBackupCycle = async () => {
+      if (developerBackupSchedulerStopping) return;
+      if (developerBackupCyclePromise) {
+        console.log('[Developer Backup Scheduler] Previous cycle is still running; this tick was skipped.');
+        return;
+      }
+      const cycle = (async () => {
+        try {
+          const result = await runDueDeveloperBackups(() => !developerBackupSchedulerStopping);
+          console.log(`[Developer Backup Scheduler] Cycle: ${JSON.stringify(result)}`);
+          if (result.failed > 0) {
+            console.error(`[Developer Backup Scheduler] ${result.failed} tenant backup(s) failed. Review storage connectivity and tenant backup logs.`);
+          }
+        } catch (backupError: any) {
+          console.error('[Developer Backup Scheduler] Cycle failed:', backupError?.message || backupError);
+        }
+      })();
+      developerBackupCyclePromise = cycle;
+      try {
+        await cycle;
+      } finally {
+        if (developerBackupCyclePromise === cycle) developerBackupCyclePromise = null;
+      }
+    };
+    void runDeveloperBackupCycle();
+    developerBackupInterval = setInterval(() => { void runDeveloperBackupCycle(); }, 5 * 60 * 1000);
+    developerBackupInterval.unref();
+    console.log('[Developer Backup Scheduler] Inline mode explicitly enabled.');
+  } else {
+    console.log('[Developer Backup Scheduler] Inline mode disabled; use the dedicated backup worker via Hostinger Cron Jobs.');
+  }
+}
+
+async function triggerPostgreSQLInitialization(): Promise<void> {
+  if (activeStartupPromise) return activeStartupPromise;
+  const initStart = Date.now();
+  startupStatus = 'starting';
+  startupDiagnosticCode = 'INITIALIZING';
+  startupLastAttemptAt = Date.now();
+
+  activeStartupPromise = (async () => {
+    let lastErr: any = null;
+    const hasMigrationUrl = Boolean(String(process.env.MIGRATION_DATABASE_URL || '').trim());
+    const isProdRuntime = Boolean(process.env.VERCEL) || process.env.NODE_ENV === 'production';
+
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      startupAttempts += 1;
+      try {
+        const warmup = await db.warmPool();
+        if (!warmup.ok) {
+          const warmupErr: any = new Error(`Database warmup failed: ${warmup.error || 'connection unavailable'}`);
+          if (warmup.code) warmupErr.code = warmup.code;
+          throw warmupErr;
+        }
+
+        // Production runtime without privileged MIGRATION_DATABASE_URL:
+        // Verify required runtime tables already exist via read-only lookup on DATABASE_URL
+        // so already-migrated Hostinger deployments never fail with "Service initialization failed".
+        if (isProdRuntime && !hasMigrationUrl) {
+          const schemaCheck = await db.checkRuntimeSchemaReady();
+          if (!schemaCheck.ready) {
+            throw new Error(
+              `MIGRATION_DATABASE_URL is required in production because required tables are missing: ${schemaCheck.missingTables.join(', ')}`
+            );
+          }
+          startupMode = 'existing_schema_verified';
+          startupWarnings = ['MIGRATION_DATABASE_URL_NOT_SET_USING_EXISTING_VERIFIED_SCHEMA'];
+          startupDurationMs = Date.now() - initStart;
+          startupStatus = 'ready';
+          startupDiagnosticCode = 'READY_EXISTING_SCHEMA';
+          console.log(`[Startup] Verified existing PostgreSQL schema in ${startupDurationMs}ms (runtime-only credentials).`);
+
+          // Non-blocking background role bootstrap so login is never delayed
+          void ensureInstitutionRoles()
+            .then(roleBootstrap => {
+              console.log(`[Role Bootstrap] Ensured tenant roles for ${roleBootstrap.institutions} institution(s); created ${roleBootstrap.rolesCreated} role(s).`);
+            })
+            .catch(err => {
+              console.warn('[Role Bootstrap] Background role check warning:', err?.message || err);
+            });
+          startBackgroundSchedulersAfterReady();
+          return;
+        }
+
+        // Standard migration + schema reconciliation path (privileged migration URL or dev/test)
+        await runMigrations(true);
+        const roleBootstrap = await ensureInstitutionRoles();
+        console.log(`[Role Bootstrap] Ensured tenant roles for ${roleBootstrap.institutions} institution(s); created ${roleBootstrap.rolesCreated} role(s).`);
+        await ensureLicenseSchema();
+        try {
+          await ensurePlatformDataProtectionSchema();
+        } catch (protectionErr: any) {
+          // If optional trigger reconciliation encounters a non-fatal privilege error on an
+          // already-initialized schema, log a warning rather than blocking every school login.
+          if (protectionErr?.code === '42501') {
+            startupWarnings = [...startupWarnings, 'DATA_PROTECTION_TRIGGER_PRIVILEGE_WARNING'];
+            console.warn('[Startup Warning] Platform data protection trigger reconciliation skipped due to role privilege:', protectionErr.message);
+          } else {
+            throw protectionErr;
+          }
+        }
+
+        startupMode = 'full_migration';
+        startupDurationMs = Date.now() - initStart;
+        startupStatus = 'ready';
+        startupDiagnosticCode = 'READY';
+        console.log(`[Startup] Database schema and license authority are ready in ${startupDurationMs}ms.`);
+        startBackgroundSchedulersAfterReady();
+        return;
+      } catch (err: any) {
+        lastErr = err;
+        startupDiagnosticCode = classifySafeStartupErrorCode(err);
+        console.error(`[Startup Attempt ${attempt}/3 Failed] (${startupDiagnosticCode}):`, err?.message || err);
+        if (attempt < 3) {
+          await new Promise(resolve => setTimeout(resolve, attempt * 1500));
+        }
+      }
+    }
+
+    startupStatus = 'failed';
+    startupDurationMs = Date.now() - initStart;
+    startupDiagnosticCode = classifySafeStartupErrorCode(lastErr);
+    console.error('[Startup Migration / License Schema Failure]:', lastErr?.message || lastErr);
+    console.error(`[Startup] HTTP listener remains available; application APIs stay gated (${startupDiagnosticCode}) until recovery succeeds.`);
+  })().finally(() => {
+    activeStartupPromise = null;
+  });
+
+  return activeStartupPromise;
 }
 
 if (!process.env.VERCEL && !process.env.VERCEL_ENV && !process.env.AWS_LAMBDA_FUNCTION_NAME && !process.env.IS_SERVERLESS && !process.env.IS_TEST) {

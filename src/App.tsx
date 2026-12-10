@@ -1662,7 +1662,7 @@ function AppContent() {
         const savedToken = apiClient.getToken();
         const isFileProtocol = typeof window !== 'undefined' && window.location.protocol === 'file:';
         if (!savedToken && isFileProtocol) return;
-        const response = await apiClient.get('/api/auth/me');
+        const response = await apiClient.get('/api/auth/me', savedToken ? 10000 : 5000);
         if (cancelled) return;
         if (response.status === 200 && response.data?.authenticated && response.data?.user) {
           const user = response.data.user;

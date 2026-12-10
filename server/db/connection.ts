@@ -95,6 +95,22 @@ class DatabaseAdapter {
       Boolean(process.env.VERCEL) ||
       (process.env.NODE_ENV === 'production' && process.env.ALLOW_LOCAL_FALLBACK !== 'true');
     const isPostgresUrl = /^postgres(?:ql)?:\/\//i.test(dbUrl);
+    const isPlaceholderHost = (() => {
+      if (!dbUrl || !isPostgresUrl) return false;
+      try {
+        const host = new URL(dbUrl).hostname.toLowerCase();
+        return (
+          host === 'ep-sample-neon.region.aws.neon.tech' ||
+          host.endsWith('.example.com') ||
+          host === 'example.com' ||
+          host.includes('sample-neon') ||
+          host.includes('your-neon-host') ||
+          host.includes('placeholder')
+        );
+      } catch {
+        return false;
+      }
+    })();
 
     // Vercel and production deployments must never silently use ephemeral local files as the
     // authoritative database. Offline LocalPersistence remains available to desktop/dev builds.
@@ -102,7 +118,11 @@ class DatabaseAdapter {
       throw new Error('DATABASE_URL must be a valid PostgreSQL connection string in production. LocalPersistence fallback is disabled.');
     }
 
-    if (dbUrl && isPostgresUrl) {
+    if (!mustUsePostgres && isPlaceholderHost) {
+      console.warn('[DB] Placeholder sample DATABASE_URL detected in non-production development mode; using LocalPersistence.');
+    }
+
+    if (dbUrl && isPostgresUrl && (mustUsePostgres || !isPlaceholderHost)) {
       try {
         const useSsl =
           process.env.DB_SSL === 'true' ||
@@ -117,7 +137,9 @@ class DatabaseAdapter {
           connectionString: secureDbUrl,
           max: process.env.VERCEL ? 5 : 20,
           idleTimeoutMillis: 60000,
-          connectionTimeoutMillis: 8000,
+          connectionTimeoutMillis: 12000,
+          query_timeout: 15000,
+          statement_timeout: 15000,
           keepAlive: true,
           keepAliveInitialDelayMillis: 10000,
           ssl: useSsl ? { rejectUnauthorized: true } : undefined
@@ -474,6 +496,76 @@ class DatabaseAdapter {
         error: err.message
       };
     }
+  }
+
+  /**
+   * Pre-warms a pooled PostgreSQL connection on startup so the first login does not
+   * pay TCP/TLS handshake or Neon wake-up latency synchronously.
+   */
+  public async warmPool(): Promise<{ ok: boolean; latencyMs: number; error?: string; code?: string }> {
+    const start = Date.now();
+    if (this.engine !== 'PostgreSQL' || !this.pgPool) {
+      return { ok: true, latencyMs: Date.now() - start };
+    }
+    try {
+      const client = await this.pgPool.connect();
+      try {
+        await client.query('SELECT 1 AS pool_warmup');
+      } finally {
+        client.release();
+      }
+      return { ok: true, latencyMs: Date.now() - start };
+    } catch (err: any) {
+      return {
+        ok: false,
+        latencyMs: Date.now() - start,
+        error: err?.message || 'Pool warmup failed',
+        code: err?.code ? String(err.code) : undefined
+      };
+    }
+  }
+
+  /**
+   * Read-only check verifying core runtime PostgreSQL tables exist using the
+   * runtime application connection (never executes DDL or mutates schema).
+   */
+  public async checkRuntimeSchemaReady(): Promise<{
+    ready: boolean;
+    missingTables: string[];
+    latencyMs: number;
+  }> {
+    const start = Date.now();
+    if (this.engine !== 'PostgreSQL' || !this.pgPool) {
+      return { ready: true, missingTables: [], latencyMs: Date.now() - start };
+    }
+    const rows = await this.query<{
+      institutions_tbl: string | null;
+      users_tbl: string | null;
+      user_sessions_tbl: string | null;
+      roles_tbl: string | null;
+      students_tbl: string | null;
+      staff_tbl: string | null;
+      licenses_tbl: string | null;
+    }>(`
+      SELECT
+        to_regclass('public.institutions') AS institutions_tbl,
+        to_regclass('public.users') AS users_tbl,
+        to_regclass('public.user_sessions') AS user_sessions_tbl,
+        to_regclass('public.roles') AS roles_tbl,
+        to_regclass('public.students') AS students_tbl,
+        to_regclass('public.staff') AS staff_tbl,
+        to_regclass('public.teqverse_institution_licenses') AS licenses_tbl
+    `);
+    const row = rows[0];
+    const missingTables: string[] = [];
+    if (!row?.institutions_tbl) missingTables.push('institutions');
+    if (!row?.users_tbl) missingTables.push('users');
+    if (!row?.user_sessions_tbl) missingTables.push('user_sessions');
+    if (!row?.roles_tbl) missingTables.push('roles');
+    if (!row?.students_tbl) missingTables.push('students');
+    if (!row?.staff_tbl) missingTables.push('staff');
+    if (!row?.licenses_tbl) missingTables.push('teqverse_institution_licenses');
+    return { ready: missingTables.length === 0, missingTables, latencyMs: Date.now() - start };
   }
 
   public async close(): Promise<void> {

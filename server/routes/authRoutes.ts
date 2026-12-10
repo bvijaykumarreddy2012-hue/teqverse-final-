@@ -5,6 +5,7 @@ import { runMigrations } from '../db/migrate';
 import {
   hashPassword,
   verifyPassword,
+  verifyPasswordAsync,
   resolveEffectiveUserRole,
   generateToken,
   authenticateToken,
@@ -12,7 +13,7 @@ import {
 } from '../middleware/auth';
 import { rateLimiter } from '../middleware/rateLimiter';
 import { getClientIp } from '../utils/clientIp';
-import { parseLoginIdentifier, normalizeMobileNumber } from '../../src/utils/usernameValidation';
+import { parseLoginIdentifier, normalizeMobileNumber, validateUsername } from '../../src/utils/usernameValidation';
 import { APP_VERSION } from '../../src/version';
 
 const router = Router();
@@ -48,22 +49,13 @@ function readAuthCookieToken(cookieHeader: string | undefined): string | null {
 async function recordLoginSecurityAlert(req: Request, attemptedIdentifier: string, institutionId: string | null, reason: string): Promise<void> {
   if (db.engine !== 'PostgreSQL') return;
   try {
-    await db.query(`CREATE TABLE IF NOT EXISTS teqverse_login_security_alerts (
-      id varchar(64) PRIMARY KEY,
-      institution_id varchar(128),
-      attempted_identifier varchar(320) NOT NULL,
-      reason varchar(64) NOT NULL,
-      request_path varchar(512) NOT NULL,
-      ip_address varchar(128),
-      user_agent text,
-      created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`);
+    // Table is created by migrations; never execute DDL during authentication requests.
     await db.query(`INSERT INTO teqverse_login_security_alerts
       (id,institution_id,attempted_identifier,reason,request_path,ip_address,user_agent)
       VALUES($1,$2,$3,$4,$5,$6,$7)`,
       [crypto.randomUUID(),institutionId,attemptedIdentifier.slice(0,320),reason,String(req.originalUrl || '/api/auth/login').slice(0,512),getClientIp(req),String(req.headers['user-agent'] || '').slice(0,1000)]);
   } catch (error: any) {
-    console.error('[Login Security Alert Persistence]', error?.message || error);
+    console.warn('[Login Security Alert Notice]', error?.message || error);
   }
 }
 
@@ -385,6 +377,11 @@ if (!process.env.IS_SERVERLESS && !process.env.VERCEL) {
 
 // 1. LOGIN ENDPOINT
 router.post('/login', loginLimiter, async (req: Request, res: Response): Promise<void> => {
+  const loginStartMs = performance.now();
+  let lookupMs = 0;
+  let verifyMs = 0;
+  let sessionMs = 0;
+
   const rawIdentifier = String(req.body.identifier || req.body.username || req.body.email || req.body.phone || '').trim();
   const password = req.body.password;
   const rawInstCode = String(req.body.institutionCode || req.body.institution_id || req.body.institutionId || '').trim();
@@ -411,9 +408,13 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
       }
     }
 
-    const state = db.getLocalState();
+    // Avoid synchronous local disk reads on every login when PostgreSQL is authoritative.
+    const state = db.engine === 'PostgreSQL' && process.env.ALLOW_LOCAL_FALLBACK !== 'true'
+      ? null
+      : db.getLocalState();
     let targetUser: any = null;
     let targetInstitution: any = null;
+    const lookupStartMs = performance.now();
 
     // Standardize root institution code aliases
     const ROOT_ALIASES = ['TV-SCH-2026', 'TEQVERSE-01', 'INST-01', 'DEFAULT', 'MAIN', 'TEQVERSE', 'INST-TEQVERSE-MAIN'];
@@ -527,9 +528,14 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
         candidateRows = narrowCandidates(candidateRows);
 
         if (candidateRows.length > 1) {
+          const isSharedMobile = parsed.type === 'mobile';
           res.status(409).json({
-            error: 'Multiple accounts are associated with this identifier. Please log in using your unique Username.',
-            code: 'AMBIGUOUS_IDENTITY'
+            error: isSharedMobile
+              ? 'Multiple accounts share this mobile number. Please sign in using your unique Username or Email address.'
+              : 'Multiple accounts are associated with this identifier. Please log in using your unique Username.',
+            code: isSharedMobile ? 'AMBIGUOUS_MOBILE_IDENTITY' : 'AMBIGUOUS_IDENTITY',
+            identifierType: parsed.type,
+            requiresUniqueIdentifier: true
           });
           return;
         }
@@ -576,8 +582,9 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
 
     if (!targetUser && (db.engine !== 'PostgreSQL' || process.env.ALLOW_LOCAL_FALLBACK === 'true')) {
       let targetInstId: string | null = null;
+      const localState = state || db.getLocalState();
       if (searchInstCode) {
-        const instLocal = (state.institutions || []).find(
+        const instLocal = (localState.institutions || []).find(
           (i: any) =>
             (i.code && String(i.code).trim().toLowerCase() === searchInstCode.toLowerCase()) ||
             (i.id && String(i.id).trim().toLowerCase() === searchInstCode.toLowerCase())
@@ -597,7 +604,7 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
       const isRootAdminAlias = ['admin', 'admin@teqverse.in', 'admin@teqverse.edu'].includes(rawIdentifier.toLowerCase());
 
       if (parsed.type === 'mobile') {
-        candidateLocal = (state.users || []).filter((u: any) => {
+        candidateLocal = (localState.users || []).filter((u: any) => {
           if (targetInstId && (u.institution_id || u.institutionId) !== targetInstId) return false;
           const trimmedUsername = String(u.username || '').trim().toLowerCase();
           if (trimmedUsername === rawIdentifier.toLowerCase()) return true;
@@ -607,7 +614,7 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
         });
       } else if (parsed.type === 'email' && !isRootAdminAlias) {
         const emailLower = parsed.normalized.toLowerCase();
-        candidateLocal = (state.users || []).filter((u: any) => {
+        candidateLocal = (localState.users || []).filter((u: any) => {
           if (targetInstId && (u.institution_id || u.institutionId) !== targetInstId) return false;
           return (
             (u.email && String(u.email).trim().toLowerCase() === emailLower) ||
@@ -617,7 +624,7 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
       } else {
         const searchVal = (isRootAdminAlias ? 'admin' : (parsed.normalized || rawIdentifier)).toLowerCase();
         const rawLower = rawIdentifier.toLowerCase();
-        candidateLocal = (state.users || []).filter((u: any) => {
+        candidateLocal = (localState.users || []).filter((u: any) => {
           if (targetInstId && (u.institution_id || u.institutionId) !== targetInstId) return false;
           const uname = String(u.username || '').trim().toLowerCase();
           const uemail = String(u.email || '').trim().toLowerCase();
@@ -637,9 +644,14 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
       candidateLocal = narrowCandidates(candidateLocal);
 
       if (candidateLocal.length > 1) {
+        const isSharedMobile = parsed.type === 'mobile';
         res.status(409).json({
-          error: 'Multiple accounts are associated with this identifier. Please log in using your unique Username.',
-          code: 'AMBIGUOUS_IDENTITY'
+          error: isSharedMobile
+            ? 'Multiple accounts share this mobile number. Please sign in using your unique Username or Email address.'
+            : 'Multiple accounts are associated with this identifier. Please log in using your unique Username.',
+          code: isSharedMobile ? 'AMBIGUOUS_MOBILE_IDENTITY' : 'AMBIGUOUS_IDENTITY',
+          identifierType: parsed.type,
+          requiresUniqueIdentifier: true
         });
         return;
       }
@@ -650,7 +662,7 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
         const resolvedRoleLower = resolveEffectiveUserRole(targetUser, userInstId || '').toLowerCase();
         const isPlatformScopedRole = resolvedRoleLower === 'developer' || resolvedRoleLower === 'platform owner';
         targetInstitution = userInstId
-          ? (state.institutions || []).find((i: any) => i.id === userInstId) || null
+          ? ((state || db.getLocalState()).institutions || []).find((i: any) => i.id === userInstId) || null
           : null;
         if (!targetInstitution && !isPlatformScopedRole) {
           res.status(403).json({
@@ -670,15 +682,20 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
       }
     }
 
+    lookupMs = Number((performance.now() - lookupStartMs).toFixed(2));
+
     if (!targetUser) {
-      let attemptedInstitutionId: string | null = null;
-      if (rawInstCode && db.engine === 'PostgreSQL') {
-        try {
-          const institutionRows = await db.query('SELECT id FROM institutions WHERE LOWER(id)=LOWER($1) OR LOWER(code)=LOWER($1) LIMIT 1',[rawInstCode]);
-          attemptedInstitutionId = institutionRows[0]?.id || null;
-        } catch {}
-      }
-      await recordLoginSecurityAlert(req, rawIdentifier, attemptedInstitutionId, 'INVALID_USERNAME');
+      // Dispatch non-essential security alert asynchronously so invalid-username responses are immediate
+      void (async () => {
+        let attemptedInstitutionId: string | null = null;
+        if (rawInstCode && db.engine === 'PostgreSQL') {
+          try {
+            const institutionRows = await db.query('SELECT id FROM institutions WHERE LOWER(id)=LOWER($1) OR LOWER(code)=LOWER($1) LIMIT 1',[rawInstCode]);
+            attemptedInstitutionId = institutionRows[0]?.id || null;
+          } catch {}
+        }
+        await recordLoginSecurityAlert(req, rawIdentifier, attemptedInstitutionId, 'INVALID_USERNAME');
+      })();
       res.status(401).json({ error: 'Invalid username, email, or password', code: 'INVALID_CREDENTIALS' });
       return;
     }
@@ -786,13 +803,15 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
       }
     }
 
-    // Verify Password
+    // Verify Password (non-blocking worker-thread verification with identical Scrypt/PBKDF2 strength)
     const storedInstitutionId = String(targetUser.institution_id || targetUser.institutionId || '').trim();
     const effectiveInstitutionId = storedInstitutionId || String(targetInstitution?.id || 'teqverse-platform');
     const isNullInstitutionPlatformUser = !storedInstitutionId && effectiveInstitutionId === 'teqverse-platform';
-    const isValid = verifyPassword(password, targetUser.password_salt, targetUser.password_hash);
+    const verifyStartMs = performance.now();
+    const isValid = await verifyPasswordAsync(password, targetUser.password_salt, targetUser.password_hash);
+    verifyMs = Number((performance.now() - verifyStartMs).toFixed(2));
     if (!isValid) {
-      await recordLoginSecurityAlert(req, rawIdentifier, storedInstitutionId || null, 'INVALID_PASSWORD');
+      void recordLoginSecurityAlert(req, rawIdentifier, storedInstitutionId || null, 'INVALID_PASSWORD');
       targetUser.failed_attempts = (targetUser.failed_attempts || 0) + 1;
       if (targetUser.failed_attempts >= 5 && !isRootRecoveryAdmin) {
         targetUser.is_locked = true;
@@ -837,30 +856,29 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
         } catch (pgLockErr: any) {
           console.warn('[PostgreSQL Lockout Update Warning]:', pgLockErr.message);
         }
+      } else if (state) {
+        const localUsr = (state.users || []).find((u: any) => u.id === targetUser.id);
+        if (localUsr) {
+          localUsr.failed_attempts = targetUser.failed_attempts;
+          localUsr.is_locked = targetUser.is_locked;
+          localUsr.updated_at = targetUser.updated_at;
+        }
+        state.user_audit_events = state.user_audit_events || [];
+        state.user_audit_events.push({
+          id: auditId,
+          institution_id: effectiveInstitutionId,
+          user_id: targetUser.id,
+          username: targetUser.username,
+          event_type: eventType,
+          actor_id: targetUser.id,
+          actor_name: targetUser.full_name || targetUser.username || 'User',
+          actor_role: targetUser.role,
+          details: { reason: 'Incorrect password', failedAttempts: targetUser.failed_attempts },
+          ip_address: getClientIp(req),
+          timestamp: new Date().toISOString()
+        });
+        db.saveLocalState();
       }
-
-      // Sync local state mirror
-      const localUsr = (state.users || []).find((u: any) => u.id === targetUser.id);
-      if (localUsr) {
-        localUsr.failed_attempts = targetUser.failed_attempts;
-        localUsr.is_locked = targetUser.is_locked;
-        localUsr.updated_at = targetUser.updated_at;
-      }
-      state.user_audit_events = state.user_audit_events || [];
-      state.user_audit_events.push({
-        id: auditId,
-        institution_id: effectiveInstitutionId,
-        user_id: targetUser.id,
-        username: targetUser.username,
-        event_type: eventType,
-        actor_id: targetUser.id,
-        actor_name: targetUser.full_name || targetUser.username || 'User',
-        actor_role: targetUser.role,
-        details: { reason: 'Incorrect password', failedAttempts: targetUser.failed_attempts },
-        ip_address: getClientIp(req),
-        timestamp: new Date().toISOString()
-      });
-      db.saveLocalState();
 
       res.status(401).json({ error: 'Invalid username, email, or password', code: 'INVALID_CREDENTIALS' });
       return;
@@ -868,6 +886,7 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
 
     // Preserve existing password_hash and password_salt untouched on login.
     // Legacy PBKDF2 and Scrypt formats are verified natively without mutating stored credentials.
+    const sessionStartMs = performance.now();
     const effectiveRole = resolveEffectiveUserRole(targetUser, effectiveInstitutionId);
     const displayFullName = targetUser.full_name || targetUser.username || 'User';
     const { token, sessionId, expiresAt } = generateToken({
@@ -883,27 +902,37 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
     const clientIp = String(getClientIp(req) || '').slice(0, 64);
     const loginAuditId = `aud-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
 
-    // Persist login state to PostgreSQL atomically inside tenant context before issuing session
+    // Persist login state to PostgreSQL atomically in a single CTE statement inside tenant context
     if (db.engine === 'PostgreSQL') {
       try {
         await db.withTransaction(async (client) => {
           if (isNullInstitutionPlatformUser) {
             await client.query(
-              `UPDATE users SET failed_attempts = 0, is_locked = FALSE, last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND (institution_id IS NULL OR institution_id = '')`,
-              [targetUser.id]
+              `WITH updated_u AS (
+                 UPDATE users
+                    SET failed_attempts = 0, is_locked = FALSE, last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+                  WHERE id = $1 AND (institution_id IS NULL OR institution_id = '')
+                  RETURNING id
+               )
+               INSERT INTO user_sessions (id, user_id, institution_id, token_hash, device_info, ip_address, is_revoked, expires_at)
+               VALUES ($2, $1, $3, $4, $5, $6, FALSE, $7)
+               ON CONFLICT (id) DO NOTHING`,
+              [targetUser.id, sessionId, effectiveInstitutionId, tokenHash, deviceInfo, clientIp, expiresAt.toISOString()]
             );
           } else {
             await client.query(
-              `UPDATE users SET failed_attempts = 0, is_locked = FALSE, last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND institution_id = $2`,
-              [targetUser.id, effectiveInstitutionId]
+              `WITH updated_u AS (
+                 UPDATE users
+                    SET failed_attempts = 0, is_locked = FALSE, last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+                  WHERE id = $1 AND institution_id = $3
+                  RETURNING id
+               )
+               INSERT INTO user_sessions (id, user_id, institution_id, token_hash, device_info, ip_address, is_revoked, expires_at)
+               VALUES ($2, $1, $3, $4, $5, $6, FALSE, $7)
+               ON CONFLICT (id) DO NOTHING`,
+              [targetUser.id, sessionId, effectiveInstitutionId, tokenHash, deviceInfo, clientIp, expiresAt.toISOString()]
             );
           }
-          await client.query(
-            `INSERT INTO user_sessions (id, user_id, institution_id, token_hash, device_info, ip_address, is_revoked, expires_at)
-             VALUES ($1, $2, $3, $4, $5, $6, FALSE, $7)
-             ON CONFLICT (id) DO NOTHING`,
-            [sessionId, targetUser.id, effectiveInstitutionId, tokenHash, deviceInfo, clientIp, expiresAt.toISOString()]
-          );
         }, effectiveInstitutionId);
       } catch (pgLogErr: any) {
         console.error('[PostgreSQL Session Logging Failure]:', pgLogErr?.message || pgLogErr);
@@ -914,69 +943,70 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
         return;
       }
 
-      // Record login audit event in a separate non-fatal tenant-scoped write so audit
-      // table constraints can never roll back an otherwise valid authenticated session.
-      try {
-        await db.queryWithTenantContext(
+      // Dispatch login audit event asynchronously after committing the session so
+      // non-essential audit writes never add latency to the login response.
+      void db.queryWithTenantContext(
+        effectiveInstitutionId,
+        `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
+         VALUES ($1, $2, $3, 'LOGIN_SUCCESS', $4, $5, $6, $7, $8)`,
+        [
+          loginAuditId,
           effectiveInstitutionId,
-          `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
-           VALUES ($1, $2, $3, 'LOGIN_SUCCESS', $4, $5, $6, $7, $8)`,
-          [
-            loginAuditId,
-            effectiveInstitutionId,
-            targetUser.id,
-            targetUser.id,
-            String(displayFullName).slice(0, 128),
-            String(effectiveRole || 'User').slice(0, 64),
-            JSON.stringify({ platform: deviceInfo }),
-            clientIp
-          ]
-        );
-      } catch (pgAuditErr: any) {
+          targetUser.id,
+          targetUser.id,
+          String(displayFullName).slice(0, 128),
+          String(effectiveRole || 'User').slice(0, 64),
+          JSON.stringify({ platform: deviceInfo }),
+          clientIp
+        ]
+      ).catch((pgAuditErr: any) => {
         console.warn('[PostgreSQL Login Audit Warning]:', pgAuditErr?.message || pgAuditErr);
+      });
+    } else if (state) {
+      // LocalPersistence mode only: never touch disk JSON during PostgreSQL production logins
+      targetUser.failed_attempts = 0;
+      targetUser.last_login_at = new Date().toISOString();
+      const localUsr = (state.users || []).find((u: any) => u.id === targetUser.id);
+      if (localUsr) {
+        localUsr.failed_attempts = 0;
+        localUsr.is_locked = false;
+        localUsr.last_login_at = targetUser.last_login_at;
       }
+
+      state.user_sessions = state.user_sessions || [];
+      state.user_sessions.push({
+        id: sessionId,
+        user_id: targetUser.id,
+        institution_id: effectiveInstitutionId,
+        token_hash: tokenHash,
+        device_info: deviceInfo,
+        ip_address: clientIp,
+        is_revoked: false,
+        expires_at: expiresAt.toISOString(),
+        created_at: new Date().toISOString()
+      });
+
+      state.user_audit_events = state.user_audit_events || [];
+      state.user_audit_events.push({
+        id: loginAuditId,
+        institution_id: effectiveInstitutionId,
+        user_id: targetUser.id,
+        username: targetUser.username,
+        event_type: 'LOGIN_SUCCESS',
+        actor_id: targetUser.id,
+        actor_name: targetUser.full_name,
+        actor_role: effectiveRole,
+        details: { platform: deviceInfo },
+        ip_address: clientIp,
+        timestamp: new Date().toISOString()
+      });
+
+      db.saveLocalState();
     }
 
-    // Reset failed attempts & mirror session/audit locally without modifying stored password hash/salt
-    targetUser.failed_attempts = 0;
-    targetUser.last_login_at = new Date().toISOString();
-    const localUsr = (state.users || []).find((u: any) => u.id === targetUser.id);
-    if (localUsr) {
-      localUsr.failed_attempts = 0;
-      localUsr.is_locked = false;
-      localUsr.last_login_at = targetUser.last_login_at;
-    }
-
-    state.user_sessions = state.user_sessions || [];
-    state.user_sessions.push({
-      id: sessionId,
-      user_id: targetUser.id,
-      institution_id: effectiveInstitutionId,
-      token_hash: tokenHash,
-      device_info: deviceInfo,
-      ip_address: clientIp,
-      is_revoked: false,
-      expires_at: expiresAt.toISOString(),
-      created_at: new Date().toISOString()
-    });
-
-    state.user_audit_events = state.user_audit_events || [];
-    state.user_audit_events.push({
-      id: loginAuditId,
-      institution_id: effectiveInstitutionId,
-      user_id: targetUser.id,
-      username: targetUser.username,
-      event_type: 'LOGIN_SUCCESS',
-      actor_id: targetUser.id,
-      actor_name: targetUser.full_name,
-      actor_role: effectiveRole,
-      details: { platform: deviceInfo },
-      ip_address: clientIp,
-      timestamp: new Date().toISOString()
-    });
-
-    db.saveLocalState();
-
+    sessionMs = Number((performance.now() - sessionStartMs).toFixed(2));
+    const totalMs = Number((performance.now() - loginStartMs).toFixed(2));
+    res.setHeader('Server-Timing', `lookup;dur=${lookupMs}, verify;dur=${verifyMs}, session;dur=${sessionMs}, total;dur=${totalMs}`);
     res.setHeader('Set-Cookie', buildAuthCookieHeader(req, token, 86400));
 
     res.json({
@@ -1006,9 +1036,9 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
   }
 });
 
-// 2. ONE-TIME ACTIVATION ENDPOINT (For Pending Activation Users)
+// 2. ONE-TIME ACTIVATION ENDPOINT (For Pending Activation Users — supports optional customUsername)
 router.post('/activate', async (req: Request, res: Response): Promise<void> => {
-  const { token, newPassword, securityPhrases } = req.body;
+  const { token, newPassword, securityPhrases, customUsername } = req.body || {};
 
   if (!token || !newPassword) {
     res.status(400).json({ error: 'Activation token and new private password are required', code: 'MISSING_DATA' });
@@ -1021,7 +1051,7 @@ router.post('/activate', async (req: Request, res: Response): Promise<void> => {
   }
 
   try {
-    const state = db.getLocalState();
+    const state = db.engine === 'PostgreSQL' ? null : db.getLocalState();
     let user: any = null;
 
     if (db.engine === 'PostgreSQL') {
@@ -1030,7 +1060,7 @@ router.post('/activate', async (req: Request, res: Response): Promise<void> => {
         [token.trim()]
       );
       if (rows.length > 0) user = rows[0];
-    } else {
+    } else if (state) {
       user = state.users.find((u: any) => u.activation_token === token.trim());
     }
 
@@ -1045,9 +1075,46 @@ router.post('/activate', async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
+    // Optional custom username selection during first-login activation
+    let finalUsername = String(user.username || '').trim();
+    if (customUsername && String(customUsername).trim()) {
+      const rawCustom = String(customUsername).trim();
+      if (/^\d{12}$/.test(rawCustom.replace(/[\s-]/g, ''))) {
+        res.status(400).json({
+          error: 'Aadhaar numbers cannot be used as a login username. Choose a unique custom username.',
+          code: 'AADHAAR_NOT_ALLOWED_AS_USERNAME'
+        });
+        return;
+      }
+      const check = validateUsername(rawCustom);
+      if (!check.valid) {
+        res.status(400).json({ error: check.error || 'Invalid custom username format.', code: 'INVALID_USERNAME_FORMAT' });
+        return;
+      }
+      const normalizedCustom = check.normalized;
+      let taken = false;
+      if (db.engine === 'PostgreSQL') {
+        const dupRows = await db.query(
+          `SELECT id FROM users WHERE LOWER(TRIM(username)) = LOWER($1) AND id <> $2 LIMIT 1`,
+          [normalizedCustom, user.id]
+        );
+        taken = dupRows.length > 0;
+      } else if (state) {
+        taken = (state.users || []).some(
+          (u: any) => String(u.id) !== String(user.id) && String(u.username || '').trim().toLowerCase() === normalizedCustom.toLowerCase()
+        );
+      }
+      if (taken) {
+        res.status(409).json({ error: 'This username is already taken. Please choose a different unique username.', code: 'USERNAME_TAKEN' });
+        return;
+      }
+      finalUsername = normalizedCustom;
+    }
+
     // Hash password with unique salt
     const { salt, hash } = hashPassword(newPassword);
 
+    user.username = finalUsername;
     user.password_salt = salt;
     user.password_hash = hash;
     user.status = 'Active';
@@ -1068,7 +1135,7 @@ router.post('/activate', async (req: Request, res: Response): Promise<void> => {
     const { token: sessionToken, sessionId, expiresAt } = generateToken({
       id: user.id,
       institutionId: user.institution_id,
-      username: user.username,
+      username: finalUsername,
       email: user.email || '',
       fullName: user.full_name,
       role: effectiveRole
@@ -1080,9 +1147,9 @@ router.post('/activate', async (req: Request, res: Response): Promise<void> => {
         await db.withTransaction(async (client) => {
           await client.query(
             `UPDATE users
-             SET password_salt = $1, password_hash = $2, status = 'Active', is_active = TRUE, is_locked = FALSE, failed_attempts = 0, activation_token = NULL, activation_expires_at = NULL, last_password_reset = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-             WHERE id = $3 AND institution_id = $4`,
-            [salt, hash, user.id, user.institution_id]
+             SET username = $1, password_salt = $2, password_hash = $3, status = 'Active', is_active = TRUE, is_locked = FALSE, failed_attempts = 0, activation_token = NULL, activation_expires_at = NULL, last_password_reset = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+             WHERE id = $4 AND institution_id = $5`,
+            [finalUsername, salt, hash, user.id, user.institution_id]
           );
           await client.query(
             `INSERT INTO user_sessions (id, user_id, institution_id, token_hash, device_info, ip_address, is_revoked, expires_at)
@@ -1107,37 +1174,37 @@ router.post('/activate', async (req: Request, res: Response): Promise<void> => {
         });
         return;
       }
+    } else if (state) {
+      state.user_audit_events.push({
+        id: `aud-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+        institution_id: user.institution_id,
+        user_id: user.id,
+        username: finalUsername,
+        event_type: 'ACTIVATED',
+        actor_id: user.id,
+        actor_name: user.full_name,
+        actor_role: effectiveRole,
+        details: { activationMethod: 'One-Time Cryptographic Token', customUsernameSet: Boolean(customUsername) },
+        ip_address: getClientIp(req),
+        timestamp: new Date().toISOString()
+      });
+
+      state.user_sessions.push({
+        id: sessionId,
+        user_id: user.id,
+        institution_id: user.institution_id,
+        token_hash: sessionTokenHash,
+        device_info: req.headers['user-agent'] || 'Client Workstation',
+        ip_address: getClientIp(req),
+        is_revoked: false,
+        expires_at: expiresAt.toISOString(),
+        created_at: new Date().toISOString()
+      });
+
+      db.saveLocalState();
     }
 
-    // Audit log activation
-    state.user_audit_events.push({
-      id: `aud-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
-      institution_id: user.institution_id,
-      user_id: user.id,
-      username: user.username,
-      event_type: 'ACTIVATED',
-      actor_id: user.id,
-      actor_name: user.full_name,
-      actor_role: effectiveRole,
-      details: { activationMethod: 'One-Time Cryptographic Token' },
-      ip_address: getClientIp(req),
-      timestamp: new Date().toISOString()
-    });
-
-    state.user_sessions.push({
-      id: sessionId,
-      user_id: user.id,
-      institution_id: user.institution_id,
-      token_hash: sessionTokenHash,
-      device_info: req.headers['user-agent'] || 'Client Workstation',
-      ip_address: getClientIp(req),
-      is_revoked: false,
-      expires_at: expiresAt.toISOString(),
-      created_at: new Date().toISOString()
-    });
-
     res.setHeader('Set-Cookie', buildAuthCookieHeader(req, sessionToken, 86400));
-    db.saveLocalState();
 
     res.json({
       success: true,
@@ -1146,7 +1213,7 @@ router.post('/activate', async (req: Request, res: Response): Promise<void> => {
       expiresAt: expiresAt.toISOString(),
       user: {
         id: user.id,
-        username: user.username,
+        username: finalUsername,
         email: user.email,
         fullName: user.full_name,
         role: effectiveRole,
@@ -1155,6 +1222,108 @@ router.post('/activate', async (req: Request, res: Response): Promise<void> => {
     });
   } catch (err: any) {
     res.status(500).json({ error: 'Activation failure', message: err.message });
+  }
+});
+
+// 2B. AUTHENTICATED CUSTOM USERNAME CHANGE (Preserves permanent user.id and all student/parent/staff/ERP links)
+router.put('/username', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const actor = req.user!;
+  const rawNewUsername = String(req.body?.newUsername || req.body?.username || '').trim();
+  if (!rawNewUsername) {
+    res.status(400).json({ error: 'A new username is required.', code: 'MISSING_USERNAME' });
+    return;
+  }
+
+  // Never allow Aadhaar number as a login username
+  if (/^\d{12}$/.test(rawNewUsername.replace(/[\s-]/g, ''))) {
+    res.status(400).json({
+      error: 'Aadhaar numbers cannot be used as a login username. Please choose a unique custom username.',
+      code: 'AADHAAR_NOT_ALLOWED_AS_USERNAME'
+    });
+    return;
+  }
+
+  const check = validateUsername(rawNewUsername);
+  if (!check.valid) {
+    res.status(400).json({ error: check.error || 'Invalid username format.', code: 'INVALID_USERNAME_FORMAT' });
+    return;
+  }
+  const normalizedUsername = check.normalized;
+
+  try {
+    const oldUsername = actor.username;
+    if (db.engine === 'PostgreSQL') {
+      const taken = await db.query(
+        `SELECT id FROM users WHERE LOWER(TRIM(username)) = LOWER($1) AND id <> $2 LIMIT 1`,
+        [normalizedUsername, actor.id]
+      );
+      if (taken.length > 0) {
+        res.status(409).json({ error: 'This username is already taken. Please choose another.', code: 'USERNAME_TAKEN' });
+        return;
+      }
+
+      await db.withTransaction(async (client) => {
+        await client.query(
+          `UPDATE users SET username = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND institution_id = $3`,
+          [normalizedUsername, actor.id, actor.institutionId]
+        );
+        await client.query(
+          `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
+           VALUES ($1, $2, $3, 'USERNAME_CHANGED', $4, $5, $6, $7, $8)`,
+          [
+            `aud-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+            actor.institutionId,
+            actor.id,
+            actor.id,
+            actor.fullName,
+            actor.role,
+            JSON.stringify({ previousUsername: oldUsername, newUsername: normalizedUsername }),
+            String(getClientIp(req) || '').slice(0, 64)
+          ]
+        );
+      }, actor.institutionId);
+    } else {
+      const state = db.getLocalState();
+      const taken = (state.users || []).some(
+        (u: any) => String(u.id) !== String(actor.id) && String(u.username || '').trim().toLowerCase() === normalizedUsername.toLowerCase()
+      );
+      if (taken) {
+        res.status(409).json({ error: 'This username is already taken. Please choose another.', code: 'USERNAME_TAKEN' });
+        return;
+      }
+      const target = (state.users || []).find((u: any) => String(u.id) === String(actor.id));
+      if (!target) {
+        res.status(404).json({ error: 'User account not found.', code: 'USER_NOT_FOUND' });
+        return;
+      }
+      target.username = normalizedUsername;
+      target.updated_at = new Date().toISOString();
+      state.user_audit_events = state.user_audit_events || [];
+      state.user_audit_events.push({
+        id: `aud-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+        institution_id: actor.institutionId,
+        user_id: actor.id,
+        username: normalizedUsername,
+        event_type: 'USERNAME_CHANGED',
+        actor_id: actor.id,
+        actor_name: actor.fullName,
+        actor_role: actor.role,
+        details: { previousUsername: oldUsername, newUsername: normalizedUsername },
+        ip_address: getClientIp(req),
+        timestamp: new Date().toISOString()
+      });
+      db.saveLocalState();
+    }
+
+    res.json({
+      success: true,
+      userId: actor.id,
+      previousUsername: oldUsername,
+      username: normalizedUsername,
+      message: 'Username updated successfully. All student, parent, and institutional records remain linked.'
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: 'Could not update username.', message: err?.message });
   }
 });
 
@@ -1380,19 +1549,19 @@ router.post('/logout', authenticateToken, async (req: AuthenticatedRequest, res:
     const token = bearerToken || readAuthCookieToken(req.headers.cookie);
     if (token) {
       const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-      const state = db.getLocalState();
-      const session = state.user_sessions.find((s: any) => s.token_hash === tokenHash);
-      if (session) {
-        session.is_revoked = true;
-        db.saveLocalState();
-      }
-
       if (db.engine === 'PostgreSQL') {
         await db.queryWithTenantContext(
           req.user!.institutionId,
           'UPDATE user_sessions SET is_revoked = TRUE WHERE token_hash = $1 AND user_id = $2 AND institution_id = $3',
           [tokenHash, req.user!.id, req.user!.institutionId]
         );
+      } else {
+        const state = db.getLocalState();
+        const session = state.user_sessions.find((s: any) => s.token_hash === tokenHash);
+        if (session) {
+          session.is_revoked = true;
+          db.saveLocalState();
+        }
       }
     }
 

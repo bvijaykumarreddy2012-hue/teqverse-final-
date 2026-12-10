@@ -24254,14 +24254,14 @@ var require_etag = __commonJS({
   "node_modules/etag/index.js"(exports, module) {
     "use strict";
     module.exports = etag;
-    var crypto21 = __require("crypto");
+    var crypto22 = __require("crypto");
     var Stats = __require("fs").Stats;
     var toString = Object.prototype.toString;
     function entitytag(entity) {
       if (entity.length === 0) {
         return '"0-2jmj7l5rSw0yVb/vlWAYkK/YBwk"';
       }
-      var hash = crypto21.createHash("sha1").update(entity, "utf8").digest("base64").substring(0, 27);
+      var hash = crypto22.createHash("sha1").update(entity, "utf8").digest("base64").substring(0, 27);
       var len = typeof entity === "string" ? Buffer.byteLength(entity, "utf8") : entity.length;
       return '"' + len.toString(16) + "-" + hash + '"';
     }
@@ -27179,11 +27179,11 @@ var require_request = __commonJS({
 // node_modules/cookie-signature/index.js
 var require_cookie_signature = __commonJS({
   "node_modules/cookie-signature/index.js"(exports) {
-    var crypto21 = __require("crypto");
+    var crypto22 = __require("crypto");
     exports.sign = function(val, secret) {
       if ("string" !== typeof val) throw new TypeError("Cookie value must be provided as a string.");
       if (null == secret) throw new TypeError("Secret key must be provided.");
-      return val + "." + crypto21.createHmac("sha256", secret).update(val).digest("base64").replace(/\=+$/, "");
+      return val + "." + crypto22.createHmac("sha256", secret).update(val).digest("base64").replace(/\=+$/, "");
     };
     exports.unsign = function(val, secret) {
       if ("string" !== typeof val) throw new TypeError("Signed cookie string must be provided.");
@@ -27192,7 +27192,7 @@ var require_cookie_signature = __commonJS({
       return sha1(mac) == sha1(val) ? str : false;
     };
     function sha1(str) {
-      return crypto21.createHash("sha1").update(str).digest("hex");
+      return crypto22.createHash("sha1").update(str).digest("hex");
     }
   }
 });
@@ -28166,7 +28166,7 @@ var require_main = __commonJS({
     var fs9 = __require("fs");
     var path8 = __require("path");
     var os = __require("os");
-    var crypto21 = __require("crypto");
+    var crypto22 = __require("crypto");
     var TIPS = [
       "\u25C8 encrypted .env [www.dotenvx.com]",
       "\u25C8 secrets for agents [www.dotenvx.com]",
@@ -28410,7 +28410,7 @@ var require_main = __commonJS({
       const authTag = ciphertext.subarray(-16);
       ciphertext = ciphertext.subarray(12, -16);
       try {
-        const aesgcm = crypto21.createDecipheriv("aes-256-gcm", key, nonce);
+        const aesgcm = crypto22.createDecipheriv("aes-256-gcm", key, nonce);
         aesgcm.setAuthTag(authTag);
         return `${aesgcm.update(ciphertext)}${aesgcm.final()}`;
       } catch (error3) {
@@ -29812,7 +29812,7 @@ var require_cert_signatures = __commonJS({
 var require_sasl = __commonJS({
   "node_modules/pg/lib/crypto/sasl.js"(exports, module) {
     "use strict";
-    var crypto21 = require_utils4();
+    var crypto22 = require_utils4();
     var { signatureAlgorithmHashFromCertificate } = require_cert_signatures();
     function saslprep(password) {
       const nonAsciiSpace = /[\u00A0\u1680\u2000-\u200B\u202F\u205F\u3000]/g;
@@ -29830,7 +29830,7 @@ var require_sasl = __commonJS({
       if (mechanism === "SCRAM-SHA-256-PLUS" && typeof stream.getPeerCertificate !== "function") {
         throw new Error("SASL: Mechanism SCRAM-SHA-256-PLUS requires a certificate");
       }
-      const clientNonce = crypto21.randomBytes(18).toString("base64");
+      const clientNonce = crypto22.randomBytes(18).toString("base64");
       const gs2Header = mechanism === "SCRAM-SHA-256-PLUS" ? "p=tls-server-end-point" : stream ? "y" : "n";
       return {
         mechanism,
@@ -29872,20 +29872,20 @@ var require_sasl = __commonJS({
         const peerCert = stream.getPeerCertificate().raw;
         let hashName = signatureAlgorithmHashFromCertificate(peerCert);
         if (hashName === "MD5" || hashName === "SHA-1") hashName = "SHA-256";
-        const certHash = await crypto21.hashByName(hashName, peerCert);
+        const certHash = await crypto22.hashByName(hashName, peerCert);
         const bindingData = Buffer.concat([Buffer.from("p=tls-server-end-point,,"), Buffer.from(certHash)]);
         channelBinding = bindingData.toString("base64");
       }
       const clientFinalMessageWithoutProof = "c=" + channelBinding + ",r=" + sv.nonce;
       const authMessage = clientFirstMessageBare + "," + serverFirstMessage + "," + clientFinalMessageWithoutProof;
       const saltBytes = Buffer.from(sv.salt, "base64");
-      const saltedPassword = await crypto21.deriveKey(saslprep(password), saltBytes, sv.iteration);
-      const clientKey = await crypto21.hmacSha256(saltedPassword, "Client Key");
-      const storedKey = await crypto21.sha256(clientKey);
-      const clientSignature = await crypto21.hmacSha256(storedKey, authMessage);
+      const saltedPassword = await crypto22.deriveKey(saslprep(password), saltBytes, sv.iteration);
+      const clientKey = await crypto22.hmacSha256(saltedPassword, "Client Key");
+      const storedKey = await crypto22.sha256(clientKey);
+      const clientSignature = await crypto22.hmacSha256(storedKey, authMessage);
       const clientProof = xorBuffers(Buffer.from(clientKey), Buffer.from(clientSignature)).toString("base64");
-      const serverKey = await crypto21.hmacSha256(saltedPassword, "Server Key");
-      const serverSignatureBytes = await crypto21.hmacSha256(serverKey, authMessage);
+      const serverKey = await crypto22.hmacSha256(saltedPassword, "Server Key");
+      const serverSignatureBytes = await crypto22.hmacSha256(serverKey, authMessage);
       session.message = "SASLResponse";
       session.serverSignature = Buffer.from(serverSignatureBytes).toString("base64");
       session.response = clientFinalMessageWithoutProof + ",p=" + clientProof;
@@ -32124,7 +32124,7 @@ var require_client = __commonJS({
     var Query2 = require_query2();
     var defaults2 = require_defaults();
     var Connection2 = require_connection();
-    var crypto21 = require_utils4();
+    var crypto22 = require_utils4();
     var activeQueryDeprecationNotice = nodeUtils.deprecate(
       () => {
       },
@@ -32379,7 +32379,7 @@ var require_client = __commonJS({
       _handleAuthMD5Password(msg) {
         this._getPassword(async () => {
           try {
-            const hashedPassword = await crypto21.postgresMd5PasswordHash(this.user, this.password, msg.salt);
+            const hashedPassword = await crypto22.postgresMd5PasswordHash(this.user, this.password, msg.salt);
             this.connection.password(hashedPassword);
           } catch (e6) {
             this.emit("error", e6);
@@ -84731,22 +84731,22 @@ var require_crypto2 = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.NodeCrypto = void 0;
-    var crypto21 = __require("crypto");
+    var crypto22 = __require("crypto");
     var NodeCrypto = class {
       async sha256DigestBase64(str) {
-        return crypto21.createHash("sha256").update(str).digest("base64");
+        return crypto22.createHash("sha256").update(str).digest("base64");
       }
       randomBytesBase64(count) {
-        return crypto21.randomBytes(count).toString("base64");
+        return crypto22.randomBytes(count).toString("base64");
       }
       async verify(pubkey, data, signature) {
-        const verifier = crypto21.createVerify("RSA-SHA256");
+        const verifier = crypto22.createVerify("RSA-SHA256");
         verifier.update(data);
         verifier.end();
         return verifier.verify(pubkey, signature, "base64");
       }
       async sign(privateKey, data) {
-        const signer = crypto21.createSign("RSA-SHA256");
+        const signer = crypto22.createSign("RSA-SHA256");
         signer.update(data);
         signer.end();
         return signer.sign(privateKey, "base64");
@@ -84764,7 +84764,7 @@ var require_crypto2 = __commonJS({
        *   string in hexadecimal encoding.
        */
       async sha256DigestHex(str) {
-        return crypto21.createHash("sha256").update(str).digest("hex");
+        return crypto22.createHash("sha256").update(str).digest("hex");
       }
       /**
        * Computes the HMAC hash of a message using the provided crypto key and the
@@ -84776,7 +84776,7 @@ var require_crypto2 = __commonJS({
        */
       async signWithHmacSha256(key, msg) {
         const cryptoKey = typeof key === "string" ? key : toBuffer4(key);
-        return toArrayBuffer(crypto21.createHmac("sha256", cryptoKey).update(msg).digest());
+        return toArrayBuffer(crypto22.createHmac("sha256", cryptoKey).update(msg).digest());
       }
     };
     exports.NodeCrypto = NodeCrypto;
@@ -85657,10 +85657,10 @@ var require_oauth2client = __commonJS({
        * https://github.com/googleapis/google-auth-library-nodejs/blob/main/samples/oauth2-codeVerifier.js
        */
       async generateCodeVerifierAsync() {
-        const crypto21 = (0, crypto_1.createCrypto)();
-        const randomString = crypto21.randomBytesBase64(96);
+        const crypto22 = (0, crypto_1.createCrypto)();
+        const randomString = crypto22.randomBytesBase64(96);
         const codeVerifier = randomString.replace(/\+/g, "~").replace(/=/g, "_").replace(/\//g, "-");
-        const unencodedCodeChallenge = await crypto21.sha256DigestBase64(codeVerifier);
+        const unencodedCodeChallenge = await crypto22.sha256DigestBase64(codeVerifier);
         const codeChallenge = unencodedCodeChallenge.split("=")[0].replace(/\+/g, "-").replace(/\//g, "_");
         return { codeVerifier, codeChallenge };
       }
@@ -86101,7 +86101,7 @@ var require_oauth2client = __commonJS({
        * @return Returns a promise resolving to LoginTicket on verification.
        */
       async verifySignedJwtWithCertsAsync(jwt, certs, requiredAudience, issuers, maxExpiry) {
-        const crypto21 = (0, crypto_1.createCrypto)();
+        const crypto22 = (0, crypto_1.createCrypto)();
         if (!maxExpiry) {
           maxExpiry = _OAuth2Client.DEFAULT_MAX_TOKEN_LIFETIME_SECS_;
         }
@@ -86114,7 +86114,7 @@ var require_oauth2client = __commonJS({
         let envelope;
         let payload;
         try {
-          envelope = JSON.parse(crypto21.decodeBase64StringUtf8(segments[0]));
+          envelope = JSON.parse(crypto22.decodeBase64StringUtf8(segments[0]));
         } catch (err) {
           if (err instanceof Error) {
             err.message = `Can't parse token envelope: ${segments[0]}': ${err.message}`;
@@ -86125,7 +86125,7 @@ var require_oauth2client = __commonJS({
           throw new Error("Can't parse token envelope: " + segments[0]);
         }
         try {
-          payload = JSON.parse(crypto21.decodeBase64StringUtf8(segments[1]));
+          payload = JSON.parse(crypto22.decodeBase64StringUtf8(segments[1]));
         } catch (err) {
           if (err instanceof Error) {
             err.message = `Can't parse token payload '${segments[0]}`;
@@ -86142,7 +86142,7 @@ var require_oauth2client = __commonJS({
         if (envelope.alg === "ES256") {
           signature = formatEcdsa.joseToDer(signature, "ES256").toString("base64");
         }
-        const verified = await crypto21.verify(cert, signed, signature);
+        const verified = await crypto22.verify(cert, signed, signature);
         if (!verified) {
           throw new Error("Invalid token signature: " + jwt);
         }
@@ -86517,14 +86517,14 @@ var require_buffer_equal_constant_time = __commonJS({
 var require_jwa = __commonJS({
   "node_modules/jwa/index.js"(exports, module) {
     var Buffer6 = require_safe_buffer().Buffer;
-    var crypto21 = __require("crypto");
+    var crypto22 = __require("crypto");
     var formatEcdsa = require_ecdsa_sig_formatter();
     var util = __require("util");
     var MSG_INVALID_ALGORITHM = '"%s" is not a valid algorithm.\n  Supported algorithms are:\n  "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512" and "none".';
     var MSG_INVALID_SECRET = "secret must be a string or buffer";
     var MSG_INVALID_VERIFIER_KEY = "key must be a string or a buffer";
     var MSG_INVALID_SIGNER_KEY = "key must be a string, a buffer or an object";
-    var supportsKeyObjects = typeof crypto21.createPublicKey === "function";
+    var supportsKeyObjects = typeof crypto22.createPublicKey === "function";
     if (supportsKeyObjects) {
       MSG_INVALID_VERIFIER_KEY += " or a KeyObject";
       MSG_INVALID_SECRET += "or a KeyObject";
@@ -86614,17 +86614,17 @@ var require_jwa = __commonJS({
       return function sign4(thing, secret) {
         checkIsSecretKey(secret);
         thing = normalizeInput(thing);
-        var hmac = crypto21.createHmac("sha" + bits, secret);
+        var hmac = crypto22.createHmac("sha" + bits, secret);
         var sig = (hmac.update(thing), hmac.digest("base64"));
         return fromBase642(sig);
       };
     }
     var bufferEqual;
-    var timingSafeEqual = "timingSafeEqual" in crypto21 ? function timingSafeEqual2(a5, b5) {
+    var timingSafeEqual = "timingSafeEqual" in crypto22 ? function timingSafeEqual2(a5, b5) {
       if (a5.byteLength !== b5.byteLength) {
         return false;
       }
-      return crypto21.timingSafeEqual(a5, b5);
+      return crypto22.timingSafeEqual(a5, b5);
     } : function timingSafeEqual2(a5, b5) {
       if (!bufferEqual) {
         bufferEqual = require_buffer_equal_constant_time();
@@ -86641,7 +86641,7 @@ var require_jwa = __commonJS({
       return function sign4(thing, privateKey) {
         checkIsPrivateKey(privateKey);
         thing = normalizeInput(thing);
-        var signer = crypto21.createSign("RSA-SHA" + bits);
+        var signer = crypto22.createSign("RSA-SHA" + bits);
         var sig = (signer.update(thing), signer.sign(privateKey, "base64"));
         return fromBase642(sig);
       };
@@ -86651,7 +86651,7 @@ var require_jwa = __commonJS({
         checkIsPublicKey(publicKey);
         thing = normalizeInput(thing);
         signature = toBase643(signature);
-        var verifier = crypto21.createVerify("RSA-SHA" + bits);
+        var verifier = crypto22.createVerify("RSA-SHA" + bits);
         verifier.update(thing);
         return verifier.verify(publicKey, signature, "base64");
       };
@@ -86660,11 +86660,11 @@ var require_jwa = __commonJS({
       return function sign4(thing, privateKey) {
         checkIsPrivateKey(privateKey);
         thing = normalizeInput(thing);
-        var signer = crypto21.createSign("RSA-SHA" + bits);
+        var signer = crypto22.createSign("RSA-SHA" + bits);
         var sig = (signer.update(thing), signer.sign({
           key: privateKey,
-          padding: crypto21.constants.RSA_PKCS1_PSS_PADDING,
-          saltLength: crypto21.constants.RSA_PSS_SALTLEN_DIGEST
+          padding: crypto22.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: crypto22.constants.RSA_PSS_SALTLEN_DIGEST
         }, "base64"));
         return fromBase642(sig);
       };
@@ -86674,12 +86674,12 @@ var require_jwa = __commonJS({
         checkIsPublicKey(publicKey);
         thing = normalizeInput(thing);
         signature = toBase643(signature);
-        var verifier = crypto21.createVerify("RSA-SHA" + bits);
+        var verifier = crypto22.createVerify("RSA-SHA" + bits);
         verifier.update(thing);
         return verifier.verify({
           key: publicKey,
-          padding: crypto21.constants.RSA_PKCS1_PSS_PADDING,
-          saltLength: crypto21.constants.RSA_PSS_SALTLEN_DIGEST
+          padding: crypto22.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: crypto22.constants.RSA_PSS_SALTLEN_DIGEST
         }, signature, "base64");
       };
     }
@@ -89258,14 +89258,14 @@ var require_awsrequestsigner = __commonJS({
       }
     };
     exports.AwsRequestSigner = AwsRequestSigner;
-    async function sign4(crypto21, key, msg) {
-      return await crypto21.signWithHmacSha256(key, msg);
+    async function sign4(crypto22, key, msg) {
+      return await crypto22.signWithHmacSha256(key, msg);
     }
-    async function getSigningKey(crypto21, key, dateStamp, region, serviceName) {
-      const kDate = await sign4(crypto21, `AWS4${key}`, dateStamp);
-      const kRegion = await sign4(crypto21, kDate, region);
-      const kService = await sign4(crypto21, kRegion, serviceName);
-      const kSigning = await sign4(crypto21, kService, "aws4_request");
+    async function getSigningKey(crypto22, key, dateStamp, region, serviceName) {
+      const kDate = await sign4(crypto22, `AWS4${key}`, dateStamp);
+      const kRegion = await sign4(crypto22, kDate, region);
+      const kService = await sign4(crypto22, kRegion, serviceName);
+      const kSigning = await sign4(crypto22, kService, "aws4_request");
       return kSigning;
     }
     async function generateAuthenticationHeaderMap(options) {
@@ -90235,7 +90235,7 @@ var require_gdchclient = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.GdchClient = exports.GDCH_SERVICE_ACCOUNT_TYPE = void 0;
-    var crypto21 = __require("crypto");
+    var crypto22 = __require("crypto");
     var fs9 = __require("fs");
     var https3 = __require("https");
     var oauth2client_1 = require_oauth2client();
@@ -90426,7 +90426,7 @@ var require_gdchclient = __commonJS({
         const encodedHeader = this.base64UrlEncode(JSON.stringify(header));
         const encodedPayload = this.base64UrlEncode(JSON.stringify(payload));
         const signingInput = `${encodedHeader}.${encodedPayload}`;
-        const signature = crypto21.sign("sha256", Buffer.from(signingInput), {
+        const signature = crypto22.sign("sha256", Buffer.from(signingInput), {
           key: this.privateKey,
           dsaEncoding: "ieee-p1363"
         });
@@ -91308,24 +91308,24 @@ var require_googleauth = __commonJS({
           const signed = await client.sign(data);
           return signed.signedBlob;
         }
-        const crypto21 = (0, crypto_1.createCrypto)();
+        const crypto22 = (0, crypto_1.createCrypto)();
         if (client instanceof jwtclient_1.JWT && client.key) {
-          const sign4 = await crypto21.sign(client.key, data);
+          const sign4 = await crypto22.sign(client.key, data);
           return sign4;
         }
         const creds = await this.getCredentials();
         if (!creds.client_email) {
           throw new Error("Cannot sign data without `client_email`.");
         }
-        return this.signBlob(crypto21, creds.client_email, data, endpoint);
+        return this.signBlob(crypto22, creds.client_email, data, endpoint);
       }
-      async signBlob(crypto21, emailOrUniqueId, data, endpoint) {
+      async signBlob(crypto22, emailOrUniqueId, data, endpoint) {
         const url = new URL(endpoint + `${emailOrUniqueId}:signBlob`);
         const res = await this.request({
           method: "POST",
           url: url.href,
           data: {
-            payload: crypto21.encodeBase64StringUtf8(data)
+            payload: crypto22.encodeBase64StringUtf8(data)
           },
           retry: true,
           retryConfig: {
@@ -97149,22 +97149,22 @@ var require_crypto5 = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.NodeCrypto = void 0;
-    var crypto21 = __require("crypto");
+    var crypto22 = __require("crypto");
     var NodeCrypto = class {
       async sha256DigestBase64(str) {
-        return crypto21.createHash("sha256").update(str).digest("base64");
+        return crypto22.createHash("sha256").update(str).digest("base64");
       }
       randomBytesBase64(count) {
-        return crypto21.randomBytes(count).toString("base64");
+        return crypto22.randomBytes(count).toString("base64");
       }
       async verify(pubkey, data, signature) {
-        const verifier = crypto21.createVerify("RSA-SHA256");
+        const verifier = crypto22.createVerify("RSA-SHA256");
         verifier.update(data);
         verifier.end();
         return verifier.verify(pubkey, signature, "base64");
       }
       async sign(privateKey, data) {
-        const signer = crypto21.createSign("RSA-SHA256");
+        const signer = crypto22.createSign("RSA-SHA256");
         signer.update(data);
         signer.end();
         return signer.sign(privateKey, "base64");
@@ -97182,7 +97182,7 @@ var require_crypto5 = __commonJS({
        *   string in hexadecimal encoding.
        */
       async sha256DigestHex(str) {
-        return crypto21.createHash("sha256").update(str).digest("hex");
+        return crypto22.createHash("sha256").update(str).digest("hex");
       }
       /**
        * Computes the HMAC hash of a message using the provided crypto key and the
@@ -97194,7 +97194,7 @@ var require_crypto5 = __commonJS({
        */
       async signWithHmacSha256(key, msg) {
         const cryptoKey = typeof key === "string" ? key : toBuffer4(key);
-        return toArrayBuffer(crypto21.createHmac("sha256", cryptoKey).update(msg).digest());
+        return toArrayBuffer(crypto22.createHmac("sha256", cryptoKey).update(msg).digest());
       }
     };
     exports.NodeCrypto = NodeCrypto;
@@ -97885,10 +97885,10 @@ var require_oauth2client2 = __commonJS({
        * https://github.com/googleapis/google-auth-library-nodejs/blob/main/samples/oauth2-codeVerifier.js
        */
       async generateCodeVerifierAsync() {
-        const crypto21 = (0, crypto_1.createCrypto)();
-        const randomString = crypto21.randomBytesBase64(96);
+        const crypto22 = (0, crypto_1.createCrypto)();
+        const randomString = crypto22.randomBytesBase64(96);
         const codeVerifier = randomString.replace(/\+/g, "~").replace(/=/g, "_").replace(/\//g, "-");
-        const unencodedCodeChallenge = await crypto21.sha256DigestBase64(codeVerifier);
+        const unencodedCodeChallenge = await crypto22.sha256DigestBase64(codeVerifier);
         const codeChallenge = unencodedCodeChallenge.split("=")[0].replace(/\+/g, "-").replace(/\//g, "_");
         return { codeVerifier, codeChallenge };
       }
@@ -98329,7 +98329,7 @@ var require_oauth2client2 = __commonJS({
        * @return Returns a promise resolving to LoginTicket on verification.
        */
       async verifySignedJwtWithCertsAsync(jwt, certs, requiredAudience, issuers, maxExpiry) {
-        const crypto21 = (0, crypto_1.createCrypto)();
+        const crypto22 = (0, crypto_1.createCrypto)();
         if (!maxExpiry) {
           maxExpiry = _OAuth2Client.DEFAULT_MAX_TOKEN_LIFETIME_SECS_;
         }
@@ -98342,7 +98342,7 @@ var require_oauth2client2 = __commonJS({
         let envelope;
         let payload;
         try {
-          envelope = JSON.parse(crypto21.decodeBase64StringUtf8(segments[0]));
+          envelope = JSON.parse(crypto22.decodeBase64StringUtf8(segments[0]));
         } catch (err) {
           if (err instanceof Error) {
             err.message = `Can't parse token envelope: ${segments[0]}': ${err.message}`;
@@ -98353,7 +98353,7 @@ var require_oauth2client2 = __commonJS({
           throw new Error("Can't parse token envelope: " + segments[0]);
         }
         try {
-          payload = JSON.parse(crypto21.decodeBase64StringUtf8(segments[1]));
+          payload = JSON.parse(crypto22.decodeBase64StringUtf8(segments[1]));
         } catch (err) {
           if (err instanceof Error) {
             err.message = `Can't parse token payload '${segments[0]}`;
@@ -98370,7 +98370,7 @@ var require_oauth2client2 = __commonJS({
         if (envelope.alg === "ES256") {
           signature = formatEcdsa.joseToDer(signature, "ES256").toString("base64");
         }
-        const verified = await crypto21.verify(cert, signed, signature);
+        const verified = await crypto22.verify(cert, signed, signature);
         if (!verified) {
           throw new Error("Invalid token signature: " + jwt);
         }
@@ -100940,14 +100940,14 @@ var require_awsrequestsigner2 = __commonJS({
       }
     };
     exports.AwsRequestSigner = AwsRequestSigner;
-    async function sign4(crypto21, key, msg) {
-      return await crypto21.signWithHmacSha256(key, msg);
+    async function sign4(crypto22, key, msg) {
+      return await crypto22.signWithHmacSha256(key, msg);
     }
-    async function getSigningKey(crypto21, key, dateStamp, region, serviceName) {
-      const kDate = await sign4(crypto21, `AWS4${key}`, dateStamp);
-      const kRegion = await sign4(crypto21, kDate, region);
-      const kService = await sign4(crypto21, kRegion, serviceName);
-      const kSigning = await sign4(crypto21, kService, "aws4_request");
+    async function getSigningKey(crypto22, key, dateStamp, region, serviceName) {
+      const kDate = await sign4(crypto22, `AWS4${key}`, dateStamp);
+      const kRegion = await sign4(crypto22, kDate, region);
+      const kService = await sign4(crypto22, kRegion, serviceName);
+      const kSigning = await sign4(crypto22, kService, "aws4_request");
       return kSigning;
     }
     async function generateAuthenticationHeaderMap(options) {
@@ -101913,7 +101913,7 @@ var require_gdchclient2 = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.GdchClient = exports.GDCH_SERVICE_ACCOUNT_TYPE = void 0;
-    var crypto21 = __require("crypto");
+    var crypto22 = __require("crypto");
     var fs9 = __require("fs");
     var https3 = __require("https");
     var oauth2client_1 = require_oauth2client2();
@@ -102104,7 +102104,7 @@ var require_gdchclient2 = __commonJS({
         const encodedHeader = this.base64UrlEncode(JSON.stringify(header));
         const encodedPayload = this.base64UrlEncode(JSON.stringify(payload));
         const signingInput = `${encodedHeader}.${encodedPayload}`;
-        const signature = crypto21.sign("sha256", Buffer.from(signingInput), {
+        const signature = crypto22.sign("sha256", Buffer.from(signingInput), {
           key: this.privateKey,
           dsaEncoding: "ieee-p1363"
         });
@@ -102967,24 +102967,24 @@ var require_googleauth2 = __commonJS({
           const signed = await client.sign(data);
           return signed.signedBlob;
         }
-        const crypto21 = (0, crypto_1.createCrypto)();
+        const crypto22 = (0, crypto_1.createCrypto)();
         if (client instanceof jwtclient_1.JWT && client.key) {
-          const sign4 = await crypto21.sign(client.key, data);
+          const sign4 = await crypto22.sign(client.key, data);
           return sign4;
         }
         const creds = await this.getCredentials();
         if (!creds.client_email) {
           throw new Error("Cannot sign data without `client_email`.");
         }
-        return this.signBlob(crypto21, creds.client_email, data, endpoint);
+        return this.signBlob(crypto22, creds.client_email, data, endpoint);
       }
-      async signBlob(crypto21, emailOrUniqueId, data, endpoint) {
+      async signBlob(crypto22, emailOrUniqueId, data, endpoint) {
         const url = new URL(endpoint + `${emailOrUniqueId}:signBlob`);
         const res = await this.request({
           method: "POST",
           url: url.href,
           data: {
-            payload: crypto21.encodeBase64StringUtf8(data)
+            payload: crypto22.encodeBase64StringUtf8(data)
           },
           retry: true,
           retryConfig: {
@@ -111618,10 +111618,22 @@ var DatabaseAdapter = class {
     const dbUrl = String(connectionStringOverride ?? process.env.DATABASE_URL ?? "").trim();
     const mustUsePostgres = requirePostgres || Boolean(process.env.VERCEL) || process.env.NODE_ENV === "production" && process.env.ALLOW_LOCAL_FALLBACK !== "true";
     const isPostgresUrl = /^postgres(?:ql)?:\/\//i.test(dbUrl);
+    const isPlaceholderHost = (() => {
+      if (!dbUrl || !isPostgresUrl) return false;
+      try {
+        const host = new URL(dbUrl).hostname.toLowerCase();
+        return host === "ep-sample-neon.region.aws.neon.tech" || host.endsWith(".example.com") || host === "example.com" || host.includes("sample-neon") || host.includes("your-neon-host") || host.includes("placeholder");
+      } catch {
+        return false;
+      }
+    })();
     if (mustUsePostgres && (!dbUrl || !isPostgresUrl)) {
       throw new Error("DATABASE_URL must be a valid PostgreSQL connection string in production. LocalPersistence fallback is disabled.");
     }
-    if (dbUrl && isPostgresUrl) {
+    if (!mustUsePostgres && isPlaceholderHost) {
+      console.warn("[DB] Placeholder sample DATABASE_URL detected in non-production development mode; using LocalPersistence.");
+    }
+    if (dbUrl && isPostgresUrl && (mustUsePostgres || !isPlaceholderHost)) {
       try {
         const useSsl = process.env.DB_SSL === "true" || dbUrl.includes("sslmode=require") || dbUrl.includes("neon.tech");
         const secureDbUrl = dbUrl.replace(/([?&]sslmode=)(prefer|require|verify-ca)(?=&|$)/i, "$1verify-full");
@@ -111629,7 +111641,9 @@ var DatabaseAdapter = class {
           connectionString: secureDbUrl,
           max: process.env.VERCEL ? 5 : 20,
           idleTimeoutMillis: 6e4,
-          connectionTimeoutMillis: 8e3,
+          connectionTimeoutMillis: 12e3,
+          query_timeout: 15e3,
+          statement_timeout: 15e3,
           keepAlive: true,
           keepAliveInitialDelayMillis: 1e4,
           ssl: useSsl ? { rejectUnauthorized: true } : void 0
@@ -111922,6 +111936,62 @@ var DatabaseAdapter = class {
         error: err.message
       };
     }
+  }
+  /**
+   * Pre-warms a pooled PostgreSQL connection on startup so the first login does not
+   * pay TCP/TLS handshake or Neon wake-up latency synchronously.
+   */
+  async warmPool() {
+    const start = Date.now();
+    if (this.engine !== "PostgreSQL" || !this.pgPool) {
+      return { ok: true, latencyMs: Date.now() - start };
+    }
+    try {
+      const client = await this.pgPool.connect();
+      try {
+        await client.query("SELECT 1 AS pool_warmup");
+      } finally {
+        client.release();
+      }
+      return { ok: true, latencyMs: Date.now() - start };
+    } catch (err) {
+      return {
+        ok: false,
+        latencyMs: Date.now() - start,
+        error: err?.message || "Pool warmup failed",
+        code: err?.code ? String(err.code) : void 0
+      };
+    }
+  }
+  /**
+   * Read-only check verifying core runtime PostgreSQL tables exist using the
+   * runtime application connection (never executes DDL or mutates schema).
+   */
+  async checkRuntimeSchemaReady() {
+    const start = Date.now();
+    if (this.engine !== "PostgreSQL" || !this.pgPool) {
+      return { ready: true, missingTables: [], latencyMs: Date.now() - start };
+    }
+    const rows = await this.query(`
+      SELECT
+        to_regclass('public.institutions') AS institutions_tbl,
+        to_regclass('public.users') AS users_tbl,
+        to_regclass('public.user_sessions') AS user_sessions_tbl,
+        to_regclass('public.roles') AS roles_tbl,
+        to_regclass('public.students') AS students_tbl,
+        to_regclass('public.staff') AS staff_tbl,
+        to_regclass('public.teqverse_institution_licenses') AS licenses_tbl
+    `);
+    const row = rows[0];
+    const missingTables = [];
+    if (!row?.institutions_tbl) missingTables.push("institutions");
+    if (!row?.users_tbl) missingTables.push("users");
+    if (!row?.user_sessions_tbl) missingTables.push("user_sessions");
+    if (!row?.roles_tbl) missingTables.push("roles");
+    if (!row?.students_tbl) missingTables.push("students");
+    if (!row?.staff_tbl) missingTables.push("staff");
+    if (!row?.licenses_tbl) missingTables.push("teqverse_institution_licenses");
+    return { ready: missingTables.length === 0, missingTables, latencyMs: Date.now() - start };
   }
   async close() {
     if (this.pgPool) {
@@ -113459,7 +113529,111 @@ var NEW_TABLE_DDLS = [
   "CREATE TRIGGER trg_guardian_public_id BEFORE INSERT OR UPDATE ON guardian_profiles FOR EACH ROW EXECUTE FUNCTION teqverse_assign_public_id()",
   "UPDATE students SET public_id = teqverse_next_public_id(institution_id, 'STUDENT') WHERE public_id IS NULL",
   "UPDATE staff SET public_id = teqverse_next_public_id(institution_id, 'STAFF') WHERE public_id IS NULL",
-  "UPDATE users SET public_id = teqverse_next_public_id(institution_id, 'DEVELOPER') WHERE public_id IS NULL AND upper(coalesce(role, '')) IN ('DEVELOPER', 'PLATFORM DEVELOPER')"
+  "UPDATE users SET public_id = teqverse_next_public_id(institution_id, 'DEVELOPER') WHERE public_id IS NULL AND upper(coalesce(role, '')) IN ('DEVELOPER', 'PLATFORM DEVELOPER')",
+  // Additive mandatory identity, Aadhaar HMAC privacy protection, activation channel & idempotency columns (never alters existing credentials)
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS aadhaar_hmac VARCHAR(128)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS aadhaar_last4 CHAR(4)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS aadhaar_verification_status VARCHAR(32) DEFAULT 'NOT_VERIFIED'",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS aadhaar_verification_ref VARCHAR(128)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS alt_identity_type VARCHAR(64)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS alt_identity_ref VARCHAR(128)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS provisioning_status VARCHAR(32) DEFAULT 'PENDING'",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(128)",
+  "ALTER TABLE staff ADD COLUMN IF NOT EXISTS dob DATE",
+  "ALTER TABLE staff ADD COLUMN IF NOT EXISTS employment_type VARCHAR(64) DEFAULT 'Full-Time'",
+  "ALTER TABLE staff ADD COLUMN IF NOT EXISTS assigned_classes JSONB DEFAULT '[]'::jsonb",
+  "ALTER TABLE staff ADD COLUMN IF NOT EXISTS assigned_subjects JSONB DEFAULT '[]'::jsonb",
+  "ALTER TABLE staff ADD COLUMN IF NOT EXISTS aadhaar_hmac VARCHAR(128)",
+  "ALTER TABLE staff ADD COLUMN IF NOT EXISTS aadhaar_last4 CHAR(4)",
+  "ALTER TABLE staff ADD COLUMN IF NOT EXISTS aadhaar_verification_status VARCHAR(32) DEFAULT 'NOT_VERIFIED'",
+  "ALTER TABLE staff ADD COLUMN IF NOT EXISTS aadhaar_verification_ref VARCHAR(128)",
+  "ALTER TABLE staff ADD COLUMN IF NOT EXISTS alt_identity_type VARCHAR(64)",
+  "ALTER TABLE staff ADD COLUMN IF NOT EXISTS alt_identity_ref VARCHAR(128)",
+  "ALTER TABLE staff ADD COLUMN IF NOT EXISTS provisioning_status VARCHAR(32) DEFAULT 'PENDING'",
+  "ALTER TABLE staff ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(128)",
+  "ALTER TABLE guardian_profiles ADD COLUMN IF NOT EXISTS aadhaar_hmac VARCHAR(128)",
+  "ALTER TABLE guardian_profiles ADD COLUMN IF NOT EXISTS alt_identity_type VARCHAR(64)",
+  "ALTER TABLE guardian_profiles ADD COLUMN IF NOT EXISTS alt_identity_ref VARCHAR(128)",
+  "ALTER TABLE guardian_profiles ADD COLUMN IF NOT EXISTS linked_user_id VARCHAR(64)",
+  "ALTER TABLE users ADD COLUMN IF NOT EXISTS activation_channel VARCHAR(32) DEFAULT 'EMAIL'",
+  "ALTER TABLE users ADD COLUMN IF NOT EXISTS recovery_channel VARCHAR(32) DEFAULT 'EMAIL'",
+  "ALTER TABLE users ADD COLUMN IF NOT EXISTS handover_verified_by VARCHAR(64)",
+  "ALTER TABLE users ADD COLUMN IF NOT EXISTS handover_verified_at TIMESTAMP WITH TIME ZONE",
+  `CREATE TABLE IF NOT EXISTS identity_duplicate_reviews (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    entity_type VARCHAR(24) NOT NULL,
+    candidate_name VARCHAR(256),
+    masked_aadhaar VARCHAR(32),
+    match_count INTEGER NOT NULL DEFAULT 1,
+    cross_institution_matches INTEGER NOT NULL DEFAULT 0,
+    same_institution_entity_ids JSONB DEFAULT '[]'::jsonb,
+    status VARCHAR(32) NOT NULL DEFAULT 'PENDING_REVIEW',
+    requested_by VARCHAR(64),
+    requested_by_name VARCHAR(256),
+    reviewed_by VARCHAR(64),
+    reviewed_by_name VARCHAR(256),
+    review_notes TEXT,
+    reviewed_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS identity_access_audit_logs (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    actor_id VARCHAR(64) NOT NULL,
+    actor_name VARCHAR(256),
+    actor_role VARCHAR(64),
+    action VARCHAR(64) NOT NULL,
+    entity_type VARCHAR(32),
+    entity_id VARCHAR(64),
+    outcome VARCHAR(64),
+    metadata JSONB DEFAULT '{}'::jsonb,
+    ip_address VARCHAR(64),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+  )`,
+  "CREATE INDEX IF NOT EXISTS idx_students_aadhaar_hmac ON students(aadhaar_hmac) WHERE aadhaar_hmac IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_staff_aadhaar_hmac ON staff(aadhaar_hmac) WHERE aadhaar_hmac IS NOT NULL",
+  "CREATE UNIQUE INDEX IF NOT EXISTS uk_students_idempotency ON students(institution_id, idempotency_key) WHERE idempotency_key IS NOT NULL",
+  "CREATE UNIQUE INDEX IF NOT EXISTS uk_staff_idempotency ON staff(institution_id, idempotency_key) WHERE idempotency_key IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_identity_dup_reviews_inst ON identity_duplicate_reviews(institution_id, status)",
+  "CREATE INDEX IF NOT EXISTS idx_identity_access_audit_inst ON identity_access_audit_logs(institution_id, created_at DESC)",
+  // Central Aadhaar duplicate-prevention registry (AES-256-GCM encrypted + keyed HMAC-SHA256; never raw plaintext)
+  `CREATE TABLE IF NOT EXISTS global_identity_registry (
+    id VARCHAR(64) PRIMARY KEY,
+    aadhaar_hmac VARCHAR(128) NOT NULL,
+    aadhaar_last4 CHAR(4) NOT NULL,
+    aadhaar_encrypted TEXT,
+    entity_type VARCHAR(24) NOT NULL CHECK (entity_type IN ('STUDENT', 'STAFF', 'GUARDIAN')),
+    institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    entity_id VARCHAR(64) NOT NULL,
+    retention_until TIMESTAMP WITH TIME ZONE,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+  )`,
+  "CREATE INDEX IF NOT EXISTS idx_global_identity_aadhaar_hmac ON global_identity_registry(aadhaar_hmac) WHERE is_active = TRUE",
+  "CREATE UNIQUE INDEX IF NOT EXISTS uk_global_identity_entity ON global_identity_registry(entity_type, institution_id, entity_id)",
+  // Cross-school parent-child linking metadata (additive, never alters existing accounts)
+  "ALTER TABLE student_guardians ADD COLUMN IF NOT EXISTS student_institution_id VARCHAR(64)",
+  "ALTER TABLE users ADD COLUMN IF NOT EXISTS linked_children_meta JSONB DEFAULT '[]'::jsonb",
+  // Login security alerts table created at migration time (never DDL during login requests)
+  `CREATE TABLE IF NOT EXISTS teqverse_login_security_alerts (
+    id VARCHAR(64) PRIMARY KEY,
+    institution_id VARCHAR(64),
+    user_id VARCHAR(64),
+    username VARCHAR(256),
+    ip_address VARCHAR(128),
+    failure_count INTEGER DEFAULT 1,
+    reason VARCHAR(64),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+  )`,
+  // Login & session lookup performance expression indexes
+  "CREATE INDEX IF NOT EXISTS idx_users_lower_trim_username ON users (LOWER(TRIM(COALESCE(username, ''))))",
+  "CREATE INDEX IF NOT EXISTS idx_users_lower_trim_email ON users (LOWER(TRIM(COALESCE(email, ''))))",
+  "CREATE INDEX IF NOT EXISTS idx_users_phone_tail10 ON users (RIGHT(REGEXP_REPLACE(COALESCE(phone, ''), '[^0-9]', '', 'g'), 10))",
+  "CREATE INDEX IF NOT EXISTS idx_users_activation_token ON users (activation_token) WHERE activation_token IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_user_sessions_token_user_inst ON user_sessions (token_hash, user_id, institution_id)"
 ];
 var FINANCIAL_HISTORY_DDL = `
 CREATE TABLE IF NOT EXISTS fee_heads (
@@ -114132,7 +114306,7 @@ function hashPassword(password) {
 function isValid64ByteHex(value) {
   return value.length === 128 && /^[0-9a-fA-F]{128}$/.test(value);
 }
-function verifyPassword(password, salt, storedHash) {
+async function verifyPasswordAsync(password, salt, storedHash) {
   if (typeof password !== "string" || password.length === 0) return false;
   if (typeof salt !== "string" || typeof storedHash !== "string") return false;
   const trimmedHash = storedHash.trim();
@@ -114145,7 +114319,12 @@ function verifyPassword(password, salt, storedHash) {
       if (!isValid64ByteHex(hexHash)) return false;
       const storedBuf2 = Buffer.from(hexHash, "hex");
       for (const candidateSalt of saltCandidates) {
-        const derivedKey = crypto2.scryptSync(password, candidateSalt, 64, SCRYPT_PARAMS);
+        const derivedKey = await new Promise((resolve, reject) => {
+          crypto2.scrypt(password, candidateSalt, 64, SCRYPT_PARAMS, (err, key) => {
+            if (err) reject(err);
+            else resolve(key);
+          });
+        });
         if (derivedKey.length === storedBuf2.length && crypto2.timingSafeEqual(derivedKey, storedBuf2)) {
           return true;
         }
@@ -114155,7 +114334,12 @@ function verifyPassword(password, salt, storedHash) {
     if (!isValid64ByteHex(trimmedHash)) return false;
     const storedBuf = Buffer.from(trimmedHash, "hex");
     for (const candidateSalt of saltCandidates) {
-      const derivedKey = crypto2.pbkdf2Sync(password, candidateSalt, 1e5, 64, "sha512");
+      const derivedKey = await new Promise((resolve, reject) => {
+        crypto2.pbkdf2(password, candidateSalt, 1e5, 64, "sha512", (err, key) => {
+          if (err) reject(err);
+          else resolve(key);
+        });
+      });
       if (derivedKey.length === storedBuf.length && crypto2.timingSafeEqual(derivedKey, storedBuf)) {
         return true;
       }
@@ -114238,8 +114422,8 @@ async function authenticateToken(req, res, next) {
     return;
   }
   const tokenHash = crypto2.createHash("sha256").update(token).digest("hex");
-  const state2 = db.getLocalState();
-  const localSession = state2.user_sessions.find((s4) => s4.token_hash === tokenHash);
+  const state2 = db.engine === "PostgreSQL" ? null : db.getLocalState();
+  const localSession = state2 ? state2.user_sessions.find((s4) => s4.token_hash === tokenHash) : null;
   if (localSession && localSession.is_revoked) {
     res.status(401).json({
       error: "Session Revoked",
@@ -114319,7 +114503,7 @@ async function authenticateToken(req, res, next) {
       res.status(401).json({ error: "Session is not active", code: "SESSION_REVOKED" });
       return;
     }
-    dbUser = (state2.users || []).find((u) => {
+    dbUser = (state2?.users || []).find((u) => {
       if (String(u.id) !== String(payload.id)) return false;
       const uInst = String(u.institution_id || u.institutionId || "").trim();
       if (uInst === String(payload.institutionId)) return true;
@@ -114848,16 +115032,6 @@ function readAuthCookieToken(cookieHeader) {
 async function recordLoginSecurityAlert(req, attemptedIdentifier, institutionId, reason) {
   if (db.engine !== "PostgreSQL") return;
   try {
-    await db.query(`CREATE TABLE IF NOT EXISTS teqverse_login_security_alerts (
-      id varchar(64) PRIMARY KEY,
-      institution_id varchar(128),
-      attempted_identifier varchar(320) NOT NULL,
-      reason varchar(64) NOT NULL,
-      request_path varchar(512) NOT NULL,
-      ip_address varchar(128),
-      user_agent text,
-      created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`);
     await db.query(
       `INSERT INTO teqverse_login_security_alerts
       (id,institution_id,attempted_identifier,reason,request_path,ip_address,user_agent)
@@ -114865,7 +115039,7 @@ async function recordLoginSecurityAlert(req, attemptedIdentifier, institutionId,
       [crypto3.randomUUID(), institutionId, attemptedIdentifier.slice(0, 320), reason, String(req.originalUrl || "/api/auth/login").slice(0, 512), getClientIp(req), String(req.headers["user-agent"] || "").slice(0, 1e3)]
     );
   } catch (error3) {
-    console.error("[Login Security Alert Persistence]", error3?.message || error3);
+    console.warn("[Login Security Alert Notice]", error3?.message || error3);
   }
 }
 var loginLimiter = rateLimiter({
@@ -115139,6 +115313,10 @@ if (!process.env.IS_SERVERLESS && !process.env.VERCEL) {
   }, 200);
 }
 router.post("/login", loginLimiter, async (req, res) => {
+  const loginStartMs = performance.now();
+  let lookupMs = 0;
+  let verifyMs = 0;
+  let sessionMs = 0;
   const rawIdentifier = String(req.body.identifier || req.body.username || req.body.email || req.body.phone || "").trim();
   const password = req.body.password;
   const rawInstCode = String(req.body.institutionCode || req.body.institution_id || req.body.institutionId || "").trim();
@@ -115160,9 +115338,10 @@ router.post("/login", loginLimiter, async (req, res) => {
         return;
       }
     }
-    const state2 = db.getLocalState();
+    const state2 = db.engine === "PostgreSQL" && process.env.ALLOW_LOCAL_FALLBACK !== "true" ? null : db.getLocalState();
     let targetUser = null;
     let targetInstitution = null;
+    const lookupStartMs = performance.now();
     const ROOT_ALIASES = ["TV-SCH-2026", "TEQVERSE-01", "INST-01", "DEFAULT", "MAIN", "TEQVERSE", "INST-TEQVERSE-MAIN"];
     let searchInstCode = rawInstCode;
     if (rawInstCode && ROOT_ALIASES.includes(rawInstCode.toUpperCase())) {
@@ -115263,9 +115442,12 @@ router.post("/login", loginLimiter, async (req, res) => {
         }
         candidateRows = narrowCandidates(candidateRows);
         if (candidateRows.length > 1) {
+          const isSharedMobile = parsed.type === "mobile";
           res.status(409).json({
-            error: "Multiple accounts are associated with this identifier. Please log in using your unique Username.",
-            code: "AMBIGUOUS_IDENTITY"
+            error: isSharedMobile ? "Multiple accounts share this mobile number. Please sign in using your unique Username or Email address." : "Multiple accounts are associated with this identifier. Please log in using your unique Username.",
+            code: isSharedMobile ? "AMBIGUOUS_MOBILE_IDENTITY" : "AMBIGUOUS_IDENTITY",
+            identifierType: parsed.type,
+            requiresUniqueIdentifier: true
           });
           return;
         }
@@ -115306,8 +115488,9 @@ router.post("/login", loginLimiter, async (req, res) => {
     }
     if (!targetUser && (db.engine !== "PostgreSQL" || process.env.ALLOW_LOCAL_FALLBACK === "true")) {
       let targetInstId = null;
+      const localState = state2 || db.getLocalState();
       if (searchInstCode) {
-        const instLocal = (state2.institutions || []).find(
+        const instLocal = (localState.institutions || []).find(
           (i6) => i6.code && String(i6.code).trim().toLowerCase() === searchInstCode.toLowerCase() || i6.id && String(i6.id).trim().toLowerCase() === searchInstCode.toLowerCase()
         );
         if (instLocal) {
@@ -115323,7 +115506,7 @@ router.post("/login", loginLimiter, async (req, res) => {
       let candidateLocal = [];
       const isRootAdminAlias = ["admin", "admin@teqverse.in", "admin@teqverse.edu"].includes(rawIdentifier.toLowerCase());
       if (parsed.type === "mobile") {
-        candidateLocal = (state2.users || []).filter((u) => {
+        candidateLocal = (localState.users || []).filter((u) => {
           if (targetInstId && (u.institution_id || u.institutionId) !== targetInstId) return false;
           const trimmedUsername = String(u.username || "").trim().toLowerCase();
           if (trimmedUsername === rawIdentifier.toLowerCase()) return true;
@@ -115333,14 +115516,14 @@ router.post("/login", loginLimiter, async (req, res) => {
         });
       } else if (parsed.type === "email" && !isRootAdminAlias) {
         const emailLower = parsed.normalized.toLowerCase();
-        candidateLocal = (state2.users || []).filter((u) => {
+        candidateLocal = (localState.users || []).filter((u) => {
           if (targetInstId && (u.institution_id || u.institutionId) !== targetInstId) return false;
           return u.email && String(u.email).trim().toLowerCase() === emailLower || u.username && String(u.username).trim().toLowerCase() === emailLower;
         });
       } else {
         const searchVal = (isRootAdminAlias ? "admin" : parsed.normalized || rawIdentifier).toLowerCase();
         const rawLower = rawIdentifier.toLowerCase();
-        candidateLocal = (state2.users || []).filter((u) => {
+        candidateLocal = (localState.users || []).filter((u) => {
           if (targetInstId && (u.institution_id || u.institutionId) !== targetInstId) return false;
           const uname = String(u.username || "").trim().toLowerCase();
           const uemail = String(u.email || "").trim().toLowerCase();
@@ -115356,9 +115539,12 @@ router.post("/login", loginLimiter, async (req, res) => {
       }
       candidateLocal = narrowCandidates(candidateLocal);
       if (candidateLocal.length > 1) {
+        const isSharedMobile = parsed.type === "mobile";
         res.status(409).json({
-          error: "Multiple accounts are associated with this identifier. Please log in using your unique Username.",
-          code: "AMBIGUOUS_IDENTITY"
+          error: isSharedMobile ? "Multiple accounts share this mobile number. Please sign in using your unique Username or Email address." : "Multiple accounts are associated with this identifier. Please log in using your unique Username.",
+          code: isSharedMobile ? "AMBIGUOUS_MOBILE_IDENTITY" : "AMBIGUOUS_IDENTITY",
+          identifierType: parsed.type,
+          requiresUniqueIdentifier: true
         });
         return;
       }
@@ -115367,7 +115553,7 @@ router.post("/login", loginLimiter, async (req, res) => {
         const userInstId = targetUser.institution_id || targetUser.institutionId || null;
         const resolvedRoleLower = resolveEffectiveUserRole(targetUser, userInstId || "").toLowerCase();
         const isPlatformScopedRole = resolvedRoleLower === "developer" || resolvedRoleLower === "platform owner";
-        targetInstitution = userInstId ? (state2.institutions || []).find((i6) => i6.id === userInstId) || null : null;
+        targetInstitution = userInstId ? ((state2 || db.getLocalState()).institutions || []).find((i6) => i6.id === userInstId) || null : null;
         if (!targetInstitution && !isPlatformScopedRole) {
           res.status(403).json({
             error: "Your account is linked to an institution record that could not be found. Contact School Administration or TEQVERSE support.",
@@ -115385,16 +115571,19 @@ router.post("/login", loginLimiter, async (req, res) => {
         }
       }
     }
+    lookupMs = Number((performance.now() - lookupStartMs).toFixed(2));
     if (!targetUser) {
-      let attemptedInstitutionId = null;
-      if (rawInstCode && db.engine === "PostgreSQL") {
-        try {
-          const institutionRows = await db.query("SELECT id FROM institutions WHERE LOWER(id)=LOWER($1) OR LOWER(code)=LOWER($1) LIMIT 1", [rawInstCode]);
-          attemptedInstitutionId = institutionRows[0]?.id || null;
-        } catch {
+      void (async () => {
+        let attemptedInstitutionId = null;
+        if (rawInstCode && db.engine === "PostgreSQL") {
+          try {
+            const institutionRows = await db.query("SELECT id FROM institutions WHERE LOWER(id)=LOWER($1) OR LOWER(code)=LOWER($1) LIMIT 1", [rawInstCode]);
+            attemptedInstitutionId = institutionRows[0]?.id || null;
+          } catch {
+          }
         }
-      }
-      await recordLoginSecurityAlert(req, rawIdentifier, attemptedInstitutionId, "INVALID_USERNAME");
+        await recordLoginSecurityAlert(req, rawIdentifier, attemptedInstitutionId, "INVALID_USERNAME");
+      })();
       res.status(401).json({ error: "Invalid username, email, or password", code: "INVALID_CREDENTIALS" });
       return;
     }
@@ -115479,9 +115668,11 @@ router.post("/login", loginLimiter, async (req, res) => {
     const storedInstitutionId = String(targetUser.institution_id || targetUser.institutionId || "").trim();
     const effectiveInstitutionId = storedInstitutionId || String(targetInstitution?.id || "teqverse-platform");
     const isNullInstitutionPlatformUser = !storedInstitutionId && effectiveInstitutionId === "teqverse-platform";
-    const isValid = verifyPassword(password, targetUser.password_salt, targetUser.password_hash);
+    const verifyStartMs = performance.now();
+    const isValid = await verifyPasswordAsync(password, targetUser.password_salt, targetUser.password_hash);
+    verifyMs = Number((performance.now() - verifyStartMs).toFixed(2));
     if (!isValid) {
-      await recordLoginSecurityAlert(req, rawIdentifier, storedInstitutionId || null, "INVALID_PASSWORD");
+      void recordLoginSecurityAlert(req, rawIdentifier, storedInstitutionId || null, "INVALID_PASSWORD");
       targetUser.failed_attempts = (targetUser.failed_attempts || 0) + 1;
       if (targetUser.failed_attempts >= 5 && !isRootRecoveryAdmin) {
         targetUser.is_locked = true;
@@ -115524,31 +115715,33 @@ router.post("/login", loginLimiter, async (req, res) => {
         } catch (pgLockErr) {
           console.warn("[PostgreSQL Lockout Update Warning]:", pgLockErr.message);
         }
+      } else if (state2) {
+        const localUsr = (state2.users || []).find((u) => u.id === targetUser.id);
+        if (localUsr) {
+          localUsr.failed_attempts = targetUser.failed_attempts;
+          localUsr.is_locked = targetUser.is_locked;
+          localUsr.updated_at = targetUser.updated_at;
+        }
+        state2.user_audit_events = state2.user_audit_events || [];
+        state2.user_audit_events.push({
+          id: auditId,
+          institution_id: effectiveInstitutionId,
+          user_id: targetUser.id,
+          username: targetUser.username,
+          event_type: eventType,
+          actor_id: targetUser.id,
+          actor_name: targetUser.full_name || targetUser.username || "User",
+          actor_role: targetUser.role,
+          details: { reason: "Incorrect password", failedAttempts: targetUser.failed_attempts },
+          ip_address: getClientIp(req),
+          timestamp: (/* @__PURE__ */ new Date()).toISOString()
+        });
+        db.saveLocalState();
       }
-      const localUsr2 = (state2.users || []).find((u) => u.id === targetUser.id);
-      if (localUsr2) {
-        localUsr2.failed_attempts = targetUser.failed_attempts;
-        localUsr2.is_locked = targetUser.is_locked;
-        localUsr2.updated_at = targetUser.updated_at;
-      }
-      state2.user_audit_events = state2.user_audit_events || [];
-      state2.user_audit_events.push({
-        id: auditId,
-        institution_id: effectiveInstitutionId,
-        user_id: targetUser.id,
-        username: targetUser.username,
-        event_type: eventType,
-        actor_id: targetUser.id,
-        actor_name: targetUser.full_name || targetUser.username || "User",
-        actor_role: targetUser.role,
-        details: { reason: "Incorrect password", failedAttempts: targetUser.failed_attempts },
-        ip_address: getClientIp(req),
-        timestamp: (/* @__PURE__ */ new Date()).toISOString()
-      });
-      db.saveLocalState();
       res.status(401).json({ error: "Invalid username, email, or password", code: "INVALID_CREDENTIALS" });
       return;
     }
+    const sessionStartMs = performance.now();
     const effectiveRole = resolveEffectiveUserRole(targetUser, effectiveInstitutionId);
     const displayFullName = targetUser.full_name || targetUser.username || "User";
     const { token, sessionId, expiresAt } = generateToken({
@@ -115568,21 +115761,31 @@ router.post("/login", loginLimiter, async (req, res) => {
         await db.withTransaction(async (client) => {
           if (isNullInstitutionPlatformUser) {
             await client.query(
-              `UPDATE users SET failed_attempts = 0, is_locked = FALSE, last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND (institution_id IS NULL OR institution_id = '')`,
-              [targetUser.id]
+              `WITH updated_u AS (
+                 UPDATE users
+                    SET failed_attempts = 0, is_locked = FALSE, last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+                  WHERE id = $1 AND (institution_id IS NULL OR institution_id = '')
+                  RETURNING id
+               )
+               INSERT INTO user_sessions (id, user_id, institution_id, token_hash, device_info, ip_address, is_revoked, expires_at)
+               VALUES ($2, $1, $3, $4, $5, $6, FALSE, $7)
+               ON CONFLICT (id) DO NOTHING`,
+              [targetUser.id, sessionId, effectiveInstitutionId, tokenHash, deviceInfo, clientIp, expiresAt.toISOString()]
             );
           } else {
             await client.query(
-              `UPDATE users SET failed_attempts = 0, is_locked = FALSE, last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND institution_id = $2`,
-              [targetUser.id, effectiveInstitutionId]
+              `WITH updated_u AS (
+                 UPDATE users
+                    SET failed_attempts = 0, is_locked = FALSE, last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+                  WHERE id = $1 AND institution_id = $3
+                  RETURNING id
+               )
+               INSERT INTO user_sessions (id, user_id, institution_id, token_hash, device_info, ip_address, is_revoked, expires_at)
+               VALUES ($2, $1, $3, $4, $5, $6, FALSE, $7)
+               ON CONFLICT (id) DO NOTHING`,
+              [targetUser.id, sessionId, effectiveInstitutionId, tokenHash, deviceInfo, clientIp, expiresAt.toISOString()]
             );
           }
-          await client.query(
-            `INSERT INTO user_sessions (id, user_id, institution_id, token_hash, device_info, ip_address, is_revoked, expires_at)
-             VALUES ($1, $2, $3, $4, $5, $6, FALSE, $7)
-             ON CONFLICT (id) DO NOTHING`,
-            [sessionId, targetUser.id, effectiveInstitutionId, tokenHash, deviceInfo, clientIp, expiresAt.toISOString()]
-          );
         }, effectiveInstitutionId);
       } catch (pgLogErr) {
         console.error("[PostgreSQL Session Logging Failure]:", pgLogErr?.message || pgLogErr);
@@ -115592,61 +115795,63 @@ router.post("/login", loginLimiter, async (req, res) => {
         });
         return;
       }
-      try {
-        await db.queryWithTenantContext(
+      void db.queryWithTenantContext(
+        effectiveInstitutionId,
+        `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
+         VALUES ($1, $2, $3, 'LOGIN_SUCCESS', $4, $5, $6, $7, $8)`,
+        [
+          loginAuditId,
           effectiveInstitutionId,
-          `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
-           VALUES ($1, $2, $3, 'LOGIN_SUCCESS', $4, $5, $6, $7, $8)`,
-          [
-            loginAuditId,
-            effectiveInstitutionId,
-            targetUser.id,
-            targetUser.id,
-            String(displayFullName).slice(0, 128),
-            String(effectiveRole || "User").slice(0, 64),
-            JSON.stringify({ platform: deviceInfo }),
-            clientIp
-          ]
-        );
-      } catch (pgAuditErr) {
+          targetUser.id,
+          targetUser.id,
+          String(displayFullName).slice(0, 128),
+          String(effectiveRole || "User").slice(0, 64),
+          JSON.stringify({ platform: deviceInfo }),
+          clientIp
+        ]
+      ).catch((pgAuditErr) => {
         console.warn("[PostgreSQL Login Audit Warning]:", pgAuditErr?.message || pgAuditErr);
+      });
+    } else if (state2) {
+      targetUser.failed_attempts = 0;
+      targetUser.last_login_at = (/* @__PURE__ */ new Date()).toISOString();
+      const localUsr = (state2.users || []).find((u) => u.id === targetUser.id);
+      if (localUsr) {
+        localUsr.failed_attempts = 0;
+        localUsr.is_locked = false;
+        localUsr.last_login_at = targetUser.last_login_at;
       }
+      state2.user_sessions = state2.user_sessions || [];
+      state2.user_sessions.push({
+        id: sessionId,
+        user_id: targetUser.id,
+        institution_id: effectiveInstitutionId,
+        token_hash: tokenHash,
+        device_info: deviceInfo,
+        ip_address: clientIp,
+        is_revoked: false,
+        expires_at: expiresAt.toISOString(),
+        created_at: (/* @__PURE__ */ new Date()).toISOString()
+      });
+      state2.user_audit_events = state2.user_audit_events || [];
+      state2.user_audit_events.push({
+        id: loginAuditId,
+        institution_id: effectiveInstitutionId,
+        user_id: targetUser.id,
+        username: targetUser.username,
+        event_type: "LOGIN_SUCCESS",
+        actor_id: targetUser.id,
+        actor_name: targetUser.full_name,
+        actor_role: effectiveRole,
+        details: { platform: deviceInfo },
+        ip_address: clientIp,
+        timestamp: (/* @__PURE__ */ new Date()).toISOString()
+      });
+      db.saveLocalState();
     }
-    targetUser.failed_attempts = 0;
-    targetUser.last_login_at = (/* @__PURE__ */ new Date()).toISOString();
-    const localUsr = (state2.users || []).find((u) => u.id === targetUser.id);
-    if (localUsr) {
-      localUsr.failed_attempts = 0;
-      localUsr.is_locked = false;
-      localUsr.last_login_at = targetUser.last_login_at;
-    }
-    state2.user_sessions = state2.user_sessions || [];
-    state2.user_sessions.push({
-      id: sessionId,
-      user_id: targetUser.id,
-      institution_id: effectiveInstitutionId,
-      token_hash: tokenHash,
-      device_info: deviceInfo,
-      ip_address: clientIp,
-      is_revoked: false,
-      expires_at: expiresAt.toISOString(),
-      created_at: (/* @__PURE__ */ new Date()).toISOString()
-    });
-    state2.user_audit_events = state2.user_audit_events || [];
-    state2.user_audit_events.push({
-      id: loginAuditId,
-      institution_id: effectiveInstitutionId,
-      user_id: targetUser.id,
-      username: targetUser.username,
-      event_type: "LOGIN_SUCCESS",
-      actor_id: targetUser.id,
-      actor_name: targetUser.full_name,
-      actor_role: effectiveRole,
-      details: { platform: deviceInfo },
-      ip_address: clientIp,
-      timestamp: (/* @__PURE__ */ new Date()).toISOString()
-    });
-    db.saveLocalState();
+    sessionMs = Number((performance.now() - sessionStartMs).toFixed(2));
+    const totalMs = Number((performance.now() - loginStartMs).toFixed(2));
+    res.setHeader("Server-Timing", `lookup;dur=${lookupMs}, verify;dur=${verifyMs}, session;dur=${sessionMs}, total;dur=${totalMs}`);
     res.setHeader("Set-Cookie", buildAuthCookieHeader(req, token, 86400));
     res.json({
       success: true,
@@ -115675,7 +115880,7 @@ router.post("/login", loginLimiter, async (req, res) => {
   }
 });
 router.post("/activate", async (req, res) => {
-  const { token, newPassword, securityPhrases } = req.body;
+  const { token, newPassword, securityPhrases, customUsername } = req.body || {};
   if (!token || !newPassword) {
     res.status(400).json({ error: "Activation token and new private password are required", code: "MISSING_DATA" });
     return;
@@ -115685,7 +115890,7 @@ router.post("/activate", async (req, res) => {
     return;
   }
   try {
-    const state2 = db.getLocalState();
+    const state2 = db.engine === "PostgreSQL" ? null : db.getLocalState();
     let user = null;
     if (db.engine === "PostgreSQL") {
       const rows = await db.query(
@@ -115693,7 +115898,7 @@ router.post("/activate", async (req, res) => {
         [token.trim()]
       );
       if (rows.length > 0) user = rows[0];
-    } else {
+    } else if (state2) {
       user = state2.users.find((u) => u.activation_token === token.trim());
     }
     if (!user) {
@@ -115704,7 +115909,42 @@ router.post("/activate", async (req, res) => {
       res.status(400).json({ error: "Activation token has expired. Please request a new activation link from Admin.", code: "EXPIRED_ACTIVATION_TOKEN" });
       return;
     }
+    let finalUsername = String(user.username || "").trim();
+    if (customUsername && String(customUsername).trim()) {
+      const rawCustom = String(customUsername).trim();
+      if (/^\d{12}$/.test(rawCustom.replace(/[\s-]/g, ""))) {
+        res.status(400).json({
+          error: "Aadhaar numbers cannot be used as a login username. Choose a unique custom username.",
+          code: "AADHAAR_NOT_ALLOWED_AS_USERNAME"
+        });
+        return;
+      }
+      const check = validateUsername(rawCustom);
+      if (!check.valid) {
+        res.status(400).json({ error: check.error || "Invalid custom username format.", code: "INVALID_USERNAME_FORMAT" });
+        return;
+      }
+      const normalizedCustom = check.normalized;
+      let taken = false;
+      if (db.engine === "PostgreSQL") {
+        const dupRows = await db.query(
+          `SELECT id FROM users WHERE LOWER(TRIM(username)) = LOWER($1) AND id <> $2 LIMIT 1`,
+          [normalizedCustom, user.id]
+        );
+        taken = dupRows.length > 0;
+      } else if (state2) {
+        taken = (state2.users || []).some(
+          (u) => String(u.id) !== String(user.id) && String(u.username || "").trim().toLowerCase() === normalizedCustom.toLowerCase()
+        );
+      }
+      if (taken) {
+        res.status(409).json({ error: "This username is already taken. Please choose a different unique username.", code: "USERNAME_TAKEN" });
+        return;
+      }
+      finalUsername = normalizedCustom;
+    }
     const { salt, hash } = hashPassword(newPassword);
+    user.username = finalUsername;
     user.password_salt = salt;
     user.password_hash = hash;
     user.status = "Active";
@@ -115722,7 +115962,7 @@ router.post("/activate", async (req, res) => {
     const { token: sessionToken, sessionId, expiresAt } = generateToken({
       id: user.id,
       institutionId: user.institution_id,
-      username: user.username,
+      username: finalUsername,
       email: user.email || "",
       fullName: user.full_name,
       role: effectiveRole
@@ -115733,9 +115973,9 @@ router.post("/activate", async (req, res) => {
         await db.withTransaction(async (client) => {
           await client.query(
             `UPDATE users
-             SET password_salt = $1, password_hash = $2, status = 'Active', is_active = TRUE, is_locked = FALSE, failed_attempts = 0, activation_token = NULL, activation_expires_at = NULL, last_password_reset = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-             WHERE id = $3 AND institution_id = $4`,
-            [salt, hash, user.id, user.institution_id]
+             SET username = $1, password_salt = $2, password_hash = $3, status = 'Active', is_active = TRUE, is_locked = FALSE, failed_attempts = 0, activation_token = NULL, activation_expires_at = NULL, last_password_reset = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+             WHERE id = $4 AND institution_id = $5`,
+            [finalUsername, salt, hash, user.id, user.institution_id]
           );
           await client.query(
             `INSERT INTO user_sessions (id, user_id, institution_id, token_hash, device_info, ip_address, is_revoked, expires_at)
@@ -115760,33 +116000,34 @@ router.post("/activate", async (req, res) => {
         });
         return;
       }
+    } else if (state2) {
+      state2.user_audit_events.push({
+        id: `aud-${Date.now()}-${crypto3.randomBytes(3).toString("hex")}`,
+        institution_id: user.institution_id,
+        user_id: user.id,
+        username: finalUsername,
+        event_type: "ACTIVATED",
+        actor_id: user.id,
+        actor_name: user.full_name,
+        actor_role: effectiveRole,
+        details: { activationMethod: "One-Time Cryptographic Token", customUsernameSet: Boolean(customUsername) },
+        ip_address: getClientIp(req),
+        timestamp: (/* @__PURE__ */ new Date()).toISOString()
+      });
+      state2.user_sessions.push({
+        id: sessionId,
+        user_id: user.id,
+        institution_id: user.institution_id,
+        token_hash: sessionTokenHash,
+        device_info: req.headers["user-agent"] || "Client Workstation",
+        ip_address: getClientIp(req),
+        is_revoked: false,
+        expires_at: expiresAt.toISOString(),
+        created_at: (/* @__PURE__ */ new Date()).toISOString()
+      });
+      db.saveLocalState();
     }
-    state2.user_audit_events.push({
-      id: `aud-${Date.now()}-${crypto3.randomBytes(3).toString("hex")}`,
-      institution_id: user.institution_id,
-      user_id: user.id,
-      username: user.username,
-      event_type: "ACTIVATED",
-      actor_id: user.id,
-      actor_name: user.full_name,
-      actor_role: effectiveRole,
-      details: { activationMethod: "One-Time Cryptographic Token" },
-      ip_address: getClientIp(req),
-      timestamp: (/* @__PURE__ */ new Date()).toISOString()
-    });
-    state2.user_sessions.push({
-      id: sessionId,
-      user_id: user.id,
-      institution_id: user.institution_id,
-      token_hash: sessionTokenHash,
-      device_info: req.headers["user-agent"] || "Client Workstation",
-      ip_address: getClientIp(req),
-      is_revoked: false,
-      expires_at: expiresAt.toISOString(),
-      created_at: (/* @__PURE__ */ new Date()).toISOString()
-    });
     res.setHeader("Set-Cookie", buildAuthCookieHeader(req, sessionToken, 86400));
-    db.saveLocalState();
     res.json({
       success: true,
       message: "Account activated successfully. Welcome to TEQVERSE School Management!",
@@ -115794,7 +116035,7 @@ router.post("/activate", async (req, res) => {
       expiresAt: expiresAt.toISOString(),
       user: {
         id: user.id,
-        username: user.username,
+        username: finalUsername,
         email: user.email,
         fullName: user.full_name,
         role: effectiveRole,
@@ -115803,6 +116044,100 @@ router.post("/activate", async (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ error: "Activation failure", message: err.message });
+  }
+});
+router.put("/username", authenticateToken, async (req, res) => {
+  const actor2 = req.user;
+  const rawNewUsername = String(req.body?.newUsername || req.body?.username || "").trim();
+  if (!rawNewUsername) {
+    res.status(400).json({ error: "A new username is required.", code: "MISSING_USERNAME" });
+    return;
+  }
+  if (/^\d{12}$/.test(rawNewUsername.replace(/[\s-]/g, ""))) {
+    res.status(400).json({
+      error: "Aadhaar numbers cannot be used as a login username. Please choose a unique custom username.",
+      code: "AADHAAR_NOT_ALLOWED_AS_USERNAME"
+    });
+    return;
+  }
+  const check = validateUsername(rawNewUsername);
+  if (!check.valid) {
+    res.status(400).json({ error: check.error || "Invalid username format.", code: "INVALID_USERNAME_FORMAT" });
+    return;
+  }
+  const normalizedUsername = check.normalized;
+  try {
+    const oldUsername = actor2.username;
+    if (db.engine === "PostgreSQL") {
+      const taken = await db.query(
+        `SELECT id FROM users WHERE LOWER(TRIM(username)) = LOWER($1) AND id <> $2 LIMIT 1`,
+        [normalizedUsername, actor2.id]
+      );
+      if (taken.length > 0) {
+        res.status(409).json({ error: "This username is already taken. Please choose another.", code: "USERNAME_TAKEN" });
+        return;
+      }
+      await db.withTransaction(async (client) => {
+        await client.query(
+          `UPDATE users SET username = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND institution_id = $3`,
+          [normalizedUsername, actor2.id, actor2.institutionId]
+        );
+        await client.query(
+          `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
+           VALUES ($1, $2, $3, 'USERNAME_CHANGED', $4, $5, $6, $7, $8)`,
+          [
+            `aud-${Date.now()}-${crypto3.randomBytes(3).toString("hex")}`,
+            actor2.institutionId,
+            actor2.id,
+            actor2.id,
+            actor2.fullName,
+            actor2.role,
+            JSON.stringify({ previousUsername: oldUsername, newUsername: normalizedUsername }),
+            String(getClientIp(req) || "").slice(0, 64)
+          ]
+        );
+      }, actor2.institutionId);
+    } else {
+      const state2 = db.getLocalState();
+      const taken = (state2.users || []).some(
+        (u) => String(u.id) !== String(actor2.id) && String(u.username || "").trim().toLowerCase() === normalizedUsername.toLowerCase()
+      );
+      if (taken) {
+        res.status(409).json({ error: "This username is already taken. Please choose another.", code: "USERNAME_TAKEN" });
+        return;
+      }
+      const target = (state2.users || []).find((u) => String(u.id) === String(actor2.id));
+      if (!target) {
+        res.status(404).json({ error: "User account not found.", code: "USER_NOT_FOUND" });
+        return;
+      }
+      target.username = normalizedUsername;
+      target.updated_at = (/* @__PURE__ */ new Date()).toISOString();
+      state2.user_audit_events = state2.user_audit_events || [];
+      state2.user_audit_events.push({
+        id: `aud-${Date.now()}-${crypto3.randomBytes(3).toString("hex")}`,
+        institution_id: actor2.institutionId,
+        user_id: actor2.id,
+        username: normalizedUsername,
+        event_type: "USERNAME_CHANGED",
+        actor_id: actor2.id,
+        actor_name: actor2.fullName,
+        actor_role: actor2.role,
+        details: { previousUsername: oldUsername, newUsername: normalizedUsername },
+        ip_address: getClientIp(req),
+        timestamp: (/* @__PURE__ */ new Date()).toISOString()
+      });
+      db.saveLocalState();
+    }
+    res.json({
+      success: true,
+      userId: actor2.id,
+      previousUsername: oldUsername,
+      username: normalizedUsername,
+      message: "Username updated successfully. All student, parent, and institutional records remain linked."
+    });
+  } catch (err) {
+    res.status(500).json({ error: "Could not update username.", message: err?.message });
   }
 });
 router.post("/reset-password/request", async (req, res) => {
@@ -115992,18 +116327,19 @@ router.post("/logout", authenticateToken, async (req, res) => {
     const token = bearerToken || readAuthCookieToken(req.headers.cookie);
     if (token) {
       const tokenHash = crypto3.createHash("sha256").update(token).digest("hex");
-      const state2 = db.getLocalState();
-      const session = state2.user_sessions.find((s4) => s4.token_hash === tokenHash);
-      if (session) {
-        session.is_revoked = true;
-        db.saveLocalState();
-      }
       if (db.engine === "PostgreSQL") {
         await db.queryWithTenantContext(
           req.user.institutionId,
           "UPDATE user_sessions SET is_revoked = TRUE WHERE token_hash = $1 AND user_id = $2 AND institution_id = $3",
           [tokenHash, req.user.id, req.user.institutionId]
         );
+      } else {
+        const state2 = db.getLocalState();
+        const session = state2.user_sessions.find((s4) => s4.token_hash === tokenHash);
+        if (session) {
+          session.is_revoked = true;
+          db.saveLocalState();
+        }
       }
     }
     res.setHeader("Set-Cookie", buildAuthCookieHeader(req, "", 0));
@@ -116203,10 +116539,21 @@ async function ensureInstitutionRoles(targetInstitutionId) {
 import crypto5 from "crypto";
 var schemaPromise = null;
 async function ensureLicenseSchema() {
-  const migrationDb = getMigrationDb();
-  if (migrationDb.engine !== "PostgreSQL") throw new Error("Central licensing requires the authoritative PostgreSQL database.");
   if (!schemaPromise) {
     schemaPromise = (async () => {
+      const hasMigrationUrl = Boolean(String(process.env.MIGRATION_DATABASE_URL || "").trim());
+      const isProdRuntime = Boolean(process.env.VERCEL) || process.env.NODE_ENV === "production";
+      if (isProdRuntime && !hasMigrationUrl && db.engine === "PostgreSQL") {
+        const rows = await db.query(
+          `SELECT to_regclass('public.teqverse_global_license_keys') AS keys_tbl,
+                  to_regclass('public.teqverse_institution_licenses') AS licenses_tbl`
+        );
+        if (rows[0]?.keys_tbl && rows[0]?.licenses_tbl) {
+          return;
+        }
+      }
+      const migrationDb = getMigrationDb();
+      if (migrationDb.engine !== "PostgreSQL") throw new Error("Central licensing requires the authoritative PostgreSQL database.");
       await migrationDb.withTransaction(async (client) => {
         await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", ["teqverse_license_schema"]);
         await client.query(`
@@ -119670,11 +120017,11 @@ var syncRoutes_default = router4;
 
 // server/routes/erpRoutes.ts
 var import_express7 = __toESM(require_express2(), 1);
-import crypto11 from "crypto";
+import crypto12 from "crypto";
 
 // server/routes/identityRoutes.ts
 var import_express6 = __toESM(require_express2(), 1);
-import crypto10 from "crypto";
+import crypto11 from "crypto";
 
 // server/routes/serviceRequestRoutes.ts
 var import_express5 = __toESM(require_express2(), 1);
@@ -121821,10 +122168,945 @@ router5.put("/staff-leaves/:id/status", authenticateToken, requireRole("Super Ad
 });
 var serviceRequestRoutes_default = router5;
 
+// server/services/identityProvisioningService.ts
+import crypto10 from "crypto";
+var EPHEMERAL_HMAC_FALLBACK = crypto10.randomBytes(32).toString("hex");
+var KNOWN_PLACEHOLDER_AADHAAR_NUMBERS = /* @__PURE__ */ new Set([
+  "000000000000",
+  "111111111111",
+  "222222222222",
+  "333333333333",
+  "444444444444",
+  "555555555555",
+  "666666666666",
+  "777777777777",
+  "888888888888",
+  "999999999999",
+  "123456789012",
+  "012345678901",
+  "987654321098",
+  "109876543210",
+  "123412341234",
+  "111122223333",
+  "000011112222"
+]);
+function getAadhaarHmacSecret() {
+  const configured = String(process.env.AADHAAR_HMAC_SECRET || "").trim();
+  if (configured.length >= 16) return configured;
+  return EPHEMERAL_HMAC_FALLBACK;
+}
+function getAadhaarEncryptionKey() {
+  const configured = String(process.env.AADHAAR_ENCRYPTION_KEY || "").trim();
+  if (configured.length >= 32) {
+    return crypto10.createHash("sha256").update(configured, "utf8").digest();
+  }
+  return crypto10.createHmac("sha256", getAadhaarHmacSecret()).update("teqverse:aadhaar:aes-256-gcm:key:v1", "utf8").digest();
+}
+function isPlaceholderAadhaar(digits) {
+  if (!digits || digits.length !== 12) return false;
+  if (KNOWN_PLACEHOLDER_AADHAAR_NUMBERS.has(digits)) return true;
+  if (/^(\d)\1{11}$/.test(digits)) return true;
+  let asc = true;
+  let desc = true;
+  for (let i6 = 1; i6 < digits.length; i6++) {
+    const prev = Number(digits[i6 - 1]);
+    const curr = Number(digits[i6]);
+    if ((prev + 1) % 10 !== curr) asc = false;
+    if ((prev + 9) % 10 !== curr) desc = false;
+  }
+  return asc || desc;
+}
+function normalizeAadhaarNumber(raw) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) {
+    return { valid: false, digits: "", last4: null, masked: null };
+  }
+  const digits = trimmed.replace(/[^0-9]/g, "");
+  if (!/^\d{12}$/.test(digits)) {
+    return {
+      valid: false,
+      digits,
+      last4: null,
+      masked: null,
+      error: "Aadhaar number must be exactly 12 digits."
+    };
+  }
+  if (isPlaceholderAadhaar(digits)) {
+    return {
+      valid: false,
+      digits,
+      last4: null,
+      masked: null,
+      placeholderRejected: true,
+      error: "Placeholder or sequential test Aadhaar numbers (e.g., 000000000000, 111111111111, 123456789012) are not accepted."
+    };
+  }
+  const last4 = digits.slice(-4);
+  return {
+    valid: true,
+    digits,
+    last4,
+    masked: `XXXX-XXXX-${last4}`
+  };
+}
+function encryptAadhaarValue(digits) {
+  const key = getAadhaarEncryptionKey();
+  const iv = crypto10.randomBytes(12);
+  const cipher = crypto10.createCipheriv("aes-256-gcm", key, iv);
+  const encrypted = Buffer.concat([cipher.update(digits, "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `v1:${iv.toString("hex")}:${tag.toString("hex")}:${encrypted.toString("hex")}`;
+}
+function computeAadhaarHmac(rawAadhaar) {
+  const trimmed = String(rawAadhaar || "").trim();
+  if (!trimmed) {
+    return { hmac: null, last4: null, masked: null, encrypted: null, valid: false };
+  }
+  const norm = normalizeAadhaarNumber(trimmed);
+  if (!norm.valid) {
+    const err = new Error(norm.error || "Invalid Aadhaar number format (must be 12 digits).");
+    err.code = norm.placeholderRejected ? "INVALID_AADHAAR_PLACEHOLDER" : "INVALID_AADHAAR_FORMAT";
+    throw err;
+  }
+  const hmac = crypto10.createHmac("sha256", getAadhaarHmacSecret()).update(`teqverse:aadhaar:v1:${norm.digits}`, "utf8").digest("hex");
+  return {
+    hmac,
+    last4: norm.last4,
+    masked: norm.masked,
+    encrypted: encryptAadhaarValue(norm.digits),
+    valid: true
+  };
+}
+function formatMaskedAadhaar(last4) {
+  const clean2 = String(last4 || "").replace(/[^0-9]/g, "");
+  return clean2.length === 4 ? `XXXX-XXXX-${clean2}` : null;
+}
+function sanitizeAadhaarVerificationStatus(raw, hasAadhaarRecorded = false) {
+  const upper = String(raw || "").trim().toUpperCase();
+  if (upper === "RECORDED_UNVERIFIED") return "RECORDED_UNVERIFIED";
+  if (upper === "EXCEPTION_ALT_ID" || upper === "NOT_REQUIRED" || upper === "EXEMPT") {
+    return upper === "EXCEPTION_ALT_ID" ? "EXCEPTION_ALT_ID" : "NOT_REQUIRED";
+  }
+  if (upper === "OFFLINE_VERIFIED") return "OFFLINE_VERIFIED";
+  if (upper === "NOT_VERIFIED") return hasAadhaarRecorded ? "RECORDED_UNVERIFIED" : "NOT_VERIFIED";
+  return hasAadhaarRecorded ? "RECORDED_UNVERIFIED" : "NOT_VERIFIED";
+}
+function resolveActivationChannel(params) {
+  const cleanEmail = String(params.email || "").trim().toLowerCase();
+  if (cleanEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return "EMAIL";
+  }
+  const cleanPhone = normalizeMobileNumber(params.phone || "");
+  if (cleanPhone && cleanPhone.length === 10) {
+    return "MOBILE_OTP";
+  }
+  return "ADMIN_GUARDIAN_HANDOVER";
+}
+function resolveInstitutionCodeLocal(institutionId) {
+  const state2 = db.getLocalState();
+  const inst = (state2.institutions || []).find((i6) => String(i6.id) === String(institutionId));
+  const rawCode = String(inst?.code || institutionId || "SCH").toUpperCase().replace(/[^A-Z0-9]+/g, "");
+  return rawCode || "SCH";
+}
+async function allocateSchoolPublicId(institutionId, entityType, pgClient) {
+  if (db.engine === "PostgreSQL") {
+    const executor = pgClient || db;
+    const rows = pgClient ? (await pgClient.query("SELECT teqverse_next_public_id($1::VARCHAR(64), $2::VARCHAR(24)) AS public_id", [institutionId, entityType])).rows : await executor.query("SELECT teqverse_next_public_id($1::VARCHAR(64), $2::VARCHAR(24)) AS public_id", [institutionId, entityType]);
+    if (rows[0]?.public_id) {
+      return String(rows[0].public_id);
+    }
+  }
+  const state2 = db.getLocalState();
+  if (!state2.identity_counters || typeof state2.identity_counters !== "object" || Array.isArray(state2.identity_counters)) {
+    state2.identity_counters = {};
+  }
+  const counterKey = `${institutionId}:${entityType}`;
+  const current = Number(state2.identity_counters[counterKey] || 0);
+  const nextVal = current + 1;
+  state2.identity_counters[counterKey] = nextVal;
+  db.saveLocalState();
+  if (entityType === "DEVELOPER") {
+    return `TVS-DEV-${String(nextVal).padStart(6, "0")}`;
+  }
+  const code = resolveInstitutionCodeLocal(institutionId);
+  const prefix = entityType === "STUDENT" ? "STU" : entityType === "STAFF" ? "STF" : entityType === "GUARDIAN" ? "PAR" : "USR";
+  return `${code}-${prefix}-${String(nextVal).padStart(6, "0")}`;
+}
+async function generateGuaranteedUniqueUsername(institutionId, role, baseName, pgClient) {
+  const rolePrefix = String(role || "usr").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 3) || "usr";
+  const namePart = String(baseName || institutionId || "user").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 8) || "user";
+  const instTag = resolveInstitutionCodeLocal(institutionId).toLowerCase().slice(0, 4);
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const suffix = attempt < 8 ? String(crypto10.randomInt(1e3, 9999)) : crypto10.randomBytes(3).toString("hex");
+    const rawCandidate = attempt < 4 ? `${rolePrefix}.${namePart}.${suffix}` : `${rolePrefix}.${instTag}.${namePart.slice(0, 5)}.${suffix}`;
+    const check = validateUsername(rawCandidate);
+    const candidate = check.valid ? check.normalized : `usr.${crypto10.randomBytes(4).toString("hex")}`;
+    let taken = false;
+    if (db.engine === "PostgreSQL") {
+      const rows = pgClient ? (await pgClient.query("SELECT id FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1", [candidate])).rows : await db.query("SELECT id FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1", [candidate]);
+      taken = rows.length > 0;
+    } else {
+      const state2 = db.getLocalState();
+      taken = (state2.users || []).some((u) => String(u.username || "").trim().toLowerCase() === candidate.toLowerCase());
+    }
+    if (!taken) return candidate;
+  }
+  return `usr.${crypto10.randomBytes(6).toString("hex")}`;
+}
+async function registerGlobalIdentityEntry(params) {
+  const info2 = computeAadhaarHmac(params.aadhaarNo);
+  if (!info2.valid || !info2.hmac || !info2.last4) {
+    return { registered: false };
+  }
+  const entryId = `gid-${crypto10.randomUUID()}`;
+  const retentionUntil = params.retentionDays && params.retentionDays > 0 ? new Date(Date.now() + params.retentionDays * 24 * 60 * 60 * 1e3).toISOString() : null;
+  if (db.engine === "PostgreSQL") {
+    const exec = params.pgClient ? (sql, args) => params.pgClient.query(sql, args) : (sql, args) => db.query(sql, args);
+    try {
+      await exec(
+        `INSERT INTO global_identity_registry
+           (id, aadhaar_hmac, aadhaar_last4, aadhaar_encrypted, entity_type, institution_id, entity_id, retention_until, is_active, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, NOW(), NOW())
+         ON CONFLICT (entity_type, institution_id, entity_id)
+         DO UPDATE SET
+           aadhaar_hmac = EXCLUDED.aadhaar_hmac,
+           aadhaar_last4 = EXCLUDED.aadhaar_last4,
+           aadhaar_encrypted = EXCLUDED.aadhaar_encrypted,
+           is_active = TRUE,
+           updated_at = NOW()`,
+        [
+          entryId,
+          info2.hmac,
+          info2.last4,
+          info2.encrypted,
+          params.entityType,
+          params.institutionId,
+          params.entityId,
+          retentionUntil
+        ]
+      );
+    } catch {
+    }
+    return { registered: true, maskedAadhaar: info2.masked };
+  }
+  const state2 = db.getLocalState();
+  if (!Array.isArray(state2.global_identity_registry)) state2.global_identity_registry = [];
+  const existingIdx = state2.global_identity_registry.findIndex(
+    (entry) => String(entry.entity_type) === params.entityType && String(entry.institution_id) === String(params.institutionId) && String(entry.entity_id) === String(params.entityId)
+  );
+  const record = {
+    id: existingIdx !== -1 ? state2.global_identity_registry[existingIdx].id : entryId,
+    aadhaar_hmac: info2.hmac,
+    aadhaar_last4: info2.last4,
+    aadhaar_encrypted: info2.encrypted,
+    entity_type: params.entityType,
+    institution_id: params.institutionId,
+    entity_id: params.entityId,
+    retention_until: retentionUntil,
+    is_active: true,
+    created_at: existingIdx !== -1 ? state2.global_identity_registry[existingIdx].created_at : (/* @__PURE__ */ new Date()).toISOString(),
+    updated_at: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  if (existingIdx !== -1) state2.global_identity_registry[existingIdx] = record;
+  else state2.global_identity_registry.push(record);
+  db.saveLocalState();
+  return { registered: true, maskedAadhaar: info2.masked };
+}
+async function findGlobalIdentityByAadhaar(rawAadhaar) {
+  const info2 = computeAadhaarHmac(rawAadhaar);
+  if (!info2.valid || !info2.hmac) {
+    return { hmac: null, last4: null, masked: null, entries: [] };
+  }
+  const entries = [];
+  if (db.engine === "PostgreSQL") {
+    try {
+      const rows = await db.query(
+        `SELECT entity_type, institution_id, entity_id
+           FROM global_identity_registry
+          WHERE aadhaar_hmac = $1 AND is_active = TRUE`,
+        [info2.hmac]
+      );
+      for (const row of rows) {
+        entries.push({
+          entityType: String(row.entity_type).toUpperCase(),
+          institutionId: String(row.institution_id),
+          entityId: String(row.entity_id)
+        });
+      }
+    } catch {
+    }
+    return { hmac: info2.hmac, last4: info2.last4, masked: info2.masked, entries };
+  }
+  const state2 = db.getLocalState();
+  for (const row of state2.global_identity_registry || []) {
+    if (row.is_active !== false && String(row.aadhaar_hmac) === info2.hmac) {
+      entries.push({
+        entityType: String(row.entity_type).toUpperCase(),
+        institutionId: String(row.institution_id),
+        entityId: String(row.entity_id)
+      });
+    }
+  }
+  return { hmac: info2.hmac, last4: info2.last4, masked: info2.masked, entries };
+}
+async function recordIdentityAccessAudit(params) {
+  const entry = {
+    id: `iaud-${crypto10.randomUUID()}`,
+    institution_id: params.institutionId,
+    actor_id: params.actorId,
+    actor_name: params.actorName,
+    actor_role: params.actorRole,
+    action: params.action,
+    entity_type: params.entityType,
+    entity_id: params.entityId || null,
+    outcome: params.outcome,
+    metadata: params.metadata || {},
+    ip_address: params.ipAddress || "",
+    created_at: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  if (db.engine === "PostgreSQL") {
+    try {
+      await db.query(
+        `INSERT INTO identity_access_audit_logs
+           (id, institution_id, actor_id, actor_name, actor_role, action, entity_type, entity_id, outcome, metadata, ip_address, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, NOW())`,
+        [
+          entry.id,
+          entry.institution_id,
+          entry.actor_id,
+          entry.actor_name,
+          entry.actor_role,
+          entry.action,
+          entry.entity_type,
+          entry.entity_id,
+          entry.outcome,
+          JSON.stringify(entry.metadata),
+          entry.ip_address
+        ]
+      );
+    } catch {
+    }
+  }
+  const state2 = db.getLocalState();
+  if (!Array.isArray(state2.identity_access_audit_logs)) state2.identity_access_audit_logs = [];
+  state2.identity_access_audit_logs.unshift(entry);
+  if (state2.identity_access_audit_logs.length > 1e3) {
+    state2.identity_access_audit_logs = state2.identity_access_audit_logs.slice(0, 1e3);
+  }
+  db.saveLocalState();
+}
+async function detectIdentityDuplicates(params) {
+  const matches = [];
+  const aadhaarInfo = computeAadhaarHmac(params.aadhaarNo);
+  const altType = String(params.altIdentityType || "").trim().toUpperCase();
+  const altRef = String(params.altIdentityRef || "").trim().toUpperCase();
+  const normName = String(params.fullName || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const normDob = String(params.dob || "").trim().slice(0, 10);
+  const excludeId = String(params.excludeEntityId || "").trim();
+  if (db.engine === "PostgreSQL") {
+    if (aadhaarInfo.hmac) {
+      const seenRegistryKeys = /* @__PURE__ */ new Set();
+      try {
+        const regRows = await db.query(
+          `SELECT entity_type, institution_id, entity_id, aadhaar_last4
+             FROM global_identity_registry
+            WHERE aadhaar_hmac = $1 AND is_active = TRUE`,
+          [aadhaarInfo.hmac]
+        );
+        const requestedRegType = params.entityType === "student" ? "STUDENT" : "STAFF";
+        for (const row of regRows) {
+          const rowEntityId = String(row.entity_id);
+          const rowInstId = String(row.institution_id);
+          const rowEntityType = String(row.entity_type).toUpperCase();
+          if (excludeId && rowEntityId === excludeId && rowEntityType === requestedRegType) continue;
+          const sameInst = rowInstId === String(params.institutionId);
+          const isCrossRole = rowEntityType !== requestedRegType;
+          seenRegistryKeys.add(`${rowEntityType}:${rowInstId}:${rowEntityId}`);
+          if (sameInst) {
+            matches.push({
+              scope: "SAME_INSTITUTION",
+              entityType: rowEntityType.toLowerCase(),
+              matchReason: isCrossRole ? "CROSS_ROLE_AADHAAR_CONFLICT" : "AADHAAR_HMAC",
+              entityId: rowEntityId,
+              maskedAadhaar: formatMaskedAadhaar(row.aadhaar_last4 || aadhaarInfo.last4),
+              warning: isCrossRole ? `This Aadhaar number (${formatMaskedAadhaar(row.aadhaar_last4 || aadhaarInfo.last4)}) is already registered to a ${rowEntityType.toLowerCase()} identity. One person's Aadhaar cannot be reused for another person.` : `Duplicate ${params.entityType} identity detected with matching masked Aadhaar (${formatMaskedAadhaar(row.aadhaar_last4 || aadhaarInfo.last4)}).`
+            });
+          } else {
+            matches.push({
+              scope: "CROSS_INSTITUTION",
+              entityType: isCrossRole ? rowEntityType.toLowerCase() : params.entityType,
+              matchReason: isCrossRole ? "CROSS_ROLE_AADHAAR_CONFLICT" : "AADHAAR_HMAC",
+              maskedAadhaar: formatMaskedAadhaar(aadhaarInfo.last4),
+              warning: `This Aadhaar number (${formatMaskedAadhaar(aadhaarInfo.last4)}) is already registered in TEQVERSE. Cross-school details are protected; authorized review is required.`
+            });
+          }
+        }
+      } catch {
+      }
+      const table = params.entityType === "student" ? "students" : "staff";
+      const nameExpr = params.entityType === "student" ? "TRIM(COALESCE(first_name, '') || ' ' || COALESCE(last_name, ''))" : "name";
+      const secondaryExpr = params.entityType === "student" ? "COALESCE(class_grade, '') || '-' || COALESCE(section, '')" : "COALESCE(designation, '')";
+      const deletedClause = params.entityType === "student" ? "AND COALESCE(is_deleted, FALSE) = FALSE" : "";
+      const regType = params.entityType === "student" ? "STUDENT" : "STAFF";
+      try {
+        const rows = await db.query(
+          `SELECT id, institution_id, public_id, ${nameExpr} AS display_name, ${secondaryExpr} AS secondary_label, aadhaar_last4, status
+             FROM ${table}
+            WHERE aadhaar_hmac = $1 ${deletedClause}`,
+          [aadhaarInfo.hmac]
+        );
+        for (const row of rows) {
+          if (excludeId && String(row.id) === excludeId) continue;
+          const regKey = `${regType}:${String(row.institution_id)}:${String(row.id)}`;
+          if (seenRegistryKeys.has(regKey)) continue;
+          const sameInst = String(row.institution_id) === String(params.institutionId);
+          if (sameInst) {
+            matches.push({
+              scope: "SAME_INSTITUTION",
+              entityType: params.entityType,
+              matchReason: "AADHAAR_HMAC",
+              entityId: String(row.id),
+              publicId: row.public_id || null,
+              displayName: String(row.display_name || ""),
+              secondaryLabel: String(row.secondary_label || ""),
+              maskedAadhaar: formatMaskedAadhaar(row.aadhaar_last4 || aadhaarInfo.last4),
+              status: String(row.status || "Active"),
+              warning: `Potential duplicate ${params.entityType} detected with matching masked Aadhaar (${formatMaskedAadhaar(row.aadhaar_last4 || aadhaarInfo.last4)}).`
+            });
+          } else {
+            matches.push({
+              scope: "CROSS_INSTITUTION",
+              entityType: params.entityType,
+              matchReason: "AADHAAR_HMAC",
+              maskedAadhaar: formatMaskedAadhaar(aadhaarInfo.last4),
+              warning: `Potential duplicate ${params.entityType} identity exists in another TEQVERSE institution. Cross-school records are protected; authorized review is required.`
+            });
+          }
+        }
+      } catch {
+      }
+    }
+    if (altType && altRef) {
+      const table = params.entityType === "student" ? "students" : "staff";
+      const nameExpr = params.entityType === "student" ? "TRIM(COALESCE(first_name, '') || ' ' || COALESCE(last_name, ''))" : "name";
+      const deletedClause = params.entityType === "student" ? "AND COALESCE(is_deleted, FALSE) = FALSE" : "";
+      try {
+        const altRows = await db.query(
+          `SELECT id, public_id, ${nameExpr} AS display_name, status
+             FROM ${table}
+            WHERE institution_id = $1
+              AND UPPER(COALESCE(alt_identity_type, '')) = $2
+              AND UPPER(COALESCE(alt_identity_ref, '')) = $3
+              ${deletedClause}`,
+          [params.institutionId, altType, altRef]
+        );
+        for (const row of altRows) {
+          if (excludeId && String(row.id) === excludeId) continue;
+          matches.push({
+            scope: "SAME_INSTITUTION",
+            entityType: params.entityType,
+            matchReason: "ALT_IDENTITY",
+            entityId: String(row.id),
+            publicId: row.public_id || null,
+            displayName: String(row.display_name || ""),
+            status: String(row.status || "Active"),
+            warning: `Matching alternative identity (${altType}) already exists for ${row.display_name}.`
+          });
+        }
+      } catch {
+      }
+    }
+  } else {
+    const state2 = db.getLocalState();
+    const seenLocalRegistry = /* @__PURE__ */ new Set();
+    const requestedRegType = params.entityType === "student" ? "STUDENT" : "STAFF";
+    if (aadhaarInfo.hmac) {
+      for (const reg of state2.global_identity_registry || []) {
+        if (reg.is_active === false || String(reg.aadhaar_hmac) !== aadhaarInfo.hmac) continue;
+        const regEntityType = String(reg.entity_type || "").toUpperCase();
+        const regInstId = String(reg.institution_id || "");
+        const regEntityId = String(reg.entity_id || "");
+        if (excludeId && regEntityId === excludeId && regEntityType === requestedRegType) continue;
+        const sameInst = regInstId === String(params.institutionId);
+        const isCrossRole = regEntityType !== requestedRegType;
+        seenLocalRegistry.add(`${regEntityType}:${regInstId}:${regEntityId}`);
+        if (sameInst) {
+          matches.push({
+            scope: "SAME_INSTITUTION",
+            entityType: regEntityType.toLowerCase(),
+            matchReason: isCrossRole ? "CROSS_ROLE_AADHAAR_CONFLICT" : "AADHAAR_HMAC",
+            entityId: regEntityId,
+            maskedAadhaar: formatMaskedAadhaar(reg.aadhaar_last4 || aadhaarInfo.last4),
+            warning: isCrossRole ? `This Aadhaar number (${formatMaskedAadhaar(reg.aadhaar_last4 || aadhaarInfo.last4)}) is already registered to a ${regEntityType.toLowerCase()} identity. One person's Aadhaar cannot be reused for another person.` : `Duplicate ${params.entityType} identity detected with matching masked Aadhaar (${formatMaskedAadhaar(reg.aadhaar_last4 || aadhaarInfo.last4)}).`
+          });
+        } else {
+          matches.push({
+            scope: "CROSS_INSTITUTION",
+            entityType: isCrossRole ? regEntityType.toLowerCase() : params.entityType,
+            matchReason: isCrossRole ? "CROSS_ROLE_AADHAAR_CONFLICT" : "AADHAAR_HMAC",
+            maskedAadhaar: formatMaskedAadhaar(aadhaarInfo.last4),
+            warning: `This Aadhaar number (${formatMaskedAadhaar(aadhaarInfo.last4)}) is already registered in TEQVERSE. Cross-school details are protected; authorized review is required.`
+          });
+        }
+      }
+    }
+    const collection = params.entityType === "student" ? state2.students || [] : state2.staff || [];
+    for (const row of collection) {
+      if (excludeId && String(row.id) === excludeId) continue;
+      if (params.entityType === "student" && (row.is_deleted || row.isDeleted)) continue;
+      const rowInstId = String(row.institution_id || row.institutionId || "");
+      const sameInst = rowInstId === String(params.institutionId);
+      const displayName = params.entityType === "student" ? `${row.first_name || row.firstName || ""} ${row.last_name || row.lastName || ""}`.trim() : String(row.name || row.full_name || "").trim();
+      const secondaryLabel = params.entityType === "student" ? `${row.class_grade || row.classGrade || ""}-${row.section || ""}` : String(row.designation || row.role || "");
+      if (aadhaarInfo.hmac && row.aadhaar_hmac && String(row.aadhaar_hmac) === aadhaarInfo.hmac) {
+        if (seenLocalRegistry.has(`${requestedRegType}:${rowInstId}:${String(row.id)}`)) continue;
+        if (sameInst) {
+          matches.push({
+            scope: "SAME_INSTITUTION",
+            entityType: params.entityType,
+            matchReason: "AADHAAR_HMAC",
+            entityId: String(row.id),
+            publicId: row.public_id || row.publicId || null,
+            displayName,
+            secondaryLabel,
+            maskedAadhaar: formatMaskedAadhaar(row.aadhaar_last4 || aadhaarInfo.last4),
+            status: String(row.status || "Active"),
+            warning: `Potential duplicate ${params.entityType} detected with matching masked Aadhaar (${formatMaskedAadhaar(row.aadhaar_last4 || aadhaarInfo.last4)}).`
+          });
+        } else {
+          matches.push({
+            scope: "CROSS_INSTITUTION",
+            entityType: params.entityType,
+            matchReason: "AADHAAR_HMAC",
+            maskedAadhaar: formatMaskedAadhaar(aadhaarInfo.last4),
+            warning: `Potential duplicate ${params.entityType} identity exists in another TEQVERSE institution. Cross-school records are protected; authorized review is required.`
+          });
+        }
+        continue;
+      }
+      if (sameInst && altType && altRef) {
+        const rAltType = String(row.alt_identity_type || row.altIdentityType || "").trim().toUpperCase();
+        const rAltRef = String(row.alt_identity_ref || row.altIdentityRef || "").trim().toUpperCase();
+        if (rAltType === altType && rAltRef === altRef) {
+          matches.push({
+            scope: "SAME_INSTITUTION",
+            entityType: params.entityType,
+            matchReason: "ALT_IDENTITY",
+            entityId: String(row.id),
+            publicId: row.public_id || row.publicId || null,
+            displayName,
+            secondaryLabel,
+            status: String(row.status || "Active"),
+            warning: `Matching alternative identity (${altType}) already exists for ${displayName}.`
+          });
+          continue;
+        }
+      }
+      if (sameInst && params.entityType === "student" && normName && normDob) {
+        const rDob = String(row.dob || "").trim().slice(0, 10);
+        if (displayName.toLowerCase().replace(/\s+/g, " ") === normName && rDob && rDob === normDob) {
+          matches.push({
+            scope: "SAME_INSTITUTION",
+            entityType: "student",
+            matchReason: "NAME_AND_DOB",
+            entityId: String(row.id),
+            publicId: row.public_id || row.publicId || null,
+            displayName,
+            secondaryLabel,
+            status: String(row.status || "Active"),
+            warning: `A scholar named ${displayName} with the same date of birth (${normDob}) already exists in this school.`
+          });
+        }
+      }
+    }
+  }
+  const sameInstitutionMatches = matches.filter((m4) => m4.scope === "SAME_INSTITUTION");
+  const crossInstitutionMatchCount = matches.filter((m4) => m4.scope === "CROSS_INSTITUTION").length;
+  let reviewId;
+  if (matches.length > 0 && params.actor) {
+    reviewId = `dup-${crypto10.randomUUID()}`;
+    const reviewRecord = {
+      id: reviewId,
+      institution_id: params.institutionId,
+      entity_type: params.entityType,
+      candidate_name: String(params.fullName || "").trim(),
+      masked_aadhaar: aadhaarInfo.masked,
+      match_count: matches.length,
+      cross_institution_matches: crossInstitutionMatchCount,
+      same_institution_entity_ids: sameInstitutionMatches.map((m4) => m4.entityId).filter(Boolean),
+      status: "PENDING_REVIEW",
+      requested_by: params.actor.id,
+      requested_by_name: params.actor.fullName,
+      created_at: (/* @__PURE__ */ new Date()).toISOString(),
+      updated_at: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    if (db.engine === "PostgreSQL") {
+      try {
+        await db.query(
+          `INSERT INTO identity_duplicate_reviews
+             (id, institution_id, entity_type, candidate_name, masked_aadhaar, match_count, cross_institution_matches, same_institution_entity_ids, status, requested_by, requested_by_name, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, 'PENDING_REVIEW', $9, $10, NOW(), NOW())`,
+          [
+            reviewRecord.id,
+            reviewRecord.institution_id,
+            reviewRecord.entity_type,
+            reviewRecord.candidate_name,
+            reviewRecord.masked_aadhaar,
+            reviewRecord.match_count,
+            reviewRecord.cross_institution_matches,
+            JSON.stringify(reviewRecord.same_institution_entity_ids),
+            reviewRecord.requested_by,
+            reviewRecord.requested_by_name
+          ]
+        );
+      } catch {
+      }
+    }
+    const state2 = db.getLocalState();
+    if (!Array.isArray(state2.identity_duplicate_reviews)) state2.identity_duplicate_reviews = [];
+    state2.identity_duplicate_reviews.unshift(reviewRecord);
+    db.saveLocalState();
+  }
+  if (params.actor) {
+    await recordIdentityAccessAudit({
+      institutionId: params.institutionId,
+      actorId: params.actor.id,
+      actorName: params.actor.fullName,
+      actorRole: params.actor.role,
+      action: "IDENTITY_DUPLICATE_CHECK",
+      entityType: params.entityType,
+      entityId: params.excludeEntityId || null,
+      outcome: matches.length > 0 ? "DUPLICATE_DETECTED" : "CLEAR",
+      metadata: {
+        hasAadhaarInput: aadhaarInfo.valid,
+        hasAltIdentity: Boolean(altType && altRef),
+        sameInstitutionMatches: sameInstitutionMatches.length,
+        crossInstitutionMatchCount,
+        reviewId: reviewId || null
+      },
+      ipAddress: params.ipAddress
+    });
+  }
+  return {
+    hasDuplicates: matches.length > 0,
+    sameInstitutionMatches,
+    crossInstitutionMatchCount,
+    matches,
+    reviewId
+  };
+}
+async function verifyApprovedDuplicateOverride(institutionId, reviewId) {
+  const cleanId = String(reviewId || "").trim();
+  if (!cleanId) return false;
+  if (db.engine === "PostgreSQL") {
+    try {
+      const rows = await db.query(
+        `SELECT status FROM identity_duplicate_reviews WHERE id = $1 AND institution_id = $2 LIMIT 1`,
+        [cleanId, institutionId]
+      );
+      return rows.length > 0 && String(rows[0].status) === "APPROVED_OVERRIDE";
+    } catch {
+      return false;
+    }
+  }
+  const state2 = db.getLocalState();
+  const found = (state2.identity_duplicate_reviews || []).find(
+    (r6) => String(r6.id) === cleanId && String(r6.institution_id) === String(institutionId)
+  );
+  return Boolean(found && String(found.status) === "APPROVED_OVERRIDE");
+}
+function maskContactValue(phone, email) {
+  const digits = normalizeMobileNumber(phone || "");
+  if (digits.length === 10) return `******${digits.slice(-4)}`;
+  const mail = String(email || "").trim();
+  if (mail.includes("@")) {
+    const [local, domain] = mail.split("@");
+    return `${local.slice(0, 2)}***@${domain}`;
+  }
+  return "\u2014";
+}
+function buildSchoolOnboardingAuditReport(params) {
+  const instIdSet = new Set(params.institutions.map((i6) => String(i6.id)));
+  const activeStudents = params.students.filter((s4) => !(s4.is_deleted || s4.isDeleted));
+  const activeStaff = params.staff.filter((st) => !["terminated", "resigned", "deactivated"].includes(String(st.status || "Active").toLowerCase()));
+  const liveUsers = params.users.filter((u) => !(u.is_deleted || u.deleted_at));
+  const studentLinkedSet = /* @__PURE__ */ new Set();
+  const staffLinkedSet = /* @__PURE__ */ new Set();
+  const parentPhoneSet = /* @__PURE__ */ new Set();
+  const parentEmailSet = /* @__PURE__ */ new Set();
+  const parentLinkedStudentSet = /* @__PURE__ */ new Set();
+  const usernameBuckets = /* @__PURE__ */ new Map();
+  for (const u of liveUsers) {
+    const instId = String(u.institution_id || u.institutionId || "");
+    const roleLower = String(u.role || "").trim().toLowerCase();
+    const linkedType = String(u.linked_entity_type || u.linkedEntityType || "").trim().toLowerCase();
+    const linkedId = String(u.linked_entity_id || u.linkedEntityId || u.student_id || "").trim();
+    const uname = String(u.username || "").trim().toLowerCase();
+    if (uname) {
+      const list2 = usernameBuckets.get(uname) || [];
+      list2.push(String(u.id));
+      usernameBuckets.set(uname, list2);
+    }
+    if (roleLower === "student" || linkedType === "student") {
+      if (linkedId) studentLinkedSet.add(`${instId}:${linkedId}`);
+      if (u.student_id) studentLinkedSet.add(`${instId}:${String(u.student_id)}`);
+    }
+    if (["teacher", "staff"].includes(linkedType) || ["teacher", "class teacher", "staff", "accountant", "librarian", "principal", "vice principal"].includes(roleLower)) {
+      if (linkedId) staffLinkedSet.add(`${instId}:${linkedId}`);
+    }
+    if (roleLower === "parent") {
+      const p3 = normalizeMobileNumber(u.phone || "");
+      const e6 = String(u.email || "").trim().toLowerCase();
+      if (p3) parentPhoneSet.add(`${instId}:${p3}`);
+      if (e6) parentEmailSet.add(`${instId}:${e6}`);
+      const linkedArr = Array.isArray(u.linked_student_ids) ? u.linked_student_ids.map(String) : typeof u.linked_student_ids === "string" ? (() => {
+        try {
+          const parsed = JSON.parse(u.linked_student_ids);
+          return Array.isArray(parsed) ? parsed.map(String) : [];
+        } catch {
+          return [];
+        }
+      })() : [];
+      if (u.student_id) linkedArr.push(String(u.student_id));
+      if (linkedId) linkedArr.push(linkedId);
+      for (const sid of linkedArr) parentLinkedStudentSet.add(`${instId}:${sid}`);
+    }
+  }
+  const studentsWithoutLogin = activeStudents.filter((s4) => !studentLinkedSet.has(`${String(s4.institution_id || s4.institutionId || "")}:${String(s4.id)}`)).map((s4) => ({
+    studentId: String(s4.id),
+    publicId: s4.public_id || s4.publicId || null,
+    admissionNo: String(s4.admission_no || s4.admissionNo || ""),
+    fullName: `${s4.first_name || s4.firstName || ""} ${s4.last_name || s4.lastName || ""}`.trim(),
+    institutionId: String(s4.institution_id || s4.institutionId || "")
+  }));
+  const staffWithoutLogin = activeStaff.filter((st) => !staffLinkedSet.has(`${String(st.institution_id || st.institutionId || "")}:${String(st.id)}`)).map((st) => ({
+    staffId: String(st.id),
+    publicId: st.public_id || st.publicId || null,
+    empId: String(st.emp_id || st.empId || ""),
+    fullName: String(st.name || st.full_name || ""),
+    role: String(st.role || "Staff"),
+    institutionId: String(st.institution_id || st.institutionId || "")
+  }));
+  const parentsWithoutLogin = [];
+  for (const s4 of activeStudents) {
+    const instId = String(s4.institution_id || s4.institutionId || "");
+    const sid = String(s4.id);
+    if (parentLinkedStudentSet.has(`${instId}:${sid}`)) continue;
+    const pPhone = normalizeMobileNumber(s4.parent_phone || s4.parentPhone || s4.father_phone || s4.fatherPhone || "");
+    const pEmail = String(s4.parent_email || s4.parentEmail || s4.father_email || s4.fatherEmail || "").trim().toLowerCase();
+    if (pPhone && parentPhoneSet.has(`${instId}:${pPhone}`) || pEmail && parentEmailSet.has(`${instId}:${pEmail}`)) {
+      continue;
+    }
+    parentsWithoutLogin.push({
+      studentId: sid,
+      guardianName: String(s4.father_name || s4.fatherName || s4.parent_name || s4.parentName || "Parent / Guardian").trim(),
+      maskedContact: maskContactValue(pPhone, pEmail),
+      institutionId: instId
+    });
+  }
+  const accountsMissingIdentityDetails = [];
+  const invalidInstitutionRelationships = [];
+  let pendingActivationAccounts = 0;
+  for (const u of liveUsers) {
+    const instId = u.institution_id || u.institutionId || null;
+    const role = String(u.role || "").trim();
+    const roleLower = role.toLowerCase();
+    const statusLower = String(u.status || "Active").trim().toLowerCase();
+    if (statusLower.includes("pending") || statusLower === "provisioning required") {
+      pendingActivationAccounts += 1;
+    }
+    const missingFields = [];
+    if (!String(u.full_name || u.fullName || "").trim()) missingFields.push("full_name");
+    if (!String(u.username || "").trim()) missingFields.push("username");
+    if (!String(u.phone || "").trim() && !String(u.email || "").trim()) missingFields.push("contact_channel");
+    if (!String(u.password_hash || "").trim() || !String(u.password_salt || "").trim()) missingFields.push("password_credentials");
+    if (missingFields.length > 0) {
+      accountsMissingIdentityDetails.push({
+        userId: String(u.id),
+        username: String(u.username || ""),
+        role,
+        missingFields,
+        institutionId: String(instId || "")
+      });
+    }
+    const isPlatformRole = roleLower === "developer" || roleLower === "platform owner";
+    if (!isPlatformRole && (!instId || !instIdSet.has(String(instId)))) {
+      invalidInstitutionRelationships.push({
+        userId: String(u.id),
+        role,
+        institutionId: instId ? String(instId) : null
+      });
+    }
+  }
+  const duplicateIdentityCandidates = [];
+  const studentHmacMap = /* @__PURE__ */ new Map();
+  for (const s4 of activeStudents) {
+    if (s4.aadhaar_hmac) {
+      const key = `${String(s4.institution_id || s4.institutionId || "")}:${String(s4.aadhaar_hmac)}`;
+      const list2 = studentHmacMap.get(key) || [];
+      list2.push(String(s4.id));
+      studentHmacMap.set(key, list2);
+    }
+  }
+  for (const [k5, ids] of studentHmacMap.entries()) {
+    if (ids.length > 1) {
+      duplicateIdentityCandidates.push({
+        keyType: "STUDENT_AADHAAR_HMAC",
+        entityIds: ids,
+        institutionId: k5.split(":")[0]
+      });
+    }
+  }
+  const staffHmacMap = /* @__PURE__ */ new Map();
+  for (const st of activeStaff) {
+    if (st.aadhaar_hmac) {
+      const key = `${String(st.institution_id || st.institutionId || "")}:${String(st.aadhaar_hmac)}`;
+      const list2 = staffHmacMap.get(key) || [];
+      list2.push(String(st.id));
+      staffHmacMap.set(key, list2);
+    }
+  }
+  for (const [k5, ids] of staffHmacMap.entries()) {
+    if (ids.length > 1) {
+      duplicateIdentityCandidates.push({
+        keyType: "STAFF_AADHAAR_HMAC",
+        entityIds: ids,
+        institutionId: k5.split(":")[0]
+      });
+    }
+  }
+  const conflictingUsernames = Array.from(usernameBuckets.entries()).filter(([, ids]) => ids.length > 1).map(([normalizedUsername, userIds]) => ({ normalizedUsername, userIds }));
+  const mobileGroups = /* @__PURE__ */ new Map();
+  const parentContactBuckets = /* @__PURE__ */ new Map();
+  const parentsWithMultipleChildren = [];
+  const accountsWithInvalidUsernames = [];
+  for (const u of liveUsers) {
+    const instId = String(u.institution_id || u.institutionId || "");
+    const role = String(u.role || "").trim();
+    const roleLower = role.toLowerCase();
+    const mobile = normalizeMobileNumber(u.phone || "") || "";
+    if (mobile.length === 10) {
+      const arr = mobileGroups.get(mobile) || [];
+      arr.push({ id: String(u.id), role });
+      mobileGroups.set(mobile, arr);
+    }
+    const uname = String(u.username || "").trim();
+    if (uname) {
+      if (/^\d{12}$/.test(uname.replace(/[^0-9]/g, "")) && /^\d[\d\s-]*\d$/.test(uname)) {
+        accountsWithInvalidUsernames.push({
+          userId: String(u.id),
+          username: uname,
+          role,
+          reason: "Aadhaar-shaped numeric username is prohibited",
+          institutionId: instId
+        });
+      } else {
+        const uVal = validateUsername(uname);
+        if (!uVal.valid) {
+          accountsWithInvalidUsernames.push({
+            userId: String(u.id),
+            username: uname,
+            role,
+            reason: uVal.error || "Invalid username format",
+            institutionId: instId
+          });
+        }
+      }
+    }
+    if (roleLower === "parent") {
+      if (mobile.length === 10) {
+        const pKey = `${instId}:phone:${mobile}`;
+        const list2 = parentContactBuckets.get(pKey) || [];
+        list2.push(String(u.id));
+        parentContactBuckets.set(pKey, list2);
+      }
+      const linkedArr = Array.isArray(u.linked_student_ids) ? u.linked_student_ids.map(String) : typeof u.linked_student_ids === "string" ? (() => {
+        try {
+          const parsed = JSON.parse(u.linked_student_ids);
+          return Array.isArray(parsed) ? parsed.map(String) : [];
+        } catch {
+          return [];
+        }
+      })() : [];
+      const distinctChildren = Array.from(new Set(linkedArr.filter(Boolean)));
+      if (distinctChildren.length > 1) {
+        const metaArr = Array.isArray(u.linked_children_meta) ? u.linked_children_meta : [];
+        const childInsts = Array.from(/* @__PURE__ */ new Set([instId, ...metaArr.map((m4) => String(m4?.institutionId || "")).filter(Boolean)]));
+        parentsWithMultipleChildren.push({
+          userId: String(u.id),
+          username: uname,
+          childCount: distinctChildren.length,
+          institutionIds: childInsts
+        });
+      }
+    }
+  }
+  const sharedMobileGroups = Array.from(mobileGroups.entries()).filter(([, members]) => members.length > 1).map(([mobile, members]) => ({
+    maskedMobile: `******${mobile.slice(-4)}`,
+    accountCount: members.length,
+    roles: members.map((m4) => m4.role)
+  }));
+  const duplicateParentAccounts = Array.from(parentContactBuckets.entries()).filter(([, ids]) => ids.length > 1).map(([key, userIds]) => {
+    const [instId, , mobile] = key.split(":");
+    return {
+      maskedContact: `******${mobile.slice(-4)}`,
+      userIds,
+      institutionId: instId
+    };
+  });
+  const failedProvisioningRecords = activeStudents.filter((s4) => String(s4.provisioning_status || "").toUpperCase() === "FAILED").length + activeStaff.filter((st) => String(st.provisioning_status || "").toUpperCase() === "FAILED").length;
+  return {
+    generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    readOnlyVerified: true,
+    scope: params.scope,
+    institutionIds: Array.from(instIdSet),
+    summary: {
+      totalStudents: activeStudents.length,
+      studentsWithoutLogin: studentsWithoutLogin.length,
+      studentsWithoutLinkedParent: parentsWithoutLogin.length,
+      totalStaff: activeStaff.length,
+      staffWithoutLogin: staffWithoutLogin.length,
+      totalGuardians: (params.guardianProfiles || []).length,
+      parentsWithoutLogin: parentsWithoutLogin.length,
+      parentsWithMultipleChildren: parentsWithMultipleChildren.length,
+      duplicateParentAccounts: duplicateParentAccounts.length,
+      sharedMobileGroups: sharedMobileGroups.length,
+      accountsMissingIdentityDetails: accountsMissingIdentityDetails.length,
+      accountsWithInvalidUsernames: accountsWithInvalidUsernames.length,
+      duplicateIdentityCandidates: duplicateIdentityCandidates.length,
+      conflictingUsernames: conflictingUsernames.length,
+      invalidInstitutionRelationships: invalidInstitutionRelationships.length,
+      pendingActivationAccounts,
+      failedProvisioningRecords
+    },
+    findings: {
+      studentsWithoutLogin,
+      staffWithoutLogin,
+      parentsWithoutLogin,
+      parentsWithMultipleChildren,
+      duplicateParentAccounts,
+      sharedMobileGroups,
+      accountsMissingIdentityDetails,
+      accountsWithInvalidUsernames,
+      duplicateIdentityCandidates,
+      conflictingUsernames,
+      invalidInstitutionRelationships
+    }
+  };
+}
+function buildInitialCredentialMaterial(expiryHours = 48) {
+  const placeholderSecret = crypto10.randomBytes(32).toString("hex");
+  const { salt, hash } = hashPassword(placeholderSecret);
+  const activationToken = `act-${crypto10.randomBytes(20).toString("hex")}`;
+  const hours = Math.max(1, Math.min(168, Number(expiryHours || 48)));
+  const activationExpiresAt = new Date(Date.now() + hours * 60 * 60 * 1e3).toISOString();
+  return { salt, hash, activationToken, activationExpiresAt };
+}
+
 // server/routes/identityRoutes.ts
 var router6 = (0, import_express6.Router)();
 function generateSecureTempPassword() {
-  return `Teq@${crypto10.randomInt(1e5, 999999)}!`;
+  return `Teq@${crypto11.randomInt(1e5, 999999)}!`;
 }
 async function sendAccountActivationEmail(params) {
   const email = String(params.email || "").trim().toLowerCase();
@@ -121868,35 +123150,178 @@ async function sendAccountActivationEmail(params) {
 function generateUniqueUsername(institutionId, role, baseName) {
   const prefix = role ? role.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 3) : "usr";
   const namePart = baseName ? baseName.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 8) : (institutionId || "inst").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 5);
-  const rand = crypto10.randomInt(1e3, 9999);
+  const rand = crypto11.randomInt(1e3, 9999);
   const candidate = `${prefix}.${namePart || "user"}.${rand}`;
   const check = validateUsername(candidate);
   return check.valid ? check.normalized : `usr.${rand}`;
 }
+async function upsertGuardianRelationship(params) {
+  const fullName = String(params.fullName || "").trim();
+  const cleanPhone = normalizeMobileNumber(params.phone || "");
+  const cleanEmail = String(params.email || "").trim().toLowerCase();
+  if (!params.institutionId || !params.studentId || !fullName || !cleanPhone && !cleanEmail) return null;
+  if (db.engine === "PostgreSQL") {
+    return null;
+  }
+  const state2 = db.getLocalState();
+  if (!Array.isArray(state2.guardian_profiles)) state2.guardian_profiles = [];
+  if (!Array.isArray(state2.student_guardians)) state2.student_guardians = [];
+  let guardian = state2.guardian_profiles.find(
+    (g5) => String(g5.institution_id || g5.institutionId) === String(params.institutionId) && (cleanPhone && normalizeMobileNumber(g5.phone || "") === cleanPhone && String(g5.full_name || "").trim().toLowerCase() === fullName.toLowerCase() || cleanEmail && String(g5.email || "").trim().toLowerCase() === cleanEmail)
+  );
+  if (!guardian) {
+    const publicId = await allocateSchoolPublicId(params.institutionId, "GUARDIAN");
+    guardian = {
+      id: `gdn-${crypto11.randomUUID()}`,
+      public_id: publicId,
+      institution_id: params.institutionId,
+      full_name: fullName,
+      phone: cleanPhone || params.phone || "",
+      email: cleanEmail || "",
+      aadhaar_last4: params.aadhaarLast4 || null,
+      aadhaar_verification_status: params.aadhaarVerificationStatus || "NOT_VERIFIED",
+      linked_user_id: params.linkedUserId || null,
+      created_at: (/* @__PURE__ */ new Date()).toISOString(),
+      updated_at: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    state2.guardian_profiles.push(guardian);
+  } else if (params.linkedUserId && !guardian.linked_user_id) {
+    guardian.linked_user_id = params.linkedUserId;
+    guardian.updated_at = (/* @__PURE__ */ new Date()).toISOString();
+  }
+  const existingLink = state2.student_guardians.find(
+    (sg) => String(sg.institution_id) === String(params.institutionId) && String(sg.student_id) === String(params.studentId) && String(sg.guardian_id) === String(guardian.id)
+  );
+  if (!existingLink) {
+    state2.student_guardians.push({
+      id: `sgl-${crypto11.randomUUID()}`,
+      institution_id: params.institutionId,
+      student_id: params.studentId,
+      guardian_id: guardian.id,
+      relationship: params.relationship || "Parent",
+      is_primary: Boolean(params.isPrimary),
+      can_receive_notifications: true,
+      created_at: (/* @__PURE__ */ new Date()).toISOString()
+    });
+  }
+  db.saveLocalState();
+  return { guardianId: String(guardian.id), publicId: String(guardian.public_id) };
+}
 async function provisionOrLinkParentAccount(params) {
-  const { institutionId, studentId, parentName, parentPhone, parentEmail, actorId } = params;
+  const { institutionId, studentId, parentName, parentPhone, parentEmail, parentAadhaar, actorId } = params;
   const cleanPhone = normalizeMobileNumber(parentPhone || "");
   const cleanEmail = (parentEmail || "").trim().toLowerCase();
+  const hasValidEmail = Boolean(cleanEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail));
+  const hasValidPhone = Boolean(cleanPhone && cleanPhone.length === 10);
   const cleanStudentId = String(studentId || "").trim();
-  if (!institutionId || !cleanStudentId || !cleanPhone && !cleanEmail) return null;
+  let parentAadhaarInfo = {
+    hmac: null,
+    last4: null,
+    masked: null,
+    valid: false
+  };
+  let globalGuardianUserId = null;
+  if (parentAadhaar && String(parentAadhaar).trim()) {
+    const aadhaarComputed = computeAadhaarHmac(parentAadhaar);
+    parentAadhaarInfo = aadhaarComputed;
+    const globalLookup = await findGlobalIdentityByAadhaar(parentAadhaar);
+    const nonGuardianMatch = globalLookup.entries.find((e6) => e6.entityType !== "GUARDIAN");
+    if (nonGuardianMatch) {
+      throw new Error("PARENT_AADHAAR_ROLE_CONFLICT: This Aadhaar number is already registered to a student or staff record.");
+    }
+    const existingGuardianEntry = globalLookup.entries.find((e6) => e6.entityType === "GUARDIAN");
+    if (existingGuardianEntry) {
+      globalGuardianUserId = existingGuardianEntry.entityId;
+    }
+  }
+  if (!institutionId || !cleanStudentId || !hasValidPhone && !hasValidEmail && !parentAadhaarInfo.valid) return null;
   const fullName = (parentName || "Parent Guardian").trim();
   const expiryHours = Math.max(1, Math.min(168, Number(params.expiryHours || 48)));
   const now = /* @__PURE__ */ new Date();
-  const activationToken = `act-${crypto10.randomBytes(16).toString("hex")}`;
-  const newUserId = `usr-par-${crypto10.randomUUID()}`;
-  const username = generateUniqueUsername(institutionId, "Parent", fullName);
-  const tempPassword = generateSecureTempPassword();
-  const { salt, hash } = hashPassword(tempPassword);
-  const expiresAt = new Date(now.getTime() + expiryHours * 60 * 60 * 1e3).toISOString();
+  const { salt, hash, activationToken, activationExpiresAt: expiresAt } = buildInitialCredentialMaterial(expiryHours);
+  const newUserId = `usr-par-${crypto11.randomUUID()}`;
+  const username = await generateGuaranteedUniqueUsername(institutionId, "Parent", fullName);
+  const activationChannel = resolveActivationChannel({ email: cleanEmail, phone: cleanPhone, role: "Parent" });
+  const childMetaEntry = {
+    studentId: cleanStudentId,
+    institutionId,
+    studentName: String(params.studentName || "").trim(),
+    classGrade: String(params.classGrade || "").trim(),
+    section: String(params.section || "").trim(),
+    admissionNo: String(params.admissionNo || "").trim(),
+    publicId: params.studentPublicId || null
+  };
+  const mergeLinkedChildrenMeta = (rawMeta) => {
+    const arr = Array.isArray(rawMeta) ? rawMeta : typeof rawMeta === "string" ? (() => {
+      try {
+        const parsed = JSON.parse(rawMeta);
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    })() : [];
+    const filtered = arr.filter((item) => String(item?.studentId || "") !== cleanStudentId);
+    filtered.push(childMetaEntry);
+    return filtered;
+  };
   let account = null;
   if (db.engine === "PostgreSQL") {
     account = await db.withTransaction(async (client) => {
-      const identityLocks = [cleanPhone && `phone:${cleanPhone}`, cleanEmail && `email:${cleanEmail}`].filter(Boolean).map((key) => `${institutionId}:parent:${key}`).sort();
+      const identityLocks = [
+        parentAadhaarInfo.hmac && `global:parent:aadhaar:${parentAadhaarInfo.hmac}`,
+        cleanPhone && `${institutionId}:parent:phone:${cleanPhone}`,
+        cleanEmail && `${institutionId}:parent:email:${cleanEmail}`
+      ].filter(Boolean).sort();
       for (const identityLock of identityLocks) {
         await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [identityLock]);
       }
+      if (globalGuardianUserId) {
+        const globalParentRows = await client.query(
+          `SELECT id, institution_id, public_id, username, student_id, linked_student_ids, linked_children_meta
+             FROM users
+            WHERE id = $1 AND LOWER(role) = 'parent'
+            FOR UPDATE`,
+          [globalGuardianUserId]
+        );
+        if (globalParentRows.rows.length > 0) {
+          const existing = globalParentRows.rows[0];
+          let linked = [];
+          if (Array.isArray(existing.linked_student_ids)) linked = existing.linked_student_ids.map(String);
+          else if (typeof existing.linked_student_ids === "string") {
+            try {
+              const parsed = JSON.parse(existing.linked_student_ids);
+              if (Array.isArray(parsed)) linked = parsed.map(String);
+            } catch {
+              linked = [];
+            }
+          }
+          if (existing.student_id) linked.push(String(existing.student_id));
+          if (!linked.includes(cleanStudentId)) linked.push(cleanStudentId);
+          linked = Array.from(new Set(linked.filter(Boolean)));
+          const nextMeta = mergeLinkedChildrenMeta(existing.linked_children_meta);
+          await client.query(
+            `UPDATE users
+                SET linked_student_ids = $1::jsonb,
+                    linked_children_meta = $2::jsonb,
+                    student_id = COALESCE(NULLIF(student_id, ''), $3),
+                    linked_entity_type = 'Parent',
+                    linked_entity_id = COALESCE(NULLIF(linked_entity_id, ''), $3),
+                    updated_at = NOW()
+              WHERE id = $4`,
+            [JSON.stringify(linked), JSON.stringify(nextMeta), cleanStudentId, existing.id]
+          );
+          return {
+            userId: String(existing.id),
+            publicId: existing.public_id || null,
+            username: String(existing.username),
+            linkedStudentIds: linked,
+            createdNew: false,
+            crossSchoolLinked: String(existing.institution_id) !== String(institutionId)
+          };
+        }
+      }
       const candidates = await client.query(
-        `SELECT id, username, phone, email, student_id, linked_student_ids
+        `SELECT id, public_id, username, phone, email, student_id, linked_student_ids, linked_children_meta
          FROM users
          WHERE institution_id = $1
            AND LOWER(role) = 'parent'
@@ -121932,87 +123357,167 @@ async function provisionOrLinkParentAccount(params) {
         if (existing.student_id) linked.push(String(existing.student_id));
         if (!linked.includes(cleanStudentId)) linked.push(cleanStudentId);
         linked = Array.from(new Set(linked.filter(Boolean)));
+        const nextMeta = mergeLinkedChildrenMeta(existing.linked_children_meta);
         await client.query(
-          "UPDATE users SET linked_student_ids = $1::jsonb, student_id = COALESCE(NULLIF(student_id, ''), $2), linked_entity_type = 'Parent', linked_entity_id = COALESCE(NULLIF(linked_entity_id, ''), $2), updated_at = NOW() WHERE id = $3 AND institution_id = $4",
-          [JSON.stringify(linked), cleanStudentId, existing.id, institutionId]
+          "UPDATE users SET linked_student_ids = $1::jsonb, linked_children_meta = $2::jsonb, student_id = COALESCE(NULLIF(student_id, ''), $3), linked_entity_type = 'Parent', linked_entity_id = COALESCE(NULLIF(linked_entity_id, ''), $3), updated_at = NOW() WHERE id = $4 AND institution_id = $5",
+          [JSON.stringify(linked), JSON.stringify(nextMeta), cleanStudentId, existing.id, institutionId]
         );
-        return { userId: String(existing.id), username: String(existing.username), linkedStudentIds: linked, createdNew: false };
+        return { userId: String(existing.id), publicId: existing.public_id || null, username: String(existing.username), linkedStudentIds: linked, createdNew: false, crossSchoolLinked: false };
       }
-      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) return null;
+      const parentPublicId = await allocateSchoolPublicId(institutionId, "GUARDIAN", client).catch(() => null);
       await client.query(
         `INSERT INTO users (
-          id, institution_id, username, email, phone, password_hash, password_salt,
-          full_name, role, designation, status, is_active, student_id, linked_student_ids,
-          linked_entity_type, linked_entity_id, activation_token, activation_expires_at, created_by
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'Parent', 'Parent / Guardian', 'Pending Activation', TRUE, $9, $10::jsonb, 'Parent', $9, $11, $12, $13)`,
-        [newUserId, institutionId, username, cleanEmail, cleanPhone, hash, salt, fullName, cleanStudentId, JSON.stringify([cleanStudentId]), activationToken, expiresAt, actorId || "system"]
+          id, public_id, institution_id, username, email, phone, password_hash, password_salt,
+          full_name, role, designation, status, is_active, student_id, linked_student_ids, linked_children_meta,
+          linked_entity_type, linked_entity_id, activation_token, activation_expires_at,
+          activation_channel, recovery_channel, created_by
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'Parent', $10, 'Pending Activation', TRUE, $11, $12::jsonb, $13::jsonb, 'Parent', $11, $14, $15, $16, $16, $17)`,
+        [
+          newUserId,
+          parentPublicId,
+          institutionId,
+          username,
+          hasValidEmail ? cleanEmail : "",
+          cleanPhone,
+          hash,
+          salt,
+          fullName,
+          params.relationship ? `${params.relationship} / Guardian` : "Parent / Guardian",
+          cleanStudentId,
+          JSON.stringify([cleanStudentId]),
+          JSON.stringify([childMetaEntry]),
+          activationToken,
+          expiresAt,
+          activationChannel,
+          actorId || "system"
+        ]
       );
-      return { userId: newUserId, username, linkedStudentIds: [cleanStudentId], createdNew: true };
+      return { userId: newUserId, publicId: parentPublicId, username, linkedStudentIds: [cleanStudentId], createdNew: true, crossSchoolLinked: false };
     }, institutionId);
   } else {
     const state2 = db.getLocalState();
-    const matches = (state2.users || []).filter((u) => {
-      if ((u.institution_id || u.institutionId) !== institutionId || String(u.role || "").toLowerCase() !== "parent") return false;
-      return Boolean(cleanPhone && normalizeMobileNumber(u.phone || "") === cleanPhone || cleanEmail && String(u.email || "").trim().toLowerCase() === cleanEmail);
-    });
-    if (matches.length > 1) throw new Error("PARENT_IDENTITY_CONFLICT: multiple local parent accounts match this guardian.");
-    if (matches.length === 1) {
-      const existing = matches[0];
-      const linked = Array.isArray(existing.linked_student_ids) ? existing.linked_student_ids.map(String) : [];
-      if (existing.student_id) linked.push(String(existing.student_id));
+    let existingGlobalParent = null;
+    if (globalGuardianUserId) {
+      existingGlobalParent = (state2.users || []).find(
+        (u) => String(u.id) === String(globalGuardianUserId) && String(u.role || "").toLowerCase() === "parent" && !u.is_deleted && !u.deleted_at
+      ) || null;
+    }
+    if (existingGlobalParent) {
+      const linked = Array.isArray(existingGlobalParent.linked_student_ids) ? existingGlobalParent.linked_student_ids.map(String) : [];
+      if (existingGlobalParent.student_id) linked.push(String(existingGlobalParent.student_id));
       linked.push(cleanStudentId);
-      const uniqueLinked = [...new Set(linked.map((value) => String(value || "")).filter((value) => Boolean(value)))];
-      existing.linked_student_ids = uniqueLinked;
-      existing.student_id = existing.student_id || cleanStudentId;
-      existing.linked_entity_type = "Parent";
-      existing.linked_entity_id = existing.linked_entity_id || cleanStudentId;
-      existing.updated_at = now.toISOString();
+      const uniqueLinked = [...new Set(linked.map((value) => String(value || "")).filter(Boolean))];
+      existingGlobalParent.linked_student_ids = uniqueLinked;
+      existingGlobalParent.linked_children_meta = mergeLinkedChildrenMeta(existingGlobalParent.linked_children_meta);
+      existingGlobalParent.student_id = existingGlobalParent.student_id || cleanStudentId;
+      existingGlobalParent.linked_entity_type = "Parent";
+      existingGlobalParent.linked_entity_id = existingGlobalParent.linked_entity_id || cleanStudentId;
+      existingGlobalParent.updated_at = now.toISOString();
       db.saveLocalState();
-      account = { userId: String(existing.id), username: String(existing.username), linkedStudentIds: uniqueLinked, createdNew: false };
-    } else if (cleanEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      const localAccount = {
-        id: newUserId,
-        institution_id: institutionId,
-        username,
-        email: cleanEmail,
-        phone: cleanPhone,
-        password_hash: hash,
-        password_salt: salt,
-        full_name: fullName,
-        role: "Parent",
-        designation: "Parent / Guardian",
-        status: "Pending Activation",
-        is_active: true,
-        student_id: cleanStudentId,
-        linked_student_ids: [cleanStudentId],
-        linked_entity_type: "Parent",
-        linked_entity_id: cleanStudentId,
-        activation_token: activationToken,
-        activation_expires_at: expiresAt,
-        created_at: now.toISOString(),
-        updated_at: now.toISOString()
+      account = {
+        userId: String(existingGlobalParent.id),
+        publicId: existingGlobalParent.public_id || null,
+        username: String(existingGlobalParent.username),
+        linkedStudentIds: uniqueLinked,
+        createdNew: false,
+        crossSchoolLinked: String(existingGlobalParent.institution_id || existingGlobalParent.institutionId) !== String(institutionId)
       };
-      state2.users.push(localAccount);
-      db.saveLocalState();
-      account = { userId: newUserId, username, linkedStudentIds: [cleanStudentId], createdNew: true };
+    } else {
+      const matches = (state2.users || []).filter((u) => {
+        if ((u.institution_id || u.institutionId) !== institutionId || String(u.role || "").toLowerCase() !== "parent") return false;
+        if (u.is_deleted || u.deleted_at) return false;
+        return Boolean(hasValidPhone && normalizeMobileNumber(u.phone || "") === cleanPhone || hasValidEmail && String(u.email || "").trim().toLowerCase() === cleanEmail);
+      });
+      if (matches.length > 1) throw new Error("PARENT_IDENTITY_CONFLICT: multiple local parent accounts match this guardian.");
+      if (matches.length === 1) {
+        const existing = matches[0];
+        const linked = Array.isArray(existing.linked_student_ids) ? existing.linked_student_ids.map(String) : [];
+        if (existing.student_id) linked.push(String(existing.student_id));
+        linked.push(cleanStudentId);
+        const uniqueLinked = [...new Set(linked.map((value) => String(value || "")).filter((value) => Boolean(value)))];
+        existing.linked_student_ids = uniqueLinked;
+        existing.linked_children_meta = mergeLinkedChildrenMeta(existing.linked_children_meta);
+        existing.student_id = existing.student_id || cleanStudentId;
+        existing.linked_entity_type = "Parent";
+        existing.linked_entity_id = existing.linked_entity_id || cleanStudentId;
+        existing.updated_at = now.toISOString();
+        db.saveLocalState();
+        account = { userId: String(existing.id), publicId: existing.public_id || null, username: String(existing.username), linkedStudentIds: uniqueLinked, createdNew: false, crossSchoolLinked: false };
+      } else {
+        const parentPublicId = await allocateSchoolPublicId(institutionId, "GUARDIAN");
+        const localAccount = {
+          id: newUserId,
+          public_id: parentPublicId,
+          institution_id: institutionId,
+          username,
+          email: hasValidEmail ? cleanEmail : "",
+          phone: cleanPhone,
+          password_hash: hash,
+          password_salt: salt,
+          full_name: fullName,
+          role: "Parent",
+          designation: params.relationship ? `${params.relationship} / Guardian` : "Parent / Guardian",
+          status: "Pending Activation",
+          is_active: true,
+          student_id: cleanStudentId,
+          linked_student_ids: [cleanStudentId],
+          linked_children_meta: [childMetaEntry],
+          linked_entity_type: "Parent",
+          linked_entity_id: cleanStudentId,
+          activation_token: activationToken,
+          activation_expires_at: expiresAt,
+          activation_channel: activationChannel,
+          recovery_channel: activationChannel,
+          created_by: actorId || "system",
+          created_at: now.toISOString(),
+          updated_at: now.toISOString()
+        };
+        state2.users.push(localAccount);
+        db.saveLocalState();
+        account = { userId: newUserId, publicId: parentPublicId, username, linkedStudentIds: [cleanStudentId], createdNew: true, crossSchoolLinked: false };
+      }
     }
   }
   if (!account) return null;
-  if (!account.createdNew) return { ...account, existingAccountLinked: true };
-  let invitation = { sent: false, reason: "DELIVERY_PENDING" };
-  try {
-    invitation = await sendAccountActivationEmail({
-      email: cleanEmail,
-      fullName,
-      username,
-      role: "Parent",
+  if (parentAadhaar && parentAadhaarInfo.valid) {
+    await registerGlobalIdentityEntry({
+      entityType: "GUARDIAN",
       institutionId,
-      activationToken,
-      expiryHours
+      entityId: account.userId,
+      aadhaarNo: parentAadhaar
     });
-  } catch (deliveryError) {
-    console.error("[Identity] Parent activation email delivery failed:", deliveryError?.message || deliveryError);
-    invitation = { sent: false, reason: "EMAIL_DELIVERY_FAILED" };
+  }
+  await upsertGuardianRelationship({
+    institutionId,
+    studentId: cleanStudentId,
+    fullName,
+    phone: cleanPhone,
+    email: hasValidEmail ? cleanEmail : "",
+    relationship: params.relationship || "Parent",
+    isPrimary: params.isPrimary !== false,
+    linkedUserId: account.userId,
+    aadhaarLast4: parentAadhaarInfo.last4,
+    aadhaarVerificationStatus: parentAadhaarInfo.valid ? "RECORDED_UNVERIFIED" : "NOT_VERIFIED"
+  });
+  if (!account.createdNew) {
+    return { ...account, activationChannel, existingAccountLinked: true };
+  }
+  let invitation = hasValidEmail ? { sent: false, reason: "DELIVERY_PENDING" } : { sent: true, reason: "MOBILE_ACTIVATION_READY" };
+  if (hasValidEmail) {
+    try {
+      invitation = await sendAccountActivationEmail({
+        email: cleanEmail,
+        fullName,
+        username,
+        role: "Parent",
+        institutionId,
+        activationToken,
+        expiryHours
+      });
+    } catch (deliveryError) {
+      console.error("[Identity] Parent activation email delivery failed:", deliveryError?.message || deliveryError);
+      invitation = { sent: false, reason: "EMAIL_DELIVERY_FAILED" };
+    }
   }
   try {
     await createInAppNotification({
@@ -122020,20 +123525,21 @@ async function provisionOrLinkParentAccount(params) {
       recipientUserId: account.userId,
       recipientRole: "Parent",
       title: "Your parent account invitation is ready",
-      body: "Your parent portal account has been created. Use the activation email to verify your account and set your password.",
+      body: hasValidEmail ? "Your parent portal account has been created. Use the activation email to verify your account and set your password." : "Your parent portal account has been created for mobile activation. Complete first-time password setup using your one-time activation code.",
       category: "INVITATION",
       priority: "NORMAL",
       actionUrl: "/?activate-account=true",
       sendPush: false,
-      dataPayload: { accountUserId: account.userId, role: "Parent", username, studentId: cleanStudentId, invitationSent: invitation.sent }
+      dataPayload: { accountUserId: account.userId, role: "Parent", username, studentId: cleanStudentId, activationChannel, invitationSent: invitation.sent }
     });
   } catch (notificationError) {
     console.error("[Identity] Parent invitation notification failed:", notificationError?.message || notificationError);
   }
   return {
     ...account,
+    activationChannel,
     invitationSent: invitation.sent,
-    invitationStatus: invitation.sent ? "SENT" : invitation.reason,
+    invitationStatus: invitation.sent ? hasValidEmail ? "SENT" : "MOBILE_ACTIVATION_READY" : invitation.reason,
     existingAccountLinked: false
   };
 }
@@ -122388,11 +123894,11 @@ router6.post(
     const hasUsableSuppliedPassword = typeof password === "string" && password.trim().length >= 6;
     const initialPassword = hasUsableSuppliedPassword ? password.trim() : generateSecureTempPassword();
     const { salt, hash } = hashPassword(initialPassword);
-    const activationToken = `act-${crypto10.randomBytes(16).toString("hex")}`;
+    const activationToken = `act-${crypto11.randomBytes(16).toString("hex")}`;
     const activationRequired = !hasUsableSuppliedPassword || requireActivation === true;
     const userStatus = activationRequired ? "Pending Activation" : "Active";
     const activationExpiresAt = new Date(Date.now() + 48 * 60 * 60 * 1e3).toISOString();
-    const newUserId = `usr-${crypto10.randomUUID()}`;
+    const newUserId = `usr-${crypto11.randomUUID()}`;
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
     if (db.engine === "PostgreSQL") {
       try {
@@ -122426,7 +123932,7 @@ router6.post(
           `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
            VALUES ($1, $2, $3, 'USER_PROVISIONED', $4, $5, $6, $7::jsonb, $8)`,
           [
-            `uae-${crypto10.randomUUID()}`,
+            `uae-${crypto11.randomUUID()}`,
             actor2.institutionId,
             newUserId,
             actor2.id,
@@ -122467,7 +123973,7 @@ router6.post(
     state2.users.push(newUser);
     if (!state2.user_audit_events) state2.user_audit_events = [];
     state2.user_audit_events.unshift({
-      id: `uae-${crypto10.randomUUID()}`,
+      id: `uae-${crypto11.randomUUID()}`,
       institution_id: actor2.institutionId,
       institutionId: actor2.institutionId,
       user_id: newUser.id,
@@ -122602,9 +124108,9 @@ router6.post(
       }
       const generatedPassword = generateSecureTempPassword();
       const { salt, hash } = hashPassword(generatedPassword);
-      const activationToken = `act-${crypto10.randomBytes(20).toString("hex")}`;
+      const activationToken = `act-${crypto11.randomBytes(20).toString("hex")}`;
       const activationExpiresAt = new Date(Date.now() + 48 * 60 * 60 * 1e3).toISOString();
-      const userId = `usr-${crypto10.randomUUID()}`;
+      const userId = `usr-${crypto11.randomUUID()}`;
       if (db.engine === "PostgreSQL") {
         try {
           await db.query(
@@ -122767,7 +124273,7 @@ router6.put(
         const state3 = db.getLocalState();
         if (!Array.isArray(state3.user_audit_events)) state3.user_audit_events = [];
         state3.user_audit_events.unshift({
-          id: `uae-${crypto10.randomUUID()}`,
+          id: `uae-${crypto11.randomUUID()}`,
           institution_id: actor2.institutionId,
           user_id: userId,
           event_type: "USER_PROFILE_UPDATED",
@@ -122822,7 +124328,7 @@ router6.put(
       target.updated_at = (/* @__PURE__ */ new Date()).toISOString();
       if (!Array.isArray(state2.user_audit_events)) state2.user_audit_events = [];
       state2.user_audit_events.unshift({
-        id: `uae-${crypto10.randomUUID()}`,
+        id: `uae-${crypto11.randomUUID()}`,
         institution_id: actor2.institutionId,
         user_id: userId,
         event_type: "USER_PROFILE_UPDATED",
@@ -122930,7 +124436,7 @@ router6.put(
     }
     state2.user_audit_events = state2.user_audit_events || [];
     state2.user_audit_events.unshift({
-      id: `uae-${crypto10.randomUUID()}`,
+      id: `uae-${crypto11.randomUUID()}`,
       institution_id: actor2.institutionId,
       user_id: userId,
       event_type: status === "Active" ? "ACCOUNT_REACTIVATED" : "ACCOUNT_SUSPENDED",
@@ -123008,7 +124514,7 @@ router6.put(
              (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
            VALUES ($1, $2, $3, 'PARENT_STUDENTS_LINKED', $4, $5, $6, $7::jsonb, $8)`,
           [
-            `uae-${crypto10.randomUUID()}`,
+            `uae-${crypto11.randomUUID()}`,
             actor2.institutionId,
             userId,
             actor2.id,
@@ -123185,7 +124691,7 @@ router6.put(
       const state2 = db.getLocalState();
       if (!Array.isArray(state2.user_audit_events)) state2.user_audit_events = [];
       state2.user_audit_events.unshift({
-        id: `uae-${crypto10.randomUUID()}`,
+        id: `uae-${crypto11.randomUUID()}`,
         institution_id: actor2.institutionId,
         user_id: userId,
         event_type: "USER_DIRECTORY_LINKED",
@@ -123320,7 +124826,7 @@ router6.put(
     });
     state2.user_audit_events = state2.user_audit_events || [];
     state2.user_audit_events.unshift({
-      id: `uae-${crypto10.randomUUID()}`,
+      id: `uae-${crypto11.randomUUID()}`,
       institution_id: actor2.institutionId,
       user_id: userId,
       event_type: "ROLE_UPDATED",
@@ -123342,7 +124848,7 @@ router6.post(
   async (req, res) => {
     const actor2 = req.user;
     const { userId } = req.params;
-    const resetToken = `rst-${crypto10.randomBytes(16).toString("hex")}`;
+    const resetToken = `rst-${crypto11.randomBytes(16).toString("hex")}`;
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1e3).toISOString();
     if (db.engine === "PostgreSQL") {
       const updated = await db.query(
@@ -123464,6 +124970,775 @@ router6.get("/audit-logs", authenticateToken, requireRole("Super Admin", "School
   );
   res.json({ total: logs.length, logs });
 });
+router6.post(
+  "/duplicate-check",
+  authenticateToken,
+  requireRole("Super Admin", "School Admin", "Principal", "Receptionist"),
+  async (req, res) => {
+    const actor2 = req.user;
+    const entityType = String(req.body?.entityType || "student").toLowerCase() === "staff" ? "staff" : "student";
+    try {
+      const result = await detectIdentityDuplicates({
+        institutionId: actor2.institutionId,
+        entityType,
+        excludeEntityId: req.body?.excludeEntityId,
+        aadhaarNo: req.body?.aadhaarNo,
+        altIdentityType: req.body?.altIdentityType,
+        altIdentityRef: req.body?.altIdentityRef,
+        fullName: req.body?.fullName,
+        dob: req.body?.dob,
+        actor: { id: actor2.id, fullName: actor2.fullName, role: actor2.role },
+        ipAddress: getClientIp(req)
+      });
+      res.json({ success: true, ...result });
+    } catch (err) {
+      if (err?.code === "INVALID_AADHAAR_FORMAT" || err?.code === "INVALID_AADHAAR_PLACEHOLDER") {
+        res.status(400).json({ error: err.message, code: err.code });
+        return;
+      }
+      res.status(500).json({ error: "Duplicate identity check failed." });
+    }
+  }
+);
+router6.get(
+  "/duplicate-reviews",
+  authenticateToken,
+  requireRole("Super Admin", "School Admin", "Principal"),
+  async (req, res) => {
+    const actor2 = req.user;
+    if (db.engine === "PostgreSQL") {
+      try {
+        const rows = await db.query(
+          `SELECT * FROM identity_duplicate_reviews WHERE institution_id = $1 ORDER BY created_at DESC LIMIT 100`,
+          [actor2.institutionId]
+        );
+        res.json({ success: true, reviews: rows });
+        return;
+      } catch {
+      }
+    }
+    const state2 = db.getLocalState();
+    const reviews = (state2.identity_duplicate_reviews || []).filter(
+      (r6) => String(r6.institution_id) === String(actor2.institutionId)
+    );
+    res.json({ success: true, reviews });
+  }
+);
+router6.put(
+  "/duplicate-reviews/:reviewId",
+  authenticateToken,
+  requireRole("Super Admin", "School Admin", "Principal"),
+  async (req, res) => {
+    const actor2 = req.user;
+    const reviewId = String(req.params.reviewId || "").trim();
+    const rawDecision = String(req.body?.decision || req.body?.status || "").trim().toUpperCase();
+    const decision = rawDecision === "RESOLVED" ? "RESOLVED_EXISTING" : rawDecision;
+    const notes = String(req.body?.notes || req.body?.resolutionNotes || "").trim();
+    if (!["APPROVED_OVERRIDE", "RESOLVED_EXISTING", "REJECTED"].includes(decision)) {
+      res.status(400).json({ error: "Decision must be APPROVED_OVERRIDE, RESOLVED_EXISTING, or REJECTED.", code: "INVALID_DECISION" });
+      return;
+    }
+    if (db.engine === "PostgreSQL") {
+      try {
+        const rows = await db.query(
+          `UPDATE identity_duplicate_reviews
+              SET status = $1, reviewed_by = $2, reviewed_by_name = $3, review_notes = $4, reviewed_at = NOW(), updated_at = NOW()
+            WHERE id = $5 AND institution_id = $6
+            RETURNING *`,
+          [decision, actor2.id, actor2.fullName, notes, reviewId, actor2.institutionId]
+        );
+        if (!rows.length) {
+          res.status(404).json({ error: "Duplicate review record not found in this school.", code: "REVIEW_NOT_FOUND" });
+          return;
+        }
+        await recordIdentityAccessAudit({
+          institutionId: actor2.institutionId,
+          actorId: actor2.id,
+          actorName: actor2.fullName,
+          actorRole: actor2.role,
+          action: "DUPLICATE_REVIEW_DECISION",
+          entityType: rows[0].entity_type,
+          entityId: reviewId,
+          outcome: decision,
+          metadata: { notes },
+          ipAddress: getClientIp(req)
+        });
+        res.json({ success: true, review: rows[0] });
+        return;
+      } catch (err) {
+        res.status(500).json({ error: "Could not update duplicate review.", details: err.message });
+        return;
+      }
+    }
+    const state2 = db.getLocalState();
+    const review = (state2.identity_duplicate_reviews || []).find(
+      (r6) => String(r6.id) === reviewId && String(r6.institution_id) === String(actor2.institutionId)
+    );
+    if (!review) {
+      res.status(404).json({ error: "Duplicate review record not found in this school.", code: "REVIEW_NOT_FOUND" });
+      return;
+    }
+    review.status = decision;
+    review.reviewed_by = actor2.id;
+    review.reviewed_by_name = actor2.fullName;
+    review.review_notes = notes;
+    review.reviewed_at = (/* @__PURE__ */ new Date()).toISOString();
+    review.updated_at = (/* @__PURE__ */ new Date()).toISOString();
+    db.saveLocalState();
+    await recordIdentityAccessAudit({
+      institutionId: actor2.institutionId,
+      actorId: actor2.id,
+      actorName: actor2.fullName,
+      actorRole: actor2.role,
+      action: "DUPLICATE_REVIEW_DECISION",
+      entityType: review.entity_type,
+      entityId: reviewId,
+      outcome: decision,
+      metadata: { notes },
+      ipAddress: getClientIp(req)
+    });
+    res.json({ success: true, review });
+  }
+);
+router6.get(
+  "/onboarding-overview",
+  authenticateToken,
+  requireRole("Platform Owner", "Developer", "Super Admin", "School Admin", "Principal"),
+  async (req, res) => {
+    const actor2 = req.user;
+    const instId = actor2.institutionId;
+    let studentsRaw = [];
+    let staffRaw = [];
+    let usersRaw = [];
+    let guardiansRaw = [];
+    let reviewsRaw = [];
+    if (db.engine === "PostgreSQL") {
+      try {
+        [studentsRaw, staffRaw, usersRaw] = await Promise.all([
+          db.query("SELECT * FROM students WHERE institution_id = $1 AND COALESCE(is_deleted, FALSE) = FALSE ORDER BY created_at DESC", [instId]),
+          db.query("SELECT * FROM staff WHERE institution_id = $1 ORDER BY created_at DESC", [instId]),
+          db.query("SELECT id, public_id, institution_id, username, email, phone, full_name, role, designation, status, is_active, is_locked, linked_entity_type, linked_entity_id, student_id, linked_student_ids, activation_channel, recovery_channel, reset_token, reset_expires_at, last_login_at, created_at FROM users WHERE institution_id = $1 ORDER BY created_at DESC", [instId])
+        ]);
+        guardiansRaw = await db.query("SELECT id, public_id, full_name, phone, email, aadhaar_last4, aadhaar_verification_status, linked_user_id FROM guardian_profiles WHERE institution_id = $1 ORDER BY created_at DESC", [instId]).catch(() => []);
+        reviewsRaw = await db.query("SELECT * FROM identity_duplicate_reviews WHERE institution_id = $1 ORDER BY created_at DESC LIMIT 100", [instId]).catch(() => []);
+      } catch (err) {
+        res.status(500).json({ error: "Could not load onboarding overview.", details: err.message });
+        return;
+      }
+    } else {
+      const state3 = db.getLocalState();
+      studentsRaw = (state3.students || []).filter((s4) => String(s4.institution_id || s4.institutionId) === String(instId) && !(s4.is_deleted || s4.isDeleted));
+      staffRaw = (state3.staff || []).filter((s4) => String(s4.institution_id || s4.institutionId) === String(instId));
+      usersRaw = (state3.users || []).filter((u) => String(u.institution_id || u.institutionId) === String(instId) && !(u.is_deleted || u.deleted_at));
+      guardiansRaw = (state3.guardian_profiles || []).filter((g5) => String(g5.institution_id || g5.institutionId) === String(instId));
+      reviewsRaw = (state3.identity_duplicate_reviews || []).filter((r6) => String(r6.institution_id) === String(instId));
+    }
+    const userByStudentId = /* @__PURE__ */ new Map();
+    const userByStaffId = /* @__PURE__ */ new Map();
+    const parentUsers = [];
+    const pendingActivations = [];
+    const recoveryRequests = [];
+    for (const u of usersRaw) {
+      const roleLower = String(u.role || "").toLowerCase();
+      const linkedType = String(u.linked_entity_type || "").toLowerCase();
+      const linkedId = String(u.linked_entity_id || u.student_id || "");
+      const statusStr = String(u.status || "Active");
+      if (roleLower === "student" || linkedType === "student") {
+        if (linkedId) userByStudentId.set(linkedId, u);
+        if (u.student_id) userByStudentId.set(String(u.student_id), u);
+      }
+      if (["teacher", "staff"].includes(linkedType)) {
+        if (linkedId) userByStaffId.set(linkedId, u);
+      }
+      if (roleLower === "parent") {
+        const linkedArr = Array.isArray(u.linked_student_ids) ? u.linked_student_ids.map(String) : typeof u.linked_student_ids === "string" ? (() => {
+          try {
+            const p3 = JSON.parse(u.linked_student_ids);
+            return Array.isArray(p3) ? p3.map(String) : [];
+          } catch {
+            return [];
+          }
+        })() : [];
+        if (u.student_id && !linkedArr.includes(String(u.student_id))) linkedArr.push(String(u.student_id));
+        const linkedStudentsList = linkedArr.map((sid) => {
+          const st = studentsRaw.find((s4) => String(s4.id) === sid);
+          return st ? { id: st.id, admissionNo: st.admission_no || st.admissionNo, name: `${st.first_name || st.firstName || ""} ${st.last_name || st.lastName || ""}`.trim(), classGrade: st.class_grade || st.classGrade } : { id: sid, admissionNo: "", name: sid, classGrade: "" };
+        });
+        parentUsers.push({
+          userId: u.id,
+          publicId: u.public_id || null,
+          username: u.username,
+          fullName: u.full_name,
+          phone: u.phone || "",
+          email: u.email || "",
+          status: statusStr,
+          activationChannel: u.activation_channel || (u.email ? "EMAIL" : "MOBILE_OTP"),
+          linkedStudentIds: linkedArr,
+          linkedStudents: linkedStudentsList,
+          linkedChildren: linkedStudentsList
+        });
+      }
+      if (statusStr.toLowerCase().includes("pending") || statusStr.toLowerCase() === "provisioning required") {
+        pendingActivations.push({
+          userId: u.id,
+          username: u.username,
+          fullName: u.full_name,
+          role: u.role,
+          status: statusStr,
+          activationChannel: u.activation_channel || (u.email ? "EMAIL" : u.phone ? "MOBILE_OTP" : "ADMIN_GUARDIAN_HANDOVER"),
+          createdAt: u.created_at
+        });
+      }
+      if (u.reset_token) {
+        recoveryRequests.push({
+          userId: u.id,
+          username: u.username,
+          fullName: u.full_name,
+          role: u.role,
+          recoveryChannel: u.recovery_channel || (u.email ? "EMAIL" : "MOBILE_OTP"),
+          expiresAt: u.reset_expires_at || null
+        });
+      }
+    }
+    const students = studentsRaw.map((s4) => {
+      const linkedLogin = userByStudentId.get(String(s4.id));
+      const last4 = s4.aadhaar_last4 || (String(s4.aadhaar_no || s4.aadhaarNo || "").replace(/\D/g, "").slice(-4) || null);
+      const displayName = `${s4.first_name || s4.firstName || ""} ${s4.last_name || s4.lastName || ""}`.trim();
+      const loginStatus = linkedLogin?.status || "Not Provisioned";
+      return {
+        id: s4.id,
+        publicId: s4.public_id || s4.publicId || null,
+        admissionNo: s4.admission_no || s4.admissionNo || "",
+        name: displayName,
+        fullName: displayName,
+        classGrade: s4.class_grade || s4.classGrade || "",
+        section: s4.section || "A",
+        aadhaarMasked: formatMaskedAadhaar(last4),
+        aadhaarVerificationStatus: s4.aadhaar_verification_status || "NOT_VERIFIED",
+        altIdentityType: s4.alt_identity_type || null,
+        altIdentityRef: s4.alt_identity_ref || null,
+        provisioningStatus: linkedLogin ? "PROVISIONED" : s4.provisioning_status || "MISSING_LOGIN",
+        loginUserId: linkedLogin?.id || null,
+        accountUserId: linkedLogin?.id || null,
+        username: linkedLogin?.username || null,
+        loginStatus,
+        accountStatus: loginStatus,
+        activationChannel: linkedLogin?.activation_channel || null
+      };
+    });
+    const staff = staffRaw.map((st) => {
+      const linkedLogin = userByStaffId.get(String(st.id));
+      const last4 = st.aadhaar_last4 || (String(st.aadhaar_no || st.aadhaarNo || "").replace(/\D/g, "").slice(-4) || null);
+      const displayName = st.name || st.full_name || "";
+      const loginStatus = linkedLogin?.status || "Not Provisioned";
+      return {
+        id: st.id,
+        publicId: st.public_id || st.publicId || null,
+        empId: st.emp_id || st.empId || "",
+        name: displayName,
+        fullName: displayName,
+        role: st.role || "Staff",
+        department: st.department || "",
+        designation: st.designation || "",
+        aadhaarMasked: formatMaskedAadhaar(last4),
+        aadhaarVerificationStatus: st.aadhaar_verification_status || "NOT_VERIFIED",
+        altIdentityType: st.alt_identity_type || null,
+        altIdentityRef: st.alt_identity_ref || null,
+        provisioningStatus: linkedLogin ? "PROVISIONED" : st.provisioning_status || "MISSING_LOGIN",
+        loginUserId: linkedLogin?.id || null,
+        accountUserId: linkedLogin?.id || null,
+        username: linkedLogin?.username || null,
+        loginStatus,
+        accountStatus: loginStatus,
+        activationChannel: linkedLogin?.activation_channel || null
+      };
+    });
+    const failedProvisioning = [
+      ...students.filter((s4) => s4.provisioningStatus !== "PROVISIONED").map((s4) => ({ entityType: "student", entityId: s4.id, publicId: s4.publicId, label: `${s4.fullName} (${s4.admissionNo})`, status: s4.provisioningStatus })),
+      ...staff.filter((s4) => s4.provisioningStatus !== "PROVISIONED").map((s4) => ({ entityType: "staff", entityId: s4.id, publicId: s4.publicId, label: `${s4.fullName} (${s4.empId})`, status: s4.provisioningStatus }))
+    ];
+    const state2 = db.getLocalState();
+    const instList = (state2.institutions || []).filter((i6) => String(i6.id) === String(instId));
+    const audit2 = buildSchoolOnboardingAuditReport({
+      scope: "INSTITUTION",
+      institutions: instList.length ? instList : [{ id: instId }],
+      students: studentsRaw,
+      staff: staffRaw,
+      users: usersRaw,
+      guardianProfiles: guardiansRaw
+    });
+    const studentsProvisioned = students.filter((s4) => Boolean(s4.accountUserId)).length;
+    const staffProvisioned = staff.filter((st) => Boolean(st.accountUserId)).length;
+    const pendingDuplicateReviewsCount = reviewsRaw.filter((r6) => String(r6.status || "PENDING").toUpperCase() === "PENDING").length;
+    res.json({
+      success: true,
+      summary: {
+        totalStudents: students.length,
+        studentsProvisioned,
+        studentsMissingLogin: students.length - studentsProvisioned,
+        totalParents: parentUsers.length,
+        totalStaff: staff.length,
+        staffProvisioned,
+        staffMissingLogin: staff.length - staffProvisioned,
+        pendingActivationsCount: pendingActivations.length,
+        pendingDuplicateReviewsCount,
+        recoveryRequestsCount: recoveryRequests.length
+      },
+      students,
+      parents: parentUsers,
+      staff,
+      duplicateReviews: reviewsRaw,
+      duplicateWarnings: reviewsRaw,
+      pendingActivations,
+      recoveryRequests,
+      failedProvisioning,
+      auditSummary: audit2.summary
+    });
+  }
+);
+router6.post(
+  "/provisioning/retry",
+  authenticateToken,
+  requireRole("Super Admin", "School Admin", "Principal"),
+  async (req, res) => {
+    const actor2 = req.user;
+    const entityType = String(req.body?.entityType || "").toLowerCase();
+    const entityId = String(req.body?.entityId || "").trim();
+    if (!["student", "staff"].includes(entityType) || !entityId) {
+      res.status(400).json({ error: "entityType (student|staff) and entityId are required.", code: "VALIDATION_ERROR" });
+      return;
+    }
+    const policy = getInstitutionPolicy(actor2.institutionId);
+    const expiryHours = Number(policy.activation_token_expiry_hours || 48);
+    const state2 = db.getLocalState();
+    if (entityType === "student") {
+      let student = null;
+      if (db.engine === "PostgreSQL") {
+        const rows = await db.query("SELECT * FROM students WHERE id = $1 AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE LIMIT 1", [entityId, actor2.institutionId]);
+        student = rows[0] || null;
+      } else {
+        student = (state2.students || []).find((s4) => String(s4.id) === entityId && String(s4.institution_id || s4.institutionId) === String(actor2.institutionId) && !(s4.is_deleted || s4.isDeleted));
+      }
+      if (!student) {
+        res.status(404).json({ error: "Student record not found in this school.", code: "STUDENT_NOT_FOUND" });
+        return;
+      }
+      let existingUser = null;
+      if (db.engine === "PostgreSQL") {
+        const uRows = await db.query(
+          `SELECT id, username, role, status, activation_channel FROM users WHERE institution_id = $1 AND linked_entity_type = 'Student' AND linked_entity_id = $2 LIMIT 1`,
+          [actor2.institutionId, entityId]
+        );
+        existingUser = uRows[0] || null;
+      } else {
+        existingUser = (state2.users || []).find(
+          (u) => String(u.institution_id || u.institutionId) === String(actor2.institutionId) && String(u.linked_entity_type || "") === "Student" && String(u.linked_entity_id || "") === entityId
+        );
+      }
+      if (existingUser) {
+        student.provisioning_status = "PROVISIONED";
+        db.saveLocalState();
+        const acctPayload2 = {
+          userId: existingUser.id,
+          username: existingUser.username,
+          role: "Student",
+          status: existingUser.status,
+          activationChannel: existingUser.activation_channel || "ADMIN_GUARDIAN_HANDOVER"
+        };
+        res.json({
+          success: true,
+          alreadyProvisioned: true,
+          account: acctPayload2,
+          provisionedAccount: acctPayload2
+        });
+        return;
+      }
+      const fullName = `${student.first_name || student.firstName || ""} ${student.last_name || student.lastName || ""}`.trim() || "Student";
+      const username2 = await generateGuaranteedUniqueUsername(actor2.institutionId, "Student", student.first_name || student.firstName || fullName);
+      const userId2 = `usr-${crypto11.randomUUID()}`;
+      const { salt: salt2, hash: hash2, activationToken: activationToken2, activationExpiresAt: activationExpiresAt2 } = buildInitialCredentialMaterial(expiryHours);
+      const email2 = String(student.student_email || "").trim().toLowerCase();
+      const phone2 = normalizeMobileNumber(student.parent_phone || student.parentPhone || "");
+      const activationChannel2 = resolveActivationChannel({ email: email2, phone: phone2, role: "Student" });
+      if (db.engine === "PostgreSQL") {
+        await db.query(
+          `INSERT INTO users (
+            id, institution_id, username, email, password_hash, password_salt, full_name, role, designation, phone,
+            status, is_active, is_locked, failed_attempts, linked_entity_type, linked_entity_id, student_id,
+            activation_token, activation_expires_at, activation_channel, recovery_channel, created_by
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'Student', $8, $9, 'Pending Activation', TRUE, FALSE, 0, 'Student', $10, $10, $11, $12, $13, $13, $14)`,
+          [userId2, actor2.institutionId, username2, email2, hash2, salt2, fullName, `Scholar (${student.class_grade || ""}-${student.section || "A"})`, phone2, entityId, activationToken2, activationExpiresAt2, activationChannel2, actor2.id]
+        );
+        await db.query(`UPDATE students SET provisioning_status = 'PROVISIONED', updated_at = NOW() WHERE id = $1 AND institution_id = $2`, [entityId, actor2.institutionId]).catch(() => {
+        });
+      } else {
+        state2.users.push({
+          id: userId2,
+          institution_id: actor2.institutionId,
+          username: username2,
+          email: email2,
+          password_hash: hash2,
+          password_salt: salt2,
+          full_name: fullName,
+          role: "Student",
+          designation: `Scholar (${student.class_grade || ""}-${student.section || "A"})`,
+          phone: phone2,
+          status: "Pending Activation",
+          is_active: true,
+          is_locked: false,
+          failed_attempts: 0,
+          linked_entity_type: "Student",
+          linked_entity_id: entityId,
+          student_id: entityId,
+          activation_token: activationToken2,
+          activation_expires_at: activationExpiresAt2,
+          activation_channel: activationChannel2,
+          recovery_channel: activationChannel2,
+          created_by: actor2.id,
+          created_at: (/* @__PURE__ */ new Date()).toISOString(),
+          updated_at: (/* @__PURE__ */ new Date()).toISOString()
+        });
+        student.provisioning_status = "PROVISIONED";
+        db.saveLocalState();
+      }
+      const parentResult = await provisionOrLinkParentAccount({
+        institutionId: actor2.institutionId,
+        studentId: entityId,
+        studentName: fullName,
+        parentName: student.father_name || student.parent_name || "Parent Guardian",
+        parentPhone: student.father_phone || student.parent_phone || "",
+        parentEmail: student.father_email || student.parent_email || "",
+        actorId: actor2.id,
+        actorName: actor2.fullName,
+        actorRole: actor2.role,
+        ipAddress: getClientIp(req)
+      });
+      const acctPayload = { userId: userId2, username: username2, role: "Student", status: "Pending Activation", activationChannel: activationChannel2 };
+      res.status(200).json({
+        success: true,
+        retried: true,
+        account: acctPayload,
+        provisionedAccount: acctPayload,
+        parentAccount: parentResult
+      });
+      return;
+    }
+    let staffRow = null;
+    if (db.engine === "PostgreSQL") {
+      const rows = await db.query("SELECT * FROM staff WHERE id = $1 AND institution_id = $2 LIMIT 1", [entityId, actor2.institutionId]);
+      staffRow = rows[0] || null;
+    } else {
+      staffRow = (state2.staff || []).find((s4) => String(s4.id) === entityId && String(s4.institution_id || s4.institutionId) === String(actor2.institutionId));
+    }
+    if (!staffRow) {
+      res.status(404).json({ error: "Staff record not found in this school.", code: "STAFF_NOT_FOUND" });
+      return;
+    }
+    const role = String(staffRow.role || "Staff");
+    const prefixType = role === "Teacher" || role === "Class Teacher" ? "Teacher" : "Staff";
+    let existingStaffUser = null;
+    if (db.engine === "PostgreSQL") {
+      const uRows = await db.query(
+        `SELECT id, username, role, status, activation_channel FROM users WHERE institution_id = $1 AND linked_entity_type IN ('Teacher','Staff') AND linked_entity_id = $2 LIMIT 1`,
+        [actor2.institutionId, entityId]
+      );
+      existingStaffUser = uRows[0] || null;
+    } else {
+      existingStaffUser = (state2.users || []).find(
+        (u) => String(u.institution_id || u.institutionId) === String(actor2.institutionId) && ["Teacher", "Staff"].includes(String(u.linked_entity_type || "")) && String(u.linked_entity_id || "") === entityId
+      );
+    }
+    if (existingStaffUser) {
+      staffRow.provisioning_status = "PROVISIONED";
+      db.saveLocalState();
+      const acctPayload = {
+        userId: existingStaffUser.id,
+        username: existingStaffUser.username,
+        role: existingStaffUser.role,
+        status: existingStaffUser.status,
+        activationChannel: existingStaffUser.activation_channel || "EMAIL"
+      };
+      res.json({
+        success: true,
+        alreadyProvisioned: true,
+        account: acctPayload,
+        provisionedAccount: acctPayload
+      });
+      return;
+    }
+    const username = await generateGuaranteedUniqueUsername(actor2.institutionId, prefixType, staffRow.name || "staff");
+    const userId = `usr-${crypto11.randomUUID()}`;
+    const { salt, hash, activationToken, activationExpiresAt } = buildInitialCredentialMaterial(expiryHours);
+    const email = String(staffRow.email || "").trim().toLowerCase();
+    const phone = normalizeMobileNumber(staffRow.phone || "");
+    const activationChannel = resolveActivationChannel({ email, phone, role });
+    if (db.engine === "PostgreSQL") {
+      await db.query(
+        `INSERT INTO users (
+          id, institution_id, username, email, password_hash, password_salt, full_name, role, designation, phone,
+          status, is_active, is_locked, failed_attempts, linked_entity_type, linked_entity_id,
+          activation_token, activation_expires_at, activation_channel, recovery_channel, created_by
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'Pending Activation', TRUE, FALSE, 0, $11, $12, $13, $14, $15, $15, $16)`,
+        [userId, actor2.institutionId, username, email, hash, salt, staffRow.name, role, staffRow.designation || role, phone, prefixType, entityId, activationToken, activationExpiresAt, activationChannel, actor2.id]
+      );
+      await db.query(`UPDATE staff SET provisioning_status = 'PROVISIONED', updated_at = NOW() WHERE id = $1 AND institution_id = $2`, [entityId, actor2.institutionId]).catch(() => {
+      });
+    } else {
+      state2.users.push({
+        id: userId,
+        institution_id: actor2.institutionId,
+        username,
+        email,
+        password_hash: hash,
+        password_salt: salt,
+        full_name: staffRow.name,
+        role,
+        designation: staffRow.designation || role,
+        phone,
+        status: "Pending Activation",
+        is_active: true,
+        is_locked: false,
+        failed_attempts: 0,
+        linked_entity_type: prefixType,
+        linked_entity_id: entityId,
+        activation_token: activationToken,
+        activation_expires_at: activationExpiresAt,
+        activation_channel: activationChannel,
+        recovery_channel: activationChannel,
+        created_by: actor2.id,
+        created_at: (/* @__PURE__ */ new Date()).toISOString(),
+        updated_at: (/* @__PURE__ */ new Date()).toISOString()
+      });
+      staffRow.provisioning_status = "PROVISIONED";
+      db.saveLocalState();
+    }
+    const staffAcctPayload = { userId, username, role, status: "Pending Activation", activationChannel };
+    res.status(200).json({
+      success: true,
+      retried: true,
+      account: staffAcctPayload,
+      provisionedAccount: staffAcctPayload
+    });
+  }
+);
+router6.post(
+  "/users/:userId/handover-activation",
+  authenticateToken,
+  requireRole("Super Admin", "School Admin", "Principal"),
+  async (req, res) => {
+    const actor2 = req.user;
+    const userId = String(req.params.userId || "").trim();
+    const guardianVerified = Boolean(req.body?.guardianVerified);
+    const channel = String(req.body?.channel || "ADMIN_GUARDIAN_HANDOVER").toUpperCase();
+    const activationToken = `act-${crypto11.randomBytes(20).toString("hex")}`;
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1e3).toISOString();
+    if (db.engine === "PostgreSQL") {
+      const rows = await db.query(
+        `UPDATE users
+            SET activation_token = $1, activation_expires_at = $2, status = 'Pending Activation',
+                activation_channel = $3, handover_verified_by = $4, handover_verified_at = NOW(), updated_at = NOW()
+          WHERE id = $5 AND institution_id = $6
+          RETURNING id, username, full_name, role`,
+        [activationToken, expiresAt, channel, actor2.id, userId, actor2.institutionId]
+      );
+      if (!rows.length) {
+        res.status(404).json({ error: "User account not found in this school.", code: "USER_NOT_FOUND" });
+        return;
+      }
+      await recordIdentityAccessAudit({
+        institutionId: actor2.institutionId,
+        actorId: actor2.id,
+        actorName: actor2.fullName,
+        actorRole: actor2.role,
+        action: "ADMIN_ACTIVATION_HANDOVER_ISSUED",
+        entityType: "user",
+        entityId: userId,
+        outcome: "ISSUED",
+        metadata: { channel, guardianVerified },
+        ipAddress: getClientIp(req)
+      });
+      res.json({
+        success: true,
+        userId: rows[0].id,
+        username: rows[0].username,
+        role: rows[0].role,
+        activationToken,
+        expiresAt,
+        channel,
+        activationChannel: channel,
+        guardianVerified
+      });
+      return;
+    }
+    const state2 = db.getLocalState();
+    const target = (state2.users || []).find(
+      (u) => String(u.id) === userId && String(u.institution_id || u.institutionId) === String(actor2.institutionId)
+    );
+    if (!target) {
+      res.status(404).json({ error: "User account not found in this school.", code: "USER_NOT_FOUND" });
+      return;
+    }
+    target.activation_token = activationToken;
+    target.activation_expires_at = expiresAt;
+    target.status = "Pending Activation";
+    target.activation_channel = channel;
+    target.handover_verified_by = actor2.id;
+    target.handover_verified_at = (/* @__PURE__ */ new Date()).toISOString();
+    target.updated_at = (/* @__PURE__ */ new Date()).toISOString();
+    db.saveLocalState();
+    await recordIdentityAccessAudit({
+      institutionId: actor2.institutionId,
+      actorId: actor2.id,
+      actorName: actor2.fullName,
+      actorRole: actor2.role,
+      action: "ADMIN_ACTIVATION_HANDOVER_ISSUED",
+      entityType: "user",
+      entityId: userId,
+      outcome: "ISSUED",
+      metadata: { channel, guardianVerified },
+      ipAddress: getClientIp(req)
+    });
+    res.json({
+      success: true,
+      userId: target.id,
+      username: target.username,
+      role: target.role,
+      activationToken,
+      expiresAt,
+      channel,
+      activationChannel: channel,
+      guardianVerified
+    });
+  }
+);
+router6.get(
+  "/onboarding-audit",
+  authenticateToken,
+  requireRole("Platform Owner", "Developer", "Super Admin", "School Admin", "Principal"),
+  async (req, res) => {
+    const actor2 = req.user;
+    const isPlatformScope = ["Platform Owner", "Developer"].includes(actor2.role) && req.query.scope === "platform";
+    let institutions = [];
+    let students = [];
+    let staff = [];
+    let users = [];
+    let guardians = [];
+    if (db.engine === "PostgreSQL") {
+      if (isPlatformScope) {
+        [institutions, students, staff, users] = await Promise.all([
+          db.query("SELECT id, code, name FROM institutions"),
+          db.query("SELECT id, public_id, institution_id, admission_no, first_name, last_name, parent_name, parent_phone, parent_email, father_name, father_phone, father_email, aadhaar_hmac, provisioning_status, is_deleted FROM students"),
+          db.query("SELECT id, public_id, institution_id, emp_id, name, role, status, aadhaar_hmac, provisioning_status FROM staff"),
+          db.query("SELECT id, institution_id, username, email, phone, full_name, role, status, is_active, linked_entity_type, linked_entity_id, student_id, linked_student_ids, (password_hash IS NOT NULL AND password_hash <> '') AS password_hash, (password_salt IS NOT NULL AND password_salt <> '') AS password_salt FROM users")
+        ]);
+        guardians = await db.query("SELECT id, institution_id FROM guardian_profiles").catch(() => []);
+      } else {
+        [institutions, students, staff, users] = await Promise.all([
+          db.query("SELECT id, code, name FROM institutions WHERE id = $1", [actor2.institutionId]),
+          db.query("SELECT id, public_id, institution_id, admission_no, first_name, last_name, parent_name, parent_phone, parent_email, father_name, father_phone, father_email, aadhaar_hmac, provisioning_status, is_deleted FROM students WHERE institution_id = $1", [actor2.institutionId]),
+          db.query("SELECT id, public_id, institution_id, emp_id, name, role, status, aadhaar_hmac, provisioning_status FROM staff WHERE institution_id = $1", [actor2.institutionId]),
+          db.query("SELECT id, institution_id, username, email, phone, full_name, role, status, is_active, linked_entity_type, linked_entity_id, student_id, linked_student_ids, (password_hash IS NOT NULL AND password_hash <> '') AS password_hash, (password_salt IS NOT NULL AND password_salt <> '') AS password_salt FROM users WHERE institution_id = $1", [actor2.institutionId])
+        ]);
+        guardians = await db.query("SELECT id, institution_id FROM guardian_profiles WHERE institution_id = $1", [actor2.institutionId]).catch(() => []);
+      }
+    } else {
+      const state2 = db.getLocalState();
+      institutions = isPlatformScope ? state2.institutions || [] : (state2.institutions || []).filter((i6) => String(i6.id) === String(actor2.institutionId));
+      students = isPlatformScope ? state2.students || [] : (state2.students || []).filter((s4) => String(s4.institution_id || s4.institutionId) === String(actor2.institutionId));
+      staff = isPlatformScope ? state2.staff || [] : (state2.staff || []).filter((s4) => String(s4.institution_id || s4.institutionId) === String(actor2.institutionId));
+      users = isPlatformScope ? state2.users || [] : (state2.users || []).filter((u) => String(u.institution_id || u.institutionId) === String(actor2.institutionId));
+      guardians = isPlatformScope ? state2.guardian_profiles || [] : (state2.guardian_profiles || []).filter((g5) => String(g5.institution_id || g5.institutionId) === String(actor2.institutionId));
+    }
+    const report = buildSchoolOnboardingAuditReport({
+      scope: isPlatformScope ? "PLATFORM" : "INSTITUTION",
+      institutions,
+      students,
+      staff,
+      users,
+      guardianProfiles: guardians
+    });
+    res.json({ success: true, readOnly: true, report });
+  }
+);
+router6.get(
+  "/parent/children",
+  authenticateToken,
+  requireRole("Parent"),
+  async (req, res) => {
+    const actor2 = req.user;
+    let linkedIds = [];
+    let children = [];
+    if (db.engine === "PostgreSQL") {
+      const userRows = await db.query(
+        "SELECT student_id, linked_student_ids FROM users WHERE id = $1 LIMIT 1",
+        [actor2.id]
+      );
+      const u = userRows[0];
+      if (u) {
+        const arr = Array.isArray(u.linked_student_ids) ? u.linked_student_ids.map(String) : typeof u.linked_student_ids === "string" ? (() => {
+          try {
+            const parsed = JSON.parse(u.linked_student_ids);
+            return Array.isArray(parsed) ? parsed.map(String) : [];
+          } catch {
+            return [];
+          }
+        })() : [];
+        if (u.student_id) arr.push(String(u.student_id));
+        linkedIds = Array.from(new Set(arr.filter(Boolean)));
+      }
+      if (linkedIds.length > 0) {
+        const rows = await db.query(
+          `SELECT s.id, s.public_id, s.admission_no, s.first_name, s.last_name, s.class_grade, s.section, s.institution_id, i.name AS institution_name
+             FROM students s
+             LEFT JOIN institutions i ON i.id = s.institution_id
+            WHERE s.id = ANY($1::text[]) AND COALESCE(s.is_deleted, FALSE) = FALSE
+            ORDER BY s.first_name ASC`,
+          [linkedIds]
+        );
+        children = rows.map((s4) => ({
+          studentId: String(s4.id),
+          publicId: s4.public_id || null,
+          admissionNo: String(s4.admission_no || ""),
+          studentName: `${s4.first_name || ""} ${s4.last_name || ""}`.trim(),
+          classGrade: String(s4.class_grade || ""),
+          section: String(s4.section || ""),
+          institutionId: String(s4.institution_id || ""),
+          institutionName: String(s4.institution_name || "")
+        }));
+      }
+    } else {
+      const state2 = db.getLocalState();
+      const u = (state2.users || []).find((row) => String(row.id) === String(actor2.id));
+      if (u) {
+        const arr = Array.isArray(u.linked_student_ids) ? u.linked_student_ids.map(String) : [];
+        if (u.student_id) arr.push(String(u.student_id));
+        linkedIds = Array.from(new Set(arr.filter(Boolean)));
+      }
+      const instMap = new Map(
+        (state2.institutions || []).map((inst) => [String(inst.id), String(inst.name || inst.id)])
+      );
+      children = (state2.students || []).filter((s4) => linkedIds.includes(String(s4.id)) && !(s4.is_deleted || s4.isDeleted)).map((s4) => {
+        const instId = String(s4.institution_id || s4.institutionId || "");
+        return {
+          studentId: String(s4.id),
+          publicId: s4.public_id || s4.publicId || null,
+          admissionNo: String(s4.admission_no || s4.admissionNo || ""),
+          studentName: `${s4.first_name || s4.firstName || ""} ${s4.last_name || s4.lastName || ""}`.trim(),
+          classGrade: String(s4.class_grade || s4.classGrade || ""),
+          section: String(s4.section || ""),
+          institutionId: instId,
+          institutionName: instMap.get(instId) || instId
+        };
+      });
+    }
+    res.json({
+      success: true,
+      parentUserId: actor2.id,
+      total: children.length,
+      children
+    });
+  }
+);
 var identityRoutes_default = router6;
 
 // server/services/attendanceAlertService.ts
@@ -123715,8 +125990,16 @@ var router7 = (0, import_express7.Router)();
 function mapPgStudentToClient(raw) {
   if (!raw) return raw;
   const commuteType = raw.commute_type || raw.commuteType || "Day Scholar";
+  const aadhaarLast4 = raw.aadhaar_last4 || raw.aadhaarLast4 || (String(raw.aadhaar_no || raw.aadhaarNo || "").replace(/\D/g, "").slice(-4) || null);
+  const {
+    aadhaar_hmac: _omitAadhaarHmac,
+    aadhaarHmac: _omitAadhaarHmacCamel,
+    aadhaar_no: _omitAadhaarNo,
+    aadhaarNo: _omitAadhaarNoCamel,
+    ...safeRaw
+  } = raw;
   return {
-    ...raw,
+    ...safeRaw,
     id: raw.id,
     publicId: raw.public_id || raw.publicId || null,
     studentId: raw.student_id || raw.studentId || raw.id,
@@ -123745,8 +126028,15 @@ function mapPgStudentToClient(raw) {
     emergencyContact: raw.emergency_contact || raw.emergencyContact || "",
     emergencyContactRelation: raw.emergency_contact_relation || raw.emergencyContactRelation || "",
     communicationAddress: raw.communication_address || raw.communicationAddress || "",
-    aadhaarLast4: raw.aadhaar_last4 || (String(raw.aadhaar_no || raw.aadhaarNo || "").replace(/\D/g, "").slice(-4) || null),
-    aadhaarVerificationStatus: raw.aadhaar_verification_status || "NOT_VERIFIED",
+    aadhaarLast4,
+    aadhaarMasked: formatMaskedAadhaar(aadhaarLast4),
+    aadhaarVerificationStatus: sanitizeAadhaarVerificationStatus(
+      raw.aadhaar_verification_status || raw.aadhaarVerificationStatus
+    ),
+    aadhaarVerificationRef: raw.aadhaar_verification_ref || raw.aadhaarVerificationRef || null,
+    altIdentityType: raw.alt_identity_type || raw.altIdentityType || null,
+    altIdentityRef: raw.alt_identity_ref || raw.altIdentityRef || null,
+    provisioningStatus: raw.provisioning_status || raw.provisioningStatus || "PROVISIONED",
     dob: raw.dob ? String(raw.dob).split("T")[0] : raw.date_of_birth ? String(raw.date_of_birth).split("T")[0] : "",
     city: raw.city || "",
     state: raw.state || "",
@@ -123777,6 +126067,51 @@ function mapPgStudentToClient(raw) {
     feeBalance: raw.fee_balance !== void 0 ? Number(raw.fee_balance) : raw.feeBalance !== void 0 ? Number(raw.feeBalance) : 0,
     isDeleted: Boolean(raw.is_deleted || raw.isDeleted || false),
     createdAt: raw.created_at || raw.createdAt || (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
+    institutionId: raw.institution_id || raw.institutionId || ""
+  };
+}
+function mapPgStaffToClient(raw) {
+  if (!raw) return raw;
+  const aadhaarLast4 = raw.aadhaar_last4 || raw.aadhaarLast4 || (String(raw.aadhaar_no || raw.aadhaarNo || "").replace(/\D/g, "").slice(-4) || null);
+  const {
+    aadhaar_hmac: _omitAadhaarHmac,
+    aadhaarHmac: _omitAadhaarHmacCamel,
+    aadhaar_no: _omitAadhaarNo,
+    aadhaarNo: _omitAadhaarNoCamel,
+    ...safeRaw
+  } = raw;
+  return {
+    ...safeRaw,
+    id: raw.id,
+    publicId: raw.public_id || raw.publicId || null,
+    empId: raw.emp_id || raw.empId || raw.employeeCode || "",
+    emp_id: raw.emp_id || raw.empId || raw.employeeCode || "",
+    name: raw.name || raw.fullName || "",
+    role: raw.role || "Teacher",
+    designation: raw.designation || raw.role || "Teacher",
+    department: raw.department || "General",
+    phone: raw.phone || "",
+    email: raw.email || "",
+    dob: raw.dob ? String(raw.dob).split("T")[0] : "",
+    employmentType: raw.employment_type || raw.employmentType || "Full-Time",
+    qualification: raw.qualification || "",
+    joiningDate: raw.joining_date || raw.joiningDate || "",
+    joining_date: raw.joining_date || raw.joiningDate || "",
+    salaryBasic: raw.salary_basic !== void 0 ? Number(raw.salary_basic) : raw.salaryBasic !== void 0 ? Number(raw.salaryBasic) : 0,
+    salary_basic: raw.salary_basic !== void 0 ? Number(raw.salary_basic) : raw.salaryBasic !== void 0 ? Number(raw.salaryBasic) : 0,
+    assignedClasses: Array.isArray(raw.assigned_classes) ? raw.assigned_classes : Array.isArray(raw.assignedClasses) ? raw.assignedClasses : [],
+    assignedSubjects: Array.isArray(raw.assigned_subjects) ? raw.assigned_subjects : Array.isArray(raw.assignedSubjects) ? raw.assignedSubjects : [],
+    aadhaarLast4,
+    aadhaarMasked: formatMaskedAadhaar(aadhaarLast4),
+    aadhaarVerificationStatus: sanitizeAadhaarVerificationStatus(
+      raw.aadhaar_verification_status || raw.aadhaarVerificationStatus
+    ),
+    aadhaarVerificationRef: raw.aadhaar_verification_ref || raw.aadhaarVerificationRef || null,
+    altIdentityType: raw.alt_identity_type || raw.altIdentityType || null,
+    altIdentityRef: raw.alt_identity_ref || raw.altIdentityRef || null,
+    provisioningStatus: raw.provisioning_status || raw.provisioningStatus || "PROVISIONED",
+    status: raw.status || "Active",
+    photoUrl: raw.photo_url || raw.photoUrl || "",
     institutionId: raw.institution_id || raw.institutionId || ""
   };
 }
@@ -123910,7 +126245,7 @@ router7.post("/v1/notifications/device-token", authenticateToken, async (req, re
            app_id = EXCLUDED.app_id,
            is_active = TRUE,
            last_seen_at = CURRENT_TIMESTAMP`,
-        [crypto11.randomUUID(), user.institutionId, user.id, deviceToken, devicePlatform, deviceAppId]
+        [crypto12.randomUUID(), user.institutionId, user.id, deviceToken, devicePlatform, deviceAppId]
       );
     } else {
       const state2 = db.getLocalState();
@@ -123941,7 +126276,7 @@ router7.post("/v1/notifications/device-token", authenticateToken, async (req, re
         existing.last_seen_at = (/* @__PURE__ */ new Date()).toISOString();
       } else {
         state2.device_tokens.push({
-          id: crypto11.randomUUID(),
+          id: crypto12.randomUUID(),
           institution_id: user.institutionId,
           user_id: user.id,
           device_token: deviceToken,
@@ -124162,9 +126497,10 @@ router7.get("/students/:id", authenticateToken, async (req, res, next) => {
     });
     return;
   }
+  const isParentCaller = String(user.role || "").trim().toLowerCase() === "parent";
   if (db.engine === "PostgreSQL") {
     try {
-      const rows = await db.query("SELECT * FROM students WHERE id = $1 AND institution_id = $2 LIMIT 1", [id, user.institutionId]);
+      const rows = isParentCaller ? await db.query("SELECT * FROM students WHERE id = $1 LIMIT 1", [id]) : await db.query("SELECT * FROM students WHERE id = $1 AND institution_id = $2 LIMIT 1", [id, user.institutionId]);
       if (rows.length === 0) {
         res.status(404).json({ error: "Student not found in this institution" });
         return;
@@ -124177,7 +126513,7 @@ router7.get("/students/:id", authenticateToken, async (req, res, next) => {
     }
   }
   const state2 = db.getLocalState();
-  const found = (state2.students || []).find((s4) => s4.id === id && (s4.institution_id || s4.institutionId) === user.institutionId);
+  const found = isParentCaller ? (state2.students || []).find((s4) => String(s4.id) === String(id)) : (state2.students || []).find((s4) => s4.id === id && (s4.institution_id || s4.institutionId) === user.institutionId);
   if (!found) {
     res.status(404).json({ error: "Student not found in this institution" });
     return;
@@ -124186,12 +126522,72 @@ router7.get("/students/:id", authenticateToken, async (req, res, next) => {
 });
 router7.post("/students", authenticateToken, requirePermission("students", "create"), async (req, res) => {
   const user = req.user;
-  const studentData = req.body;
-  const id = studentData.id || `stu-${crypto11.randomUUID()}`;
+  const studentData = req.body || {};
+  const rawIdempotencyKey = String(
+    req.headers["idempotency-key"] || studentData.idempotencyKey || studentData.idempotency_key || ""
+  ).trim();
+  if (rawIdempotencyKey) {
+    let existingByKey = null;
+    if (db.engine === "PostgreSQL") {
+      try {
+        const rows = await db.query(
+          "SELECT * FROM students WHERE institution_id = $1 AND idempotency_key = $2 LIMIT 1",
+          [user.institutionId, rawIdempotencyKey]
+        );
+        existingByKey = rows[0] || null;
+      } catch {
+      }
+    }
+    if (!existingByKey) {
+      const localState = db.getLocalState();
+      existingByKey = (localState.students || []).find(
+        (s4) => (s4.institution_id || s4.institutionId) === user.institutionId && String(s4.idempotency_key || s4.idempotencyKey || "") === rawIdempotencyKey
+      );
+    }
+    if (existingByKey) {
+      const localState = db.getLocalState();
+      const linkedStuUser = (localState.users || []).find(
+        (u) => (u.institution_id || u.institutionId) === user.institutionId && u.linked_entity_type === "Student" && String(u.linked_entity_id) === String(existingByKey.id)
+      );
+      const linkedParentUsers = (localState.users || []).filter(
+        (u) => (u.institution_id || u.institutionId) === user.institutionId && String(u.role || "").toLowerCase() === "parent" && Array.isArray(u.linked_student_ids) && u.linked_student_ids.includes(existingByKey.id)
+      );
+      res.status(200).json({
+        id: existingByKey.id,
+        success: true,
+        idempotentReplay: true,
+        student: mapPgStudentToClient(existingByKey),
+        provisionedAccount: linkedStuUser ? {
+          userId: linkedStuUser.id,
+          username: linkedStuUser.username,
+          role: "Student",
+          status: linkedStuUser.status,
+          existingAccountLinked: true
+        } : null,
+        parentAccount: linkedParentUsers[0] ? {
+          userId: linkedParentUsers[0].id,
+          username: linkedParentUsers[0].username,
+          publicId: linkedParentUsers[0].public_id || null,
+          linkedStudentIds: linkedParentUsers[0].linked_student_ids || [existingByKey.id],
+          createdNew: false,
+          existingAccountLinked: true
+        } : null,
+        guardianAccounts: linkedParentUsers.map((p3) => ({
+          userId: p3.id,
+          username: p3.username,
+          publicId: p3.public_id || null,
+          linkedStudentIds: p3.linked_student_ids || [existingByKey.id],
+          createdNew: false,
+          existingAccountLinked: true
+        }))
+      });
+      return;
+    }
+  }
+  const id = studentData.id || `stu-${crypto12.randomUUID()}`;
   const suppliedName = typeof studentData.name === "string" ? studentData.name.trim() : "";
   const firstName = String(studentData.first_name || studentData.firstName || suppliedName.split(/\s+/)[0] || "").trim();
   const lastName = String(studentData.last_name || studentData.lastName || suppliedName.split(/\s+/).slice(1).join(" ") || "").trim();
-  const admissionNo = studentData.admission_no || studentData.admissionNo || studentData.studentId || `TV-${id.slice(-6)}`;
   const rollNo = studentData.roll_no || studentData.rollNo || "";
   const classGrade = String(studentData.class_grade || studentData.classGrade || "").trim();
   const section = studentData.section || "A";
@@ -124209,6 +126605,48 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
   const biometricEnrolled = Boolean(studentData.biometric_enrolled || studentData.biometricEnrolled);
   const biometricTemplateId = studentData.biometric_template_id || studentData.biometricTemplateId || null;
   const feeBalance = studentData.fee_balance !== void 0 ? Number(studentData.fee_balance) : studentData.feeBalance !== void 0 ? Number(studentData.feeBalance) : 0;
+  const rawAadhaar = studentData.aadhaarNo ?? studentData.aadhaar_no ?? null;
+  let aadhaarInfo = { hmac: null, last4: null, masked: null, encrypted: null, valid: false };
+  try {
+    aadhaarInfo = computeAadhaarHmac(rawAadhaar);
+  } catch (aadhaarErr) {
+    res.status(400).json({
+      error: aadhaarErr.message || "Invalid Aadhaar number format (must be 12 digits).",
+      code: aadhaarErr.code || "INVALID_AADHAAR_FORMAT"
+    });
+    return;
+  }
+  const candidateParentAadhaars = [
+    studentData.parentAadhaar,
+    studentData.parent_aadhaar,
+    studentData.fatherAadhaar,
+    studentData.father_aadhaar,
+    studentData.motherAadhaar,
+    studentData.mother_aadhaar,
+    studentData.guardianAadhaar,
+    studentData.guardian_aadhaar,
+    ...Array.isArray(studentData.guardians) ? studentData.guardians.map((g5) => g5?.aadhaarNo || g5?.aadhaar_no) : []
+  ].filter(Boolean);
+  if (rawAadhaar && candidateParentAadhaars.length > 0) {
+    const stuNorm = normalizeAadhaarNumber(rawAadhaar);
+    for (const pRaw of candidateParentAadhaars) {
+      const pNorm = normalizeAadhaarNumber(pRaw);
+      if (stuNorm.valid && pNorm.valid && stuNorm.digits === pNorm.digits) {
+        res.status(400).json({
+          error: "A parent or guardian Aadhaar number cannot be entered as the student Aadhaar number. Each person must have a distinct Aadhaar number.",
+          code: "PARENT_CHILD_AADHAAR_CONFLICT"
+        });
+        return;
+      }
+    }
+  }
+  const aadhaarVerificationStatus = sanitizeAadhaarVerificationStatus(
+    studentData.aadhaarVerificationStatus || studentData.aadhaar_verification_status,
+    Boolean(aadhaarInfo.last4)
+  );
+  const aadhaarVerificationRef = String(studentData.aadhaarVerificationRef || studentData.aadhaar_verification_ref || "").trim() || null;
+  const altIdentityType = String(studentData.altIdentityType || studentData.alt_identity_type || "").trim() || null;
+  const altIdentityRef = String(studentData.altIdentityRef || studentData.alt_identity_ref || "").trim() || null;
   if (!firstName) {
     res.status(400).json({ error: "Student first name is required", code: "STUDENT_FIRST_NAME_REQUIRED" });
     return;
@@ -124238,6 +126676,33 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
     res.status(400).json({ error: "Fee balance must be a valid non-negative amount", code: "INVALID_FEE_BALANCE" });
     return;
   }
+  const fullStudentName = `${firstName} ${lastName}`.trim();
+  const approvedReviewId = String(studentData.approvedDuplicateReviewId || studentData.approved_duplicate_review_id || "").trim();
+  const hasApprovedOverride = approvedReviewId ? await verifyApprovedDuplicateOverride(user.institutionId, approvedReviewId) : false;
+  if (!hasApprovedOverride && (rawAadhaar || altIdentityType && altIdentityRef || fullStudentName && dob)) {
+    const dupCheck = await detectIdentityDuplicates({
+      institutionId: user.institutionId,
+      entityType: "student",
+      aadhaarNo: rawAadhaar,
+      altIdentityType,
+      altIdentityRef,
+      fullName: fullStudentName,
+      dob: dob ? String(dob) : null,
+      actor: { id: user.id, fullName: user.fullName, role: user.role },
+      ipAddress: getClientIp(req),
+      createReviewOnMatch: true
+    });
+    if (dupCheck.hasDuplicates) {
+      res.status(409).json({
+        error: dupCheck.crossInstitutionMatchCount > 0 ? "Potential duplicate identity detected (including a minimum-disclosure cross-institution Aadhaar match). An authorized administrator must review and approve an override before proceeding." : "Potential duplicate student identity detected within this school. Review the match or obtain authorized override approval before proceeding.",
+        code: "DUPLICATE_IDENTITY_DETECTED",
+        reviewId: dupCheck.reviewId,
+        matches: dupCheck.matches,
+        crossInstitutionMatchCount: dupCheck.crossInstitutionMatchCount
+      });
+      return;
+    }
+  }
   if (db.engine === "PostgreSQL") {
     try {
       const capacity = await checkInstitutionCapacity(user.institutionId, "students");
@@ -124255,11 +126720,14 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
       return;
     }
   }
+  const publicId = await allocateSchoolPublicId(user.institutionId, "STUDENT");
+  const admissionNo = studentData.admission_no || studentData.admissionNo || studentData.studentId || publicId;
   const newStudent = {
     id,
+    public_id: publicId,
     institution_id: user.institutionId,
     admission_no: admissionNo,
-    student_id: studentData.student_id || studentData.studentId || id,
+    student_id: studentData.student_id || studentData.studentId || publicId,
     roll_no: rollNo,
     first_name: firstName,
     middle_name: String(studentData.middle_name || studentData.middleName || "").trim(),
@@ -124309,6 +126777,14 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
     hostel_room_no: String(studentData.hostel_room_no || studentData.hostelRoomNo || "").trim(),
     hostel_bed_no: String(studentData.hostel_bed_no || studentData.hostelBedNo || "").trim(),
     medical_alerts: String(studentData.medical_alerts || studentData.medicalAlerts || "").trim(),
+    aadhaar_hmac: aadhaarInfo.hmac,
+    aadhaar_last4: aadhaarInfo.last4,
+    aadhaar_verification_status: aadhaarVerificationStatus,
+    aadhaar_verification_ref: aadhaarVerificationRef,
+    alt_identity_type: altIdentityType,
+    alt_identity_ref: altIdentityRef,
+    idempotency_key: rawIdempotencyKey || null,
+    provisioning_status: "PENDING",
     status,
     photo_url: photoUrl,
     biometric_enrolled: biometricEnrolled,
@@ -124354,8 +126830,8 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
         if (admissionNo) {
           const admissionOwner = await query(
             `SELECT id, institution_id FROM students
-           WHERE institution_id = $1 AND admission_no = $2
-           LIMIT 1`,
+             WHERE institution_id = $1 AND admission_no = $2
+             LIMIT 1`,
             [user.institutionId, admissionNo]
           );
           if (admissionOwner.length > 0 && String(admissionOwner[0].id) !== String(id)) {
@@ -124371,35 +126847,35 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
           }
         }
         await query(`
-        INSERT INTO students (
-          id, institution_id, admission_no, student_id, roll_no, first_name, middle_name, last_name,
-          father_name, father_phone, father_occupation, father_email,
-          mother_name, mother_phone, mother_occupation, mother_email,
-          guardian_name, guardian_relation, guardian_phone, annual_family_income,
-          emergency_contact, emergency_contact_relation,
-          class_grade, section, gender, dob, blood_group, parent_name,
-          parent_phone, parent_email, address, communication_address, city, state, pincode,
-          previous_school, previous_board, previous_class, passing_year, percentage, tc_number, tc_date,
-          admission_date, academic_year,
-          bus_route, bus_route_no, bus_stop, transport_opted, hostel_block, hostel_room_no, hostel_bed_no,
-          medical_alerts, commute_type, status, photo_url, biometric_enrolled, biometric_template_id, fee_balance,
-          version, created_at, updated_at
-        ) VALUES (
-          $1, $2, $3, $4, $5, $6, $7, $8,
-          $9, $10, $11, $12,
-          $13, $14, $15, $16,
-          $17, $18, $19, $20,
-          $21, $22,
-          $23, $24, $25, $26, $27, $28,
-          $29, $30, $31, $32, $33, $34, $35,
-          $36, $37, $38, $39, $40, $41, $42,
-          $43, $44,
-          $45, $46, $47, $48, $49, $50, $51,
-          $52, $53, $54, $55, $56, $57, $58,
-          $59, NOW(), NOW()
-        )
-        ON CONFLICT (id) DO NOTHING
-      `, [
+          INSERT INTO students (
+            id, institution_id, admission_no, student_id, roll_no, first_name, middle_name, last_name,
+            father_name, father_phone, father_occupation, father_email,
+            mother_name, mother_phone, mother_occupation, mother_email,
+            guardian_name, guardian_relation, guardian_phone, annual_family_income,
+            emergency_contact, emergency_contact_relation,
+            class_grade, section, gender, dob, blood_group, parent_name,
+            parent_phone, parent_email, address, communication_address, city, state, pincode,
+            previous_school, previous_board, previous_class, passing_year, percentage, tc_number, tc_date,
+            admission_date, academic_year,
+            bus_route, bus_route_no, bus_stop, transport_opted, hostel_block, hostel_room_no, hostel_bed_no,
+            medical_alerts, commute_type, status, photo_url, biometric_enrolled, biometric_template_id, fee_balance,
+            version, created_at, updated_at
+          ) VALUES (
+            $1, $2, $3, $4, $5, $6, $7, $8,
+            $9, $10, $11, $12,
+            $13, $14, $15, $16,
+            $17, $18, $19, $20,
+            $21, $22,
+            $23, $24, $25, $26, $27, $28,
+            $29, $30, $31, $32, $33, $34, $35,
+            $36, $37, $38, $39, $40, $41, $42,
+            $43, $44,
+            $45, $46, $47, $48, $49, $50, $51,
+            $52, $53, $54, $55, $56, $57, $58,
+            $59, NOW(), NOW()
+          )
+          ON CONFLICT (id) DO NOTHING
+        `, [
           id,
           user.institutionId,
           admissionNo,
@@ -124460,49 +126936,79 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
           feeBalance,
           1
         ]);
+        try {
+          await query(
+            `UPDATE students
+             SET public_id = COALESCE($1, public_id),
+                 aadhaar_hmac = $2,
+                 aadhaar_last4 = $3,
+                 aadhaar_verification_status = $4,
+                 aadhaar_verification_ref = $5,
+                 alt_identity_type = $6,
+                 alt_identity_ref = $7,
+                 idempotency_key = $8,
+                 provisioning_status = $9
+             WHERE id = $10 AND institution_id = $11`,
+            [
+              publicId,
+              aadhaarInfo.hmac,
+              aadhaarInfo.last4,
+              aadhaarVerificationStatus,
+              aadhaarVerificationRef,
+              altIdentityType,
+              altIdentityRef,
+              rawIdempotencyKey || null,
+              "PENDING",
+              id,
+              user.institutionId
+            ]
+          );
+        } catch {
+        }
         const draftDocIds = Array.isArray(studentData.documentIds) ? studentData.documentIds.map(String).filter(Boolean) : Array.isArray(studentData.documents) ? studentData.documents.map((d5) => String(d5?.serverDocId || d5?.id || "")).filter(Boolean) : [];
         if (draftDocIds.length > 0) {
           await query(
             `UPDATE documents
-           SET entity_type = 'student', entity_id = $1, owner_type = 'student', owner_id = $1,
-               access_scope = 'PRIVATE', visibility = 'PRIVATE', updated_at = NOW()
-           WHERE institution_id = $2 AND id = ANY($3::text[]) AND entity_type = 'admission_draft'`,
+             SET entity_type = 'student', entity_id = $1, owner_type = 'student', owner_id = $1,
+                 access_scope = 'PRIVATE', visibility = 'PRIVATE', updated_at = NOW()
+             WHERE institution_id = $2 AND id = ANY($3::text[]) AND entity_type = 'admission_draft'`,
             [id, user.institutionId, draftDocIds]
           );
         }
         const guardianCandidates = [
           { name: String(newStudent.father_name || parentName || "").trim(), phone: String(newStudent.father_phone || parentPhone || "").trim(), relationship: "Father", primary: true },
-          { name: String(newStudent.mother_name || "").trim(), phone: String(newStudent.mother_phone || "").trim(), relationship: "Mother", primary: false }
+          { name: String(newStudent.mother_name || "").trim(), phone: String(newStudent.mother_phone || "").trim(), relationship: "Mother", primary: false },
+          { name: String(newStudent.guardian_name || "").trim(), phone: String(newStudent.guardian_phone || "").trim(), relationship: String(newStudent.guardian_relation || "Guardian").trim(), primary: false }
         ].filter(
           (guardian, index, all) => guardian.name && guardian.phone && all.findIndex((item) => item.phone === guardian.phone && item.name.toLowerCase() === guardian.name.toLowerCase()) === index
         );
         for (const guardian of guardianCandidates) {
           await query(
             `INSERT INTO guardian_profiles (id, public_id, institution_id, full_name, phone)
-           SELECT $1::VARCHAR(64), teqverse_next_public_id($2::VARCHAR(64), 'GUARDIAN'),
-                  $2::VARCHAR(64), $3::VARCHAR(256), $4::VARCHAR(64)
-           WHERE NOT EXISTS (
-             SELECT 1 FROM guardian_profiles
-             WHERE institution_id = $2::VARCHAR(64)
-               AND phone = $4::VARCHAR(64)
-               AND LOWER(full_name) = LOWER($3::VARCHAR(256))
-           )
-           ON CONFLICT (id) DO NOTHING`,
-            [`gdn-${crypto11.randomUUID()}`, user.institutionId, guardian.name, guardian.phone]
+             SELECT $1::VARCHAR(64), teqverse_next_public_id($2::VARCHAR(64), 'GUARDIAN'),
+                    $2::VARCHAR(64), $3::VARCHAR(256), $4::VARCHAR(64)
+             WHERE NOT EXISTS (
+               SELECT 1 FROM guardian_profiles
+               WHERE institution_id = $2::VARCHAR(64)
+                 AND phone = $4::VARCHAR(64)
+                 AND LOWER(full_name) = LOWER($3::VARCHAR(256))
+             )
+             ON CONFLICT (id) DO NOTHING`,
+            [`gdn-${crypto12.randomUUID()}`, user.institutionId, guardian.name, guardian.phone]
           );
           const guardianRows = await query(
             `SELECT id FROM guardian_profiles
-           WHERE institution_id = $1 AND phone = $2 AND LOWER(full_name) = LOWER($3)
-           ORDER BY created_at ASC LIMIT 1`,
+             WHERE institution_id = $1 AND phone = $2 AND LOWER(full_name) = LOWER($3)
+             ORDER BY created_at ASC LIMIT 1`,
             [user.institutionId, guardian.phone, guardian.name]
           );
           if (guardianRows.length > 0) {
             await query(
               `INSERT INTO student_guardians
-             (id, institution_id, student_id, guardian_id, relationship, is_primary, can_receive_notifications)
-             VALUES ($1, $2, $3, $4, $5, $6, TRUE)
-             ON CONFLICT (institution_id, student_id, guardian_id) DO NOTHING`,
-              [`sgl-${crypto11.randomUUID()}`, user.institutionId, id, guardianRows[0].id, guardian.relationship, guardian.primary]
+               (id, institution_id, student_id, guardian_id, relationship, is_primary, can_receive_notifications)
+               VALUES ($1, $2, $3, $4, $5, $6, TRUE)
+               ON CONFLICT (institution_id, student_id, guardian_id) DO NOTHING`,
+              [`sgl-${crypto12.randomUUID()}`, user.institutionId, id, guardianRows[0].id, guardian.relationship, guardian.primary]
             );
           }
         }
@@ -124534,6 +127040,14 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
       return;
     }
   }
+  if (rawAadhaar && aadhaarInfo.valid) {
+    await registerGlobalIdentityEntry({
+      entityType: "STUDENT",
+      institutionId: user.institutionId,
+      entityId: id,
+      aadhaarNo: rawAadhaar
+    });
+  }
   const state2 = db.getLocalState();
   const existingIdx = state2.students.findIndex((s4) => s4.id === id);
   if (existingIdx !== -1) {
@@ -124549,7 +127063,19 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
   const policy = getInstitutionPolicy(user.institutionId);
   let provisionedAccount = null;
   let parentAccount = null;
-  if (policy.auto_provision_students) {
+  const guardianAccounts = [];
+  let provisioningFailed = false;
+  const simulateFailure = process.env.IS_TEST === "true" && studentData.simulateProvisioningFailure === true;
+  if (simulateFailure) {
+    provisioningFailed = true;
+    newStudent.provisioning_status = "FAILED";
+    if (db.engine === "PostgreSQL") {
+      try {
+        await db.query("UPDATE students SET provisioning_status = $1 WHERE id = $2 AND institution_id = $3", ["FAILED", id, user.institutionId]);
+      } catch {
+      }
+    }
+  } else if (policy.auto_provision_students) {
     const existingStudentUser = (state2.users || []).find(
       (u) => (u.institution_id || u.institutionId) === user.institutionId && u.linked_entity_type === "Student" && u.linked_entity_id === id
     );
@@ -124557,39 +127083,43 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
       provisionedAccount = {
         userId: existingStudentUser.id,
         username: existingStudentUser.username,
+        publicId: existingStudentUser.public_id || publicId,
         role: "Student",
         status: existingStudentUser.status,
         existingAccountLinked: true
       };
+      newStudent.provisioning_status = "PROVISIONED";
     } else {
       const studentName = `${firstName} ${lastName}`.trim() || "Student";
-      const studentUsername = generateUniqueUsername(user.institutionId, "Student", firstName);
-      const studentUserId = `usr-${crypto11.randomUUID()}`;
-      const activationToken = `act-${crypto11.randomBytes(20).toString("hex")}`;
-      const activationExpiresAt = new Date(Date.now() + (policy.activation_token_expiry_hours || 48) * 60 * 60 * 1e3).toISOString();
-      const activationRequired = true;
-      const tempPassword = generateSecureTempPassword();
-      const { salt, hash } = hashPassword(tempPassword);
+      const studentUsername = await generateGuaranteedUniqueUsername(user.institutionId, "Student", firstName);
+      const studentUserId = `usr-${crypto12.randomUUID()}`;
+      const studentEmail = String(studentData.student_email || studentData.studentEmail || "").trim().toLowerCase();
+      const studentPhone = String(studentData.phone || parentPhone || "").trim();
+      const activationChannel = resolveActivationChannel({ email: studentEmail, phone: studentPhone, role: "Student" });
+      const credMaterial = buildInitialCredentialMaterial(policy.activation_token_expiry_hours || 48);
       const studentUser = {
         id: studentUserId,
+        public_id: publicId,
         institution_id: user.institutionId,
         username: studentUsername,
-        email: String(studentData.student_email || studentData.studentEmail || ""),
-        password_hash: hash,
-        password_salt: salt,
+        email: studentEmail,
+        password_hash: credMaterial.hash,
+        password_salt: credMaterial.salt,
         full_name: studentName,
         role: "Student",
         permissions: [],
         designation: `Scholar (Class ${classGrade}-${section})`,
-        phone: studentData.phone || parentPhone || "",
-        status: activationRequired && String(studentData.student_email || studentData.studentEmail || "").trim() ? "Pending Activation" : "Provisioning Required",
+        phone: studentPhone,
+        status: "Pending Activation",
         is_locked: false,
         failed_attempts: 0,
         linked_entity_type: "Student",
         linked_entity_id: id,
         student_id: id,
-        activation_token: activationRequired && String(studentData.student_email || studentData.studentEmail || "").trim() ? activationToken : void 0,
-        activation_expires_at: activationRequired && String(studentData.student_email || studentData.studentEmail || "").trim() ? activationExpiresAt : void 0,
+        activation_token: credMaterial.activationToken,
+        activation_expires_at: credMaterial.activationExpiresAt,
+        activation_channel: activationChannel,
+        must_change_password: true,
         created_by: user.id,
         created_at: (/* @__PURE__ */ new Date()).toISOString(),
         updated_at: (/* @__PURE__ */ new Date()).toISOString()
@@ -124607,34 +127137,41 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
             studentUserId,
             user.institutionId,
             studentUsername,
-            String(studentData.student_email || studentData.studentEmail || ""),
-            hash,
-            salt,
+            studentEmail,
+            credMaterial.hash,
+            credMaterial.salt,
             studentName,
             "Student",
             `Scholar (Class ${classGrade}-${section})`,
-            studentData.phone || parentPhone || "",
-            String(studentData.student_email || studentData.studentEmail || "").trim() ? "Pending Activation" : "Provisioning Required",
+            studentPhone,
+            "Pending Activation",
             false,
             0,
             "Student",
             id,
-            String(studentData.student_email || studentData.studentEmail || "").trim() ? activationToken : null,
-            String(studentData.student_email || studentData.studentEmail || "").trim() ? activationExpiresAt : null
+            credMaterial.activationToken,
+            credMaterial.activationExpiresAt
           ]);
+          try {
+            await db.query(
+              `UPDATE users SET public_id = COALESCE($1, public_id), activation_channel = $2, must_change_password = TRUE WHERE id = $3`,
+              [publicId, activationChannel, studentUserId]
+            );
+          } catch {
+          }
           await db.query(`
             INSERT INTO user_audit_events (
               id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address, timestamp
             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
           `, [
-            `aud-${Date.now()}-${crypto11.randomBytes(3).toString("hex")}`,
+            `aud-${Date.now()}-${crypto12.randomBytes(3).toString("hex")}`,
             user.institutionId,
             studentUserId,
             "CREATED",
             user.id,
             user.fullName,
             user.role,
-            JSON.stringify({ autoProvisionedFromAdmission: true, studentId: id, admissionNo }),
+            JSON.stringify({ autoProvisionedFromAdmission: true, studentId: id, admissionNo, publicId, activationChannel }),
             getClientIp(req)
           ]);
         } catch (userErr) {
@@ -124642,38 +127179,41 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
         }
       }
       state2.users.push(studentUser);
-      const studentInvitation = activationRequired && String(studentData.student_email || studentData.studentEmail || "").trim() ? await sendAccountActivationEmail({
-        email: studentData.student_email || studentData.studentEmail || "",
+      newStudent.provisioning_status = "PROVISIONED";
+      const studentInvitation = studentEmail ? await sendAccountActivationEmail({
+        email: studentEmail,
         fullName: studentName,
         username: studentUsername,
         role: "Student",
         institutionId: user.institutionId,
-        activationToken,
+        activationToken: credMaterial.activationToken,
         expiryHours: policy.activation_token_expiry_hours
-      }) : { sent: false, reason: "STUDENT_EMAIL_REQUIRED" };
+      }) : { sent: false, reason: activationChannel === "MOBILE_OTP" ? "MOBILE_OTP_ACTIVATION_READY" : "ADMIN_HANDOVER_ACTIVATION_READY" };
       await createInAppNotification({
         institutionId: user.institutionId,
         recipientUserId: studentUserId,
         recipientRole: "Student",
         title: "Your student account invitation is ready",
-        body: `Your TEQVERSE student login for ${studentName} has been created. Use the activation email to verify your account and set your password.`,
+        body: `Your TEQVERSE student login (${studentUsername}) for ${studentName} has been created. Complete activation to set your private password.`,
         category: "INVITATION",
         priority: "NORMAL",
         actionUrl: "/?activate-account=true",
         sendPush: false,
-        dataPayload: { accountUserId: studentUserId, role: "Student", username: studentUsername, invitationSent: studentInvitation.sent }
+        dataPayload: { accountUserId: studentUserId, role: "Student", username: studentUsername, activationChannel, invitationSent: studentInvitation.sent }
       });
       provisionedAccount = {
         userId: studentUserId,
         username: studentUsername,
+        publicId,
         role: "Student",
         status: studentUser.status,
+        activationChannel,
         invitationSent: studentInvitation.sent,
         invitationStatus: studentInvitation.sent ? "SENT" : studentInvitation.reason
       };
       if (!state2.user_audit_events) state2.user_audit_events = [];
       state2.user_audit_events.push({
-        id: `aud-${Date.now()}-${crypto11.randomBytes(3).toString("hex")}`,
+        id: `aud-${Date.now()}-${crypto12.randomBytes(3).toString("hex")}`,
         institution_id: user.institutionId,
         user_id: studentUserId,
         username: studentUsername,
@@ -124681,37 +127221,121 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
         actor_id: user.id,
         actor_name: user.fullName,
         actor_role: user.role,
-        details: { autoProvisionedFromAdmission: true, studentId: id, admissionNo },
+        details: { autoProvisionedFromAdmission: true, studentId: id, admissionNo, publicId, activationChannel },
         ip_address: getClientIp(req),
         timestamp: (/* @__PURE__ */ new Date()).toISOString()
       });
     }
   }
-  if (policy.auto_provision_parents !== false && studentData.provisionParentAccount !== false) {
-    try {
-      const parentProvisioning = await provisionOrLinkParentAccount({
-        institutionId: user.institutionId,
-        studentId: id,
-        studentName: `${firstName} ${lastName}`.trim(),
-        parentName,
-        parentPhone,
-        parentEmail,
-        requireActivation: true,
-        expiryHours: Number(policy.activation_token_expiry_hours || 48),
-        actorId: user.id,
-        actorName: user.fullName,
-        actorRole: user.role,
-        ipAddress: getClientIp(req)
+  if (!simulateFailure && policy.auto_provision_parents !== false && studentData.provisionParentAccount !== false) {
+    const rawGuardians = [];
+    const pushGuardianIfNew = (g5) => {
+      const gPhone = String(g5.phone || "").trim();
+      const gEmail = String(g5.email || "").trim().toLowerCase();
+      const gName = String(g5.name || "").trim();
+      const gAadhaar = String(g5.aadhaarNo || "").trim();
+      if (!gPhone && !gEmail && !gAadhaar) return;
+      const phoneDigits = gPhone.replace(/\D/g, "").slice(-10);
+      const alreadyQueued = rawGuardians.some((existing) => {
+        const exPhone = existing.phone.replace(/\D/g, "").slice(-10);
+        if (gAadhaar && existing.aadhaarNo && gAadhaar.replace(/\D/g, "") === existing.aadhaarNo.replace(/\D/g, "")) return true;
+        if (phoneDigits.length >= 10 && exPhone === phoneDigits) return true;
+        if (gEmail && existing.email === gEmail) return true;
+        return false;
       });
-      parentAccount = parentProvisioning?.userId ? parentProvisioning : {
-        userId: "",
-        username: "",
-        linkedStudentIds: [id],
-        createdNew: false,
-        existingAccountLinked: false,
-        invitationSent: false,
-        invitationStatus: "PARENT_EMAIL_REQUIRED"
-      };
+      if (!alreadyQueued) {
+        rawGuardians.push({
+          name: gName || "Parent / Guardian",
+          phone: gPhone,
+          email: gEmail,
+          aadhaarNo: gAadhaar || void 0,
+          relationship: String(g5.relationship || (rawGuardians.length === 0 ? "Father" : "Guardian")).trim(),
+          isPrimary: Boolean(g5.isPrimary ?? rawGuardians.length === 0)
+        });
+      }
+    };
+    pushGuardianIfNew({
+      name: newStudent.father_name || parentName,
+      phone: newStudent.father_phone || parentPhone,
+      email: newStudent.father_email || parentEmail,
+      aadhaarNo: String(studentData.fatherAadhaar || studentData.father_aadhaar || studentData.parentAadhaar || studentData.parent_aadhaar || "").trim(),
+      relationship: "Father",
+      isPrimary: true
+    });
+    if (newStudent.mother_name || newStudent.mother_phone || newStudent.mother_email || studentData.motherAadhaar || studentData.mother_aadhaar) {
+      pushGuardianIfNew({
+        name: newStudent.mother_name || "Mother",
+        phone: newStudent.mother_phone,
+        email: newStudent.mother_email,
+        aadhaarNo: String(studentData.motherAadhaar || studentData.mother_aadhaar || "").trim(),
+        relationship: "Mother",
+        isPrimary: rawGuardians.length === 0
+      });
+    }
+    if (newStudent.guardian_name || newStudent.guardian_phone || studentData.guardianAadhaar || studentData.guardian_aadhaar) {
+      pushGuardianIfNew({
+        name: newStudent.guardian_name || "Legal Guardian",
+        phone: newStudent.guardian_phone,
+        email: String(studentData.guardian_email || studentData.guardianEmail || "").trim(),
+        aadhaarNo: String(studentData.guardianAadhaar || studentData.guardian_aadhaar || "").trim(),
+        relationship: newStudent.guardian_relation || "Guardian",
+        isPrimary: rawGuardians.length === 0
+      });
+    }
+    if (Array.isArray(studentData.guardians)) {
+      for (const extraGuardian of studentData.guardians) {
+        if (extraGuardian && typeof extraGuardian === "object") {
+          pushGuardianIfNew({
+            name: extraGuardian.name || extraGuardian.fullName,
+            phone: extraGuardian.phone || extraGuardian.mobile,
+            email: extraGuardian.email,
+            aadhaarNo: extraGuardian.aadhaarNo || extraGuardian.aadhaar_no,
+            relationship: extraGuardian.relationship || "Guardian",
+            isPrimary: Boolean(extraGuardian.isPrimary) && rawGuardians.length === 0
+          });
+        }
+      }
+    }
+    try {
+      for (let gIdx = 0; gIdx < rawGuardians.length; gIdx++) {
+        const g5 = rawGuardians[gIdx];
+        const parentProvisioning = await provisionOrLinkParentAccount({
+          institutionId: user.institutionId,
+          studentId: id,
+          studentName: `${firstName} ${lastName}`.trim(),
+          classGrade,
+          section,
+          admissionNo,
+          studentPublicId: publicId,
+          parentName: g5.name,
+          parentPhone: g5.phone,
+          parentEmail: g5.email,
+          parentAadhaar: g5.aadhaarNo,
+          relationship: g5.relationship,
+          isPrimary: g5.isPrimary,
+          requireActivation: true,
+          expiryHours: Number(policy.activation_token_expiry_hours || 48),
+          actorId: user.id,
+          actorName: user.fullName,
+          actorRole: user.role,
+          ipAddress: getClientIp(req)
+        });
+        if (parentProvisioning?.userId) {
+          guardianAccounts.push(parentProvisioning);
+          if (gIdx === 0) parentAccount = parentProvisioning;
+        }
+      }
+      if (!parentAccount) {
+        parentAccount = {
+          userId: "",
+          username: "",
+          linkedStudentIds: [id],
+          createdNew: false,
+          existingAccountLinked: false,
+          invitationSent: false,
+          invitationStatus: "PARENT_CONTACT_REQUIRED"
+        };
+      }
     } catch (parentErr) {
       const isIdentityConflict = String(parentErr?.message || "").includes("PARENT_IDENTITY_CONFLICT");
       console.error("[ERP Routes] Parent account provisioning failed after student admission:", parentErr?.message || parentErr);
@@ -124749,6 +127373,9 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
       localState.users = (localState.users || []).filter(
         (account) => !(String(account.institution_id || account.institutionId || "") === String(user.institutionId) && String(account.role || "").toLowerCase() === "student" && String(account.linked_entity_type || "") === "Student" && String(account.linked_entity_id || "") === String(id))
       );
+      localState.student_guardians = (localState.student_guardians || []).filter(
+        (link) => !(String(link.institution_id || "") === String(user.institutionId) && String(link.student_id || "") === String(id))
+      );
       localState.user_audit_events = (localState.user_audit_events || []).filter(
         (event) => !(String(event.institution_id || event.institutionId || "") === String(user.institutionId) && String(event.details?.studentId || "") === String(id) && event.details?.autoProvisionedFromAdmission === true)
       );
@@ -124768,6 +127395,16 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
       });
       return;
     }
+  } else if (!simulateFailure && parentName && parentPhone) {
+    await upsertGuardianRelationship({
+      institutionId: user.institutionId,
+      studentId: id,
+      fullName: parentName,
+      phone: parentPhone,
+      email: parentEmail,
+      relationship: "Father",
+      isPrimary: true
+    });
   }
   const localDraftDocIds = Array.isArray(studentData.documentIds) ? studentData.documentIds.map(String).filter(Boolean) : Array.isArray(studentData.documents) ? studentData.documents.map((d5) => String(d5?.serverDocId || d5?.id || "")).filter(Boolean) : [];
   if (localDraftDocIds.length > 0 && Array.isArray(state2.documents)) {
@@ -124782,6 +127419,12 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
       }
     }
   }
+  if (db.engine === "PostgreSQL" && !provisioningFailed) {
+    try {
+      await db.query("UPDATE students SET provisioning_status = $1 WHERE id = $2 AND institution_id = $3", ["PROVISIONED", id, user.institutionId]);
+    } catch {
+    }
+  }
   db.saveLocalState();
   broadcastSyncEvent(user.institutionId, {
     type: "RECORD_COMMITTED",
@@ -124794,10 +127437,14 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
   });
   res.status(201).json({
     id: newStudent.id,
+    publicId,
     success: true,
+    provisioningFailed,
+    provisioningRetryRequired: provisioningFailed,
     student: mapPgStudentToClient(newStudent),
     provisionedAccount,
-    parentAccount
+    parentAccount,
+    guardianAccounts
   });
 });
 router7.put("/students/:id", authenticateToken, requirePermission("students", "edit"), async (req, res) => {
@@ -125146,7 +127793,7 @@ router7.delete("/students/:id", authenticateToken, requireRole("Super Admin", "S
         ) VALUES ($1, $2, $3, 'student', $4, 'DELETE', $5, NOW(), NOW(), 1, 1, 'COMMITTED', $6)
         ON CONFLICT (idempotency_key) DO NOTHING`,
         [
-          `op-del-${crypto11.randomUUID()}`,
+          `op-del-${crypto12.randomUUID()}`,
           user.institutionId,
           `idemp-student-${id}-DELETE-${Date.now()}`,
           id,
@@ -125187,7 +127834,7 @@ router7.delete("/students/:id", authenticateToken, requireRole("Super Admin", "S
   }
   db.saveLocalState();
   state2.sync_operations_log.push({
-    operation_id: `op-del-${crypto11.randomUUID()}`,
+    operation_id: `op-del-${crypto12.randomUUID()}`,
     institution_id: user.institutionId,
     idempotency_key: `idemp-student-${id}-DELETE-${Date.now()}`,
     entity_type: "student",
@@ -125275,7 +127922,7 @@ router7.get("/staff", authenticateToken, requirePermission("staff", "view"), asy
         "SELECT * FROM staff WHERE institution_id = $1 ORDER BY name ASC",
         [user.institutionId]
       );
-      res.json({ staff: rows });
+      res.json({ staff: rows.map(mapPgStaffToClient) });
       return;
     } catch (err) {
       console.error("[ERP Routes] PostgreSQL staff query error:", err.message);
@@ -125284,27 +127931,100 @@ router7.get("/staff", authenticateToken, requirePermission("staff", "view"), asy
     }
   }
   const state2 = db.getLocalState();
-  const staff = state2.staff.filter((st) => (st.institution_id || st.institutionId) === user.institutionId);
+  const staff = (state2.staff || []).filter((st) => (st.institution_id || st.institutionId) === user.institutionId).map(mapPgStaffToClient);
   res.json({ staff });
 });
 router7.post("/staff", authenticateToken, requirePermission("staff", "create"), async (req, res) => {
   const user = req.user;
-  const staffData = req.body;
-  const id = staffData.id || `stf-${crypto11.randomUUID()}`;
-  const empId = staffData.emp_id || staffData.employeeCode || staffData.empId || `EMP-${id.slice(-6)}`;
-  const name = staffData.name || staffData.fullName || "Staff Member";
-  const role = staffData.role || "Teacher";
-  const designation = staffData.designation || role;
-  const department = staffData.department || "General";
-  const phone = staffData.phone || "+91 98765 00000";
+  const staffData = req.body || {};
+  const rawIdempotencyKey = String(
+    req.headers["idempotency-key"] || staffData.idempotencyKey || staffData.idempotency_key || ""
+  ).trim();
+  if (rawIdempotencyKey) {
+    let existingByKey = null;
+    if (db.engine === "PostgreSQL") {
+      try {
+        const rows = await db.query(
+          "SELECT * FROM staff WHERE institution_id = $1 AND idempotency_key = $2 LIMIT 1",
+          [user.institutionId, rawIdempotencyKey]
+        );
+        existingByKey = rows[0] || null;
+      } catch {
+      }
+    }
+    if (!existingByKey) {
+      const localState = db.getLocalState();
+      existingByKey = (localState.staff || []).find(
+        (st) => (st.institution_id || st.institutionId) === user.institutionId && String(st.idempotency_key || st.idempotencyKey || "") === rawIdempotencyKey
+      );
+    }
+    if (existingByKey) {
+      const localState = db.getLocalState();
+      const linkedUser = (localState.users || []).find(
+        (u) => (u.institution_id || u.institutionId) === user.institutionId && (u.linked_entity_type === "Teacher" || u.linked_entity_type === "Staff") && String(u.linked_entity_id) === String(existingByKey.id)
+      );
+      res.status(200).json({
+        id: existingByKey.id,
+        publicId: existingByKey.public_id || null,
+        success: true,
+        idempotentReplay: true,
+        staff: mapPgStaffToClient(existingByKey),
+        provisionedAccount: linkedUser ? {
+          userId: linkedUser.id,
+          username: linkedUser.username,
+          publicId: linkedUser.public_id || existingByKey.public_id || null,
+          role: linkedUser.role,
+          status: linkedUser.status,
+          existingAccountLinked: true
+        } : null
+      });
+      return;
+    }
+  }
+  const id = staffData.id || `stf-${crypto12.randomUUID()}`;
+  const name = String(staffData.name || staffData.fullName || "").trim();
+  if (!name) {
+    res.status(400).json({ error: "Staff full legal name is required.", code: "STAFF_NAME_REQUIRED" });
+    return;
+  }
+  const role = String(staffData.role || "Teacher").trim();
+  const designation = String(staffData.designation || role).trim();
+  const department = String(staffData.department || "General").trim();
+  const phone = String(staffData.phone || "").trim();
   const email = String(staffData.email || "").trim().toLowerCase();
-  const qualification = staffData.qualification || "";
-  const joiningDate = staffData.joining_date || staffData.joiningDate || (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
-  const salaryBasic = staffData.salary_basic !== void 0 ? Number(staffData.salary_basic) : 0;
+  const dob = staffData.dob ? String(staffData.dob).trim() : null;
+  const employmentType = String(staffData.employmentType || staffData.employment_type || "Full-Time").trim();
+  const qualification = String(staffData.qualification || "").trim();
+  const joiningDate = String(staffData.joining_date || staffData.joiningDate || (/* @__PURE__ */ new Date()).toISOString().split("T")[0]).trim();
+  const salaryBasic = staffData.salary_basic !== void 0 ? Number(staffData.salary_basic) : staffData.salaryBasic !== void 0 ? Number(staffData.salaryBasic) : 0;
+  const assignedClasses = Array.isArray(staffData.assignedClasses || staffData.assigned_classes) ? (staffData.assignedClasses || staffData.assigned_classes).map(String) : [];
+  const assignedSubjects = Array.isArray(staffData.assignedSubjects || staffData.assigned_subjects) ? (staffData.assignedSubjects || staffData.assigned_subjects).map(String) : [];
   const status = staffData.status || "Active";
-  const photoUrl = staffData.photo_url || "";
-  const biometricEnrolled = Boolean(staffData.biometric_enrolled);
-  const biometricTemplateId = staffData.biometric_template_id || null;
+  const photoUrl = staffData.photo_url || staffData.photoUrl || "";
+  const biometricEnrolled = Boolean(staffData.biometric_enrolled || staffData.biometricEnrolled);
+  const biometricTemplateId = staffData.biometric_template_id || staffData.biometricTemplateId || null;
+  if (dob && !/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
+    res.status(400).json({ error: "Staff date of birth must use YYYY-MM-DD format.", code: "INVALID_STAFF_DOB" });
+    return;
+  }
+  const rawAadhaar = staffData.aadhaarNo ?? staffData.aadhaar_no ?? null;
+  let aadhaarInfo = { hmac: null, last4: null, masked: null, encrypted: null, valid: false };
+  try {
+    aadhaarInfo = computeAadhaarHmac(rawAadhaar);
+  } catch (aadhaarErr) {
+    res.status(400).json({
+      error: aadhaarErr.message || "Invalid Aadhaar number format (must be 12 digits).",
+      code: aadhaarErr.code || "INVALID_AADHAAR_FORMAT"
+    });
+    return;
+  }
+  const aadhaarVerificationStatus = sanitizeAadhaarVerificationStatus(
+    staffData.aadhaarVerificationStatus || staffData.aadhaar_verification_status,
+    Boolean(aadhaarInfo.last4)
+  );
+  const aadhaarVerificationRef = String(staffData.aadhaarVerificationRef || staffData.aadhaar_verification_ref || "").trim() || null;
+  const altIdentityType = String(staffData.altIdentityType || staffData.alt_identity_type || "").trim() || null;
+  const altIdentityRef = String(staffData.altIdentityRef || staffData.alt_identity_ref || "").trim() || null;
   if (role === "Super Admin" && user.role !== "Super Admin") {
     res.status(403).json({
       error: "Privilege Escalation Forbidden: Only a Super Admin can create a Super Admin staff profile.",
@@ -125318,6 +128038,32 @@ router7.post("/staff", authenticateToken, requirePermission("staff", "create"), 
       code: "FORBIDDEN_ROLE_ESCALATION"
     });
     return;
+  }
+  const approvedReviewId = String(staffData.approvedDuplicateReviewId || staffData.approved_duplicate_review_id || "").trim();
+  const hasApprovedOverride = approvedReviewId ? await verifyApprovedDuplicateOverride(user.institutionId, approvedReviewId) : false;
+  if (!hasApprovedOverride && (rawAadhaar || altIdentityType && altIdentityRef || name && dob)) {
+    const dupCheck = await detectIdentityDuplicates({
+      institutionId: user.institutionId,
+      entityType: "staff",
+      aadhaarNo: rawAadhaar,
+      altIdentityType,
+      altIdentityRef,
+      fullName: name,
+      dob,
+      actor: { id: user.id, fullName: user.fullName, role: user.role },
+      ipAddress: getClientIp(req),
+      createReviewOnMatch: true
+    });
+    if (dupCheck.hasDuplicates) {
+      res.status(409).json({
+        error: dupCheck.crossInstitutionMatchCount > 0 ? "Potential duplicate staff identity detected (including a minimum-disclosure cross-institution Aadhaar match). Authorized review is required before proceeding." : "Potential duplicate staff identity detected within this school. Review the match or obtain authorized override approval.",
+        code: "DUPLICATE_IDENTITY_DETECTED",
+        reviewId: dupCheck.reviewId,
+        matches: dupCheck.matches,
+        crossInstitutionMatchCount: dupCheck.crossInstitutionMatchCount
+      });
+      return;
+    }
   }
   if (db.engine === "PostgreSQL") {
     try {
@@ -125348,8 +128094,24 @@ router7.post("/staff", authenticateToken, requirePermission("staff", "create"), 
       return;
     }
   }
+  const publicId = await allocateSchoolPublicId(user.institutionId, "STAFF");
+  const empId = String(staffData.emp_id || staffData.employeeCode || staffData.empId || publicId).trim();
+  if (db.engine !== "PostgreSQL") {
+    const localState = db.getLocalState();
+    const dupEmp = (localState.staff || []).find(
+      (st) => (st.institution_id || st.institutionId) === user.institutionId && String(st.emp_id || st.empId || "").toLowerCase() === empId.toLowerCase() && String(st.id) !== String(id)
+    );
+    if (dupEmp) {
+      res.status(409).json({
+        error: "This employee code is already assigned to another staff member in this school.",
+        code: "DUPLICATE_STAFF_EMP_ID"
+      });
+      return;
+    }
+  }
   const newStaff = {
     id,
+    public_id: publicId,
     institution_id: user.institutionId,
     emp_id: empId,
     name,
@@ -125358,9 +128120,21 @@ router7.post("/staff", authenticateToken, requirePermission("staff", "create"), 
     department,
     phone,
     email,
+    dob,
+    employment_type: employmentType,
     qualification,
     joining_date: joiningDate,
-    salary_basic: salaryBasic,
+    salary_basic: Number.isFinite(salaryBasic) ? salaryBasic : 0,
+    assigned_classes: assignedClasses,
+    assigned_subjects: assignedSubjects,
+    aadhaar_hmac: aadhaarInfo.hmac,
+    aadhaar_last4: aadhaarInfo.last4,
+    aadhaar_verification_status: aadhaarVerificationStatus,
+    aadhaar_verification_ref: aadhaarVerificationRef,
+    alt_identity_type: altIdentityType,
+    alt_identity_ref: altIdentityRef,
+    idempotency_key: rawIdempotencyKey || null,
+    provisioning_status: "PENDING",
     status,
     photo_url: photoUrl,
     biometric_enrolled: biometricEnrolled,
@@ -125374,6 +128148,17 @@ router7.post("/staff", authenticateToken, requirePermission("staff", "create"), 
       const existingCheck = await db.query("SELECT institution_id FROM staff WHERE id = $1", [id]);
       if (existingCheck.length > 0 && existingCheck[0].institution_id !== user.institutionId) {
         res.status(403).json({ error: "Tenant Security Violation: Cross-institution record collision", code: "TENANT_VIOLATION" });
+        return;
+      }
+      const dupEmpRows = await db.query(
+        "SELECT id FROM staff WHERE institution_id = $1 AND LOWER(emp_id) = LOWER($2) AND id <> $3 LIMIT 1",
+        [user.institutionId, empId, id]
+      );
+      if (dupEmpRows.length > 0) {
+        res.status(409).json({
+          error: "This employee code is already assigned to another staff member in this school.",
+          code: "DUPLICATE_STAFF_EMP_ID"
+        });
         return;
       }
       await db.query(`
@@ -125404,18 +128189,63 @@ router7.post("/staff", authenticateToken, requirePermission("staff", "create"), 
         email,
         qualification,
         joiningDate,
-        salaryBasic,
+        newStaff.salary_basic,
         status,
         photoUrl,
         biometricEnrolled,
         biometricTemplateId,
         1
       ]);
+      try {
+        await db.query(
+          `UPDATE staff
+           SET public_id = COALESCE($1, public_id),
+               dob = $2,
+               employment_type = $3,
+               assigned_classes = $4::jsonb,
+               assigned_subjects = $5::jsonb,
+               aadhaar_hmac = $6,
+               aadhaar_last4 = $7,
+               aadhaar_verification_status = $8,
+               aadhaar_verification_ref = $9,
+               alt_identity_type = $10,
+               alt_identity_ref = $11,
+               idempotency_key = $12,
+               provisioning_status = $13
+           WHERE id = $14 AND institution_id = $15`,
+          [
+            publicId,
+            dob,
+            employmentType,
+            JSON.stringify(assignedClasses),
+            JSON.stringify(assignedSubjects),
+            aadhaarInfo.hmac,
+            aadhaarInfo.last4,
+            aadhaarVerificationStatus,
+            aadhaarVerificationRef,
+            altIdentityType,
+            altIdentityRef,
+            rawIdempotencyKey || null,
+            "PENDING",
+            id,
+            user.institutionId
+          ]
+        );
+      } catch {
+      }
     } catch (pgErr) {
       console.error("[ERP Routes] PostgreSQL staff insert error:", pgErr.message);
       res.status(500).json({ error: "Database persistence error", details: pgErr.message });
       return;
     }
+  }
+  if (rawAadhaar && aadhaarInfo.valid) {
+    await registerGlobalIdentityEntry({
+      entityType: "STAFF",
+      institutionId: user.institutionId,
+      entityId: id,
+      aadhaarNo: rawAadhaar
+    });
   }
   const state2 = db.getLocalState();
   const existingIdx = state2.staff.findIndex((st) => st.id === id);
@@ -125433,7 +128263,12 @@ router7.post("/staff", authenticateToken, requirePermission("staff", "create"), 
   const isTeacherRole = role === "Teacher" || role === "Class Teacher";
   const shouldProvision = isTeacherRole ? policy.auto_provision_teachers !== false : policy.auto_provision_staff !== false;
   let provisionedAccount = null;
-  if (shouldProvision && staffData.provisionAccount !== false) {
+  let provisioningFailed = false;
+  const simulateFailure = process.env.IS_TEST === "true" && staffData.simulateProvisioningFailure === true;
+  if (simulateFailure) {
+    provisioningFailed = true;
+    newStaff.provisioning_status = "FAILED";
+  } else if (shouldProvision && staffData.provisionAccount !== false) {
     const existingStaffUser = (state2.users || []).find(
       (u) => (u.institution_id || u.institutionId) === user.institutionId && (u.linked_entity_type === "Teacher" || u.linked_entity_type === "Staff") && u.linked_entity_id === id
     );
@@ -125441,27 +128276,27 @@ router7.post("/staff", authenticateToken, requirePermission("staff", "create"), 
       provisionedAccount = {
         userId: existingStaffUser.id,
         username: existingStaffUser.username,
+        publicId: existingStaffUser.public_id || publicId,
         role: existingStaffUser.role,
         status: existingStaffUser.status,
         existingAccountLinked: true
       };
+      newStaff.provisioning_status = "PROVISIONED";
     } else {
       const prefixType = isTeacherRole ? "Teacher" : "Staff";
-      const staffUsername = generateUniqueUsername(user.institutionId, prefixType, name);
-      const staffUserId = `usr-${crypto11.randomUUID()}`;
-      const tempPassword = generateSecureTempPassword();
-      const { salt, hash } = hashPassword(tempPassword);
-      const activationToken = `act-${crypto11.randomBytes(20).toString("hex")}`;
-      const activationExpiresAt = new Date(Date.now() + (policy.activation_token_expiry_hours || 48) * 60 * 60 * 1e3).toISOString();
-      const activationRequired = true;
-      const userStatus = activationRequired ? "Pending Activation" : "Active";
+      const staffUsername = await generateGuaranteedUniqueUsername(user.institutionId, prefixType, name);
+      const staffUserId = `usr-${crypto12.randomUUID()}`;
+      const activationChannel = resolveActivationChannel({ email, phone, role });
+      const credMaterial = buildInitialCredentialMaterial(policy.activation_token_expiry_hours || 48);
+      const userStatus = "Pending Activation";
       const staffUser = {
         id: staffUserId,
+        public_id: publicId,
         institution_id: user.institutionId,
         username: staffUsername,
         email: email || "",
-        password_hash: hash,
-        password_salt: salt,
+        password_hash: credMaterial.hash,
+        password_salt: credMaterial.salt,
         full_name: name,
         role,
         permissions: [],
@@ -125472,8 +128307,10 @@ router7.post("/staff", authenticateToken, requirePermission("staff", "create"), 
         failed_attempts: 0,
         linked_entity_type: prefixType,
         linked_entity_id: id,
-        activation_token: activationRequired ? activationToken : void 0,
-        activation_expires_at: activationRequired ? activationExpiresAt : void 0,
+        activation_token: credMaterial.activationToken,
+        activation_expires_at: credMaterial.activationExpiresAt,
+        activation_channel: activationChannel,
+        must_change_password: true,
         created_by: user.id,
         created_at: (/* @__PURE__ */ new Date()).toISOString(),
         updated_at: (/* @__PURE__ */ new Date()).toISOString()
@@ -125492,8 +128329,8 @@ router7.post("/staff", authenticateToken, requirePermission("staff", "create"), 
               user.institutionId,
               staffUsername,
               email || "",
-              hash,
-              salt,
+              credMaterial.hash,
+              credMaterial.salt,
               name,
               role,
               designation || role,
@@ -125501,19 +128338,27 @@ router7.post("/staff", authenticateToken, requirePermission("staff", "create"), 
               userStatus,
               prefixType,
               id,
-              activationRequired ? activationToken : null,
-              activationRequired ? activationExpiresAt : null,
+              credMaterial.activationToken,
+              credMaterial.activationExpiresAt,
               user.id
             ]
           );
+          try {
+            await db.query(
+              `UPDATE users SET public_id = COALESCE($1, public_id), activation_channel = $2, must_change_password = TRUE WHERE id = $3`,
+              [publicId, activationChannel, staffUserId]
+            );
+          } catch {
+          }
         } catch (stfUserErr) {
           console.warn("[ERP Routes] Staff user auto-provision PG warning:", stfUserErr.message);
         }
       }
       state2.users.push(staffUser);
+      newStaff.provisioning_status = "PROVISIONED";
       if (!state2.user_audit_events) state2.user_audit_events = [];
       state2.user_audit_events.push({
-        id: `aud-${Date.now()}-${crypto11.randomBytes(3).toString("hex")}`,
+        id: `aud-${Date.now()}-${crypto12.randomBytes(3).toString("hex")}`,
         institution_id: user.institutionId,
         user_id: staffUserId,
         username: staffUsername,
@@ -125521,52 +128366,88 @@ router7.post("/staff", authenticateToken, requirePermission("staff", "create"), 
         actor_id: user.id,
         actor_name: user.fullName,
         actor_role: user.role,
-        details: { autoProvisionedFromStaffOnboarding: true, staffId: id, empId, role },
+        details: { autoProvisionedFromStaffOnboarding: true, staffId: id, empId, publicId, role, activationChannel },
         ip_address: getClientIp(req),
         timestamp: (/* @__PURE__ */ new Date()).toISOString()
       });
-      const staffInvitation = activationRequired ? await sendAccountActivationEmail({
+      const staffInvitation = email ? await sendAccountActivationEmail({
         email,
         fullName: name,
         username: staffUsername,
         role,
         institutionId: user.institutionId,
-        activationToken,
+        activationToken: credMaterial.activationToken,
         expiryHours: policy.activation_token_expiry_hours
-      }) : { sent: false, reason: "ACTIVATION_NOT_REQUIRED" };
+      }) : { sent: false, reason: activationChannel === "MOBILE_OTP" ? "MOBILE_OTP_ACTIVATION_READY" : "ADMIN_HANDOVER_ACTIVATION_READY" };
       await createInAppNotification({
         institutionId: user.institutionId,
         recipientUserId: staffUserId,
         recipientRole: role,
         title: "Your staff account invitation is ready",
-        body: `Your TEQVERSE ${role} account has been created. Use the activation email to verify your account and set your password.`,
+        body: `Your TEQVERSE ${role} account (${staffUsername}) has been created. Complete activation to set your private password.`,
         category: "INVITATION",
         priority: "NORMAL",
         actionUrl: "/?activate-account=true",
         sendPush: false,
-        dataPayload: { accountUserId: staffUserId, role, username: staffUsername, invitationSent: staffInvitation.sent }
+        dataPayload: { accountUserId: staffUserId, role, username: staffUsername, activationChannel, invitationSent: staffInvitation.sent }
       });
       provisionedAccount = {
         userId: staffUserId,
         username: staffUsername,
+        publicId,
         role,
         status: userStatus,
+        activationChannel,
         invitationSent: staffInvitation.sent,
         invitationStatus: staffInvitation.sent ? "SENT" : staffInvitation.reason
       };
     }
   }
+  if (db.engine === "PostgreSQL") {
+    try {
+      await db.query("UPDATE staff SET provisioning_status = $1 WHERE id = $2 AND institution_id = $3", [
+        provisioningFailed ? "FAILED" : newStaff.provisioning_status,
+        id,
+        user.institutionId
+      ]);
+    } catch {
+    }
+  }
   db.saveLocalState();
+  broadcastSyncEvent(user.institutionId, {
+    type: "RECORD_COMMITTED",
+    entityType: "staff",
+    recordId: id,
+    action: "CREATE",
+    version: 1,
+    actorId: user.id,
+    actorName: user.fullName
+  });
   res.status(201).json({
+    id: newStaff.id,
+    publicId,
     success: true,
-    staff: newStaff,
+    provisioningFailed,
+    provisioningRetryRequired: provisioningFailed,
+    staff: mapPgStaffToClient(newStaff),
     provisionedAccount
   });
 });
 router7.put("/staff/:id", authenticateToken, requirePermission("staff", "edit"), async (req, res) => {
   const user = req.user;
   const { id } = req.params;
-  const updateData = req.body;
+  const updateData = req.body || {};
+  let aadhaarPatch = null;
+  if (updateData.aadhaarNo !== void 0 || updateData.aadhaar_no !== void 0) {
+    try {
+      const parsed = computeAadhaarHmac(updateData.aadhaarNo ?? updateData.aadhaar_no);
+      aadhaarPatch = { hmac: parsed.hmac, last4: parsed.last4 };
+    } catch (aadhaarErr) {
+      res.status(400).json({ error: aadhaarErr.message || "Invalid Aadhaar number format.", code: "INVALID_AADHAAR_FORMAT" });
+      return;
+    }
+  }
+  const { aadhaarNo: _drop1, aadhaar_no: _drop2, aadhaarHmac: _drop3, aadhaar_hmac: _drop4, ...safeUpdateData } = updateData;
   if (db.engine === "PostgreSQL") {
     try {
       const existing = await db.query("SELECT * FROM staff WHERE id = $1 AND institution_id = $2", [id, user.institutionId]);
@@ -125588,19 +128469,28 @@ router7.put("/staff/:id", authenticateToken, requirePermission("staff", "edit"),
           updated_at = NOW()
         WHERE id = $9 AND institution_id = $10
       `, [
-        updateData.name || updateData.fullName,
-        updateData.role,
-        updateData.designation,
-        updateData.department,
-        updateData.phone,
-        updateData.email,
-        updateData.salaryBasic !== void 0 ? Number(updateData.salaryBasic) : updateData.salary_basic !== void 0 ? Number(updateData.salary_basic) : null,
-        updateData.status,
+        safeUpdateData.name || safeUpdateData.fullName,
+        safeUpdateData.role,
+        safeUpdateData.designation,
+        safeUpdateData.department,
+        safeUpdateData.phone,
+        safeUpdateData.email,
+        safeUpdateData.salaryBasic !== void 0 ? Number(safeUpdateData.salaryBasic) : safeUpdateData.salary_basic !== void 0 ? Number(safeUpdateData.salary_basic) : null,
+        safeUpdateData.status,
         id,
         user.institutionId
       ]);
+      if (aadhaarPatch) {
+        try {
+          await db.query(
+            `UPDATE staff SET aadhaar_hmac = $1, aadhaar_last4 = $2 WHERE id = $3 AND institution_id = $4`,
+            [aadhaarPatch.hmac, aadhaarPatch.last4, id, user.institutionId]
+          );
+        } catch {
+        }
+      }
       const updated = await db.query("SELECT * FROM staff WHERE id = $1 AND institution_id = $2", [id, user.institutionId]);
-      res.json({ success: true, staff: updated[0] });
+      res.json({ success: true, staff: mapPgStaffToClient(updated[0]) });
       return;
     } catch (err) {
       console.error("[ERP Routes] PostgreSQL staff update error:", err.message);
@@ -125616,13 +128506,14 @@ router7.put("/staff/:id", authenticateToken, requirePermission("staff", "edit"),
   }
   state2.staff[idx] = {
     ...state2.staff[idx],
-    ...updateData,
+    ...safeUpdateData,
+    ...aadhaarPatch ? { aadhaar_hmac: aadhaarPatch.hmac, aadhaar_last4: aadhaarPatch.last4 } : {},
     institution_id: user.institutionId,
     version: (state2.staff[idx].version || 1) + 1,
     updated_at: (/* @__PURE__ */ new Date()).toISOString()
   };
   db.saveLocalState();
-  res.json({ success: true, staff: state2.staff[idx] });
+  res.json({ success: true, staff: mapPgStaffToClient(state2.staff[idx]) });
 });
 router7.delete("/staff/:id", authenticateToken, requireRole("Super Admin", "School Admin", "Principal"), requirePermission("staff", "delete"), async (req, res) => {
   const user = req.user;
@@ -125837,7 +128728,7 @@ router7.post("/attendance/mark", authenticateToken, requirePermission("attendanc
     try {
       await db.withTransaction(async (client) => {
         for (const rec of records) {
-          const id = rec.id || `att-${crypto11.randomUUID()}`;
+          const id = rec.id || `att-${crypto12.randomUUID()}`;
           const studentId = rec.studentId || rec.student_id;
           const studentName = rec.studentName || rec.student_name || "Scholar";
           const classGrade = rec.classGrade || rec.class_grade || "10";
@@ -125881,7 +128772,7 @@ router7.post("/attendance/mark", authenticateToken, requirePermission("attendanc
   }
   const state2 = db.getLocalState();
   for (const rec of records) {
-    const id = rec.id || `att-${crypto11.randomUUID()}`;
+    const id = rec.id || `att-${crypto12.randomUUID()}`;
     const studentId = rec.studentId || rec.student_id;
     const studentName = rec.studentName || rec.student_name || "Scholar";
     const classGrade = rec.classGrade || rec.class_grade || "10";
@@ -126270,7 +129161,7 @@ router7.get("/fees/reports/reconciliation", authenticateToken, requireRole("Supe
 router7.post("/fees/collect", authenticateToken, requireRole("Super Admin", "School Admin", "Principal", "Vice Principal", "Accountant", "Cashier"), requirePermission("fees", "create"), async (req, res) => {
   const user = req.user;
   const paymentData = req.body;
-  const id = paymentData.id || `pay-${crypto11.randomUUID()}`;
+  const id = paymentData.id || `pay-${crypto12.randomUUID()}`;
   const receiptNo = paymentData.receiptNo || paymentData.receipt_no || `REC-${Date.now()}`;
   const studentId = paymentData.studentId || paymentData.student_id;
   let studentName = paymentData.studentName || paymentData.student_name || "";
@@ -126436,7 +129327,7 @@ router7.post("/fees/collect", authenticateToken, requireRole("Super Admin", "Sch
             if (remainingAmount <= 0) break;
             const allocationAmount = Math.min(remainingAmount, Number(invoice.balance_due || 0));
             if (allocationAmount <= 0) continue;
-            const allocationId = `alloc-${crypto11.randomUUID()}`;
+            const allocationId = `alloc-${crypto12.randomUUID()}`;
             await client.query(
               "INSERT INTO payment_allocations (id, institution_id, payment_id, invoice_id, allocated_amount) VALUES ($1,$2,$3,$4,$5)",
               [allocationId, user.institutionId, id, invoice.id, allocationAmount]
@@ -126445,7 +129336,7 @@ router7.post("/fees/collect", authenticateToken, requireRole("Super Admin", "Sch
               INSERT INTO financial_ledger (id,institution_id,entry_type,source_type,source_id,debit_amount,credit_amount,entry_date,reference_number,description,created_by)
               VALUES ($1,$2,'FEE_PAYMENT_ALLOCATED','PAYMENT_ALLOCATION',$3,0,$4,$5,$6,$7,$8)
             `, [
-              `ledger-${crypto11.randomUUID()}`,
+              `ledger-${crypto12.randomUUID()}`,
               user.institutionId,
               allocationId,
               allocationAmount,
@@ -126467,7 +129358,7 @@ router7.post("/fees/collect", authenticateToken, requireRole("Super Admin", "Sch
             id, institution_id, action, category, actor_id, actor_name, actor_role, details, timestamp
           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
         `, [
-          `audit-${crypto11.randomUUID()}`,
+          `audit-${crypto12.randomUUID()}`,
           user.institutionId,
           "FEE_PAYMENT_COLLECTED",
           "Finance",
@@ -126544,7 +129435,7 @@ router7.post("/fees/collect", authenticateToken, requireRole("Super Admin", "Sch
     state2.fee_payments.push(newPayment);
     const student = (state2.students || []).find((s4) => s4.id === studentId && (s4.institution_id || s4.institutionId) === user.institutionId);
     if (student && student.fee_balance !== void 0) student.fee_balance = Math.max(0, Number(student.fee_balance) - amountPaid);
-    state2.audit_logs.push({ id: `audit-${crypto11.randomUUID()}`, institution_id: user.institutionId, action: "FEE_PAYMENT_COLLECTED", category: "Finance", actor_id: user.id, actor_name: user.fullName, actor_role: user.role, details: `Collected \u20B9${amountPaid} from student ${studentName} (${admissionNo}). Receipt #${receiptNo}`, timestamp: (/* @__PURE__ */ new Date()).toISOString() });
+    state2.audit_logs.push({ id: `audit-${crypto12.randomUUID()}`, institution_id: user.institutionId, action: "FEE_PAYMENT_COLLECTED", category: "Finance", actor_id: user.id, actor_name: user.fullName, actor_role: user.role, details: `Collected \u20B9${amountPaid} from student ${studentName} (${admissionNo}). Receipt #${receiptNo}`, timestamp: (/* @__PURE__ */ new Date()).toISOString() });
     db.saveLocalState();
     if (studentId) {
       const recipients = (state2.users || []).filter((candidate) => {
@@ -126621,7 +129512,7 @@ router7.get("/classes", authenticateToken, requirePermission("classes", "view"),
 router7.post("/classes", authenticateToken, requirePermission("classes", "create"), async (req, res) => {
   const user = req.user;
   const classData = req.body;
-  const id = classData.id || `cls-${crypto11.randomUUID()}`;
+  const id = classData.id || `cls-${crypto12.randomUUID()}`;
   const name = String(classData.name || classData.classGrade || classData.className || "").trim();
   if (!name || name.length > 128) {
     res.status(400).json({ error: "Class name is required and must be 128 characters or fewer." });
@@ -126915,7 +129806,7 @@ router7.get("/exams", authenticateToken, requirePermission("exams", "view"), asy
 router7.post("/exams", authenticateToken, requirePermission("exams", "create"), async (req, res) => {
   const user = req.user;
   const examData = req.body;
-  const id = examData.id || `exam-${crypto11.randomUUID()}`;
+  const id = examData.id || `exam-${crypto12.randomUUID()}`;
   const name = examData.name || examData.examName;
   if (!name) {
     res.status(400).json({ error: "Exam name is required" });
@@ -127114,7 +130005,7 @@ router7.get("/exam-marks", authenticateToken, requirePermission("exams", "view")
 router7.post("/exam-marks", authenticateToken, requirePermission("exams", "create"), async (req, res) => {
   const user = req.user;
   const markData = req.body;
-  const id = markData.id || `mark-${crypto11.randomUUID()}`;
+  const id = markData.id || `mark-${crypto12.randomUUID()}`;
   const examId = markData.exam_id || markData.examId;
   const studentId = markData.student_id || markData.studentId;
   const subjectId = markData.subject_id || markData.subjectId || markData.subject || "GENERAL";
@@ -127298,7 +130189,7 @@ router7.post("/exam-marks/bulk", authenticateToken, requirePermission("exams", "
       }
       await db.withTransaction(async (client) => {
         for (const markData of records) {
-          const id = markData.id || `mark-${crypto11.randomUUID()}`;
+          const id = markData.id || `mark-${crypto12.randomUUID()}`;
           const studentId = markData.student_id || markData.studentId;
           const subjectId = markData.subject_id || markData.subjectId || markData.subject || "GENERAL";
           const marksObtained = Number(markData.marks_obtained !== void 0 ? markData.marks_obtained : markData.marksObtained || 0);
@@ -127348,7 +130239,7 @@ router7.post("/exam-marks/bulk", authenticateToken, requirePermission("exams", "
     }
   }
   for (const markData of records) {
-    const id = markData.id || `mark-${crypto11.randomUUID()}`;
+    const id = markData.id || `mark-${crypto12.randomUUID()}`;
     const studentId = markData.student_id || markData.studentId;
     const subjectId = markData.subject_id || markData.subjectId || markData.subject || "GENERAL";
     const marksObtained = Number(markData.marks_obtained !== void 0 ? markData.marks_obtained : markData.marksObtained || 0);
@@ -127796,7 +130687,7 @@ router7.post("/students/:id/behaviour-records", authenticateToken, requirePermis
         [studentId, user.institutionId]
       );
       if (!students.rows.length) return null;
-      const id = `beh-${crypto11.randomUUID()}`;
+      const id = `beh-${crypto12.randomUUID()}`;
       const saved = await client.query(
         `INSERT INTO student_behaviour_records (id, institution_id, student_id, incident_date, category, severity, description, action_taken, follow_up_date, status, created_by, updated_by)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) RETURNING *`,
@@ -127805,7 +130696,7 @@ router7.post("/students/:id/behaviour-records", authenticateToken, requirePermis
       await client.query(
         `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
          VALUES ($1,$2,$3,'STUDENT_BEHAVIOUR_RECORD_CREATED',$3,$4,$5,$6::jsonb,$7)`,
-        [`aud-${crypto11.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || "Unknown", JSON.stringify({ studentId, recordId: id, category, severity }), req.ip || null]
+        [`aud-${crypto12.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || "Unknown", JSON.stringify({ studentId, recordId: id, category, severity }), req.ip || null]
       );
       return saved.rows[0] || null;
     }, user.institutionId);
@@ -127866,7 +130757,7 @@ router7.put("/students/:id/behaviour-records/:recordId", authenticateToken, requ
       await client.query(
         `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
          VALUES ($1,$2,$3,'STUDENT_BEHAVIOUR_RECORD_UPDATED',$3,$4,$5,$6::jsonb,$7)`,
-        [`aud-${crypto11.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || "Unknown", JSON.stringify({ studentId, recordId }), req.ip || null]
+        [`aud-${crypto12.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || "Unknown", JSON.stringify({ studentId, recordId }), req.ip || null]
       );
       return saved.rows[0];
     }, user.institutionId);
@@ -127904,7 +130795,7 @@ router7.delete("/students/:id/behaviour-records/:recordId", authenticateToken, r
       await client.query(
         `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
          VALUES ($1,$2,$3,'STUDENT_BEHAVIOUR_RECORD_ARCHIVED',$3,$4,$5,$6::jsonb,$7)`,
-        [`aud-${crypto11.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || "Unknown", JSON.stringify({ studentId, recordId }), req.ip || null]
+        [`aud-${crypto12.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || "Unknown", JSON.stringify({ studentId, recordId }), req.ip || null]
       );
       return true;
     }, user.institutionId);
@@ -127985,7 +130876,7 @@ router7.post("/students/:id/counselling-records", authenticateToken, requirePerm
         [studentId, user.institutionId]
       );
       if (!students.rows.length) return null;
-      const id = `cns-${crypto11.randomUUID()}`;
+      const id = `cns-${crypto12.randomUUID()}`;
       const saved = await client.query(
         `INSERT INTO student_counselling_records (id,institution_id,student_id,session_date,counsellor_name,reason,notes,outcome,next_review_date,confidentiality_level,created_by,updated_by)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) RETURNING *`,
@@ -127994,7 +130885,7 @@ router7.post("/students/:id/counselling-records", authenticateToken, requirePerm
       await client.query(
         `INSERT INTO user_audit_events (id,institution_id,user_id,event_type,actor_id,actor_name,actor_role,details,ip_address)
          VALUES ($1,$2,$3,'STUDENT_COUNSELLING_RECORD_CREATED',$3,$4,$5,$6::jsonb,$7)`,
-        [`aud-${crypto11.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || "Unknown", JSON.stringify({ studentId, recordId: id, confidentialityLevel: confidentiality }), req.ip || null]
+        [`aud-${crypto12.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || "Unknown", JSON.stringify({ studentId, recordId: id, confidentialityLevel: confidentiality }), req.ip || null]
       );
       return saved.rows[0] || null;
     }, user.institutionId);
@@ -128055,7 +130946,7 @@ router7.put("/students/:id/counselling-records/:recordId", authenticateToken, re
       await client.query(
         `INSERT INTO user_audit_events (id,institution_id,user_id,event_type,actor_id,actor_name,actor_role,details,ip_address)
          VALUES ($1,$2,$3,'STUDENT_COUNSELLING_RECORD_UPDATED',$3,$4,$5,$6::jsonb,$7)`,
-        [`aud-${crypto11.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || "Unknown", JSON.stringify({ studentId, recordId, confidentialityLevel: confidentiality }), req.ip || null]
+        [`aud-${crypto12.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || "Unknown", JSON.stringify({ studentId, recordId, confidentialityLevel: confidentiality }), req.ip || null]
       );
       return saved.rows[0];
     }, user.institutionId);
@@ -128093,7 +130984,7 @@ router7.delete("/students/:id/counselling-records/:recordId", authenticateToken,
       await client.query(
         `INSERT INTO user_audit_events (id,institution_id,user_id,event_type,actor_id,actor_name,actor_role,details,ip_address)
          VALUES ($1,$2,$3,'STUDENT_COUNSELLING_RECORD_ARCHIVED',$3,$4,$5,$6::jsonb,$7)`,
-        [`aud-${crypto11.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || "Unknown", JSON.stringify({ studentId, recordId }), req.ip || null]
+        [`aud-${crypto12.randomUUID()}`, user.institutionId, user.id, user.fullName || user.id, user.role || "Unknown", JSON.stringify({ studentId, recordId }), req.ip || null]
       );
       return true;
     }, user.institutionId);
@@ -128185,7 +131076,7 @@ router7.put("/students/:id/medical-record", authenticateToken, requirePermission
          ON CONFLICT (institution_id, student_id)
          DO UPDATE SET record = EXCLUDED.record, updated_by = EXCLUDED.updated_by, updated_at = NOW()
          RETURNING record, updated_at`,
-        [`med-${crypto11.randomUUID()}`, user.institutionId, studentId, JSON.stringify(record), user.id]
+        [`med-${crypto12.randomUUID()}`, user.institutionId, studentId, JSON.stringify(record), user.id]
       );
       await client.query(
         "UPDATE students SET blood_group = $1, version = version + 1, updated_at = NOW() WHERE id = $2 AND institution_id = $3",
@@ -128196,7 +131087,7 @@ router7.put("/students/:id/medical-record", authenticateToken, requirePermission
            (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
          VALUES ($1, $2, $3, 'STUDENT_MEDICAL_RECORD_UPDATED', $3, $4, $5, $6::jsonb, $7)`,
         [
-          `aud-${crypto11.randomUUID()}`,
+          `aud-${crypto12.randomUUID()}`,
           user.institutionId,
           user.id,
           user.fullName || user.id,
@@ -128233,7 +131124,7 @@ router7.post("/students/:id/schemes", authenticateToken, requirePermission("stud
     return;
   }
   const requiredDocs = Array.isArray(body.requiredDocuments ?? body.required_documents) ? (body.requiredDocuments ?? body.required_documents).map(String) : typeof (body.requiredDocuments ?? body.required_documents) === "string" ? String(body.requiredDocuments ?? body.required_documents).split(",").map((s4) => s4.trim()).filter(Boolean) : [];
-  const schemeId = `sch-${crypto11.randomUUID().slice(0, 8)}`;
+  const schemeId = `sch-${crypto12.randomUUID().slice(0, 8)}`;
   const applicationNo = String(body.applicationNo || body.application_no || body.applicationRefNo || body.application_ref_no || `SCH-${Date.now().toString().slice(-6)}`).trim();
   const statusVal = String(body.status || body.eligibilityStatus || body.eligibility_status || "Eligible").trim();
   const categoryVal = String(body.category || "State Welfare").trim();
@@ -128334,7 +131225,7 @@ router7.post("/students/:id/issued-items", authenticateToken, requirePermission(
   const quantityVal = Math.max(1, Math.floor(Number(body.quantity || 1)));
   const costVal = Number(body.cost ?? body.costSubsidyAmount ?? body.cost_subsidy_amount ?? 0);
   const safeCost = Number.isFinite(costVal) && costVal >= 0 ? costVal : 0;
-  const itemId = `itm-${crypto11.randomUUID().slice(0, 8)}`;
+  const itemId = `itm-${crypto12.randomUUID().slice(0, 8)}`;
   const descVal = String(body.description || body.itemDescription || body.item_description || "").trim();
   const sizeVal = String(body.size || body.itemSize || body.item_size || "Standard").trim();
   const batchVal = String(body.batchNo || body.batch_no || body.batchRefNo || body.batch_ref_no || `BATCH-${Date.now().toString().slice(-4)}`).trim();
@@ -128534,7 +131425,7 @@ router7.post("/staff/:id/qualifications", authenticateToken, requireRole("Super 
   const body = req.body;
   if (db.engine === "PostgreSQL") {
     try {
-      const id = "q-" + crypto11.randomUUID().slice(0, 8);
+      const id = "q-" + crypto12.randomUUID().slice(0, 8);
       await db.query(
         `INSERT INTO staff_qualifications (
           id, institution_id, staff_id, qualification_name, institution_board, passing_year,
@@ -128569,7 +131460,7 @@ router7.post("/staff/:id/employment-history", authenticateToken, requireRole("Su
   const body = req.body;
   if (db.engine === "PostgreSQL") {
     try {
-      const id = "eh-" + crypto11.randomUUID().slice(0, 8);
+      const id = "eh-" + crypto12.randomUUID().slice(0, 8);
       await db.query(
         `INSERT INTO staff_employment_history (
           id, institution_id, staff_id, previous_organization, designation, start_date,
@@ -128679,8 +131570,8 @@ router7.post("/students/:id/certificates", authenticateToken, requireRole("Super
       res.status(404).json({ error: "Active student not found in this institution.", code: "STUDENT_NOT_FOUND" });
       return;
     }
-    const id = `scert-${crypto11.randomUUID()}`;
-    const certificateNo = `TV-CERT-${(/* @__PURE__ */ new Date()).getFullYear()}-${crypto11.randomUUID().slice(0, 8).toUpperCase()}`;
+    const id = `scert-${crypto12.randomUUID()}`;
+    const certificateNo = `TV-CERT-${(/* @__PURE__ */ new Date()).getFullYear()}-${crypto12.randomUUID().slice(0, 8).toUpperCase()}`;
     const record = {
       id,
       institution_id: user.institutionId,
@@ -128766,7 +131657,7 @@ router7.post("/certificates/custody", authenticateToken, requireRole("Super Admi
     res.status(400).json({ error: "Student Name, Certificate Type, and Certificate Serial Number are required." });
     return;
   }
-  const id = `cust-${crypto11.randomUUID().slice(0, 8)}`;
+  const id = `cust-${crypto12.randomUUID().slice(0, 8)}`;
   const receiptNo = `CUST-${(/* @__PURE__ */ new Date()).getFullYear()}-${Date.now().toString().slice(-5)}`;
   const serialNo = String(body.certificateSerialNo).trim();
   if (db.engine === "PostgreSQL") {
@@ -129020,7 +131911,7 @@ router7.post("/accounts/campus-vouchers", authenticateToken, requireRole("Super 
     res.status(400).json({ error: "Party Name, Amount, and Account Head are required." });
     return;
   }
-  const id = `cvch-${crypto11.randomUUID().slice(0, 8)}`;
+  const id = `cvch-${crypto12.randomUUID().slice(0, 8)}`;
   const voucherNo = b5.voucherNo || `VCH-${(/* @__PURE__ */ new Date()).getFullYear()}-${Date.now().toString().slice(-4)}`;
   const date2 = b5.date || (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
   const amount = Number(b5.amount) || 0;
@@ -129144,7 +132035,7 @@ router7.get("/library/books", authenticateToken, async (req, res) => {
 router7.post("/library/books", authenticateToken, requireRole("Super Admin", "School Admin", "Principal", "Librarian"), async (req, res) => {
   const user = req.user;
   const b5 = req.body || {};
-  const id = b5.id || `bk-${crypto11.randomUUID()}`;
+  const id = b5.id || `bk-${crypto12.randomUUID()}`;
   const title = String(b5.title || "").trim();
   if (!title) {
     res.status(400).json({ error: "Book title is required" });
@@ -129251,7 +132142,7 @@ router7.get("/library/circulations", authenticateToken, async (req, res) => {
 router7.post("/library/circulations", authenticateToken, requireRole("Super Admin", "School Admin", "Principal", "Librarian", "Teacher"), async (req, res) => {
   const user = req.user;
   const c5 = req.body || {};
-  const id = c5.id || `circ-${crypto11.randomUUID()}`;
+  const id = c5.id || `circ-${crypto12.randomUUID()}`;
   const bookId = String(c5.bookId || c5.book_id || "").trim();
   const borrowerId = String(c5.borrowerId || c5.borrower_id || "").trim();
   const borrowerName = String(c5.borrowerName || c5.borrower_name || "").trim();
@@ -129380,7 +132271,7 @@ router7.get("/transport/vehicles", authenticateToken, async (req, res) => {
 router7.post("/transport/vehicles", authenticateToken, requireRole("Super Admin", "School Admin", "Principal", "Transport Manager"), async (req, res) => {
   const user = req.user;
   const v = req.body || {};
-  const id = v.id || `veh-${crypto11.randomUUID()}`;
+  const id = v.id || `veh-${crypto12.randomUUID()}`;
   const vehicleNo = String(v.vehicleNo || v.vehicle_no || v.busNo || v.bus_no || "").trim();
   const routeName = String(v.routeName || v.route_name || "").trim();
   if (!vehicleNo || !routeName) {
@@ -129499,7 +132390,7 @@ router7.get("/hostel/allocations", authenticateToken, async (req, res) => {
 router7.post("/hostel/allocations", authenticateToken, requireRole("Super Admin", "School Admin", "Principal", "Hostel Warden"), async (req, res) => {
   const user = req.user;
   const h6 = req.body || {};
-  const id = h6.id || `hst-${crypto11.randomUUID()}`;
+  const id = h6.id || `hst-${crypto12.randomUUID()}`;
   const studentName = String(h6.studentName || h6.student_name || "").trim();
   const roomNo = String(h6.roomNo || h6.room_no || "").trim();
   if (!studentName || !roomNo) {
@@ -129597,7 +132488,7 @@ router7.get("/hostel/leaves", authenticateToken, async (req, res) => {
 router7.post("/hostel/leaves", authenticateToken, async (req, res) => {
   const user = req.user;
   const l3 = req.body || {};
-  const id = l3.id || `hleave-${crypto11.randomUUID()}`;
+  const id = l3.id || `hleave-${crypto12.randomUUID()}`;
   const studentName = String(l3.studentName || l3.student_name || "").trim();
   const reason = String(l3.reason || "").trim();
   if (!studentName || !reason) {
@@ -129690,7 +132581,7 @@ router7.get("/admissions/enquiries", authenticateToken, async (req, res) => {
 router7.post("/admissions/enquiries", authenticateToken, requireRole("Super Admin", "School Admin", "Principal", "Receptionist", "Front Desk", "Administrative Officer"), async (req, res) => {
   const user = req.user;
   const e6 = req.body || {};
-  const id = e6.id || `enq-${crypto11.randomUUID()}`;
+  const id = e6.id || `enq-${crypto12.randomUUID()}`;
   const studentName = String(e6.studentName || e6.student_name || "").trim();
   const parentPhone = String(e6.parentPhone || e6.parent_phone || "").trim();
   if (!studentName || !parentPhone) {
@@ -129926,7 +132817,7 @@ router7.post("/teacher-subject-assignments", authenticateToken, requireRole("Sup
     res.status(400).json({ error: "Subject or section value exceeds the allowed length." });
     return;
   }
-  const id = `tsa-${crypto11.randomUUID()}`;
+  const id = `tsa-${crypto12.randomUUID()}`;
   try {
     if (db.engine === "PostgreSQL") {
       const teacher2 = await db.query(
@@ -130032,7 +132923,7 @@ router7.delete("/teacher-subject-assignments/:id", authenticateToken, requireRol
 router7.post("/academics/homework", authenticateToken, requireRole("Super Admin", "School Admin", "Principal", "Vice Principal", "Teacher", "Class Teacher"), async (req, res) => {
   const user = req.user;
   const h6 = req.body || {};
-  const id = h6.id || `hw-${crypto11.randomUUID()}`;
+  const id = h6.id || `hw-${crypto12.randomUUID()}`;
   const title = String(h6.title || "").trim();
   const classGrade = String(h6.classGrade || h6.class_grade || "").trim();
   const subject = String(h6.subject || "").trim();
@@ -130177,7 +133068,7 @@ router7.get("/events", authenticateToken, async (req, res) => {
 router7.post("/events", authenticateToken, requireRole("Super Admin", "School Admin", "Principal", "Vice Principal", "Teacher"), async (req, res) => {
   const user = req.user;
   const ev = req.body || {};
-  const id = ev.id || `evt-${crypto11.randomUUID()}`;
+  const id = ev.id || `evt-${crypto12.randomUUID()}`;
   const title = String(ev.title || "").trim();
   if (!title) {
     res.status(400).json({ error: "Event/Circular title is required" });
@@ -130269,7 +133160,7 @@ router7.get("/inventory/assets", authenticateToken, async (req, res) => {
 router7.post("/inventory/assets", authenticateToken, requireRole("Super Admin", "School Admin", "Principal", "Store Manager", "Accountant"), async (req, res) => {
   const user = req.user;
   const a5 = req.body || {};
-  const id = a5.id || `inv-${crypto11.randomUUID()}`;
+  const id = a5.id || `inv-${crypto12.randomUUID()}`;
   const itemName = String(a5.itemName || a5.item_name || a5.name || "").trim();
   if (!itemName) {
     res.status(400).json({ error: "itemName is required" });
@@ -130342,7 +133233,7 @@ var erpRoutes_default = router7;
 
 // server/routes/feeLedgerRoutes.ts
 var import_express8 = __toESM(require_express2(), 1);
-import crypto12 from "crypto";
+import crypto13 from "crypto";
 var router8 = (0, import_express8.Router)();
 var postgresOnly = (res) => {
   if (db.engine === "PostgreSQL") return true;
@@ -130384,7 +133275,7 @@ router8.post("/fee-heads", authenticateToken, requirePermission("fees", "edit"),
     return;
   }
   try {
-    const rows = await db.query('INSERT INTO fee_heads(id,institution_id,code,name,category,description,default_amount,frequency,is_optional,is_active,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,TRUE,$10) ON CONFLICT(institution_id,code) DO UPDATE SET name=EXCLUDED.name,category=EXCLUDED.category,description=EXCLUDED.description,default_amount=EXCLUDED.default_amount,frequency=EXCLUDED.frequency,is_optional=EXCLUDED.is_optional,is_active=TRUE,updated_at=NOW() RETURNING id,code,name,category,description,default_amount AS "defaultAmount",frequency,is_optional AS "isOptional",is_active AS "isActive"', ["feehead-" + crypto12.randomUUID(), req.user.institutionId, code, name, String(b5.category || "GENERAL").toUpperCase(), b5.description || null, amount, frequency, Boolean(b5.isOptional ?? b5.is_optional), req.user.id]);
+    const rows = await db.query('INSERT INTO fee_heads(id,institution_id,code,name,category,description,default_amount,frequency,is_optional,is_active,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,TRUE,$10) ON CONFLICT(institution_id,code) DO UPDATE SET name=EXCLUDED.name,category=EXCLUDED.category,description=EXCLUDED.description,default_amount=EXCLUDED.default_amount,frequency=EXCLUDED.frequency,is_optional=EXCLUDED.is_optional,is_active=TRUE,updated_at=NOW() RETURNING id,code,name,category,description,default_amount AS "defaultAmount",frequency,is_optional AS "isOptional",is_active AS "isActive"', ["feehead-" + crypto13.randomUUID(), req.user.institutionId, code, name, String(b5.category || "GENERAL").toUpperCase(), b5.description || null, amount, frequency, Boolean(b5.isOptional ?? b5.is_optional), req.user.id]);
     res.json({ success: true, source: "postgresql", feeHead: rows[0] });
   } catch (e6) {
     console.error("[Fee Ledger] fee head save failed:", e6?.message || e6);
@@ -130446,14 +133337,14 @@ router8.post("/invoices", authenticateToken, requirePermission("fees", "create")
         throw e6;
       }
       const total = Math.round((subtotal - discount + tax) * 100) / 100;
-      const invoiceId = "inv-" + crypto12.randomUUID();
-      const invoiceNo = String(b5.invoiceNumber || "INV-" + Date.now() + "-" + crypto12.randomUUID().slice(0, 6).toUpperCase());
+      const invoiceId = "inv-" + crypto13.randomUUID();
+      const invoiceNo = String(b5.invoiceNumber || "INV-" + Date.now() + "-" + crypto13.randomUUID().slice(0, 6).toUpperCase());
       const invoice = await client.query("INSERT INTO fee_invoices(id,institution_id,student_id,invoice_number,academic_year,issue_date,due_date,subtotal,discount_amount,tax_amount,total_amount,status,notes,created_by) VALUES($1,$2,$3,$4,$5,COALESCE($6::date,CURRENT_DATE),$7::date,$8,$9,$10,$11,'ISSUED',$12,$13) RETURNING *", [invoiceId, user.institutionId, studentId, invoiceNo, year2, b5.issueDate || null, b5.dueDate || null, subtotal, discount, tax, total, b5.notes || null, user.id]);
       for (const item of normalized) {
-        await client.query("INSERT INTO fee_invoice_items(id,institution_id,invoice_id,fee_head_id,fee_head_name,quantity,unit_amount,line_amount) VALUES($1,$2,$3,$4,$5,$6,$7,$8)", ["item-" + crypto12.randomUUID(), user.institutionId, invoiceId, item.headId, item.name, item.qty, item.unit, item.line]);
+        await client.query("INSERT INTO fee_invoice_items(id,institution_id,invoice_id,fee_head_id,fee_head_name,quantity,unit_amount,line_amount) VALUES($1,$2,$3,$4,$5,$6,$7,$8)", ["item-" + crypto13.randomUUID(), user.institutionId, invoiceId, item.headId, item.name, item.qty, item.unit, item.line]);
       }
       if (total > 0) {
-        await client.query("INSERT INTO financial_ledger(id,institution_id,entry_type,source_type,source_id,debit_amount,credit_amount,entry_date,reference_number,description,created_by) VALUES($1,$2,'FEE_ASSESSED','FEE_INVOICE',$3,$4,0,CURRENT_DATE,$5,$6,$7)", ["ledger-" + crypto12.randomUUID(), user.institutionId, invoiceId, total, invoiceNo, "Fee invoice assessed for " + student.rows[0].first_name + " " + student.rows[0].last_name, user.id]);
+        await client.query("INSERT INTO financial_ledger(id,institution_id,entry_type,source_type,source_id,debit_amount,credit_amount,entry_date,reference_number,description,created_by) VALUES($1,$2,'FEE_ASSESSED','FEE_INVOICE',$3,$4,0,CURRENT_DATE,$5,$6,$7)", ["ledger-" + crypto13.randomUUID(), user.institutionId, invoiceId, total, invoiceNo, "Fee invoice assessed for " + student.rows[0].first_name + " " + student.rows[0].last_name, user.id]);
       }
       return { invoice: invoice.rows[0], items: normalized };
     });
@@ -130482,7 +133373,7 @@ var feeLedgerRoutes_default = router8;
 
 // server/routes/payrollRoutes.ts
 var import_express9 = __toESM(require_express2(), 1);
-import crypto13 from "crypto";
+import crypto14 from "crypto";
 var router9 = (0, import_express9.Router)();
 var postgresOnly2 = (res) => {
   if (db.engine === "PostgreSQL") return true;
@@ -130652,7 +133543,7 @@ router9.post("/generate", authenticateToken, requirePermission("payroll", "creat
       }
       const saved = [];
       for (const s4 of preview.staff) {
-        const slip = "PAY-" + month.replace("-", "") + "-" + crypto13.randomUUID().slice(0, 8).toUpperCase();
+        const slip = "PAY-" + month.replace("-", "") + "-" + crypto14.randomUUID().slice(0, 8).toUpperCase();
         const breakdown = {
           source: "staff_attendance",
           periodStart: dates.start,
@@ -130674,7 +133565,7 @@ router9.post("/generate", authenticateToken, requirePermission("payroll", "creat
         ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,0,$13,$14,$15,$16,'CALCULATED',NULL,CURRENT_DATE,$17)
         RETURNING id,payroll_slip_no,staff_id,staff_name,payroll_month,basic_salary,deductions,gross_salary,net_salary,payment_status,salary_breakdown`,
           [
-            "payroll-" + crypto13.randomUUID(),
+            "payroll-" + crypto14.randomUUID(),
             req.user.institutionId,
             slip,
             s4.staffId,
@@ -130699,7 +133590,7 @@ router9.post("/generate", authenticateToken, requirePermission("payroll", "creat
         `INSERT INTO audit_logs(id,institution_id,action,category,actor_id,actor_name,actor_role,details,timestamp)
         VALUES($1,$2,'PAYROLL_GENERATED','HR',$3,$4,$5,$6,NOW())`,
         [
-          "audit-" + crypto13.randomUUID(),
+          "audit-" + crypto14.randomUUID(),
           req.user.institutionId,
           req.user.id,
           req.user.fullName,
@@ -130750,7 +133641,7 @@ var payrollRoutes_default = router9;
 var import_express10 = __toESM(require_express2(), 1);
 import path3 from "path";
 import fs4 from "fs";
-import crypto14 from "crypto";
+import crypto15 from "crypto";
 var router10 = (0, import_express10.Router)();
 var ALLOWED_ARTIFACTS = /* @__PURE__ */ new Set([
   "teqverse-school-erp-release.apk",
@@ -130854,7 +133745,7 @@ function getArtifactStats(filename) {
   const buf = fs4.readFileSync(filePath);
   const sizeBytes = buf.length;
   const sizeMb = `${(sizeBytes / (1024 * 1024)).toFixed(2)} MB`;
-  const sha256 = crypto14.createHash("sha256").update(buf).digest("hex");
+  const sha256 = crypto15.createHash("sha256").update(buf).digest("hex");
   const validSignature = verifyBinarySignature(filename, buf);
   return {
     available: validSignature && sizeBytes > 0,
@@ -131084,7 +133975,7 @@ var downloadRoutes_default = router10;
 
 // server/routes/vpnRoutes.ts
 var import_express11 = __toESM(require_express2(), 1);
-import crypto15 from "crypto";
+import crypto16 from "crypto";
 var router11 = (0, import_express11.Router)();
 var AUTHORIZED_VPN_ROLES = [
   "Super Admin",
@@ -131136,7 +134027,7 @@ router11.post("/enroll", authenticateToken, async (req, res) => {
   );
   const assignedIp = existingIndex >= 0 && state2.vpn_devices[existingIndex].status === "ACTIVE" ? state2.vpn_devices[existingIndex].assignedIp : allocateNextVpnIp(state2.vpn_devices);
   const enrollmentRecord = {
-    id: existingIndex >= 0 ? state2.vpn_devices[existingIndex].id : `vpn-enr-${crypto15.randomUUID()}`,
+    id: existingIndex >= 0 ? state2.vpn_devices[existingIndex].id : `vpn-enr-${crypto16.randomUUID()}`,
     userId: user.id,
     institutionId: user.institutionId,
     username: user.username,
@@ -131288,7 +134179,7 @@ var vpnRoutes_default = router11;
 
 // server/routes/whatsappRoutes.ts
 var import_express12 = __toESM(require_express2(), 1);
-import crypto16 from "crypto";
+import crypto17 from "crypto";
 var router12 = (0, import_express12.Router)();
 var STANDARD_TEMPLATES = {
   "fee_reminder": {
@@ -131402,7 +134293,7 @@ router12.post("/send", authenticateToken, async (req, res) => {
   }
   const state2 = db.getLocalState();
   if (!state2.whatsapp_messages) state2.whatsapp_messages = [];
-  const messageId = `wa-${crypto16.randomUUID()}`;
+  const messageId = `wa-${crypto17.randomUUID()}`;
   const isMock = state2.whatsapp_config?.isMockMode !== false;
   const newMsg = {
     id: messageId,
@@ -131451,7 +134342,7 @@ router12.post("/bulk-send", authenticateToken, async (req, res) => {
   let failed = 0;
   for (const m4 of messages) {
     const phoneCheck = cleanPhoneNumber(m4.recipientPhone);
-    const msgId = `wa-${crypto16.randomUUID()}`;
+    const msgId = `wa-${crypto17.randomUUID()}`;
     if (!phoneCheck.isValid) {
       failed++;
       const failedRecord = {
@@ -131559,7 +134450,7 @@ var whatsappRoutes_default = router12;
 // server/routes/documentRoutes.ts
 var import_express13 = __toESM(require_express2(), 1);
 var import_client_s32 = __toESM(require_dist_cjs16(), 1);
-import crypto17 from "crypto";
+import crypto18 from "crypto";
 import fs5 from "fs";
 import path4 from "path";
 var router13 = (0, import_express13.Router)();
@@ -131663,13 +134554,13 @@ function hasSigningSecret() {
 function createSignedDownloadToken(docId, institutionId, expiresAtMs) {
   if (!hasSigningSecret()) throw new Error("DOCUMENT_SIGNING_SECRET or a strong JWT_SECRET (32+ characters) must be configured.");
   const payload = `${docId}:${institutionId}:${expiresAtMs}`;
-  return crypto17.createHmac("sha256", SIGNING_SECRET).update(payload).digest("hex");
+  return crypto18.createHmac("sha256", SIGNING_SECRET).update(payload).digest("hex");
 }
 function verifySignedDownloadToken(docId, institutionId, expiresAtMs, signature) {
   const expected = createSignedDownloadToken(docId, institutionId, expiresAtMs);
   if (expected.length !== signature.length) return false;
   try {
-    return crypto17.timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(signature, "hex"));
+    return crypto18.timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(signature, "hex"));
   } catch {
     return false;
   }
@@ -131985,7 +134876,7 @@ router13.post(["/upload", "/"], authenticateToken, async (req, res) => {
       return;
     }
   }
-  const docId = `doc-${crypto17.randomUUID()}`;
+  const docId = `doc-${crypto18.randomUUID()}`;
   const rawCleanFileName = sanitizeFileName(fileName);
   let cleanFileName = rawCleanFileName;
   if (String(entityType).toLowerCase() === "student") {
@@ -132007,7 +134898,7 @@ router13.post(["/upload", "/"], authenticateToken, async (req, res) => {
       cleanFileName = `${cleanStudent}${cleanSec ? `_${cleanSec}` : ""}_${cleanCat}${ext}`;
     }
   }
-  const sha256Checksum = crypto17.createHash("sha256").update(fileBuffer).digest("hex");
+  const sha256Checksum = crypto18.createHash("sha256").update(fileBuffer).digest("hex");
   const objectKey = `${docId}_${cleanFileName}`;
   const base64Content = fileBuffer.toString("base64");
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
@@ -132309,7 +135200,7 @@ router13.get(["/:id/download", "/:id/view"], async (req, res) => {
     });
     return;
   }
-  const actualSha256 = crypto17.createHash("sha256").update(fileBytes).digest("hex");
+  const actualSha256 = crypto18.createHash("sha256").update(fileBytes).digest("hex");
   const isInlineView = inline === "true" || req.path.endsWith("/view");
   res.setHeader("Content-Type", doc.mime_type || "application/octet-stream");
   res.setHeader("Content-Length", String(fileBytes.length));
@@ -132346,7 +135237,7 @@ router13.put("/:id", authenticateToken, async (req, res) => {
       return;
     }
     newSize = newBuffer.length;
-    newSha256 = crypto17.createHash("sha256").update(newBuffer).digest("hex");
+    newSha256 = crypto18.createHash("sha256").update(newBuffer).digest("hex");
     newObjectKey = `${docId}_v${(doc.version || 1) + 1}_${newFileName}`;
     base64Content = newBuffer.toString("base64");
     if (isR2Configured()) {
@@ -132485,7 +135376,7 @@ var documentRoutes_default = router13;
 
 // server/routes/meetingRoutes.ts
 var import_express14 = __toESM(require_express2(), 1);
-import crypto18 from "crypto";
+import crypto19 from "crypto";
 var router14 = (0, import_express14.Router)();
 var configuredMeetingSecret = String(
   process.env.MEETING_TOKEN_SECRET || process.env.JWT_SECRET || ""
@@ -132512,7 +135403,7 @@ function isHostRole(role) {
 }
 function generateMeetingJoinToken(payload) {
   const encodedPayload = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
-  const signature = crypto18.createHmac("sha256", MEETING_TOKEN_SECRET).update(encodedPayload).digest("base64url");
+  const signature = crypto19.createHmac("sha256", MEETING_TOKEN_SECRET).update(encodedPayload).digest("base64url");
   return `${encodedPayload}.${signature}`;
 }
 function verifyMeetingJoinToken(token, expected) {
@@ -132524,10 +135415,10 @@ function verifyMeetingJoinToken(token, expected) {
     return { valid: false, code: "TOKEN_MALFORMED", error: "Meeting join token format is invalid." };
   }
   const [encodedPayload, providedSignature] = parts;
-  const expectedSignature = crypto18.createHmac("sha256", MEETING_TOKEN_SECRET).update(encodedPayload).digest("base64url");
+  const expectedSignature = crypto19.createHmac("sha256", MEETING_TOKEN_SECRET).update(encodedPayload).digest("base64url");
   const providedBuf = Buffer.from(providedSignature, "utf8");
   const expectedBuf = Buffer.from(expectedSignature, "utf8");
-  if (providedBuf.length !== expectedBuf.length || !crypto18.timingSafeEqual(providedBuf, expectedBuf)) {
+  if (providedBuf.length !== expectedBuf.length || !crypto19.timingSafeEqual(providedBuf, expectedBuf)) {
     return { valid: false, code: "TOKEN_INVALID_SIGNATURE", error: "Meeting join token signature verification failed." };
   }
   let payload;
@@ -132748,7 +135639,7 @@ router14.post("/", authenticateToken, async (req, res) => {
     res.status(400).json({ error: "Meeting title is required.", code: "VALIDATION_ERROR" });
     return;
   }
-  const meetingId = id || `vmeet-${crypto18.randomUUID()}`;
+  const meetingId = id || `vmeet-${crypto19.randomUUID()}`;
   const cleanInst = user.institutionId.replace(/[^A-Za-z0-9]/g, "").toLowerCase();
   const roomName = `teqverse-${cleanInst}-${meetingId.slice(-10)}`;
   const provider = process.env.CLOUDFLARE_REALTIMEKIT_APP_ID ? "CLOUDFLARE_REALTIMEKIT" : "TEQVERSE_WEBRTC_JITSI";
@@ -133043,11 +135934,11 @@ router14.post("/:id/invites", authenticateToken, async (req, res) => {
     const inviteePhone = String(inviteeType === "student" ? person.parent_phone || person.parentPhone || person.father_phone || person.fatherPhone || "" : person.phone || "").trim() || null;
     const classGrade = inviteeType === "student" ? String(person.class_grade || person.classGrade || "").trim() || null : null;
     const section = inviteeType === "student" ? String(person.section || "").trim() || null : null;
-    const inviteToken = crypto18.randomBytes(32).toString("hex");
-    const inviteTokenHash = crypto18.createHash("sha256").update(inviteToken).digest("hex");
+    const inviteToken = crypto19.randomBytes(32).toString("hex");
+    const inviteTokenHash = crypto19.createHash("sha256").update(inviteToken).digest("hex");
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
     const inviteRecord = {
-      id: `minv-${crypto18.randomUUID()}`,
+      id: `minv-${crypto19.randomUUID()}`,
       institution_id: user.institutionId,
       meeting_id: meetingId,
       invitee_type: inviteeType,
@@ -133299,7 +136190,7 @@ router14.post("/:id/join", authenticateToken, async (req, res) => {
   const rawInviteToken = String(req.body?.inviteToken || "").trim();
   let validatedInvite = null;
   if (rawInviteToken) {
-    const inviteTokenHash = crypto18.createHash("sha256").update(rawInviteToken).digest("hex");
+    const inviteTokenHash = crypto19.createHash("sha256").update(rawInviteToken).digest("hex");
     if (db.engine === "PostgreSQL") {
       try {
         const rows = await db.query(
@@ -133490,7 +136381,7 @@ router14.post("/:id/join", authenticateToken, async (req, res) => {
       state3.virtual_meetings[mIdx].started_at = nowIso;
     }
   }
-  const participantRecordId = `mp-${crypto18.createHash("sha256").update(`${meeting.id}-${user.id}`).digest("hex").slice(0, 32)}`;
+  const participantRecordId = `mp-${crypto19.createHash("sha256").update(`${meeting.id}-${user.id}`).digest("hex").slice(0, 32)}`;
   if (db.engine === "PostgreSQL") {
     try {
       await db.query(
@@ -133780,7 +136671,7 @@ var meetingRoutes_default = router14;
 
 // server/routes/learningRoutes.ts
 var import_express15 = __toESM(require_express2(), 1);
-import crypto19 from "crypto";
+import crypto20 from "crypto";
 var router15 = (0, import_express15.Router)();
 router15.use(authenticateToken);
 var EDIT_ROLES = /* @__PURE__ */ new Set(["super admin", "school admin", "admin", "principal", "vice principal", "academic coordinator", "teacher", "class teacher"]);
@@ -133858,7 +136749,7 @@ var tenant = (req) => String(req.user?.institutionId || "");
 var actor = (req) => String(req.user?.id || "");
 var normalizedRole = (req) => String(req.user?.role || "").trim().toLowerCase();
 var canEdit = (req) => EDIT_ROLES.has(normalizedRole(req));
-var makeId = () => crypto19.randomUUID();
+var makeId = () => crypto20.randomUUID();
 var textValue = (v, max = 200) => typeof v === "string" && v.trim().length > 0 && v.trim().length <= max ? v.trim() : null;
 var error2 = (res, status, message) => res.status(status).json({ success: false, error: message });
 var isLearner = (req) => ["student", "parent"].includes(normalizedRole(req));
@@ -191771,7 +194662,7 @@ var licenseVerifier_default = licenseVerifier;
 // server/routes/developerCrmRoutes.ts
 var import_express18 = __toESM(require_express2(), 1);
 var import_client_s33 = __toESM(require_dist_cjs16(), 1);
-import crypto20 from "crypto";
+import crypto21 from "crypto";
 import tls from "node:tls";
 import fs7 from "node:fs/promises";
 import path6 from "node:path";
@@ -191956,7 +194847,7 @@ function audit(actorId, action, targetType, targetId, details = {}) {
   return db.query(
     `INSERT INTO developer_audit_events (id, actor_user_id, action, target_type, target_id, details)
      VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
-    [crypto20.randomUUID(), actorId, action, targetType, targetId, JSON.stringify(details)]
+    [crypto21.randomUUID(), actorId, action, targetType, targetId, JSON.stringify(details)]
   );
 }
 function validExpiry(value) {
@@ -192246,7 +195137,7 @@ async function readBackupObject(config, storageKey) {
 function backupEncryptionKey() {
   const secret = process.env.TEQVERSE_BACKUP_ENCRYPTION_KEY || process.env.JWT_SECRET;
   if (!secret || secret.length < 32) throw Object.assign(new Error("Set TEQVERSE_BACKUP_ENCRYPTION_KEY (32+ characters) or a strong JWT_SECRET."), { code: "BACKUP_ENCRYPTION_KEY_MISSING" });
-  return crypto20.createHash("sha256").update(secret).digest();
+  return crypto21.createHash("sha256").update(secret).digest();
 }
 async function readS3Body(body) {
   if (!body) throw new Error("Backup object has no body");
@@ -192289,22 +195180,22 @@ async function createInstitutionBackup(institutionId, actorId, backupType, force
     }
     const snapshot = { formatVersion: 1, institutionId, backupType, createdAt: (/* @__PURE__ */ new Date()).toISOString(), tables: data };
     const plaintext = Buffer.from(JSON.stringify(snapshot));
-    const iv = crypto20.randomBytes(12);
-    const cipher = crypto20.createCipheriv("aes-256-gcm", key, iv);
+    const iv = crypto21.randomBytes(12);
+    const cipher = crypto21.createCipheriv("aes-256-gcm", key, iv);
     const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
     const payload = Buffer.concat([Buffer.from("TVB1"), iv, cipher.getAuthTag(), encrypted]);
-    const checksum = crypto20.createHash("sha256").update(payload).digest("hex");
-    const snapshotId = `tvb-${institutionId}-${Date.now()}-${crypto20.randomBytes(4).toString("hex")}`;
+    const checksum = crypto21.createHash("sha256").update(payload).digest("hex");
+    const snapshotId = `tvb-${institutionId}-${Date.now()}-${crypto21.randomBytes(4).toString("hex")}`;
     const storageKey = `backups/${institutionId}/${snapshotId}.enc`;
     await writeBackupObject(storage, storageKey, payload);
     const storedPayload = await readBackupObject(storage, storageKey);
-    const storedChecksum = crypto20.createHash("sha256").update(storedPayload).digest("hex");
+    const storedChecksum = crypto21.createHash("sha256").update(storedPayload).digest("hex");
     if (storedChecksum !== checksum) throw Object.assign(new Error("Uploaded backup failed read-after-write SHA-256 verification."), { code: "BACKUP_READBACK_CHECKSUM_MISMATCH" });
     await db.query(
       `INSERT INTO developer_backup_runs
     (id,institution_id,snapshot_id,backup_type,storage_key,sha256,size_bytes,table_count,record_count,status,created_by,verified_at)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'COMPLETED',$10,CURRENT_TIMESTAMP)`,
-      [crypto20.randomUUID(), institutionId, snapshotId, backupType, storageKey, checksum, payload.length, Object.keys(data).length, recordCount, actorId]
+      [crypto21.randomUUID(), institutionId, snapshotId, backupType, storageKey, checksum, payload.length, Object.keys(data).length, recordCount, actorId]
     );
     if (backupType === "FULL") await db.query(`INSERT INTO developer_backup_schedules(institution_id,last_full_at,last_incremental_at)
     VALUES($1,CURRENT_TIMESTAMP,NULL) ON CONFLICT(institution_id) DO UPDATE SET last_full_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP`, [institutionId]);
@@ -192345,18 +195236,18 @@ async function createPlatformBackup(actorId, backupType) {
     }
   }
   const snapshot = { formatVersion: 1, scope: "PLATFORM", institutionId: null, backupType, createdAt: (/* @__PURE__ */ new Date()).toISOString(), tables };
-  const plain = Buffer.from(JSON.stringify(snapshot)), iv = crypto20.randomBytes(12), cipher = crypto20.createCipheriv("aes-256-gcm", key, iv);
+  const plain = Buffer.from(JSON.stringify(snapshot)), iv = crypto21.randomBytes(12), cipher = crypto21.createCipheriv("aes-256-gcm", key, iv);
   const encrypted = Buffer.concat([cipher.update(plain), cipher.final()]), payload = Buffer.concat([Buffer.from("TVB1"), iv, cipher.getAuthTag(), encrypted]);
-  const checksum = crypto20.createHash("sha256").update(payload).digest("hex");
-  const snapshotId = `tvp-${Date.now()}-${crypto20.randomBytes(6).toString("hex")}`, storageKey = `backups/platform/${snapshotId}.enc`;
+  const checksum = crypto21.createHash("sha256").update(payload).digest("hex");
+  const snapshotId = `tvp-${Date.now()}-${crypto21.randomBytes(6).toString("hex")}`, storageKey = `backups/platform/${snapshotId}.enc`;
   await writeBackupObject(storage, storageKey, payload);
   const readback = await readBackupObject(storage, storageKey);
-  if (crypto20.createHash("sha256").update(readback).digest("hex") !== checksum) throw Object.assign(new Error("Platform backup read-after-write checksum mismatch."), { code: "PLATFORM_BACKUP_READBACK_CHECKSUM_MISMATCH" });
+  if (crypto21.createHash("sha256").update(readback).digest("hex") !== checksum) throw Object.assign(new Error("Platform backup read-after-write checksum mismatch."), { code: "PLATFORM_BACKUP_READBACK_CHECKSUM_MISMATCH" });
   await db.query(
     `INSERT INTO developer_platform_backup_runs
     (id,snapshot_id,backup_type,storage_key,sha256,size_bytes,table_count,record_count,status,created_by,verified_at)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,'COMPLETED',$9,CURRENT_TIMESTAMP)`,
-    [crypto20.randomUUID(), snapshotId, backupType, storageKey, checksum, payload.length, Object.keys(tables).length, recordCount, actorId]
+    [crypto21.randomUUID(), snapshotId, backupType, storageKey, checksum, payload.length, Object.keys(tables).length, recordCount, actorId]
   );
   await db.query("UPDATE developer_platform_backup_schedules SET last_full_at=CASE WHEN $1='FULL' THEN CURRENT_TIMESTAMP ELSE last_full_at END,last_incremental_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id='platform'", [backupType]);
   return { snapshotId, storageKey, sha256: checksum, sizeBytes: payload.length, tableCount: Object.keys(tables).length, recordCount, backupType, scope: "PLATFORM" };
@@ -192423,10 +195314,10 @@ router18.post("/owner/developers/invite", requirePlatformOwner, async (req, res)
        RETURNING id`
     );
     const institutionId = String(platformRows[0].id);
-    const userId = crypto20.randomUUID();
-    const developerId = crypto20.randomUUID();
-    const username = `dev-${crypto20.randomBytes(5).toString("hex")}`;
-    const activationToken = `act-${crypto20.randomBytes(32).toString("hex")}`;
+    const userId = crypto21.randomUUID();
+    const developerId = crypto21.randomUUID();
+    const username = `dev-${crypto21.randomBytes(5).toString("hex")}`;
+    const activationToken = `act-${crypto21.randomBytes(32).toString("hex")}`;
     const activationExpiresAt = new Date(Date.now() + 48 * 60 * 60 * 1e3).toISOString();
     await db.query(
       `INSERT INTO users
@@ -192496,7 +195387,7 @@ router18.post("/owner/developers", requirePlatformOwner, async (req, res) => {
       res.status(409).json({ error: "Only a separately provisioned Developer-role account can be activated. Existing school roles are never elevated by this endpoint.", code: "DEVELOPER_ROLE_REQUIRED" });
       return;
     }
-    const id = crypto20.randomUUID();
+    const id = crypto21.randomUUID();
     const rows = await db.query(
       `INSERT INTO platform_developers (id, user_id, status, expires_at, created_by_user_id)
        VALUES ($1, $2, 'ACTIVE', $3, $4)
@@ -192581,7 +195472,7 @@ router18.put("/owner/developers/:developerId/clients/:institutionId", requirePla
          permissions = EXCLUDED.permissions, expires_at = EXCLUDED.expires_at,
          granted_by_user_id = EXCLUDED.granted_by_user_id, is_active = TRUE, updated_at = CURRENT_TIMESTAMP
        RETURNING id, developer_id, institution_id, permissions, expires_at, is_active`,
-      [crypto20.randomUUID(), req.params.developerId, req.params.institutionId, JSON.stringify(permissions), expiresAt, req.user.id]
+      [crypto21.randomUUID(), req.params.developerId, req.params.institutionId, JSON.stringify(permissions), expiresAt, req.user.id]
     );
     await audit(req.user.id, "CLIENT_GRANT_UPDATED", "developer_client_grant", rows[0].id, { permissions });
     res.json({ success: true, grant: rows[0] });
@@ -192621,7 +195512,7 @@ router18.post("/owner/developers/:developerId/clients/bulk", requirePlatformOwne
       for (const institutionId of institutionIds) {
         const rows = await client.query(
           "INSERT INTO developer_client_grants (id, developer_id, institution_id, permissions, expires_at, granted_by_user_id, is_active) VALUES ($1,$2,$3,$4::jsonb,$5,$6,TRUE) ON CONFLICT (developer_id,institution_id) DO UPDATE SET permissions=EXCLUDED.permissions, expires_at=EXCLUDED.expires_at, granted_by_user_id=EXCLUDED.granted_by_user_id, is_active=TRUE, updated_at=CURRENT_TIMESTAMP RETURNING id, institution_id",
-          [crypto20.randomUUID(), req.params.developerId, institutionId, JSON.stringify(permissions), expiresAt, req.user.id]
+          [crypto21.randomUUID(), req.params.developerId, institutionId, JSON.stringify(permissions), expiresAt, req.user.id]
         );
         results.push(rows[0]);
       }
@@ -193058,7 +195949,7 @@ router18.post("/me/registrations/:institutionId/review", requireRole("Developer"
              permissions=EXCLUDED.permissions,expires_at=NULL,granted_by_user_id=EXCLUDED.granted_by_user_id,
              is_active=TRUE,updated_at=CURRENT_TIMESTAMP
            RETURNING id,permissions,is_active`,
-          [crypto20.randomUUID(), developer[0].id, institutionId, JSON.stringify(permissions), req.user.id]
+          [crypto21.randomUUID(), developer[0].id, institutionId, JSON.stringify(permissions), req.user.id]
         );
         grant = grants[0];
       }
@@ -193066,7 +195957,7 @@ router18.post("/me/registrations/:institutionId/review", requireRole("Developer"
         `INSERT INTO developer_audit_events(id,actor_user_id,action,target_type,target_id,details)
          VALUES($1,$2,$3,'institution',$4,$5::jsonb)`,
         [
-          crypto20.randomUUID(),
+          crypto21.randomUUID(),
           req.user.id,
           decision === "approve" ? "DEVELOPER_SCHOOL_REGISTRATION_APPROVED" : "DEVELOPER_SCHOOL_REGISTRATION_REJECTED",
           institutionId,
@@ -193122,7 +196013,7 @@ router18.post("/me/registrations/:institutionId/grant-access", requireRole("Deve
        ON CONFLICT(developer_id,institution_id) DO UPDATE SET permissions=EXCLUDED.permissions,expires_at=NULL,
          granted_by_user_id=EXCLUDED.granted_by_user_id,is_active=TRUE,updated_at=CURRENT_TIMESTAMP
        RETURNING id,permissions,is_active`,
-      [crypto20.randomUUID(), developer[0].id, institutionId, JSON.stringify(permissions), req.user.id]
+      [crypto21.randomUUID(), developer[0].id, institutionId, JSON.stringify(permissions), req.user.id]
     );
     await audit(req.user.id, "DEVELOPER_FULL_CLIENT_ACCESS_GRANTED", "developer_client_grant", grants[0].id, { institutionId, permissions });
     res.json({ success: true, grant: grants[0] });
@@ -193242,7 +196133,7 @@ router18.post("/me/clients/:institutionId/support/requests/:requestId/replies", 
       res.status(404).json({ success: false, error: "Support request not found.", code: "SUPPORT_REQUEST_NOT_FOUND" });
       return;
     }
-    const replyId = `reply-${crypto20.randomUUID()}`;
+    const replyId = `reply-${crypto21.randomUUID()}`;
     await db.queryWithTenantContext(
       institutionId,
       `INSERT INTO request_replies (id, institution_id, request_id, author_user_id, author_name, author_role, is_internal_remark, message, created_at)
@@ -193289,7 +196180,7 @@ router18.put("/me/clients/:institutionId/support/requests/:requestId/status", re
       institutionId,
       `INSERT INTO request_replies (id, institution_id, request_id, author_user_id, author_name, author_role, is_internal_remark, message, status_transition, created_at)
        VALUES ($1, $2, $3, $4, $5, 'Developer', FALSE, $6, $7, CURRENT_TIMESTAMP)`,
-      [`reply-${crypto20.randomUUID()}`, institutionId, req.params.requestId, req.user.id, req.user.fullName || req.user.username, remarks || `Status updated to ${status}`, `${previous} -> ${status}`]
+      [`reply-${crypto21.randomUUID()}`, institutionId, req.params.requestId, req.user.id, req.user.fullName || req.user.username, remarks || `Status updated to ${status}`, `${previous} -> ${status}`]
     );
     await audit(req.user.id, "DEVELOPER_SUPPORT_STATUS_CHANGED", "service_request", req.params.requestId, { previous, status });
     res.json({ success: true, status });
@@ -193734,7 +196625,7 @@ router18.post("/owner/developers/:developerId/tasks", requirePlatformOwner, asyn
       res.status(403).json({ success: false, error: "Developer must have an active client.tasks grant for this institution.", code: "CLIENT_PERMISSION_DENIED" });
       return;
     }
-    const id = crypto20.randomUUID();
+    const id = crypto21.randomUUID();
     const rows = await db.query("INSERT INTO developer_client_tasks (id, developer_id, institution_id, title, description, priority, status, due_at, created_by_user_id) VALUES ($1,$2,$3,$4,$5,$6,'TODO',$7,$8) RETURNING id, developer_id, institution_id, title, description, priority, status, due_at, created_at, updated_at", [id, req.params.developerId, institutionId, title, description, priority, dueAt, req.user.id]);
     await audit(req.user.id, "DEVELOPER_TASK_CREATED", "developer_client_task", id, { institutionId, developerId: req.params.developerId, priority });
     res.status(201).json({ success: true, task: rows[0] });
@@ -194176,7 +197067,7 @@ router18.post("/telemetry/errors", authenticateToken, async (req, res) => {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
        RETURNING id,created_at`,
       [
-        crypto20.randomUUID(),
+        crypto21.randomUUID(),
         institutionId,
         req.user.id,
         source,
@@ -194391,7 +197282,7 @@ router18.post("/me/clients/:institutionId/data-import/:dataset", requireRole("De
                 (id,institution_id,admission_no,roll_no,first_name,last_name,class_grade,section,gender,dob,blood_group,parent_name,parent_phone,parent_email,father_name,father_phone,mother_name,mother_phone,emergency_contact,address,commute_type,status,created_at,updated_at)
               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
               ON CONFLICT (institution_id,admission_no) DO NOTHING
-            `, [crypto20.randomUUID(), institutionId, clean2(row.admission_no, 128), clean2(row.roll_no, 64) || null, clean2(row.first_name, 128), clean2(row.last_name, 128), clean2(row.class_grade, 64), clean2(row.section, 32) || "A", clean2(row.gender, 32), clean2(row.dob, 32) || null, clean2(row.blood_group, 16) || null, clean2(row.parent_name) || null, clean2(row.parent_phone, 64) || null, clean2(row.parent_email) || null, clean2(row.father_name) || null, clean2(row.father_phone, 64) || null, clean2(row.mother_name) || null, clean2(row.mother_phone, 64) || null, clean2(row.emergency_contact, 64) || null, clean2(row.address, 2e3) || null, clean2(row.commute_type, 64) || "Day Scholar", clean2(row.status, 32) || "Active"]);
+            `, [crypto21.randomUUID(), institutionId, clean2(row.admission_no, 128), clean2(row.roll_no, 64) || null, clean2(row.first_name, 128), clean2(row.last_name, 128), clean2(row.class_grade, 64), clean2(row.section, 32) || "A", clean2(row.gender, 32), clean2(row.dob, 32) || null, clean2(row.blood_group, 16) || null, clean2(row.parent_name) || null, clean2(row.parent_phone, 64) || null, clean2(row.parent_email) || null, clean2(row.father_name) || null, clean2(row.father_phone, 64) || null, clean2(row.mother_name) || null, clean2(row.mother_phone, 64) || null, clean2(row.emergency_contact, 64) || null, clean2(row.address, 2e3) || null, clean2(row.commute_type, 64) || "Day Scholar", clean2(row.status, 32) || "Active"]);
             if (result.rowCount) imported += 1;
             else skipped += 1;
           } else {
@@ -194400,7 +197291,7 @@ router18.post("/me/clients/:institutionId/data-import/:dataset", requireRole("De
                 (id,institution_id,emp_id,name,role,designation,department,phone,email,qualification,joining_date,status,created_at,updated_at)
               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
               ON CONFLICT (institution_id,emp_id) DO NOTHING
-            `, [crypto20.randomUUID(), institutionId, clean2(row.emp_id, 128), clean2(row.name), clean2(row.role, 64), clean2(row.designation, 128), clean2(row.department, 128), clean2(row.phone, 64), clean2(row.email, 256), clean2(row.qualification) || null, clean2(row.joining_date, 32), clean2(row.status, 32) || "Active"]);
+            `, [crypto21.randomUUID(), institutionId, clean2(row.emp_id, 128), clean2(row.name), clean2(row.role, 64), clean2(row.designation, 128), clean2(row.department, 128), clean2(row.phone, 64), clean2(row.email, 256), clean2(row.qualification) || null, clean2(row.joining_date, 32), clean2(row.status, 32) || "Active"]);
             if (result.rowCount) imported += 1;
             else skipped += 1;
           }
@@ -194470,7 +197361,7 @@ router18.post("/me/clients/:institutionId/roles", requireRole("Developer"), asyn
     try {
       const rows = await db.query(
         "INSERT INTO roles (id, institution_id, name, description, is_system, is_active, permissions) VALUES ($1, $2, $3, $4, FALSE, TRUE, $5::jsonb) RETURNING id, name, description, is_system, is_active, permissions, created_at, updated_at",
-        [crypto20.randomUUID(), institutionId, name, description || null, JSON.stringify(normalized)]
+        [crypto21.randomUUID(), institutionId, name, description || null, JSON.stringify(normalized)]
       );
       await audit(req.user.id, "DEVELOPER_CLIENT_ROLE_CREATED", "role", rows[0].id, { institutionId, name, permissionCount: normalized.length });
       res.status(201).json({ success: true, role: rows[0] });
@@ -194626,14 +197517,14 @@ router18.post("/me/clients/:institutionId/quotations", requireRole("Developer"),
       res.status(404).json({ success: false, code: "CLIENT_NOT_FOUND" });
       return;
     }
-    const quotationNo = `TVQ-${(/* @__PURE__ */ new Date()).getFullYear()}-${crypto20.randomBytes(4).toString("hex").toUpperCase()}`;
+    const quotationNo = `TVQ-${(/* @__PURE__ */ new Date()).getFullYear()}-${crypto21.randomBytes(4).toString("hex").toUpperCase()}`;
     const rows = await db.queryWithTenantContext(
       institutionId,
       `INSERT INTO developer_client_quotations
       (id,institution_id,quotation_no,title,items,subtotal,tax_amount,discount_amount,total_amount,currency,status,valid_until,notes,created_by)
       VALUES($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,'INR',$10,$11,$12,$13) RETURNING *`,
       [
-        crypto20.randomUUID(),
+        crypto21.randomUUID(),
         institutionId,
         quotationNo,
         title,
@@ -194710,7 +197601,7 @@ router18.post("/me/clients/:institutionId/payments", requireRole("Developer"), a
       VALUES($1,$2,$3,$4,'INR',$5,$6,$7,$8,CASE WHEN $8='PAID' THEN CURRENT_TIMESTAMP ELSE NULL END,
       CASE WHEN $8='PAID' THEN $9 ELSE NULL END,$10,$9) RETURNING *`,
       [
-        crypto20.randomUUID(),
+        crypto21.randomUUID(),
         institutionId,
         quotationId,
         amount,
@@ -194821,7 +197712,7 @@ router18.post("/me/clients/:institutionId/backups/:snapshotId/restore", requireR
     const storage = backupStorageConfig();
     if (storage.provider !== "hostinger") await verifyBackupStorageTls(storage, true);
     const payload = await readBackupObject(storage, String(row[0].storage_key));
-    const checksum = crypto20.createHash("sha256").update(payload).digest("hex");
+    const checksum = crypto21.createHash("sha256").update(payload).digest("hex");
     if (checksum !== row[0].sha256) {
       res.status(409).json({ success: false, code: "BACKUP_CHECKSUM_MISMATCH" });
       return;
@@ -194831,7 +197722,7 @@ router18.post("/me/clients/:institutionId/backups/:snapshotId/restore", requireR
       return;
     }
     const iv = payload.subarray(4, 16), tag = payload.subarray(16, 32), ciphertext = payload.subarray(32);
-    const decipher = crypto20.createDecipheriv("aes-256-gcm", backupEncryptionKey(), iv);
+    const decipher = crypto21.createDecipheriv("aes-256-gcm", backupEncryptionKey(), iv);
     decipher.setAuthTag(tag);
     const snapshot = JSON.parse(Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8"));
     if (snapshot.institutionId !== institutionId || !snapshot.tables || typeof snapshot.tables !== "object") {
@@ -194968,7 +197859,7 @@ router18.post("/owner/backups/platform/:snapshotId/restore", requirePlatformOwne
     const storage = backupStorageConfig();
     if (storage.provider !== "hostinger") await verifyBackupStorageTls(storage, true);
     const payload = await readBackupObject(storage, String(found[0].storage_key));
-    if (crypto20.createHash("sha256").update(payload).digest("hex") !== found[0].sha256) {
+    if (crypto21.createHash("sha256").update(payload).digest("hex") !== found[0].sha256) {
       res.status(409).json({ success: false, code: "BACKUP_CHECKSUM_MISMATCH" });
       return;
     }
@@ -194976,7 +197867,7 @@ router18.post("/owner/backups/platform/:snapshotId/restore", requirePlatformOwne
       res.status(400).json({ success: false, code: "BACKUP_FORMAT_INVALID" });
       return;
     }
-    const decipher = crypto20.createDecipheriv("aes-256-gcm", backupEncryptionKey(), payload.subarray(4, 16));
+    const decipher = crypto21.createDecipheriv("aes-256-gcm", backupEncryptionKey(), payload.subarray(4, 16));
     decipher.setAuthTag(payload.subarray(16, 32));
     const snapshot = JSON.parse(Buffer.concat([decipher.update(payload.subarray(32)), decipher.final()]).toString("utf8"));
     if (snapshot.scope !== "PLATFORM" || snapshot.institutionId !== null || !snapshot.tables || typeof snapshot.tables !== "object") {
@@ -195239,7 +198130,7 @@ router18.post("/me/clients/:institutionId/classes", requireRole("Developer"), as
       return;
     }
     try {
-      const rows = await db.queryWithTenantContext(id, `INSERT INTO classes(id,institution_id,name,grade_level,room_number,sections) VALUES($1,$2,$3,$4,$5,$6::jsonb) RETURNING id,name,grade_level,room_number,sections,class_teacher_id,created_at,updated_at`, [crypto20.randomUUID(), id, name, grade, room, JSON.stringify(sections)]);
+      const rows = await db.queryWithTenantContext(id, `INSERT INTO classes(id,institution_id,name,grade_level,room_number,sections) VALUES($1,$2,$3,$4,$5,$6::jsonb) RETURNING id,name,grade_level,room_number,sections,class_teacher_id,created_at,updated_at`, [crypto21.randomUUID(), id, name, grade, room, JSON.stringify(sections)]);
       await audit(req.user.id, "DEVELOPER_CLASS_CREATED", "class", rows[0].id, { institutionId: id, preChangeBackup: req.preChangeBackup?.snapshotId || null });
       res.status(201).json({ success: true, class: rows[0] });
     } catch (e6) {
@@ -195299,7 +198190,7 @@ async function issueManagedInstitutionLicense(institutionId, plan, durationMonth
   return db.withTransaction(async (client) => {
     const schools = await client.query("SELECT id,name FROM institutions WHERE id=$1 AND id NOT IN ('teqverse-platform','inst-teqverse-main') AND UPPER(COALESCE(code,''))<>'TEQVERSE-PLATFORM' FOR UPDATE", [institutionId]);
     if (!schools.length) throw new Error("School institution not found or not eligible for licensing.");
-    const licenseId = "TV-LIC-" + crypto20.randomUUID();
+    const licenseId = "TV-LIC-" + crypto21.randomUUID();
     const rows = await client.query(
       `INSERT INTO teqverse_institution_licenses(institution_id,license_id,plan,status,issued_at,expires_at,is_evaluation,source_key_id,updated_at)
        VALUES($1,$2,$3,'ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP+($4*INTERVAL '1 month'),FALSE,NULL,CURRENT_TIMESTAMP)
@@ -195313,7 +198204,7 @@ async function issueManagedInstitutionLicense(institutionId, plan, durationMonth
     await client.query(
       `INSERT INTO developer_audit_events(id,actor_user_id,action,target_type,target_id,details)
       VALUES($1,$2,'INSTITUTION_LICENSE_ACTIVATED','institution_license',$3,$4::jsonb)`,
-      [crypto20.randomUUID(), actorId, institutionId, JSON.stringify({ plan, durationMonths, expiresAt: rows[0].expires_at })]
+      [crypto21.randomUUID(), actorId, institutionId, JSON.stringify({ plan, durationMonths, expiresAt: rows[0].expires_at })]
     );
     return { ...rows[0], institution_name: schools[0].name };
   });
@@ -195337,7 +198228,7 @@ async function updateManagedInstitutionLicense(institutionId, action, actorId) {
     await client.query(
       `INSERT INTO developer_audit_events(id,actor_user_id,action,target_type,target_id,details)
       VALUES($1,$2,$3,'institution_license',$4,$5::jsonb)`,
-      [crypto20.randomUUID(), actorId, "INSTITUTION_LICENSE_" + action.toUpperCase(), institutionId, JSON.stringify({ action, revokedSessions })]
+      [crypto21.randomUUID(), actorId, "INSTITUTION_LICENSE_" + action.toUpperCase(), institutionId, JSON.stringify({ action, revokedSessions })]
     );
     return rows[0];
   });
@@ -195483,7 +198374,7 @@ router18.post("/owner/registrations/:institutionId/review", requirePlatformOwner
         `INSERT INTO developer_audit_events (id, actor_user_id, action, target_type, target_id, details)
          VALUES ($1,$2,$3,'institution',$4,$5::jsonb)`,
         [
-          crypto20.randomUUID(),
+          crypto21.randomUUID(),
           req.user.id,
           decision === "approve" ? "SCHOOL_REGISTRATION_APPROVED" : "SCHOOL_REGISTRATION_REJECTED",
           institutionId,
@@ -195517,6 +198408,42 @@ var developerBackupCyclePromise = null;
 var developerBackupSchedulerStopping = false;
 var developerBackupInterval = null;
 var startupStatus = db.engine === "PostgreSQL" && process.env.IS_TEST !== "true" ? "starting" : "ready";
+var startupDiagnosticCode = startupStatus === "ready" ? "READY" : "INITIALIZING";
+var startupMode = db.engine === "PostgreSQL" ? "full_migration" : "local";
+var startupDurationMs = null;
+var startupAttempts = 0;
+var startupLastAttemptAt = 0;
+var startupWarnings = [];
+var activeStartupPromise = null;
+function classifySafeStartupErrorCode(err) {
+  const msg = String(err?.message || "").toLowerCase();
+  const code = String(err?.code || "").toUpperCase();
+  if (msg.includes("migration_database_url")) return "MIGRATION_URL_REQUIRED";
+  if (msg.includes("jwt_secret")) return "JWT_SECRET_MISSING";
+  if (msg.includes("timeout") || code === "ETIMEDOUT" || code === "57014") return "DATABASE_CONNECT_TIMEOUT";
+  if (code === "ECONNREFUSED" || code === "ENOTFOUND" || code === "08001" || code === "08006" || msg.includes("enotfound") || msg.includes("econnrefused") || msg.includes("getaddrinfo")) {
+    return "DATABASE_UNREACHABLE";
+  }
+  if (code === "28P01" || code === "28000") return "DATABASE_AUTH_FAILED";
+  if (code === "42501") return "DATABASE_PRIVILEGE_INSUFFICIENT";
+  if (msg.includes("missing public tables") || msg.includes("schema bootstrap incomplete")) return "SCHEMA_INCOMPLETE";
+  return "STARTUP_DEPENDENCY_ERROR";
+}
+function __getStartupState() {
+  return {
+    status: startupStatus,
+    code: startupDiagnosticCode,
+    mode: startupMode,
+    durationMs: startupDurationMs,
+    attempts: startupAttempts,
+    warnings: [...startupWarnings]
+  };
+}
+function __setStartupStateForTest(next) {
+  if (process.env.IS_TEST !== "true") return;
+  startupStatus = next.status;
+  startupDiagnosticCode = next.code || (next.status === "ready" ? "READY" : next.status === "starting" ? "INITIALIZING" : "STARTUP_DEPENDENCY_ERROR");
+}
 var getPort = () => {
   const portArgIdx = process.argv.indexOf("--port");
   if (portArgIdx !== -1 && process.argv[portArgIdx + 1]) {
@@ -195653,12 +198580,50 @@ app.post("/api/mcp", (req, res) => {
   }
   fail2(-32601, "Method not found");
 });
+app.get("/api/health/live", (_req, res) => {
+  res.status(200).json({
+    status: "alive",
+    uptimeSeconds: Math.floor(process.uptime()),
+    timestamp: (/* @__PURE__ */ new Date()).toISOString()
+  });
+});
+app.get("/api/health/ready", async (_req, res) => {
+  if (startupStatus === "failed" && db.engine === "PostgreSQL" && Date.now() - startupLastAttemptAt >= 15e3) {
+    void triggerPostgreSQLInitialization();
+  }
+  const dbHealth = await db.checkHealth();
+  const ready2 = startupStatus === "ready" && dbHealth.status === "healthy";
+  res.status(ready2 ? 200 : 503).json({
+    ready: ready2,
+    status: ready2 ? "ready" : startupStatus === "starting" ? "starting" : "not_ready",
+    startup: { status: startupStatus },
+    diagnostics: {
+      code: startupDiagnosticCode,
+      mode: startupMode,
+      initDurationMs: startupDurationMs,
+      attempts: startupAttempts,
+      warnings: startupWarnings
+    },
+    database: dbHealth,
+    timestamp: (/* @__PURE__ */ new Date()).toISOString()
+  });
+});
 app.get("/api/health", async (req, res) => {
+  if (startupStatus === "failed" && db.engine === "PostgreSQL" && Date.now() - startupLastAttemptAt >= 15e3) {
+    void triggerPostgreSQLInitialization();
+  }
   const dbHealth = await db.checkHealth();
   const uptimeSeconds = Math.floor(process.uptime());
   res.json({
     status: startupStatus === "ready" && dbHealth.status === "healthy" ? "healthy" : "degraded",
     startup: { status: startupStatus },
+    startupDiagnostics: {
+      code: startupDiagnosticCode,
+      mode: startupMode,
+      initDurationMs: startupDurationMs,
+      attempts: startupAttempts,
+      warnings: startupWarnings
+    },
     product: "TEQVERSE School Management ERP \u2014 Authoritative Cloud API",
     version: APP_VERSION.versionName,
     versionCode: APP_VERSION.versionCode,
@@ -195686,6 +198651,9 @@ app.get("/api/health", async (req, res) => {
 });
 app.use("/api", (req, res, next) => {
   if (startupStatus !== "ready") {
+    if (startupStatus === "failed" && db.engine === "PostgreSQL" && process.env.IS_TEST !== "true" && Date.now() - startupLastAttemptAt >= 15e3) {
+      void triggerPostgreSQLInitialization();
+    }
     const starting = startupStatus === "starting";
     res.setHeader("Retry-After", "5");
     if (req.method === "GET" && req.path === "/auth/verify-email") {
@@ -195700,6 +198668,7 @@ app.use("/api", (req, res, next) => {
     res.status(503).json({
       error: starting ? "Service is starting. Please retry shortly." : "Service initialization failed",
       code: starting ? "SERVICE_STARTING" : "SERVICE_INITIALIZATION_FAILED",
+      diagnosticCode: startupDiagnosticCode,
       retryAfterSeconds: 5
     });
     return;
@@ -195906,56 +198875,9 @@ async function startServer() {
   });
   listen();
   if (db.engine === "PostgreSQL") {
-    runMigrations(true).then(async () => {
-      const roleBootstrap = await ensureInstitutionRoles();
-      console.log(`[Role Bootstrap] Ensured tenant roles for ${roleBootstrap.institutions} institution(s); created ${roleBootstrap.rolesCreated} role(s).`);
-      await ensureLicenseSchema();
-      await ensurePlatformDataProtectionSchema();
-    }).then(() => {
-      startupStatus = "ready";
-      console.log("[Startup] Database schema and license authority are ready.");
-      startNotificationSchedulers();
-      if (process.env.TEQVERSE_ENABLE_INLINE_BACKUP_SCHEDULER === "true") {
-        developerBackupSchedulerStopping = false;
-        const runDeveloperBackupCycle = async () => {
-          if (developerBackupSchedulerStopping) return;
-          if (developerBackupCyclePromise) {
-            console.log("[Developer Backup Scheduler] Previous cycle is still running; this tick was skipped.");
-            return;
-          }
-          const cycle = (async () => {
-            try {
-              const result = await runDueDeveloperBackups(() => !developerBackupSchedulerStopping);
-              console.log(`[Developer Backup Scheduler] Cycle: ${JSON.stringify(result)}`);
-              if (result.failed > 0) {
-                console.error(`[Developer Backup Scheduler] ${result.failed} tenant backup(s) failed. Review storage connectivity and tenant backup logs.`);
-              }
-            } catch (backupError) {
-              console.error("[Developer Backup Scheduler] Cycle failed:", backupError?.message || backupError);
-            }
-          })();
-          developerBackupCyclePromise = cycle;
-          try {
-            await cycle;
-          } finally {
-            if (developerBackupCyclePromise === cycle) developerBackupCyclePromise = null;
-          }
-        };
-        void runDeveloperBackupCycle();
-        developerBackupInterval = setInterval(() => {
-          void runDeveloperBackupCycle();
-        }, 5 * 60 * 1e3);
-        developerBackupInterval.unref();
-        console.log("[Developer Backup Scheduler] Inline mode explicitly enabled.");
-      } else {
-        console.log("[Developer Backup Scheduler] Inline mode disabled; use the dedicated backup worker via Hostinger Cron Jobs.");
-      }
-    }).catch((err) => {
-      startupStatus = "failed";
-      console.error("[Startup Migration / License Schema Failure]:", err);
-      console.error("[Startup] HTTP listener remains available; application APIs stay gated until a successful restart.");
-    });
+    void triggerPostgreSQLInitialization();
   } else {
+    startupDurationMs = 0;
     ensureInstitutionRoles().then((result) => {
       console.log(`[Role Bootstrap] Ensured tenant roles for ${result.institutions} institution(s); created ${result.rolesCreated} role(s).`);
       startNotificationSchedulers();
@@ -196007,6 +198929,124 @@ async function startServer() {
   process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
   process.on("SIGINT", () => gracefulShutdown("SIGINT"));
 }
+function startBackgroundSchedulersAfterReady() {
+  startNotificationSchedulers();
+  if (process.env.TEQVERSE_ENABLE_INLINE_BACKUP_SCHEDULER === "true") {
+    developerBackupSchedulerStopping = false;
+    const runDeveloperBackupCycle = async () => {
+      if (developerBackupSchedulerStopping) return;
+      if (developerBackupCyclePromise) {
+        console.log("[Developer Backup Scheduler] Previous cycle is still running; this tick was skipped.");
+        return;
+      }
+      const cycle = (async () => {
+        try {
+          const result = await runDueDeveloperBackups(() => !developerBackupSchedulerStopping);
+          console.log(`[Developer Backup Scheduler] Cycle: ${JSON.stringify(result)}`);
+          if (result.failed > 0) {
+            console.error(`[Developer Backup Scheduler] ${result.failed} tenant backup(s) failed. Review storage connectivity and tenant backup logs.`);
+          }
+        } catch (backupError) {
+          console.error("[Developer Backup Scheduler] Cycle failed:", backupError?.message || backupError);
+        }
+      })();
+      developerBackupCyclePromise = cycle;
+      try {
+        await cycle;
+      } finally {
+        if (developerBackupCyclePromise === cycle) developerBackupCyclePromise = null;
+      }
+    };
+    void runDeveloperBackupCycle();
+    developerBackupInterval = setInterval(() => {
+      void runDeveloperBackupCycle();
+    }, 5 * 60 * 1e3);
+    developerBackupInterval.unref();
+    console.log("[Developer Backup Scheduler] Inline mode explicitly enabled.");
+  } else {
+    console.log("[Developer Backup Scheduler] Inline mode disabled; use the dedicated backup worker via Hostinger Cron Jobs.");
+  }
+}
+async function triggerPostgreSQLInitialization() {
+  if (activeStartupPromise) return activeStartupPromise;
+  const initStart = Date.now();
+  startupStatus = "starting";
+  startupDiagnosticCode = "INITIALIZING";
+  startupLastAttemptAt = Date.now();
+  activeStartupPromise = (async () => {
+    let lastErr = null;
+    const hasMigrationUrl = Boolean(String(process.env.MIGRATION_DATABASE_URL || "").trim());
+    const isProdRuntime = Boolean(process.env.VERCEL) || process.env.NODE_ENV === "production";
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      startupAttempts += 1;
+      try {
+        const warmup = await db.warmPool();
+        if (!warmup.ok) {
+          const warmupErr = new Error(`Database warmup failed: ${warmup.error || "connection unavailable"}`);
+          if (warmup.code) warmupErr.code = warmup.code;
+          throw warmupErr;
+        }
+        if (isProdRuntime && !hasMigrationUrl) {
+          const schemaCheck = await db.checkRuntimeSchemaReady();
+          if (!schemaCheck.ready) {
+            throw new Error(
+              `MIGRATION_DATABASE_URL is required in production because required tables are missing: ${schemaCheck.missingTables.join(", ")}`
+            );
+          }
+          startupMode = "existing_schema_verified";
+          startupWarnings = ["MIGRATION_DATABASE_URL_NOT_SET_USING_EXISTING_VERIFIED_SCHEMA"];
+          startupDurationMs = Date.now() - initStart;
+          startupStatus = "ready";
+          startupDiagnosticCode = "READY_EXISTING_SCHEMA";
+          console.log(`[Startup] Verified existing PostgreSQL schema in ${startupDurationMs}ms (runtime-only credentials).`);
+          void ensureInstitutionRoles().then((roleBootstrap2) => {
+            console.log(`[Role Bootstrap] Ensured tenant roles for ${roleBootstrap2.institutions} institution(s); created ${roleBootstrap2.rolesCreated} role(s).`);
+          }).catch((err) => {
+            console.warn("[Role Bootstrap] Background role check warning:", err?.message || err);
+          });
+          startBackgroundSchedulersAfterReady();
+          return;
+        }
+        await runMigrations(true);
+        const roleBootstrap = await ensureInstitutionRoles();
+        console.log(`[Role Bootstrap] Ensured tenant roles for ${roleBootstrap.institutions} institution(s); created ${roleBootstrap.rolesCreated} role(s).`);
+        await ensureLicenseSchema();
+        try {
+          await ensurePlatformDataProtectionSchema();
+        } catch (protectionErr) {
+          if (protectionErr?.code === "42501") {
+            startupWarnings = [...startupWarnings, "DATA_PROTECTION_TRIGGER_PRIVILEGE_WARNING"];
+            console.warn("[Startup Warning] Platform data protection trigger reconciliation skipped due to role privilege:", protectionErr.message);
+          } else {
+            throw protectionErr;
+          }
+        }
+        startupMode = "full_migration";
+        startupDurationMs = Date.now() - initStart;
+        startupStatus = "ready";
+        startupDiagnosticCode = "READY";
+        console.log(`[Startup] Database schema and license authority are ready in ${startupDurationMs}ms.`);
+        startBackgroundSchedulersAfterReady();
+        return;
+      } catch (err) {
+        lastErr = err;
+        startupDiagnosticCode = classifySafeStartupErrorCode(err);
+        console.error(`[Startup Attempt ${attempt}/3 Failed] (${startupDiagnosticCode}):`, err?.message || err);
+        if (attempt < 3) {
+          await new Promise((resolve) => setTimeout(resolve, attempt * 1500));
+        }
+      }
+    }
+    startupStatus = "failed";
+    startupDurationMs = Date.now() - initStart;
+    startupDiagnosticCode = classifySafeStartupErrorCode(lastErr);
+    console.error("[Startup Migration / License Schema Failure]:", lastErr?.message || lastErr);
+    console.error(`[Startup] HTTP listener remains available; application APIs stay gated (${startupDiagnosticCode}) until recovery succeeds.`);
+  })().finally(() => {
+    activeStartupPromise = null;
+  });
+  return activeStartupPromise;
+}
 if (!process.env.VERCEL && !process.env.VERCEL_ENV && !process.env.AWS_LAMBDA_FUNCTION_NAME && !process.env.IS_SERVERLESS && !process.env.IS_TEST) {
   startServer().catch((err) => {
     console.error("[Server Fatal Error]:", err);
@@ -196015,6 +199055,8 @@ if (!process.env.VERCEL && !process.env.VERCEL_ENV && !process.env.AWS_LAMBDA_FU
 }
 var serverApp_default = app;
 export {
+  __getStartupState,
+  __setStartupStateForTest,
   app,
   serverApp_default as default
 };

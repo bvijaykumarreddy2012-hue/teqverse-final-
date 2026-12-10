@@ -45,6 +45,14 @@ import { BiometricAttendanceModal } from '../components/BiometricAttendanceModal
 import { DataTableView, DataTableColumn } from '../components/DataTableView';
 import { StaffQrAttendanceScannerModal } from '../components/StaffQrAttendanceScannerModal';
 import { StaffProfileModal } from '../components/StaffProfileModal';
+import { apiClient } from '../services/apiClient';
+
+const maskStaffAadhaar = (staff: any): string => {
+  if (staff?.aadhaarMasked) return staff.aadhaarMasked;
+  if (staff?.aadhaarLast4) return `XXXX-XXXX-${staff.aadhaarLast4}`;
+  const digits = String(staff?.aadhaarNo || '').replace(/\D/g, '');
+  return digits.length >= 4 ? `XXXX-XXXX-${digits.slice(-4)}` : '—';
+};
 
 interface StaffHrViewProps {
   store: SchoolStoreData;
@@ -144,27 +152,49 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
   const [leaveTo, setLeaveTo] = useState(todayStr);
   const [leaveReason, setLeaveReason] = useState('Personal family event at hometown.');
 
-  // New staff form state
-  const [newStaff, setNewStaff] = useState<Partial<TeacherStaff>>({
-    empId: `STF-2026-${String(store.staff.length + 101).padStart(3, '0')}`,
+  // New staff form state (zero dummy/placeholder statutory or banking defaults)
+  const [newStaff, setNewStaff] = useState<Partial<TeacherStaff> & {
+    dob?: string;
+    employmentType?: string;
+    aadhaarVerificationStatus?: string;
+    aadhaarVerificationRef?: string;
+    altIdentityType?: string;
+    altIdentityRef?: string;
+  }>({
+    empId: '',
     name: '',
-    designation: 'Senior Faculty',
-    department: 'Mathematics & Computing',
-    qualification: 'M.Sc., B.Ed.',
+    dob: '',
+    designation: '',
+    department: 'Academics',
+    employmentType: 'Full-Time',
+    qualification: '',
     phone: '',
     email: '',
-    salaryBasic: 45000,
-    salaryHra: 12000,
-    salaryAllowances: 8000,
+    joiningDate: todayStr,
+    salaryBasic: 0,
+    salaryHra: 0,
+    salaryAllowances: 0,
     status: 'Active',
     role: 'Teacher',
-    accountNumber: '109201994825',
-    bankName: 'Canara Bank',
-    ifscCode: 'CNRB0002811',
-    address: 'Apartment 402, Green Glen Layout, Bellandur, Bengaluru',
-    panNo: 'ABCDE1234F',
-    aadhaarNo: '4455-6677-8899'
+    accountNumber: '',
+    bankName: '',
+    ifscCode: '',
+    address: '',
+    panNo: '',
+    aadhaarNo: '',
+    aadhaarVerificationStatus: 'NOT_VERIFIED',
+    aadhaarVerificationRef: '',
+    altIdentityType: '',
+    altIdentityRef: ''
   });
+  const [staffSubmitError, setStaffSubmitError] = useState<string | null>(null);
+  const [staffProvisioningBanner, setStaffProvisioningBanner] = useState<string | null>(null);
+  const [isSubmittingStaff, setIsSubmittingStaff] = useState(false);
+  const [staffIdempotencyKey, setStaffIdempotencyKey] = useState<string>(() =>
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? `stf-idem-${crypto.randomUUID()}`
+      : `stf-idem-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  );
 
   const departments = Array.from(new Set(store.staff.map(s => s.department))).filter(Boolean);
 
@@ -301,12 +331,12 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
     if (visibleColumns.panAadhaar) {
       cols.push({
         key: 'panAadhaar',
-        header: 'PAN & Aadhaar',
+        header: 'PAN & Masked Aadhaar',
         sortable: false,
         render: s => (
           <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
             <div>PAN: {s.panNo || '—'}</div>
-            <div>AAD: {s.aadhaarNo || '—'}</div>
+            <div>AAD: {maskStaffAadhaar(s)}</div>
           </div>
         )
       });
@@ -409,82 +439,155 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
     );
   };
 
-  // Handle Create Staff
-  const handleCreateStaff = (e: React.FormEvent) => {
+  // Handle Create Staff (persisted to real backend API with idempotency, HMAC Aadhaar privacy & auto login provisioning)
+  const handleCreateStaff = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newStaff.name?.trim()) {
-      alert('Please enter faculty/staff full name.');
+    setStaffSubmitError(null);
+    if (isSubmittingStaff) return;
+
+    const cleanName = String(newStaff.name || '').trim();
+    const cleanPhone = String(newStaff.phone || '').trim();
+    const cleanDesignation = String(newStaff.designation || '').trim();
+    const cleanDepartment = String(newStaff.department || '').trim();
+
+    if (!cleanName) {
+      setStaffSubmitError('Full legal name is required.');
+      return;
+    }
+    if (!cleanPhone || cleanPhone.replace(/\D/g, '').length < 10) {
+      setStaffSubmitError('A valid 10-digit primary mobile number is required for staff onboarding.');
+      return;
+    }
+    if (!cleanDesignation || !cleanDepartment) {
+      setStaffSubmitError('Department and designation are required.');
+      return;
+    }
+    const rawAadhaarDigits = String(newStaff.aadhaarNo || '').replace(/\D/g, '');
+    if (rawAadhaarDigits.length > 0 && rawAadhaarDigits.length !== 12) {
+      setStaffSubmitError('Aadhaar number must be exactly 12 digits (or leave blank and provide an alternative identity reference).');
       return;
     }
 
-    if (!onUpdateStore) return;
+    setIsSubmittingStaff(true);
+    try {
+      const payload = {
+        empId: String(newStaff.empId || '').trim() || undefined,
+        name: cleanName,
+        role: newStaff.role || 'Teacher',
+        designation: cleanDesignation,
+        department: cleanDepartment,
+        employmentType: newStaff.employmentType || 'Full-Time',
+        dob: newStaff.dob || undefined,
+        qualification: String(newStaff.qualification || '').trim(),
+        phone: cleanPhone,
+        email: String(newStaff.email || '').trim().toLowerCase(),
+        joiningDate: newStaff.joiningDate || todayStr,
+        salaryBasic: Number(newStaff.salaryBasic) || 0,
+        status: (newStaff.status as any) || 'Active',
+        aadhaarNo: rawAadhaarDigits || undefined,
+        aadhaarVerificationStatus: newStaff.aadhaarVerificationStatus || (rawAadhaarDigits ? 'RECORDED_UNVERIFIED' : 'NOT_VERIFIED'),
+        aadhaarVerificationRef: String(newStaff.aadhaarVerificationRef || '').trim() || undefined,
+        altIdentityType: String(newStaff.altIdentityType || '').trim() || undefined,
+        altIdentityRef: String(newStaff.altIdentityRef || '').trim() || undefined,
+        idempotencyKey: staffIdempotencyKey
+      };
 
-    const createdStaff: TeacherStaff = {
-      id: `staff-${Date.now()}`,
-      empId: newStaff.empId || `STF-${Date.now()}`,
-      name: newStaff.name.trim(),
-      role: newStaff.role || 'Teacher',
-      designation: newStaff.designation || 'Teacher',
-      department: newStaff.department || 'Academics',
-      qualification: newStaff.qualification || 'Graduate',
-      phone: newStaff.phone || '',
-      email: newStaff.email || '',
-      joiningDate: new Date().toISOString().split('T')[0],
-      assignedClasses: ['Grade 10-A'],
-      assignedSubjects: ['General Academics'],
-      salaryBasic: Number(newStaff.salaryBasic) || 35000,
-      salaryHra: Number(newStaff.salaryHra) || 8000,
-      salaryAllowances: Number(newStaff.salaryAllowances) || 5000,
-      status: (newStaff.status as any) || 'Active',
-      accountNumber: newStaff.accountNumber?.trim() || '109201994825',
-      bankName: newStaff.bankName?.trim() || 'Canara Bank',
-      ifscCode: newStaff.ifscCode?.trim() || 'CNRB0002811',
-      address: newStaff.address?.trim() || 'Bengaluru, Karnataka',
-      panNo: newStaff.panNo?.trim() || 'ABCDE1234F',
-      aadhaarNo: newStaff.aadhaarNo?.trim() || '4455-6677-8899',
-      salaryHistory: [
-        {
-          id: `sal-${Date.now()}`,
-          month: 'September 2026',
-          basicSalary: Number(newStaff.salaryBasic) || 35000,
-          hra: Number(newStaff.salaryHra) || 8000,
-          allowances: Number(newStaff.salaryAllowances) || 5000,
-          deductions: 2400,
-          netSalary: (Number(newStaff.salaryBasic) || 35000) + (Number(newStaff.salaryHra) || 8000) + (Number(newStaff.salaryAllowances) || 5000) - 2400,
-          paymentDate: new Date().toISOString().split('T')[0],
-          paymentMode: 'Direct Bank NEFT',
-          referenceNo: `NEFT-${Date.now().toString().slice(-6)}`,
-          status: 'Paid'
-        }
-      ]
-    };
+      const res = await apiClient.post<{
+        success: boolean;
+        id?: string;
+        publicId?: string;
+        staff?: any;
+        provisionedAccount?: { username: string; role: string; status: string; activationChannel?: string };
+      }>('/api/v1/staff', payload);
 
-    onUpdateStore(prev => ({
-      ...prev,
-      staff: [createdStaff, ...prev.staff]
-    }));
+      if (res.error || !res.data?.staff) {
+        setStaffSubmitError(res.error || 'Could not save staff record. Please verify details and try again.');
+        return;
+      }
 
-    setIsAddStaffModalOpen(false);
-    setNewStaff({
-      empId: `STF-2026-${String(store.staff.length + 102).padStart(3, '0')}`,
-      name: '',
-      designation: 'Senior Faculty',
-      department: 'Mathematics & Computing',
-      qualification: 'M.Sc., B.Ed.',
-      phone: '',
-      email: '',
-      salaryBasic: 45000,
-      salaryHra: 12000,
-      salaryAllowances: 8000,
-      status: 'Active',
-      role: 'Teacher',
-      accountNumber: '109201994826',
-      bankName: 'HDFC Bank',
-      ifscCode: 'HDFC0001024',
-      address: 'Bengaluru, Karnataka',
-      panNo: 'ABCDE5678G',
-      aadhaarNo: '5566-7788-9900'
-    });
+      const saved = res.data.staff;
+      const createdStaff: TeacherStaff & { aadhaarLast4?: string | null; aadhaarMasked?: string | null; publicId?: string | null } = {
+        id: saved.id,
+        publicId: saved.publicId || res.data.publicId || null,
+        empId: saved.empId || saved.emp_id || '',
+        name: saved.name,
+        role: saved.role || payload.role,
+        designation: saved.designation || cleanDesignation,
+        department: saved.department || cleanDepartment,
+        qualification: saved.qualification || payload.qualification,
+        phone: saved.phone || cleanPhone,
+        email: saved.email || payload.email,
+        joiningDate: saved.joiningDate || payload.joiningDate,
+        assignedClasses: Array.isArray(saved.assignedClasses) ? saved.assignedClasses : [],
+        assignedSubjects: Array.isArray(saved.assignedSubjects) ? saved.assignedSubjects : [],
+        salaryBasic: Number(saved.salaryBasic ?? payload.salaryBasic) || 0,
+        salaryHra: Number(newStaff.salaryHra) || 0,
+        salaryAllowances: Number(newStaff.salaryAllowances) || 0,
+        status: (saved.status as any) || 'Active',
+        accountNumber: newStaff.accountNumber?.trim() || '',
+        bankName: newStaff.bankName?.trim() || '',
+        ifscCode: newStaff.ifscCode?.trim() || '',
+        address: newStaff.address?.trim() || '',
+        panNo: newStaff.panNo?.trim() || '',
+        aadhaarLast4: saved.aadhaarLast4 || null,
+        aadhaarMasked: saved.aadhaarMasked || null,
+        salaryHistory: []
+      };
+
+      if (onUpdateStore) {
+        onUpdateStore(prev => ({
+          ...prev,
+          staff: [createdStaff, ...prev.staff.filter(s => s.id !== createdStaff.id)]
+        }));
+      }
+
+      const acct = res.data.provisionedAccount;
+      if (acct?.username) {
+        setStaffProvisioningBanner(
+          `Onboarded ${createdStaff.name} (${createdStaff.empId}). Login provisioned: ${acct.username} (${acct.role}) — ${acct.status}.`
+        );
+      } else {
+        setStaffProvisioningBanner(`Onboarded ${createdStaff.name} (${createdStaff.empId}) successfully.`);
+      }
+
+      setIsAddStaffModalOpen(false);
+      setStaffIdempotencyKey(
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? `stf-idem-${crypto.randomUUID()}`
+          : `stf-idem-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+      );
+      setNewStaff({
+        empId: '',
+        name: '',
+        dob: '',
+        designation: '',
+        department: 'Academics',
+        employmentType: 'Full-Time',
+        qualification: '',
+        phone: '',
+        email: '',
+        joiningDate: todayStr,
+        salaryBasic: 0,
+        salaryHra: 0,
+        salaryAllowances: 0,
+        status: 'Active',
+        role: 'Teacher',
+        accountNumber: '',
+        bankName: '',
+        ifscCode: '',
+        address: '',
+        panNo: '',
+        aadhaarNo: '',
+        aadhaarVerificationStatus: 'NOT_VERIFIED',
+        aadhaarVerificationRef: '',
+        altIdentityType: '',
+        altIdentityRef: ''
+      });
+    } catch (err: any) {
+      setStaffSubmitError(err?.message || 'Unexpected error while onboarding staff.');
+    } finally {
+      setIsSubmittingStaff(false);
+    }
   };
 
   const handleDeleteStaff = (staffId: string) => {
@@ -591,7 +694,7 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
       'IFSC Code': s.ifscCode || 'N/A',
       'Address': s.address || 'N/A',
       'PAN Number': s.panNo || 'N/A',
-      'Aadhaar Number': s.aadhaarNo || 'N/A',
+      'Aadhaar (Masked)': maskStaffAadhaar(s),
       'Basic Salary (₹)': s.salaryBasic,
       'HRA (₹)': s.salaryHra,
       'Allowances (₹)': s.salaryAllowances,
@@ -612,7 +715,7 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
       : sortedStaff;
 
     if (targetList.length === 0) {
-      alert('No staff records selected to export.');
+      setStaffProvisioningBanner('No staff records selected to export.');
       return;
     }
 
@@ -629,7 +732,7 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
       'IFSC Code': s.ifscCode || 'N/A',
       'Address': s.address || 'N/A',
       'PAN Number': s.panNo || 'N/A',
-      'Aadhaar Number': s.aadhaarNo || 'N/A',
+      'Aadhaar (Masked)': maskStaffAadhaar(s),
       'Basic Salary (₹)': s.salaryBasic,
       'HRA (₹)': s.salaryHra,
       'Allowances (₹)': s.salaryAllowances,
@@ -649,6 +752,21 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
 
   return (
     <div className="space-y-5">
+      {staffProvisioningBanner && (
+        <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-semibold flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{staffProvisioningBanner}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setStaffProvisioningBanner(null)}
+            className="text-xs font-bold underline cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       {/* Top Header & Navigation Tabs */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 rounded-2xl shadow-xs transition-colors">
         <div>
@@ -1633,19 +1751,19 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
                   <div>
                     <span className="text-[10px] text-slate-400 uppercase block font-semibold">Account Number</span>
                     <span className="font-mono font-bold text-sm text-slate-900 dark:text-white">
-                      {viewingStaffDossier.accountNumber || '109201994821'}
+                      {viewingStaffDossier.accountNumber || '—'}
                     </span>
                   </div>
                   <div>
                     <span className="text-[10px] text-slate-400 uppercase block font-semibold">Bank Name</span>
                     <span className="font-semibold text-slate-900 dark:text-white">
-                      {viewingStaffDossier.bankName || 'Canara Bank'}
+                      {viewingStaffDossier.bankName || '—'}
                     </span>
                   </div>
                   <div>
                     <span className="text-[10px] text-slate-400 uppercase block font-semibold">IFSC Code</span>
                     <span className="font-mono font-bold text-slate-900 dark:text-white">
-                      {viewingStaffDossier.ifscCode || 'CNRB0002811'}
+                      {viewingStaffDossier.ifscCode || '—'}
                     </span>
                   </div>
                 </div>
@@ -1655,26 +1773,26 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
               <div className="p-3.5 bg-slate-50 dark:bg-slate-950/60 rounded-xl border border-slate-200 dark:border-slate-800">
                 <div className="font-bold text-[11px] text-sky-600 dark:text-sky-400 uppercase tracking-wider mb-2 flex items-center gap-1.5">
                   <MapPin className="w-3.5 h-3.5" />
-                  Address & Statutory Identification
+                  Address &amp; Statutory Identification
                 </div>
                 <div className="space-y-2">
                   <div>
                     <span className="text-[10px] text-slate-400 uppercase block font-semibold">Residential Address</span>
                     <span className="font-medium text-slate-800 dark:text-slate-200">
-                      {viewingStaffDossier.address || 'House 88, 5th Main, Bellandur, Bengaluru, Karnataka - 560103'}
+                      {viewingStaffDossier.address || '—'}
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
                     <div>
                       <span className="text-[10px] text-slate-400 uppercase block font-semibold">PAN Card Number</span>
                       <span className="font-mono font-bold text-slate-900 dark:text-white">
-                        {viewingStaffDossier.panNo || 'DMKPS8812P'}
+                        {viewingStaffDossier.panNo || '—'}
                       </span>
                     </div>
                     <div>
-                      <span className="text-[10px] text-slate-400 uppercase block font-semibold">Aadhaar UID Number</span>
+                      <span className="text-[10px] text-slate-400 uppercase block font-semibold">Aadhaar UID (Masked)</span>
                       <span className="font-mono font-bold text-slate-900 dark:text-white">
-                        {viewingStaffDossier.aadhaarNo || '5512-3312-1055'}
+                        {maskStaffAadhaar(viewingStaffDossier)}
                       </span>
                     </div>
                   </div>
@@ -1763,19 +1881,28 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
             </div>
 
             <form onSubmit={handleCreateStaff} className="space-y-3.5 text-xs">
+              {staffSubmitError && (
+                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-300 font-semibold flex items-center justify-between gap-2">
+                  <span>{staffSubmitError}</span>
+                  <button type="button" onClick={() => setStaffSubmitError(null)} className="underline text-[11px] cursor-pointer">
+                    Dismiss
+                  </button>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">Employee ID</label>
+                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">Employee ID (Auto if blank)</label>
                   <input
                     type="text"
-                    required
+                    placeholder="Auto monotonic ID"
                     value={newStaff.empId}
                     onChange={e => setNewStaff({ ...newStaff, empId: e.target.value })}
                     className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">Full Legal Name</label>
+                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">Full Legal Name *</label>
                   <input
                     type="text"
                     required
@@ -1787,11 +1914,55 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
                 </div>
               </div>
 
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">Role *</label>
+                  <select
+                    value={newStaff.role}
+                    onChange={e => setNewStaff({ ...newStaff, role: e.target.value as any })}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2"
+                  >
+                    <option value="Teacher">Teacher</option>
+                    <option value="Class Teacher">Class Teacher</option>
+                    <option value="Accountant">Accountant</option>
+                    <option value="Librarian">Librarian</option>
+                    <option value="Transport Manager">Transport Manager</option>
+                    <option value="Hostel Warden">Hostel Warden</option>
+                    <option value="Office Staff">Office Staff</option>
+                    <option value="Principal">Principal</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">Employment Type *</label>
+                  <select
+                    value={newStaff.employmentType || 'Full-Time'}
+                    onChange={e => setNewStaff({ ...newStaff, employmentType: e.target.value })}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2"
+                  >
+                    <option value="Full-Time">Full-Time</option>
+                    <option value="Part-Time">Part-Time</option>
+                    <option value="Contract">Contract</option>
+                    <option value="Visiting">Visiting Faculty</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">Joining Date *</label>
+                  <input
+                    type="date"
+                    required
+                    value={newStaff.joiningDate || todayStr}
+                    onChange={e => setNewStaff({ ...newStaff, joiningDate: e.target.value })}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2"
+                  />
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">Designation</label>
+                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">Designation *</label>
                   <input
                     type="text"
+                    required
                     value={newStaff.designation}
                     onChange={e => setNewStaff({ ...newStaff, designation: e.target.value })}
                     placeholder="e.g. Senior Faculty / HOD"
@@ -1799,9 +1970,10 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">Department</label>
+                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">Department *</label>
                   <input
                     type="text"
+                    required
                     value={newStaff.department}
                     onChange={e => setNewStaff({ ...newStaff, department: e.target.value })}
                     placeholder="e.g. Science & Physics"
@@ -1810,42 +1982,104 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">Phone Number</label>
+                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">Primary Mobile *</label>
                   <input
                     type="tel"
+                    required
                     value={newStaff.phone}
                     onChange={e => setNewStaff({ ...newStaff, phone: e.target.value })}
-                    placeholder="9876543210"
+                    placeholder="10-digit mobile"
                     className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">Official Email</label>
+                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">Official Email (Optional)</label>
                   <input
                     type="email"
                     value={newStaff.email}
                     onChange={e => setNewStaff({ ...newStaff, email: e.target.value })}
-                    placeholder="faculty@teqverse.in"
+                    placeholder="Optional (mobile OTP supported)"
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">Date of Birth</label>
+                  <input
+                    type="date"
+                    value={newStaff.dob || ''}
+                    onChange={e => setNewStaff({ ...newStaff, dob: e.target.value })}
                     className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2"
                   />
                 </div>
               </div>
 
-              {/* Banking Details Form */}
+              {/* Lawful Identity & Statutory Setup */}
               <div className="p-3 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
                 <div className="text-[11px] font-bold text-sky-600 dark:text-sky-400 uppercase">
-                  Bank Account & Statutory Setup
+                  Identity Verification (Masked Aadhaar / Alternative ID) &amp; Bank Setup
                 </div>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] text-slate-500 mb-0.5">Aadhaar UID (Hashed server-side, only last 4 shown)</label>
+                    <input
+                      type="text"
+                      value={newStaff.aadhaarNo || ''}
+                      onChange={e => setNewStaff({ ...newStaff, aadhaarNo: e.target.value })}
+                      placeholder="12-digit Aadhaar (optional if Alt ID used)"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-slate-500 mb-0.5">Aadhaar Record Status (Not UIDAI Verification)</label>
+                    <select
+                      value={newStaff.aadhaarVerificationStatus || 'NOT_VERIFIED'}
+                      onChange={e => setNewStaff({ ...newStaff, aadhaarVerificationStatus: e.target.value })}
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5"
+                    >
+                      <option value="RECORDED_UNVERIFIED">Recorded for Duplicate Prevention (Not UIDAI Verified)</option>
+                      <option value="NOT_VERIFIED">Pending / Not Yet Recorded</option>
+                      <option value="EXCEPTION_ALT_ID">Authorized Alternative ID Exception</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] text-slate-500 mb-0.5">Alternative ID Type (if Aadhaar unavailable)</label>
+                    <select
+                      value={newStaff.altIdentityType || ''}
+                      onChange={e => setNewStaff({ ...newStaff, altIdentityType: e.target.value })}
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5"
+                    >
+                      <option value="">None</option>
+                      <option value="PAN">PAN Card</option>
+                      <option value="PASSPORT">Passport</option>
+                      <option value="VOTER_ID">Voter ID</option>
+                      <option value="DRIVING_LICENSE">Driving License</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-slate-500 mb-0.5">Alternative ID Reference</label>
+                    <input
+                      type="text"
+                      value={newStaff.altIdentityRef || ''}
+                      onChange={e => setNewStaff({ ...newStaff, altIdentityRef: e.target.value })}
+                      placeholder="Document reference number"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 pt-1">
                   <div>
                     <label className="block text-[10px] text-slate-500 mb-0.5">Account Number</label>
                     <input
                       type="text"
-                      value={newStaff.accountNumber}
+                      value={newStaff.accountNumber || ''}
                       onChange={e => setNewStaff({ ...newStaff, accountNumber: e.target.value })}
-                      placeholder="109201994821"
+                      placeholder="Optional"
                       className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 font-mono"
                     />
                   </div>
@@ -1853,9 +2087,9 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
                     <label className="block text-[10px] text-slate-500 mb-0.5">Bank Name</label>
                     <input
                       type="text"
-                      value={newStaff.bankName}
+                      value={newStaff.bankName || ''}
                       onChange={e => setNewStaff({ ...newStaff, bankName: e.target.value })}
-                      placeholder="Canara / HDFC"
+                      placeholder="Optional"
                       className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5"
                     />
                   </div>
@@ -1863,9 +2097,9 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
                     <label className="block text-[10px] text-slate-500 mb-0.5">IFSC Code</label>
                     <input
                       type="text"
-                      value={newStaff.ifscCode}
+                      value={newStaff.ifscCode || ''}
                       onChange={e => setNewStaff({ ...newStaff, ifscCode: e.target.value })}
-                      placeholder="CNRB0002811"
+                      placeholder="Optional"
                       className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 font-mono uppercase"
                     />
                   </div>
@@ -1876,33 +2110,22 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
                     <label className="block text-[10px] text-slate-500 mb-0.5">PAN Card Number</label>
                     <input
                       type="text"
-                      value={newStaff.panNo}
+                      value={newStaff.panNo || ''}
                       onChange={e => setNewStaff({ ...newStaff, panNo: e.target.value })}
-                      placeholder="ABCDE1234F"
+                      placeholder="Optional"
                       className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 font-mono uppercase"
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] text-slate-500 mb-0.5">Aadhaar UID</label>
+                    <label className="block text-[10px] text-slate-500 mb-0.5">Qualification</label>
                     <input
                       type="text"
-                      value={newStaff.aadhaarNo}
-                      onChange={e => setNewStaff({ ...newStaff, aadhaarNo: e.target.value })}
-                      placeholder="12-digit Aadhaar"
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 font-mono"
+                      value={newStaff.qualification || ''}
+                      onChange={e => setNewStaff({ ...newStaff, qualification: e.target.value })}
+                      placeholder="e.g. M.Sc., B.Ed."
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5"
                     />
                   </div>
-                </div>
-
-                <div>
-                  <label className="block text-[10px] text-slate-500 mb-0.5">Residential Address</label>
-                  <input
-                    type="text"
-                    value={newStaff.address}
-                    onChange={e => setNewStaff({ ...newStaff, address: e.target.value })}
-                    placeholder="House/Flat No, Street, City, State, PIN"
-                    className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs"
-                  />
                 </div>
               </div>
 
@@ -1916,6 +2139,7 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
                     <label className="block text-[10px] text-slate-500 mb-0.5">Basic Pay</label>
                     <input
                       type="number"
+                      min={0}
                       value={newStaff.salaryBasic}
                       onChange={e => setNewStaff({ ...newStaff, salaryBasic: Number(e.target.value) })}
                       className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 font-mono"
@@ -1925,6 +2149,7 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
                     <label className="block text-[10px] text-slate-500 mb-0.5">HRA</label>
                     <input
                       type="number"
+                      min={0}
                       value={newStaff.salaryHra}
                       onChange={e => setNewStaff({ ...newStaff, salaryHra: Number(e.target.value) })}
                       className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 font-mono"
@@ -1934,6 +2159,7 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
                     <label className="block text-[10px] text-slate-500 mb-0.5">Allowances</label>
                     <input
                       type="number"
+                      min={0}
                       value={newStaff.salaryAllowances}
                       onChange={e => setNewStaff({ ...newStaff, salaryAllowances: Number(e.target.value) })}
                       className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 font-mono"
@@ -1952,9 +2178,10 @@ export const StaffHrView: React.FC<StaffHrViewProps> = ({ store, onUpdateStore, 
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold cursor-pointer shadow-md shadow-sky-600/20"
+                  disabled={isSubmittingStaff}
+                  className="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-white font-bold cursor-pointer shadow-md shadow-sky-600/20"
                 >
-                  Save Staff Profile
+                  {isSubmittingStaff ? 'Onboarding & Provisioning...' : 'Onboard & Provision Login'}
                 </button>
               </div>
             </form>
