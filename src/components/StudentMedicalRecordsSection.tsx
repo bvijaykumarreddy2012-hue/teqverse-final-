@@ -216,7 +216,8 @@ export const StudentMedicalRecordsSection: React.FC<StudentMedicalRecordsSection
   const handleExportPdf = (useFiltered: boolean) => {
     const targetStudents = useFiltered ? filteredStudents : medicalStudents;
     if (targetStudents.length === 0) {
-      alert('No student medical records available to export.');
+      setExportBanner('No student medical records available to export.');
+      setTimeout(() => setExportBanner(null), 4000);
       return;
     }
 
@@ -446,10 +447,14 @@ export const StudentMedicalRecordsSection: React.FC<StudentMedicalRecordsSection
 
                     {/* Blood Group */}
                     <td className="p-4">
-                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 font-extrabold text-xs">
-                        <Droplet className="w-3.5 h-3.5 fill-rose-500/30" />
-                        <span>{student.bloodGroup || 'O+'}</span>
-                      </div>
+                      {student.bloodGroup ? (
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 font-extrabold text-xs">
+                          <Droplet className="w-3.5 h-3.5 fill-rose-500/30" />
+                          <span>{student.bloodGroup}</span>
+                        </div>
+                      ) : (
+                        <span className="text-slate-400 dark:text-slate-500 text-[11px]">Not Set</span>
+                      )}
                     </td>
 
                     {/* Allergies & Alerts */}

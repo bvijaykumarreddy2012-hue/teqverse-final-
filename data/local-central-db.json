@@ -1,5 +1,23 @@
 {
-  "institutions": [],
+  "institutions": [
+    {
+      "id": "inst-teqverse-main",
+      "code": "TEQVERSE-01",
+      "name": "TEQVERSE International Academy",
+      "affiliation_no": "1130492/2026",
+      "board": "CBSE",
+      "academic_year": "2025-2026",
+      "email": "admin@teqverse.in",
+      "phone": "+91 98765 43210",
+      "address": "100 Innovation Campus, Tech Boulevard",
+      "city": "Hyderabad",
+      "state": "Telangana",
+      "country": "India",
+      "logo_url": "/logo.png",
+      "primary_color": "#0ea5e9",
+      "created_at": "2026-12-10T08:02:36.207Z"
+    }
+  ],
   "users": [
     {
       "id": "usr-superadmin-test",
@@ -36,6 +54,22 @@
       "is_active": true,
       "is_locked": false,
       "permissions": []
+    },
+    {
+      "id": "usr-root-admin",
+      "institution_id": "inst-teqverse-main",
+      "username": "admin",
+      "email": "admin@teqverse.in",
+      "password_hash": "scrypt$5bfcb038938705f7975a266370e04fb3cbdf40d77f10c024f9eb5e72a68a9d2dd7ac11effca0b80be18a46a2fee22ad2aeee908be3e9a600791c6429fcd7468b",
+      "password_salt": "9b3f37e1b34633e6e5a35ce43a6067ea",
+      "full_name": "Principal Dr. Rajesh Sharma",
+      "role": "Super Admin",
+      "phone": "+91 98765 43210",
+      "designation": "Managing Director & Head of Institution",
+      "status": "Active",
+      "is_locked": false,
+      "failed_attempts": 0,
+      "created_at": "2026-12-10T08:02:36.301Z"
     }
   ],
   "user_sessions": [],
@@ -103,6 +137,120 @@
         "id": "std-test-del-1796884533289",
         "isDeleted": false
       }
+    },
+    {
+      "operation_id": "op-del-c3cafd4d-f38d-4a5b-8257-1ca64a8346eb",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1796891412606-DELETE-1796891412696",
+      "entity_type": "student",
+      "record_id": "std-test-del-1796891412606",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-12-10T08:30:12.696Z",
+      "processed_at": "2026-12-10T08:30:12.696Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1796891412606",
+        "isDeleted": true,
+        "permanent": false
+      }
+    },
+    {
+      "operation_id": "op-del-e304f973-bc9e-4190-a504-6ca2169b6ae1",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1796891412606-DELETE-1796891412702",
+      "entity_type": "student",
+      "record_id": "std-test-del-1796891412606",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-12-10T08:30:12.702Z",
+      "processed_at": "2026-12-10T08:30:12.702Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1796891412606",
+        "isDeleted": true,
+        "permanent": false
+      }
+    },
+    {
+      "operation_id": "op-del-68ee3e65-352a-4ade-baf9-f19053762e98",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1796891412606-DELETE-1796891412709",
+      "entity_type": "student",
+      "record_id": "std-test-del-1796891412606",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-12-10T08:30:12.709Z",
+      "processed_at": "2026-12-10T08:30:12.709Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1796891412606",
+        "isDeleted": false,
+        "permanent": true
+      }
+    },
+    {
+      "operation_id": "op-del-130e2339-b6d1-44da-8d62-c92bd77e08a8",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1796891459652-DELETE-1796891459735",
+      "entity_type": "student",
+      "record_id": "std-test-del-1796891459652",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-12-10T08:30:59.735Z",
+      "processed_at": "2026-12-10T08:30:59.735Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1796891459652",
+        "isDeleted": true,
+        "permanent": false
+      }
+    },
+    {
+      "operation_id": "op-del-2e5d49af-1e37-4d0a-88c9-b5a40376e9ce",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1796891459652-DELETE-1796891459741",
+      "entity_type": "student",
+      "record_id": "std-test-del-1796891459652",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-12-10T08:30:59.741Z",
+      "processed_at": "2026-12-10T08:30:59.741Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1796891459652",
+        "isDeleted": true,
+        "permanent": false
+      }
+    },
+    {
+      "operation_id": "op-del-b27a23af-81a2-42af-b629-89254ebb8350",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1796891459652-DELETE-1796891459749",
+      "entity_type": "student",
+      "record_id": "std-test-del-1796891459652",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-12-10T08:30:59.749Z",
+      "processed_at": "2026-12-10T08:30:59.749Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1796891459652",
+        "isDeleted": false,
+        "permanent": true
+      }
     }
   ],
   "sync_conflicts": [],
@@ -167,6 +315,40 @@
       },
       "ip_address": "127.0.0.1",
       "timestamp": "2026-12-10T06:35:33.550Z"
+    },
+    {
+      "id": "aud-1796891412855-bd0723",
+      "institution_id": "inst-001",
+      "user_id": "usr-66c3e672-6371-459f-b064-06db37f48666",
+      "username": "stu.optional.9980",
+      "event_type": "CREATED",
+      "actor_id": "usr-superadmin-test",
+      "actor_name": "Master Super Admin",
+      "actor_role": "Super Admin",
+      "details": {
+        "autoProvisionedFromAdmission": true,
+        "studentId": "std-api-regression-1796891412744",
+        "admissionNo": "TV-API-1796891412744"
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-12-10T08:30:12.855Z"
+    },
+    {
+      "id": "aud-1796891459881-88813d",
+      "institution_id": "inst-001",
+      "user_id": "usr-a680f824-37c1-47b2-a205-613e501354f3",
+      "username": "stu.optional.5139",
+      "event_type": "CREATED",
+      "actor_id": "usr-superadmin-test",
+      "actor_name": "Master Super Admin",
+      "actor_role": "Super Admin",
+      "details": {
+        "autoProvisionedFromAdmission": true,
+        "studentId": "std-api-regression-1796891459782",
+        "admissionNo": "TV-API-1796891459782"
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-12-10T08:30:59.881Z"
     }
   ],
   "documents": [],
@@ -180,28 +362,5 @@
   "hostel_leaves": [],
   "admission_enquiries": [],
   "homework_assignments": [],
-  "school_events": [],
-  "notifications": [
-    {
-      "id": "notif-42ac3a28-02d1-4d30-a208-1b32ad52c24f",
-      "institution_id": "inst-001",
-      "recipient_user_id": "usr-34378fec-57f1-473b-9453-2ebd8668d81d",
-      "recipient_role": "Student",
-      "title": "Your student account invitation is ready",
-      "body": "Your TEQVERSE student login for Optional Fields has been created. Use the activation email to verify your account and set your password.",
-      "category": "INVITATION",
-      "priority": "NORMAL",
-      "data_payload": {
-        "accountUserId": "usr-34378fec-57f1-473b-9453-2ebd8668d81d",
-        "role": "Student",
-        "username": "stu.optional.9608",
-        "invitationSent": false
-      },
-      "action_url": "/?activate-account=true",
-      "is_read": false,
-      "push_status": "SKIPPED",
-      "created_at": "2026-12-10T06:35:33.549Z"
-    }
-  ],
-  "student_certificates": []
+  "school_events": []
 }

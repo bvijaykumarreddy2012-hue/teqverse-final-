@@ -304,6 +304,55 @@ class ApiClient {
     return this.get('/api/v1/students');
   }
 
+  public async fetchStudentById(id: string): Promise<ApiResponse<{ student: any }>> {
+    return this.get(`/api/v1/students/${encodeURIComponent(id)}`);
+  }
+
+  public async createStudent(payload: any): Promise<ApiResponse<{ success?: boolean; student: any }>> {
+    return this.post('/api/v1/students', payload);
+  }
+
+  public async updateStudent(id: string, payload: any): Promise<ApiResponse<{ success?: boolean; student: any }>> {
+    return this.put(`/api/v1/students/${encodeURIComponent(id)}`, payload);
+  }
+
+  public async deleteStudent(id: string, permanent = false): Promise<ApiResponse<{ success?: boolean }>> {
+    const query = permanent ? '?permanent=true' : '';
+    return this.delete(`/api/v1/students/${encodeURIComponent(id)}${query}`);
+  }
+
+  public async restoreStudent(id: string): Promise<ApiResponse<{ success?: boolean; student?: any }>> {
+    return this.post(`/api/v1/students/${encodeURIComponent(id)}/restore`);
+  }
+
+  public async fetchStudentMedicalRecords(): Promise<ApiResponse<{ success?: boolean; records: any[] }>> {
+    return this.get('/api/v1/students/medical-records');
+  }
+
+  public async updateStudentMedicalRecord(studentId: string, record: any): Promise<ApiResponse<{ success?: boolean; record?: any }>> {
+    return this.put(`/api/v1/students/${encodeURIComponent(studentId)}/medical-record`, record);
+  }
+
+  public async fetchStudentLifecycle(
+    studentId: string,
+    params?: { startDate?: string; endDate?: string }
+  ): Promise<ApiResponse<{
+    success: boolean;
+    schemes: any[];
+    issuedItems: any[];
+    payments: any[];
+    examMarks: any[];
+    hallTickets: any[];
+    attendance: any[];
+    certificates?: any[];
+  }>> {
+    const query = new URLSearchParams();
+    if (params?.startDate) query.set('startDate', params.startDate);
+    if (params?.endDate) query.set('endDate', params.endDate);
+    const qs = query.toString() ? `?${query.toString()}` : '';
+    return this.get(`/api/v1/students/${encodeURIComponent(studentId)}/lifecycle${qs}`);
+  }
+
   public async fetchDiagnostics(): Promise<ApiResponse<any>> {
     return this.get('/api/v1/diagnostics');
   }

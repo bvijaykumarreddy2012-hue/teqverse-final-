@@ -225,6 +225,29 @@ ALTER TABLE students ADD COLUMN IF NOT EXISTS bus_route VARCHAR(128);
 ALTER TABLE students ADD COLUMN IF NOT EXISTS bus_route_no VARCHAR(64);
 ALTER TABLE students ADD COLUMN IF NOT EXISTS bus_stop VARCHAR(128);
 ALTER TABLE students ADD COLUMN IF NOT EXISTS medical_alerts TEXT;
+ALTER TABLE students ADD COLUMN IF NOT EXISTS previous_school VARCHAR(256);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS previous_board VARCHAR(128);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS previous_class VARCHAR(64);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS passing_year VARCHAR(16);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS percentage VARCHAR(32);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS tc_number VARCHAR(128);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS tc_date VARCHAR(32);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS admission_date VARCHAR(32);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS academic_year VARCHAR(32);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS transport_opted BOOLEAN DEFAULT FALSE;
+ALTER TABLE students ADD COLUMN IF NOT EXISTS hostel_block VARCHAR(128);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS hostel_room_no VARCHAR(64);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS hostel_bed_no VARCHAR(64);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS father_occupation VARCHAR(128);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS father_email VARCHAR(256);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS mother_occupation VARCHAR(128);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS mother_email VARCHAR(256);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS guardian_name VARCHAR(256);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS guardian_relation VARCHAR(64);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS guardian_phone VARCHAR(64);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS annual_family_income VARCHAR(64);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS communication_address TEXT;
+ALTER TABLE students ADD COLUMN IF NOT EXISTS emergency_contact_relation VARCHAR(64);
 UPDATE students SET student_id = id WHERE student_id IS NULL;
 
 -- 9. Staff
@@ -1730,7 +1753,30 @@ const COLUMN_PATCH_STATEMENTS = [
   "UPDATE audit_logs SET created_at = timestamp WHERE created_at IS NULL AND timestamp IS NOT NULL",
   "CREATE UNIQUE INDEX IF NOT EXISTS uk_meeting_user ON meeting_participants (meeting_id, user_id)",
   ...NEW_TABLE_DDLS,
-  "ALTER TABLE meeting_invites ADD COLUMN IF NOT EXISTS source_entity_id VARCHAR(64)"
+  "ALTER TABLE meeting_invites ADD COLUMN IF NOT EXISTS source_entity_id VARCHAR(64)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS previous_school VARCHAR(256)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS previous_board VARCHAR(128)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS previous_class VARCHAR(64)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS passing_year VARCHAR(16)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS percentage VARCHAR(32)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS tc_number VARCHAR(128)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS tc_date VARCHAR(32)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS admission_date VARCHAR(32)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS academic_year VARCHAR(32)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS transport_opted BOOLEAN DEFAULT FALSE",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS hostel_block VARCHAR(128)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS hostel_room_no VARCHAR(64)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS hostel_bed_no VARCHAR(64)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS father_occupation VARCHAR(128)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS father_email VARCHAR(256)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS mother_occupation VARCHAR(128)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS mother_email VARCHAR(256)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS guardian_name VARCHAR(256)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS guardian_relation VARCHAR(64)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS guardian_phone VARCHAR(64)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS annual_family_income VARCHAR(64)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS communication_address TEXT",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS emergency_contact_relation VARCHAR(64)"
 ];
 
 type MigrationQuery = (sql: string, params?: any[]) => Promise<any[]>;

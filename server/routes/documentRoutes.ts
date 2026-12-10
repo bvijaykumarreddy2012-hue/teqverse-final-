@@ -468,8 +468,16 @@ router.post(['/upload', '/'], authenticateToken, async (req: AuthenticatedReques
   }
 
   const normalizedEntityType = String(entityType || '').toLowerCase();
-  const effectiveAccessScope = normalizedEntityType === 'student' ? 'PRIVATE' : accessScope;
+  const effectiveAccessScope = (normalizedEntityType === 'student' || normalizedEntityType === 'admission_draft') ? 'PRIVATE' : accessScope;
   let linkedStudentRecord: any = null;
+
+  if (normalizedEntityType === 'admission_draft' && (user.role === 'Parent' || user.role === 'Student')) {
+    res.status(403).json({
+      error: 'Admission draft documents can only be uploaded by authorized school staff.',
+      code: 'FORBIDDEN_ADMISSION_DRAFT_UPLOAD'
+    });
+    return;
+  }
 
   if (normalizedEntityType === 'student') {
     if (!entityId) {

@@ -30,6 +30,7 @@ import { exportToCsv } from '../services/schoolStore';
 export interface StudentDataQualityDiagnosticViewProps {
   store: SchoolStoreData;
   onUpdateStore: (updater: (prev: SchoolStoreData) => SchoolStoreData) => void;
+  onRefreshStudents?: () => Promise<any> | void;
   currentRole?: UserRole;
   onClose?: () => void;
 }
@@ -61,6 +62,7 @@ export interface StudentDiagnosticItem {
 export const StudentDataQualityDiagnosticView: React.FC<StudentDataQualityDiagnosticViewProps> = ({
   store,
   onUpdateStore,
+  onRefreshStudents,
   currentRole = 'Super Admin',
   onClose
 }) => {
@@ -374,11 +376,11 @@ export const StudentDataQualityDiagnosticView: React.FC<StudentDataQualityDiagno
   // Apply Bulk Field Value to Selected Students
   const handleApplyBulkBatch = () => {
     if (selectedStudentIds.length === 0) {
-      alert('Please select at least one student checkbox.');
+      setFeedbackBanner({ type: 'error', message: 'Please select at least one student checkbox.' });
       return;
     }
     if (!bulkFieldValue.trim()) {
-      alert('Please enter a replacement value.');
+      setFeedbackBanner({ type: 'error', message: 'Please enter a replacement value.' });
       return;
     }
 
@@ -399,7 +401,7 @@ export const StudentDataQualityDiagnosticView: React.FC<StudentDataQualityDiagno
     });
   };
 
-  // Commit All Pending Edits to Local Store and Server Backend
+  // Commit All Pending Edits to Server Backend and Local Store
   const handleSaveAllEdits = async () => {
     const editedIds = Object.keys(pendingEdits);
     if (editedIds.length === 0) {
@@ -411,42 +413,50 @@ export const StudentDataQualityDiagnosticView: React.FC<StudentDataQualityDiagno
     setFeedbackBanner(null);
 
     try {
-      // 1. Prepare updated students list
-      const updatedStudents = store.students.map(s => {
-        if (!pendingEdits[s.id]) return s;
-        return {
-          ...s,
-          ...pendingEdits[s.id],
-          version: ((s as any).version || 1) + 1
-        };
-      });
+      const results = await Promise.all(
+        editedIds.map(async id => {
+          const original = store.students.find(s => s.id === id);
+          if (!original) return { id, ok: false, error: 'Student not found', offline: false };
+          const payload = {
+            ...original,
+            ...pendingEdits[id],
+            version: ((original as any).version || 1) + 1
+          };
+          const res = await apiClient.updateStudent(id, payload);
+          const isNetworkError = res.status === 0;
+          if (res.status === 200 && res.data?.student) {
+            return { id, ok: true, student: res.data.student, offline: false };
+          }
+          if (isNetworkError) {
+            syncEngine.enqueueOperation('student', 'UPDATE', payload.id, payload, payload.version);
+            return { id, ok: true, student: payload, offline: true };
+          }
+          return { id, ok: false, error: res.error || 'Server rejected update', offline: false };
+        })
+      );
 
-      // 2. Commit to store
-      onUpdateStore(prev => ({
-        ...prev,
-        students: updatedStudents
-      }));
+      const succeeded = results.filter(r => r.ok);
+      const failed = results.filter(r => !r.ok);
 
-      // 3. Queue operations in Sync Engine & attempt background API PUT
-      for (const id of editedIds) {
-        const studentObj = updatedStudents.find(s => s.id === id);
-        if (studentObj) {
-          syncEngine.enqueueOperation(
-            'student',
-            'UPDATE',
-            studentObj.id,
-            studentObj,
-            ((studentObj as any).version || 1)
-          );
-
-          // Attempt server update
-          void apiClient.put(`/api/v1/students/${studentObj.id}`, studentObj).catch(() => {
-            // Handled cleanly via sync engine fallback
-          });
-        }
+      if (succeeded.length === 0) {
+        setFeedbackBanner({
+          type: 'error',
+          message: failed[0]?.error || 'Failed to persist student profile edits to server.'
+        });
+        return;
       }
 
-      // 4. Record audit log
+      const updatedById = new Map(succeeded.map(r => [r.id, r.student]));
+      onUpdateStore(prev => ({
+        ...prev,
+        students: prev.students.map(s => updatedById.get(s.id) || s)
+      }));
+
+      if (onRefreshStudents && succeeded.some(r => !r.offline)) {
+        await onRefreshStudents();
+      }
+
+      const succeededIds = succeeded.map(r => r.id);
       recordAuditLog(
         store,
         onUpdateStore,
@@ -456,19 +466,30 @@ export const StudentDataQualityDiagnosticView: React.FC<StudentDataQualityDiagno
         'BULK_DATA_QUALITY_FIX',
         'students',
         `BULK-${Date.now()}`,
-        `Fixed missing mandatory fields across ${editedIds.length} students`,
+        `Fixed missing mandatory fields across ${succeededIds.length} students`,
         null,
-        { editedStudentCount: editedIds.length, editedIds },
+        { editedStudentCount: succeededIds.length, editedIds: succeededIds },
         false
       );
 
-      // Reset staged edits
-      setPendingEdits({});
-      setSelectedStudentIds([]);
-      setFeedbackBanner({
-        type: 'success',
-        message: `Successfully validated and committed fixes for ${editedIds.length} scholar profiles!`
+      setPendingEdits(prev => {
+        const next = { ...prev };
+        succeededIds.forEach(id => delete next[id]);
+        return next;
       });
+      setSelectedStudentIds(failed.map(f => f.id));
+
+      if (failed.length > 0) {
+        setFeedbackBanner({
+          type: 'error',
+          message: `Saved ${succeededIds.length} student fixes, but ${failed.length} failed (${failed[0]?.error || 'validation error'}).`
+        });
+      } else {
+        setFeedbackBanner({
+          type: 'success',
+          message: `Successfully validated and committed fixes for ${succeededIds.length} scholar profiles!`
+        });
+      }
     } catch (err: any) {
       setFeedbackBanner({
         type: 'error',
@@ -500,7 +521,10 @@ export const StudentDataQualityDiagnosticView: React.FC<StudentDataQualityDiagno
       }));
 
     if (rows.length === 0) {
-      alert('Great news! No data quality discrepancies found in active student records.');
+      setFeedbackBanner({
+        type: 'info',
+        message: 'Great news! No data quality discrepancies found in active student records.'
+      });
       return;
     }
 

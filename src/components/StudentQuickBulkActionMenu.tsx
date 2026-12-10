@@ -26,6 +26,7 @@ import { SchoolStoreData, Student, StudentStatus, UserRole } from '../types';
 import { generateStudentDirectoryPdf } from '../utils/studentExportPdf';
 import { recordAuditLog } from '../services/auditService';
 import { useTheme } from '../context/ThemeContext';
+import { apiClient } from '../services/apiClient';
 import { getActiveEvaluatedPlan, PLAN_RANKS, CanonicalPlan, hasFeature, assertFeatureAccess } from '../services/licenseService';
 
 interface StudentQuickBulkActionMenuProps {
@@ -37,6 +38,7 @@ interface StudentQuickBulkActionMenuProps {
   onClearSelection: () => void;
   onSelectAllFiltered: () => void;
   onUpdateStore: (updater: (prev: SchoolStoreData) => SchoolStoreData) => void;
+  onRefreshStudents?: () => Promise<any> | void;
   onTriggerSmsBroadcast: (
     template: 'Fee Reminder' | 'Event Update' | 'Exam Schedule' | 'Transport Notice' | 'Custom Announcement',
     targetStudents: Student[]
@@ -52,6 +54,7 @@ export const StudentQuickBulkActionMenu: React.FC<StudentQuickBulkActionMenuProp
   onClearSelection,
   onSelectAllFiltered,
   onUpdateStore,
+  onRefreshStudents,
   onTriggerSmsBroadcast
 }) => {
   const { theme } = useTheme();
@@ -59,6 +62,7 @@ export const StudentQuickBulkActionMenu: React.FC<StudentQuickBulkActionMenuProp
 
   const [activeMenu, setActiveMenu] = useState<'status' | 'sms' | 'export' | null>(null);
   const [confirmStatusModal, setConfirmStatusModal] = useState<StudentStatus | null>(null);
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'error' | 'info' } | null>(null);
   const [isMinimized, setIsMinimized] = useState(false);
   const [evaluatedPlan, setEvaluatedPlan] = useState<CanonicalPlan>(() => getActiveEvaluatedPlan());
@@ -117,7 +121,7 @@ export const StudentQuickBulkActionMenu: React.FC<StudentQuickBulkActionMenuProp
     normalizedRole.includes('accountant');
 
   // 1. Status Update Execution
-  const handleExecuteStatusUpdate = (newStatus: StudentStatus) => {
+  const handleExecuteStatusUpdate = async (newStatus: StudentStatus) => {
     if (!isStatusUpdateAuthorized) {
       showToast(
         `Access Denied: Role '${currentRole}' is not authorized to perform mass student status updates. Requires Super Admin or Principal.`,
@@ -128,31 +132,58 @@ export const StudentQuickBulkActionMenu: React.FC<StudentQuickBulkActionMenuProp
       return;
     }
 
-    onUpdateStore(prev => ({
-      ...prev,
-      students: prev.students.map(s =>
-        selectedStudentIds.includes(s.id) ? { ...s, status: newStatus } : s
-      )
-    }));
+    setIsUpdatingStatus(true);
+    try {
+      const results = await Promise.all(
+        selectedStudentIds.map(async id => {
+          const res = await apiClient.updateStudent(id, { status: newStatus });
+          return { id, ok: res.status === 200 && Boolean(res.data?.student), error: res.error };
+        })
+      );
+      const succeededIds = results.filter(r => r.ok).map(r => r.id);
+      const failed = results.filter(r => !r.ok);
 
-    recordAuditLog(
-      store,
-      onUpdateStore,
-      'usr-op',
-      currentRole || 'Super Admin',
-      currentRole || 'Super Admin',
-      'STATUS_CHANGE',
-      'students',
-      `bulk-${Date.now()}`,
-      `Mass Status: ${count} scholars to ${newStatus}`,
-      null,
-      { count, newStatus, studentIds: selectedStudentIds },
-      false
-    );
+      if (succeededIds.length === 0) {
+        showToast(failed[0]?.error || 'Failed to update student status on the school server.', 'error');
+        return;
+      }
 
-    showToast(`Successfully updated status of ${count} scholars to '${newStatus}'!`, 'success');
-    setConfirmStatusModal(null);
-    setActiveMenu(null);
+      if (onRefreshStudents) {
+        await onRefreshStudents();
+      } else {
+        onUpdateStore(prev => ({
+          ...prev,
+          students: prev.students.map(s =>
+            succeededIds.includes(s.id) ? { ...s, status: newStatus } : s
+          )
+        }));
+      }
+
+      recordAuditLog(
+        store,
+        onUpdateStore,
+        'usr-op',
+        currentRole || 'Super Admin',
+        currentRole || 'Super Admin',
+        'STATUS_CHANGE',
+        'students',
+        `bulk-${Date.now()}`,
+        `Mass Status: ${succeededIds.length} scholars to ${newStatus}`,
+        null,
+        { count: succeededIds.length, newStatus, studentIds: succeededIds },
+        false
+      );
+
+      if (failed.length > 0) {
+        showToast(`Updated ${succeededIds.length} scholars, but ${failed.length} failed (${failed[0]?.error || 'server error'}).`, 'error');
+      } else {
+        showToast(`Successfully updated status of ${succeededIds.length} scholars to '${newStatus}'!`, 'success');
+      }
+    } finally {
+      setIsUpdatingStatus(false);
+      setConfirmStatusModal(null);
+      setActiveMenu(null);
+    }
   };
 
   // 2. SMS Broadcast Trigger
@@ -234,10 +265,10 @@ export const StudentQuickBulkActionMenu: React.FC<StudentQuickBulkActionMenuProp
           'Blood Group': s.bloodGroup || '',
           Status: s.status,
           'Commute Type': s.commuteType || '',
-          'Father Name': parent?.fatherName || '',
-          'Mother Name': parent?.motherName || '',
-          'Primary Phone': parent?.phone || '',
-          Email: parent?.email || '',
+          'Father Name': s.fatherName || parent?.fatherName || '',
+          'Mother Name': s.motherName || parent?.motherName || '',
+          'Primary Phone': s.parentPhone || s.fatherPhone || parent?.phone || '',
+          Email: s.parentEmail || s.fatherEmail || parent?.email || '',
           Address: s.address || parent?.address || ''
         };
       });
@@ -307,7 +338,7 @@ export const StudentQuickBulkActionMenu: React.FC<StudentQuickBulkActionMenuProp
           s.gender,
           s.dob,
           s.status,
-          parent?.phone || ''
+          s.parentPhone || s.fatherPhone || parent?.phone || ''
         ].join(',');
       });
 
@@ -370,8 +401,8 @@ export const StudentQuickBulkActionMenu: React.FC<StudentQuickBulkActionMenuProp
           'Scholar Name': `${s.firstName} ${s.lastName}`,
           'Admission No': s.admissionNo,
           'Class & Section': `${s.classGrade} - ${s.section || 'A'}`,
-          'Father Name': parent?.fatherName || '',
-          'Mother Name': parent?.motherName || '',
+          'Father Name': s.fatherName || parent?.fatherName || '',
+          'Mother Name': s.motherName || parent?.motherName || '',
           'Date of Birth': s.dob,
           'Academic Session': store.profile.academicYear,
           'Affiliation Board': store.profile.board,
@@ -778,18 +809,20 @@ export const StudentQuickBulkActionMenu: React.FC<StudentQuickBulkActionMenuProp
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
               <button
+                disabled={isUpdatingStatus}
                 onClick={() => setConfirmStatusModal(null)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                   isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
                 }`}
               >
                 Cancel
               </button>
               <button
+                disabled={isUpdatingStatus}
                 onClick={() => handleExecuteStatusUpdate(confirmStatusModal)}
-                className="px-4 py-1.5 rounded-xl text-xs font-bold bg-sky-500 hover:bg-sky-400 text-white shadow-lg shadow-sky-500/25 cursor-pointer transition-colors"
+                className="px-4 py-1.5 rounded-xl text-xs font-bold bg-sky-500 hover:bg-sky-400 text-white shadow-lg shadow-sky-500/25 cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Confirm & Update {count} Scholars
+                {isUpdatingStatus ? `Updating ${count} Scholars...` : `Confirm & Update ${count} Scholars`}
               </button>
             </div>
           </div>

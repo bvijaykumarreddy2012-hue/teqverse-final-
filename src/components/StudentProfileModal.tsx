@@ -38,7 +38,9 @@ import {
   Square,
   Trash2,
   PlusCircle,
-  CalendarDays
+  CalendarDays,
+  Edit3,
+  Camera
 } from 'lucide-react';
 import { Student, SchoolStoreData, UserRole, StudentDocument } from '../types';
 import { apiClient } from '../services/apiClient';
@@ -53,6 +55,12 @@ interface StudentProfileModalProps {
   store: SchoolStoreData;
   currentRole: UserRole;
   onUpdateStore?: (updater: (prev: SchoolStoreData) => SchoolStoreData) => void;
+  onRefreshStudents?: () => Promise<any> | void;
+  onEditStudent?: (student: Student) => void;
+  onDeleteStudent?: (student: Student) => void;
+  onPrintStudent?: (student: Student) => void;
+  onOpenScanner?: (student: Student) => void;
+  onDeleteDocument?: (studentId: string, docId: string) => void;
 }
 
 type TabType = 'overview' | 'progress' | 'parents' | 'reports' | 'schemes' | 'fees' | 'exams' | 'issued_items' | 'attendance' | 'documents' | 'timeline' | 'behaviour_counselling';
@@ -63,11 +71,18 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
   onClose,
   store,
   currentRole,
-  onUpdateStore
+  onUpdateStore,
+  onRefreshStudents,
+  onEditStudent,
+  onDeleteStudent,
+  onPrintStudent,
+  onOpenScanner,
+  onDeleteDocument
 }) => {
   const [activeTab, setActiveTab] = useState<TabType>('overview');
   const [showSensitiveAadhaar, setShowSensitiveAadhaar] = useState(false);
   const [viewingDoc, setViewingDoc] = useState<StudentDocument | null>(null);
+  const [photoSaveError, setPhotoSaveError] = useState<string | null>(null);
 
   // Date Range Filters for Fees, Attendance, and Timeline
   const [startDate, setStartDate] = useState<string>('2026-01-01');
@@ -287,9 +302,9 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
   return (
     <div className="fixed inset-0 z-[9990] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto animate-in fade-in duration-150">
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl w-full max-w-5xl my-auto overflow-hidden flex flex-col max-h-[92vh]">
-        {(isLoadingData || lifecycleLoadError) && (
-          <div className={`px-4 py-2 text-xs font-semibold ${lifecycleLoadError ? 'bg-rose-50 text-rose-700' : 'bg-sky-50 text-sky-700'}`} role="status">
-            {lifecycleLoadError || 'Loading student lifecycle records from the school server…'}
+        {(isLoadingData || lifecycleLoadError || photoSaveError) && (
+          <div className={`px-4 py-2 text-xs font-semibold ${lifecycleLoadError || photoSaveError ? 'bg-rose-50 text-rose-700' : 'bg-sky-50 text-sky-700'}`} role="status">
+            {photoSaveError || lifecycleLoadError || 'Loading student lifecycle records from the school server…'}
           </div>
         )}
         
@@ -297,16 +312,25 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
         <div className="bg-gradient-to-r from-sky-900 via-indigo-900 to-slate-900 text-white p-5 shrink-0 relative">
           <button
             onClick={onClose}
+            aria-label="Close student profile"
             className="absolute top-4 right-4 p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
 
-          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 pr-10">
             <ProfilePhotoUploader
               currentPhoto={student.photoUrl}
-              onUpload={(photoUrl) => {
-                if (onUpdateStore) {
+              onUpload={async (photoUrl) => {
+                setPhotoSaveError(null);
+                const res = await apiClient.updateStudent(student.id, { photoUrl });
+                if (res.status !== 200 || !res.data?.student) {
+                  setPhotoSaveError(res.error || 'Unable to save student photo to the server.');
+                  return;
+                }
+                if (onRefreshStudents) {
+                  await onRefreshStudents();
+                } else if (onUpdateStore) {
                   onUpdateStore((prev) => ({
                     ...prev,
                     students: prev.students.map((s) =>
@@ -336,6 +360,51 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                 <span>Commute: <strong className="text-white">{student.commuteType || 'Day Scholar'}</strong></span>
                 <span>Parent Phone: <strong className="text-white">{student.parentPhone || 'Not recorded'}</strong></span>
               </div>
+
+              {isAdminOrTeacher && !student.isDeleted && (
+                <div className="flex flex-wrap items-center gap-2 pt-2">
+                  {onEditStudent && (
+                    <button
+                      type="button"
+                      onClick={() => onEditStudent(student)}
+                      className="px-3 py-1 rounded-lg bg-sky-500 hover:bg-sky-400 text-white font-bold text-[11px] flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>Modify / Edit</span>
+                    </button>
+                  )}
+                  {onOpenScanner && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenScanner(student)}
+                      className="px-3 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-[11px] flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>Scan Document</span>
+                    </button>
+                  )}
+                  {onPrintStudent && (
+                    <button
+                      type="button"
+                      onClick={() => onPrintStudent(student)}
+                      className="px-3 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold text-[11px] flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>Print Dossier</span>
+                    </button>
+                  )}
+                  {onDeleteStudent && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteStudent(student)}
+                      className="px-3 py-1 rounded-lg bg-rose-600/80 hover:bg-rose-500 text-white font-bold text-[11px] flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Move to Trash</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
@@ -581,13 +650,24 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                           </button>
 
                           <a
-                            href={doc.fileUrl || `/api/v1/documents/${doc.id}/download`}
+                            href={doc.fileUrl || doc.downloadUrl || doc.url || `/api/v1/documents/${encodeURIComponent(doc.id)}/download`}
                             download={getDocDownloadName(doc)}
                             className="p-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-[10px] flex items-center gap-1 cursor-pointer transition-colors"
                             title="Download Document"
                           >
                             <Download className="w-3.5 h-3.5" />
                           </a>
+
+                          {isAdminOrTeacher && onDeleteDocument && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteDocument(student.id, doc.id)}
+                              className="p-1 rounded-lg border border-rose-200 dark:border-rose-800 hover:bg-rose-50 dark:hover:bg-rose-950/60 text-rose-600 dark:text-rose-400 font-bold text-[10px] flex items-center gap-1 cursor-pointer transition-colors"
+                              title="Delete Document"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -600,11 +680,11 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                   documentId={viewingDoc.id}
                   title={viewingDoc.title}
                   fileName={viewingDoc.title}
-                  mimeType={viewingDoc.mimeType || 'application/octet-stream'}
+                  mimeType={viewingDoc.mimeType || viewingDoc.fileType || 'application/octet-stream'}
                   category={viewingDoc.category}
                   sha256={viewingDoc.documentNo}
                   uploadDate={viewingDoc.uploadDate}
-                  initialDownloadUrl={viewingDoc.fileUrl}
+                  initialDownloadUrl={viewingDoc.fileUrl || viewingDoc.downloadUrl || viewingDoc.url}
                   isOpen={!!viewingDoc}
                   onClose={() => setViewingDoc(null)}
                   student={student}

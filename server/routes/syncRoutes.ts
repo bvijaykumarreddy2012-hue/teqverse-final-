@@ -852,19 +852,32 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
             }
 
             const isDeletedVal = Boolean(s.is_deleted ?? s.isDeleted ?? false);
+            const commuteVal = s.commute_type || s.commuteType || 'Day Scholar';
+            const transportOptedVal = Boolean(s.transport_opted ?? s.transportOpted ?? String(commuteVal).includes('Bus'));
             await db.query(`
               INSERT INTO students (
-                id, institution_id, admission_no, roll_no, first_name, last_name,
+                id, institution_id, admission_no, student_id, roll_no, first_name, middle_name, last_name,
                 class_grade, section, gender, dob, blood_group, parent_name,
-                parent_phone, parent_email, address, commute_type, status, photo_url,
+                parent_phone, parent_email, father_name, father_phone, mother_name, mother_phone,
+                emergency_contact, address, city, state, pincode, commute_type, transport_opted,
+                bus_route, bus_route_no, bus_stop, hostel_block, hostel_room_no, hostel_bed_no,
+                previous_school, admission_date, academic_year, medical_alerts, status, photo_url,
                 fee_balance, is_deleted, version, created_at, updated_at
               ) VALUES (
-                $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, NOW(), NOW()
+                $1, $2, $3, $4, $5, $6, $7, $8,
+                $9, $10, $11, $12, $13, $14,
+                $15, $16, $17, $18, $19, $20,
+                $21, $22, $23, $24, $25, $26, $27,
+                $28, $29, $30, $31, $32, $33,
+                $34, $35, $36, $37, $38, $39,
+                $40, $41, $42, NOW(), NOW()
               )
               ON CONFLICT (id) DO UPDATE SET
                 admission_no = EXCLUDED.admission_no,
+                student_id = COALESCE(EXCLUDED.student_id, students.student_id),
                 roll_no = EXCLUDED.roll_no,
                 first_name = EXCLUDED.first_name,
+                middle_name = COALESCE(EXCLUDED.middle_name, students.middle_name),
                 last_name = EXCLUDED.last_name,
                 class_grade = EXCLUDED.class_grade,
                 section = EXCLUDED.section,
@@ -874,8 +887,27 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
                 parent_name = COALESCE(EXCLUDED.parent_name, students.parent_name),
                 parent_phone = EXCLUDED.parent_phone,
                 parent_email = COALESCE(EXCLUDED.parent_email, students.parent_email),
+                father_name = COALESCE(EXCLUDED.father_name, students.father_name),
+                father_phone = COALESCE(EXCLUDED.father_phone, students.father_phone),
+                mother_name = COALESCE(EXCLUDED.mother_name, students.mother_name),
+                mother_phone = COALESCE(EXCLUDED.mother_phone, students.mother_phone),
+                emergency_contact = COALESCE(EXCLUDED.emergency_contact, students.emergency_contact),
                 address = COALESCE(EXCLUDED.address, students.address),
+                city = COALESCE(EXCLUDED.city, students.city),
+                state = COALESCE(EXCLUDED.state, students.state),
+                pincode = COALESCE(EXCLUDED.pincode, students.pincode),
                 commute_type = COALESCE(EXCLUDED.commute_type, students.commute_type),
+                transport_opted = EXCLUDED.transport_opted,
+                bus_route = COALESCE(EXCLUDED.bus_route, students.bus_route),
+                bus_route_no = COALESCE(EXCLUDED.bus_route_no, students.bus_route_no),
+                bus_stop = COALESCE(EXCLUDED.bus_stop, students.bus_stop),
+                hostel_block = COALESCE(EXCLUDED.hostel_block, students.hostel_block),
+                hostel_room_no = COALESCE(EXCLUDED.hostel_room_no, students.hostel_room_no),
+                hostel_bed_no = COALESCE(EXCLUDED.hostel_bed_no, students.hostel_bed_no),
+                previous_school = COALESCE(EXCLUDED.previous_school, students.previous_school),
+                admission_date = COALESCE(EXCLUDED.admission_date, students.admission_date),
+                academic_year = COALESCE(EXCLUDED.academic_year, students.academic_year),
+                medical_alerts = COALESCE(EXCLUDED.medical_alerts, students.medical_alerts),
                 status = EXCLUDED.status,
                 photo_url = COALESCE(EXCLUDED.photo_url, students.photo_url),
                 fee_balance = EXCLUDED.fee_balance,
@@ -887,8 +919,10 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
               op.recordId,
               user.institutionId,
               admissionNo,
+              s.student_id || s.studentId || op.recordId,
               s.roll_no || s.rollNo || '',
               s.first_name || s.firstName || 'Student',
+              s.middle_name || s.middleName || null,
               s.last_name || s.lastName || 'Scholar',
               s.class_grade || s.classGrade || '10',
               s.section || 'A',
@@ -898,8 +932,27 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
               s.parent_name || s.parentName || s.fatherName || null,
               s.parent_phone || s.parentPhone || '+91 98765 00000',
               s.parent_email || s.parentEmail || null,
+              s.father_name || s.fatherName || s.parentName || null,
+              s.father_phone || s.fatherPhone || s.parentPhone || null,
+              s.mother_name || s.motherName || null,
+              s.mother_phone || s.motherPhone || null,
+              s.emergency_contact || s.emergencyContact || null,
               s.address || null,
-              s.commute_type || s.commuteType || 'Day Scholar',
+              s.city || null,
+              s.state || null,
+              s.pincode || null,
+              commuteVal,
+              transportOptedVal,
+              s.bus_route || s.busRoute || null,
+              s.bus_route_no || s.busRouteNo || null,
+              s.bus_stop || s.busStop || null,
+              s.hostel_block || s.hostelBlock || null,
+              s.hostel_room_no || s.hostelRoomNo || null,
+              s.hostel_bed_no || s.hostelBedNo || null,
+              s.previous_school || s.previousSchool || null,
+              s.admission_date || s.admissionDate || null,
+              s.academic_year || s.academicYear || null,
+              s.medical_alerts || s.medicalAlerts || null,
               s.status || 'Active',
               s.photo_url || s.photoUrl || null,
               Number(s.fee_balance !== undefined ? s.fee_balance : (s.feeBalance !== undefined ? s.feeBalance : 0)),
@@ -1425,14 +1478,40 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
           id: op.recordId,
           institution_id: user.institutionId,
           admission_no: s.admission_no || s.admissionNo || s.studentId || (idx !== -1 ? state.students[idx].admission_no : `TV-${op.recordId.slice(-6)}`),
+          student_id: s.student_id || s.studentId || (idx !== -1 ? state.students[idx].student_id : op.recordId),
           roll_no: s.roll_no || s.rollNo || (idx !== -1 ? state.students[idx].roll_no : ''),
           first_name: s.first_name || s.firstName || (idx !== -1 ? state.students[idx].first_name : 'Student'),
+          middle_name: s.middle_name ?? s.middleName ?? (idx !== -1 ? state.students[idx].middle_name : ''),
           last_name: s.last_name || s.lastName || (idx !== -1 ? state.students[idx].last_name : 'Scholar'),
           class_grade: s.class_grade || s.classGrade || (idx !== -1 ? state.students[idx].class_grade : '10'),
           section: s.section || (idx !== -1 ? state.students[idx].section : 'A'),
           gender: s.gender || (idx !== -1 ? state.students[idx].gender : 'Other'),
           dob: s.dob || (idx !== -1 ? state.students[idx].dob : '2012-05-15'),
+          blood_group: s.blood_group ?? s.bloodGroup ?? (idx !== -1 ? state.students[idx].blood_group : ''),
+          parent_name: s.parent_name ?? s.parentName ?? s.fatherName ?? (idx !== -1 ? state.students[idx].parent_name : ''),
           parent_phone: s.parent_phone || s.parentPhone || (idx !== -1 ? state.students[idx].parent_phone : '+91 98765 00000'),
+          parent_email: s.parent_email ?? s.parentEmail ?? (idx !== -1 ? state.students[idx].parent_email : ''),
+          father_name: s.father_name ?? s.fatherName ?? s.parentName ?? (idx !== -1 ? state.students[idx].father_name : ''),
+          father_phone: s.father_phone ?? s.fatherPhone ?? s.parentPhone ?? (idx !== -1 ? state.students[idx].father_phone : ''),
+          mother_name: s.mother_name ?? s.motherName ?? (idx !== -1 ? state.students[idx].mother_name : ''),
+          mother_phone: s.mother_phone ?? s.motherPhone ?? (idx !== -1 ? state.students[idx].mother_phone : ''),
+          emergency_contact: s.emergency_contact ?? s.emergencyContact ?? (idx !== -1 ? state.students[idx].emergency_contact : ''),
+          address: s.address ?? (idx !== -1 ? state.students[idx].address : ''),
+          city: s.city ?? (idx !== -1 ? state.students[idx].city : ''),
+          state: s.state ?? (idx !== -1 ? state.students[idx].state : ''),
+          pincode: s.pincode ?? (idx !== -1 ? state.students[idx].pincode : ''),
+          commute_type: s.commute_type || s.commuteType || (idx !== -1 ? state.students[idx].commute_type : 'Day Scholar'),
+          transport_opted: Boolean(s.transport_opted ?? s.transportOpted ?? (idx !== -1 ? state.students[idx].transport_opted : false)),
+          bus_route: s.bus_route ?? s.busRoute ?? (idx !== -1 ? state.students[idx].bus_route : ''),
+          bus_route_no: s.bus_route_no ?? s.busRouteNo ?? (idx !== -1 ? state.students[idx].bus_route_no : ''),
+          bus_stop: s.bus_stop ?? s.busStop ?? (idx !== -1 ? state.students[idx].bus_stop : ''),
+          hostel_block: s.hostel_block ?? s.hostelBlock ?? (idx !== -1 ? state.students[idx].hostel_block : ''),
+          hostel_room_no: s.hostel_room_no ?? s.hostelRoomNo ?? (idx !== -1 ? state.students[idx].hostel_room_no : ''),
+          hostel_bed_no: s.hostel_bed_no ?? s.hostelBedNo ?? (idx !== -1 ? state.students[idx].hostel_bed_no : ''),
+          previous_school: s.previous_school ?? s.previousSchool ?? (idx !== -1 ? state.students[idx].previous_school : ''),
+          academic_year: s.academic_year ?? s.academicYear ?? (idx !== -1 ? state.students[idx].academic_year : ''),
+          photo_url: s.photo_url ?? s.photoUrl ?? (idx !== -1 ? state.students[idx].photo_url : ''),
+          is_deleted: Boolean(s.is_deleted ?? s.isDeleted ?? (idx !== -1 ? state.students[idx].is_deleted : false)),
           fee_balance: Number(
             s.fee_balance !== undefined
               ? s.fee_balance
@@ -1719,6 +1798,7 @@ function mapDeltaStudent(raw: any): any {
   return {
     ...raw,
     id: raw.id,
+    publicId: raw.public_id || raw.publicId || null,
     studentId: raw.student_id || raw.studentId || raw.id,
     firstName: raw.first_name || raw.firstName || '',
     middleName: raw.middle_name || raw.middleName || '',
@@ -1730,10 +1810,31 @@ function mapDeltaStudent(raw: any): any {
     parentPhone: raw.parent_phone || raw.parentPhone || raw.father_phone || raw.fatherPhone || '',
     parentEmail: raw.parent_email || raw.parentEmail || '',
     parentName: raw.parent_name || raw.parentName || raw.father_name || raw.fatherName || '',
+    fatherName: raw.father_name || raw.fatherName || '',
+    fatherPhone: raw.father_phone || raw.fatherPhone || '',
+    motherName: raw.mother_name || raw.motherName || '',
+    motherPhone: raw.mother_phone || raw.motherPhone || '',
+    emergencyContact: raw.emergency_contact || raw.emergencyContact || '',
+    city: raw.city || '',
+    state: raw.state || '',
+    pincode: raw.pincode || '',
     dob: raw.dob ? String(raw.dob).split('T')[0] : '',
     status: raw.status || 'Active',
     gender: raw.gender || 'Male',
     commuteType: raw.commute_type || raw.commuteType || 'Day Scholar',
+    transportOpted: Boolean(raw.transport_opted ?? raw.transportOpted ?? String(raw.commute_type || raw.commuteType || '').includes('Bus')),
+    busRoute: raw.bus_route || raw.busRoute || '',
+    busRouteNo: raw.bus_route_no || raw.busRouteNo || '',
+    busStop: raw.bus_stop || raw.busStop || '',
+    hostelBlock: raw.hostel_block || raw.hostelBlock || '',
+    hostelRoomNo: raw.hostel_room_no || raw.hostelRoomNo || '',
+    hostelBedNo: raw.hostel_bed_no || raw.hostelBedNo || '',
+    previousSchool: raw.previous_school || raw.previousSchool || '',
+    previousBoard: raw.previous_board || raw.previousBoard || '',
+    tcNumber: raw.tc_number || raw.tcNumber || '',
+    admissionDate: raw.admission_date || raw.admissionDate || '',
+    academicYear: raw.academic_year || raw.academicYear || '',
+    medicalAlerts: raw.medical_alerts || raw.medicalAlerts || '',
     bloodGroup: raw.blood_group || raw.bloodGroup || '',
     address: raw.address || '',
     photoUrl: raw.photo_url || raw.photoUrl || '',
@@ -1996,7 +2097,7 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
             'schoolEvents', ${agg('school_events', 'SELECT * FROM school_events WHERE institution_id = $1 AND updated_at > $2')},
             'campusVouchers', ${agg('campus_vouchers', 'SELECT * FROM campus_vouchers WHERE institution_id = $1 AND created_at > $2')},
             'inventoryAssets', ${agg('inventory_assets', 'SELECT * FROM inventory_assets WHERE institution_id = $1 AND created_at > $2')},
-            'deletedOps', ${agg('sync_operations_log', "SELECT entity_type, record_id FROM sync_operations_log WHERE institution_id = $1 AND action = 'DELETE' AND processed_at > $2")},
+            'deletedOps', ${agg('sync_operations_log', "SELECT entity_type, record_id, payload FROM sync_operations_log WHERE institution_id = $1 AND action = 'DELETE' AND processed_at > $2")},
             'syncExtRows', ${agg('sync_operations_log', "SELECT entity_type, record_id, payload, processed_at FROM sync_operations_log WHERE institution_id = $1 AND entity_type IN ('permission_settings', 'admission_enquiry', 'homework_assignment', 'support_ticket') AND processed_at > $2 ORDER BY processed_at DESC")},
             'timetableRows', ${has('class_timetables') && has('classes') ? `COALESCE((SELECT json_agg(t) FROM (SELECT ct.id, ct.class_id, c.name AS class_name, ct.section, ct.schedule, ct.updated_at FROM class_timetables ct JOIN classes c ON c.id = ct.class_id AND c.institution_id = ct.institution_id WHERE ct.institution_id = $1 AND ct.updated_at > $2) t), '[]'::json)` : `'[]'::json`},
             'studentCounts', ${has('students') ? `(SELECT json_build_object('total', COUNT(*)::int, 'active', COUNT(*) FILTER (WHERE COALESCE(is_deleted, FALSE) = FALSE AND status = 'Active')::int, 'non_deleted', COUNT(*) FILTER (WHERE COALESCE(is_deleted, FALSE) = FALSE)::int) FROM students WHERE institution_id = $1)` : `json_build_object('total', 0, 'active', 0, 'non_deleted', 0)`}
@@ -2034,8 +2135,17 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
       const timetableRows = Array.isArray(snapshot.timetableRows) ? snapshot.timetableRows : [];
       const studentCountObj = snapshot.studentCounts || {};
 
+      const isPermanentStudentDelete = (d: any) => {
+        if (d.entity_type !== 'student') return false;
+        try {
+          const p = typeof d.payload === 'string' ? JSON.parse(d.payload) : d.payload;
+          if (p && p.permanent === false) return false;
+        } catch {}
+        return true;
+      };
+
       const deletedIds = {
-        students: deletedOps.filter((d: any) => d.entity_type === 'student').map((d: any) => d.record_id),
+        students: deletedOps.filter(isPermanentStudentDelete).map((d: any) => d.record_id),
         staff: deletedOps.filter((d: any) => d.entity_type === 'staff').map((d: any) => d.record_id),
         classes: deletedOps.filter((d: any) => d.entity_type === 'class').map((d: any) => d.record_id),
         exams: deletedOps.filter((d: any) => d.entity_type === 'exam').map((d: any) => d.record_id)
@@ -2158,7 +2268,7 @@ router.get('/pull', authenticateToken, async (req: AuthenticatedRequest, res: Re
     homeworkAssignments: filterSince((state as any).homework_assignments || []),
     supportTickets: filterSince((state as any).support_tickets || []),
     deletedIds: {
-      students: deletedOpsLocal.filter((d: any) => d.entity_type === 'student').map((d: any) => d.record_id),
+      students: deletedOpsLocal.filter((d: any) => d.entity_type === 'student' && d.payload?.permanent !== false).map((d: any) => d.record_id),
       staff: deletedOpsLocal.filter((d: any) => d.entity_type === 'staff').map((d: any) => d.record_id),
       classes: deletedOpsLocal.filter((d: any) => d.entity_type === 'class').map((d: any) => d.record_id),
       exams: deletedOpsLocal.filter((d: any) => d.entity_type === 'exam').map((d: any) => d.record_id)

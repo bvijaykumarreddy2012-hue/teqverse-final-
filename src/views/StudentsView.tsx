@@ -30,8 +30,6 @@ import {
   ArrowUpDown,
   Sparkles,
   Camera,
-  ZoomIn,
-  Eye,
   FileCheck2,
   GraduationCap,
   HeartPulse,
@@ -60,6 +58,7 @@ import { downloadStudentCsvTemplate } from '../utils/csvExport';
 import { AdmissionApplicationForm } from '../components/AdmissionApplicationForm';
 import { StudentProfileModal } from '../components/StudentProfileModal';
 import { StudentDataQualityDiagnosticView } from '../components/StudentDataQualityDiagnosticView';
+import { StudentBehaviourCounsellingSection } from '../components/StudentBehaviourCounsellingSection';
 import { ModuleIcon } from '../components/common/ModuleIcon';
 import { PrintReportButton } from '../components/PrintReportButton';
 import { PrintableStudentDemographicsReport } from '../components/reports/PrintableStudentDemographicsReport';
@@ -81,10 +80,25 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   onOpenLicense,
   currentRole = 'Super Admin'
 }) => {
-  // Render the already tenant-scoped local roster immediately; refresh from PostgreSQL in the background.
+  // Render the already tenant-scoped local roster immediately; refresh from server in the background.
   const [apiStudents, setApiStudents] = useState<Student[]>(() => store.students || []);
   const [studentsLoading, setStudentsLoading] = useState(() => !(store.students || []).length);
   const [studentsLoadError, setStudentsLoadError] = useState<string | null>(null);
+
+  const syncAuthoritativeStudents = React.useCallback((rows: Student[]) => {
+    setApiStudents(rows);
+    setSelectedStudent(curr => {
+      if (!curr) return null;
+      const updated = rows.find(s => s.id === curr.id);
+      if (!updated) return null;
+      return curr.documents && !updated.documents ? { ...updated, documents: curr.documents } : updated;
+    });
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('teqverse_cloud_delta_received', {
+        detail: { authoritativeStudents: rows }
+      }));
+    }
+  }, []);
 
   const refreshStudentsFromApi = React.useCallback(async () => {
     try {
@@ -93,19 +107,19 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         setStudentsLoadError(response.error || 'Unable to load students from the school server.');
         return false;
       }
-      setApiStudents(response.data.students as Student[]);
+      syncAuthoritativeStudents(response.data.students as Student[]);
       setStudentsLoadError(null);
       return true;
     } catch (error) {
       setStudentsLoadError(error instanceof Error ? error.message : 'Unable to load students from the school server.');
       return false;
     }
-  }, []);
+  }, [syncAuthoritativeStudents]);
 
   React.useEffect(() => {
     let active = true;
     const load = async () => {
-      if (!(store.students || []).length) setStudentsLoading(true);
+      if (!(apiStudents || []).length) setStudentsLoading(true);
       try {
         const response = await apiClient.fetchStudents();
         if (!active) return;
@@ -113,7 +127,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           setStudentsLoadError(response.error || 'Unable to load students from the school server.');
           return;
         }
-        setApiStudents(response.data.students as Student[]);
+        syncAuthoritativeStudents(response.data.students as Student[]);
         setStudentsLoadError(null);
       } catch (error) {
         if (!active) return;
@@ -135,7 +149,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       window.clearInterval(intervalId);
       window.removeEventListener('focus', handleFocus);
     };
-  }, [refreshStudentsFromApi, store.students]);
+  }, [refreshStudentsFromApi, syncAuthoritativeStudents]);
 
   const apiStore = React.useMemo(
     () => ({ ...store, students: apiStudents }),
@@ -197,7 +211,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [exportBanner, setExportBanner] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [scannerTargetStudent, setScannerTargetStudent] = useState<Student | null>(null);
-  const [previewingDocument, setPreviewingDocument] = useState<{ doc: StudentDocument; studentName: string } | null>(null);
   const [isPromotionModalOpen, setIsPromotionModalOpen] = useState(false);
   const [isCommunicationModalOpen, setIsCommunicationModalOpen] = useState(false);
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
@@ -226,13 +239,18 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     return () => window.removeEventListener('open-student-diagnostics', handleOpenDiagnostics);
   }, []);
 
-  const [behaviorForm, setBehaviorForm] = useState({
-    studentId: apiStudents[0]?.id || '',
-    category: 'Merit / Commendation' as 'Merit / Commendation' | 'Counseling Session' | 'Disciplinary Notice',
-    title: '',
-    remarks: '',
-    recordedBy: 'Principal / Counselor'
-  });
+  const [selectedBehaviorStudentId, setSelectedBehaviorStudentId] = useState<string>('');
+
+  React.useEffect(() => {
+    const activeScholars = apiStudents.filter(s => !s.isDeleted);
+    if (activeScholars.length === 0) {
+      if (selectedBehaviorStudentId) setSelectedBehaviorStudentId('');
+      return;
+    }
+    if (!selectedBehaviorStudentId || !activeScholars.some(s => s.id === selectedBehaviorStudentId)) {
+      setSelectedBehaviorStudentId(activeScholars[0].id);
+    }
+  }, [apiStudents, selectedBehaviorStudentId]);
 
   const [evaluatedPlan, setEvaluatedPlan] = useState<CanonicalPlan>(() => getActiveEvaluatedPlan(license));
 
@@ -279,7 +297,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const handleOpenBulkSms = (template: 'Fee Reminder' | 'Custom Announcement') => {
     const targets = apiStudents.filter(s => selectedStudentIds.includes(s.id));
     if (targets.length === 0) {
-      alert('Please select one or more students using the checkboxes first.');
+      setExportBanner({ msg: 'Please select one or more students using the checkboxes first.', type: 'error' });
+      setTimeout(() => setExportBanner(null), 4000);
       return;
     }
     setSmsTargetStudents(targets);
@@ -297,26 +316,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   // Global event listener to open Add Student via shortcuts & Voice dictation
   React.useEffect(() => {
     const handleOpenAdd = () => setIsFullScreenApplicationOpen(true);
-    const handleVoiceDataEntry = (e: CustomEvent) => {
+    const handleVoiceDataEntry = () => {
       setIsFullScreenApplicationOpen(true);
-      if (e.detail) {
-        const d = e.detail;
-        let fName = '';
-        let lName = '';
-        if (d.name) {
-          const parts = d.name.trim().split(/\s+/);
-          fName = parts[0] || '';
-          lName = parts.slice(1).join(' ') || '';
-        }
-        setNewStudent(prev => ({
-          ...prev,
-          firstName: fName || prev.firstName,
-          lastName: lName || prev.lastName,
-          classGrade: d.classGrade || prev.classGrade,
-          section: d.section || prev.section,
-          parentPhone: d.phone || prev.parentPhone
-        }));
-      }
     };
 
     window.addEventListener('open-add-student', handleOpenAdd as EventListener);
@@ -332,32 +333,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const availableSections = currentClassObj
     ? currentClassObj.sections
     : Array.from(new Set(apiStudents.map(s => s.section))).filter(Boolean).sort();
-
-  // New Student Form State
-  const [newStudent, setNewStudent] = useState<Partial<Student>>({
-    admissionNo: `TV-2026-${String(apiStudents.length + 101).padStart(4, '0')}`,
-    studentId: `STU${apiStudents.length + 1001}`,
-    rollNo: '10A-05',
-    firstName: '',
-    lastName: '',
-    dob: '2011-05-15',
-    gender: 'Male',
-    bloodGroup: 'B+',
-    address: '',
-    city: store.profile.city,
-    state: store.profile.state,
-    pincode: store.profile.pincode,
-    fatherName: '',
-    motherName: '',
-    parentPhone: '',
-    parentEmail: '',
-    emergencyContact: '',
-    classGrade: 'Grade 10',
-    section: 'A',
-    commuteType: 'Day Scholar (Own Transport)',
-    transportOpted: false,
-    status: 'Active'
-  });
 
   // Debounced search term for high-performance instant filtering (>1000 records)
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
@@ -684,107 +659,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     }
   ], [activeTab]);
 
-  const handleCreateStudent = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newStudent.firstName || !newStudent.lastName) {
-      alert('Please provide student first and last name.');
-      return;
-    }
 
-    if (isLimitReached) {
-      alert(
-        `Active student capacity limit of ${planLimit} reached on your current license. Please upgrade plan to admit more active scholars or issue TC to outgoing students.`
-      );
-      onOpenLicense();
-      return;
-    }
-
-    const commute = newStudent.commuteType || 'Day Scholar (Own Transport)';
-    const created: Student = {
-      id: `std-${Date.now()}`,
-      admissionNo: newStudent.admissionNo || `TV-${Date.now()}`,
-      studentId: newStudent.studentId || `STU${Date.now()}`,
-      rollNo: newStudent.rollNo || '01',
-      firstName: newStudent.firstName || '',
-      lastName: newStudent.lastName || '',
-      dob: newStudent.dob || '2011-01-01',
-      gender: newStudent.gender as any,
-      bloodGroup: newStudent.bloodGroup || 'O+',
-      address: newStudent.address || '',
-      city: newStudent.city || store.profile.city,
-      state: newStudent.state || store.profile.state,
-      pincode: newStudent.pincode || store.profile.pincode,
-      fatherName: newStudent.fatherName || '',
-      motherName: newStudent.motherName || '',
-      parentPhone: newStudent.parentPhone || '',
-      parentEmail: newStudent.parentEmail || '',
-      emergencyContact: newStudent.emergencyContact || '',
-      classGrade: newStudent.classGrade || 'Grade 10',
-      section: newStudent.section || 'A',
-      admissionDate: new Date().toISOString().split('T')[0],
-      academicYear: store.profile.academicYear,
-      status: (newStudent.status as StudentStatus) || 'Active',
-      commuteType: commute,
-      transportOpted: commute === 'Day Scholar (Bus)',
-      busRoute: commute === 'Day Scholar (Bus)' ? (newStudent.busRoute || 'Route 04') : undefined,
-      busRouteNo: commute === 'Day Scholar (Bus)' ? (newStudent.busRouteNo || 'Route 04') : undefined,
-      busStop: commute === 'Day Scholar (Bus)' ? (newStudent.busStop || 'Main Gate') : undefined,
-      hostelBlock: commute === 'Hosteler' ? (newStudent.hostelBlock || '') : undefined,
-      hostelRoomNo: commute === 'Hosteler' ? (newStudent.hostelRoomNo || '101') : undefined,
-      hostelBedNo: commute === 'Hosteler' ? (newStudent.hostelBedNo || 'Bed 1') : undefined
-    };
-
-    onUpdateStore(prev => ({
-      ...prev,
-      students: [created, ...prev.students]
-    }));
-
-    recordAuditLog(
-      store,
-      onUpdateStore,
-      'usr-admin',
-      'Super Admin',
-      'Super Admin',
-      'CREATE',
-      'students',
-      created.id,
-      `${created.firstName} ${created.lastName}`,
-      null,
-      created,
-      false
-    );
-
-    setIsFullScreenApplicationOpen(false);
-  };
-
-  const handleUpdateStudent = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingStudent) return;
-
-    const oldStudent = apiStudents.find(s => s.id === editingStudent.id);
-
-    onUpdateStore(prev => ({
-      ...prev,
-      students: prev.students.map(s => (s.id === editingStudent.id ? editingStudent : s))
-    }));
-
-    recordAuditLog(
-      store,
-      onUpdateStore,
-      'usr-admin',
-      'Super Admin',
-      'Super Admin',
-      'UPDATE',
-      'students',
-      editingStudent.id,
-      `${editingStudent.firstName} ${editingStudent.lastName}`,
-      oldStudent,
-      editingStudent,
-      false
-    );
-
-    setEditingStudent(null);
-  };
 
   const handleIssueTC = async (studentId: string) => {
     const student = apiStudents.find(s => s.id === studentId);
@@ -1043,7 +918,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const handleExportCsv = (mode: 'selected' | 'filtered' | 'all' | boolean = 'filtered') => {
     const list = getExportList(mode);
     if (list.length === 0) {
-      alert('No student records selected or matching query to export.');
+      setExportBanner({ msg: 'No student records selected or matching query to export.', type: 'error' });
+      setTimeout(() => setExportBanner(null), 4000);
       return;
     }
 
@@ -1094,7 +970,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const handleExportExcel = async (mode: 'selected' | 'filtered' | 'all' = 'filtered') => {
     const list = getExportList(mode);
     if (list.length === 0) {
-      alert('No student records selected or matching query to export.');
+      setExportBanner({ msg: 'No student records selected or matching query to export.', type: 'error' });
+      setTimeout(() => setExportBanner(null), 4000);
       return;
     }
 
@@ -1137,7 +1014,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const handleExportPdf = (mode: 'selected' | 'filtered' | 'all' | boolean = 'filtered') => {
     const list = getExportList(mode);
     if (list.length === 0) {
-      alert('No student records selected or matching query to export.');
+      setExportBanner({ msg: 'No student records selected or matching query to export.', type: 'error' });
+      setTimeout(() => setExportBanner(null), 4000);
       return;
     }
 
@@ -1169,7 +1047,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
   const handlePrintSelected = () => {
     if (selectedStudentIds.length === 0) {
-      alert('Please select at least one student checkbox to print.');
+      setExportBanner({ msg: 'Please select at least one student checkbox to print.', type: 'error' });
+      setTimeout(() => setExportBanner(null), 4000);
       return;
     }
     window.print();
@@ -1198,26 +1077,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       type: 'success'
     });
     setTimeout(() => setExportBanner(null), 4500);
-  };
-
-  const handlePreviewDocument = async (doc: StudentDocument, studentName: string) => {
-    try {
-      const response = await apiClient.get<{ signedUrl?: string }>(
-        `/api/v1/documents/${encodeURIComponent(doc.id)}/signed-url?expiresIn=3600`
-      );
-      const signedUrl = response.data?.signedUrl;
-      if (response.status !== 200 || !signedUrl) {
-        throw new Error(response.error || 'Unable to generate a secure preview link.');
-      }
-      const fullUrl = signedUrl.startsWith('http') ? signedUrl : `${apiClient.getBaseUrl()}${signedUrl}`;
-      setPreviewingDocument({
-        doc: { ...doc, url: fullUrl, downloadUrl: fullUrl },
-        studentName
-      });
-    } catch (error: any) {
-      setExportBanner({ msg: error?.message || 'Unable to open this document. Please retry.', type: 'error' });
-      setTimeout(() => setExportBanner(null), 5000);
-    }
   };
 
   const handleDeleteDocument = async (studentId: string, docId: string) => {
@@ -1694,9 +1553,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         >
           <HeartPulse className="w-4 h-4" />
           <span>Health & Emergency Medical Records</span>
-          {apiStudents.filter(s => s.hasMedicalAlert || (s.allergies && s.allergies.length > 0)).length > 0 && (
+          {apiStudents.filter(s => !s.isDeleted && (s.hasMedicalAlert || (s.allergies && s.allergies.length > 0))).length > 0 && (
             <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-rose-500 text-white animate-pulse">
-              {apiStudents.filter(s => s.hasMedicalAlert || (s.allergies && s.allergies.length > 0)).length} Alerts
+              {apiStudents.filter(s => !s.isDeleted && (s.hasMedicalAlert || (s.allergies && s.allergies.length > 0))).length} Alerts
             </span>
           )}
         </button>
@@ -1726,7 +1585,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${
             activeTab === 'alumni' ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
           }`}>
-            {apiStudents.filter(s => s.status === 'Graduated' || s.status === 'TC Issued').length}
+            {apiStudents.filter(s => !s.isDeleted && (s.status === 'Graduated' || s.status === 'TC Issued' || s.status === 'Transferred')).length}
           </span>
         </button>
 
@@ -1750,16 +1609,27 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         </button>
       </div>
 
-      {/* Export Success Notification Banner */}
+      {/* Export / Action Notification Banner */}
       {exportBanner && (
-        <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/80 text-emerald-800 dark:text-emerald-300 text-xs font-semibold flex items-center justify-between gap-2 animate-in fade-in duration-150">
+        <div
+          role={exportBanner.type === 'error' ? 'alert' : 'status'}
+          className={`p-3 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 animate-in fade-in duration-150 ${
+            exportBanner.type === 'error'
+              ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/80 text-rose-800 dark:text-rose-300'
+              : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/80 text-emerald-800 dark:text-emerald-300'
+          }`}
+        >
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            {exportBanner.type === 'error' ? (
+              <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            )}
             <span>{exportBanner.msg}</span>
           </div>
           <button
             onClick={() => setExportBanner(null)}
-            className="p-1 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 rounded text-emerald-700 dark:text-emerald-300 cursor-pointer"
+            className="p-1 hover:bg-black/5 dark:hover:bg-white/10 rounded cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -1815,45 +1685,24 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           onSelectStudent={setSelectedStudent}
         />
       ) : activeTab === 'behavior' ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div className="lg:col-span-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-4">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <Award className="w-4 h-4 text-indigo-500" />
-              Log Merit, Counseling or Disciplinary Entry
-            </h3>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!behaviorForm.title.trim()) return;
-                const targetStu = apiStudents.find(s => s.id === behaviorForm.studentId) || apiStudents[0];
-                if (!targetStu) return;
-                const entry = {
-                  id: `beh-${Date.now()}`,
-                  studentId: targetStu.id,
-                  studentName: `${targetStu.firstName} ${targetStu.lastName}`,
-                  admissionNo: targetStu.admissionNo,
-                  classGrade: targetStu.classGrade,
-                  section: targetStu.section,
-                  category: behaviorForm.category,
-                  title: behaviorForm.title.trim(),
-                  remarks: behaviorForm.remarks.trim(),
-                  recordedBy: behaviorForm.recordedBy,
-                  date: new Date().toISOString().split('T')[0]
-                };
-                onUpdateStore(prev => ({
-                  ...prev,
-                  studentBehaviorRecords: [entry, ...((prev as any).studentBehaviorRecords || [])]
-                }));
-                setBehaviorForm(prev => ({ ...prev, title: '', remarks: '' }));
-              }}
-              className="space-y-3 text-xs"
-            >
-              <div>
-                <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">Select Scholar</label>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <Award className="w-4 h-4 text-indigo-500" />
+                Scholar Behaviour, Merit &amp; Counselling Ledger
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Server-verified behaviour incidents and confidential counselling sessions per student.
+              </p>
+            </div>
+            {apiStudents.some(s => !s.isDeleted) && (
+              <div className="min-w-[260px]">
+                <label className="block text-[11px] font-bold text-slate-500 mb-1">Select Scholar</label>
                 <select
-                  value={behaviorForm.studentId}
-                  onChange={e => setBehaviorForm({ ...behaviorForm, studentId: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-semibold outline-none"
+                  value={selectedBehaviorStudentId}
+                  onChange={e => setSelectedBehaviorStudentId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs font-semibold outline-none"
                 >
                   {apiStudents.filter(s => !s.isDeleted).map(s => (
                     <option key={s.id} value={s.id}>
@@ -1862,95 +1711,19 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   ))}
                 </select>
               </div>
-              <div>
-                <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">Record Type</label>
-                <select
-                  value={behaviorForm.category}
-                  onChange={e => setBehaviorForm({ ...behaviorForm, category: e.target.value as any })}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-semibold outline-none"
-                >
-                  <option value="Merit / Commendation">Merit / Commendation</option>
-                  <option value="Counseling Session">Counseling Session</option>
-                  <option value="Disciplinary Notice">Disciplinary Notice</option>
-                </select>
-              </div>
-              <div>
-                <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">Headline / Award / Incident Title *</label>
-                <input
-                  type="text"
-                  required
-                  value={behaviorForm.title}
-                  onChange={e => setBehaviorForm({ ...behaviorForm, title: e.target.value })}
-                  placeholder="e.g. Science Olympiad Gold Medalist / Career Counseling"
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 outline-none"
-                />
-              </div>
-              <div>
-                <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">Counselor / Teacher Remarks</label>
-                <textarea
-                  rows={3}
-                  value={behaviorForm.remarks}
-                  onChange={e => setBehaviorForm({ ...behaviorForm, remarks: e.target.value })}
-                  placeholder="Enter detailed observations, parent follow-up, or appreciation notes..."
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-2.5 outline-none"
-                />
-              </div>
-              <button
-                type="submit"
-                className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs cursor-pointer shadow-sm"
-              >
-                Save Behavior / Counseling Record
-              </button>
-            </form>
+            )}
           </div>
 
-          <div className="lg:col-span-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Scholar Behavior, Merit &amp; Counseling Logbook
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Comprehensive tracking of student achievements, counseling sessions, and disciplinary actions.
-                </p>
-              </div>
+          {selectedBehaviorStudentId ? (
+            <StudentBehaviourCounsellingSection
+              studentId={selectedBehaviorStudentId}
+              currentRole={String(currentRole)}
+            />
+          ) : (
+            <div className="p-8 text-center rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-xs text-slate-400">
+              No active students found. Add a student first to track behaviour and counselling records.
             </div>
-            <div className="space-y-2.5">
-              {(!Array.isArray((store as any).studentBehaviorRecords) || (store as any).studentBehaviorRecords.length === 0) ? (
-                <div className="p-6 text-center rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-xs text-slate-400">
-                  No student conduct, merit, or counseling records logged yet.
-                </div>
-              ) : (
-                ((store as any).studentBehaviorRecords as any[]).map((rec: any) => (
-                  <div
-                    key={rec.id}
-                    className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                            rec.category === 'Merit / Commendation'
-                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
-                              : rec.category === 'Counseling Session'
-                              ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20'
-                              : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'
-                          }`}
-                        >
-                          {rec.category}
-                        </span>
-                        <span className="text-xs font-bold text-slate-900 dark:text-white">{rec.title}</span>
-                      </div>
-                      <p className="text-xs text-slate-600 dark:text-slate-300">{rec.remarks}</p>
-                      <div className="text-[11px] text-slate-400">
-                        Scholar: <strong>{rec.studentName}</strong> ({rec.classGrade}-{rec.section} • {rec.admissionNo}) • Logged by {rec.recordedBy} on {rec.date}
-                      </div>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
+          )}
         </div>
       ) : activeTab === 'alumni' ? (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-4">
@@ -1979,7 +1752,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                {apiStudents.filter(s => s.status === 'Graduated' || s.status === 'TC Issued' || s.status === 'Transferred').length === 0 ? (
+                {apiStudents.filter(s => !s.isDeleted && (s.status === 'Graduated' || s.status === 'TC Issued' || s.status === 'Transferred')).length === 0 ? (
                   <tr>
                     <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
                       No scholars are currently marked as Graduated / Alumni. Use Bulk Promotion or edit a student status to &quot;Graduated&quot; to add them to the Alumni Network.
@@ -1987,7 +1760,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   </tr>
                 ) : (
                   apiStudents
-                    .filter(s => s.status === 'Graduated' || s.status === 'TC Issued' || s.status === 'Transferred')
+                    .filter(s => !s.isDeleted && (s.status === 'Graduated' || s.status === 'TC Issued' || s.status === 'Transferred'))
                     .map(alu => (
                       <tr key={alu.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                         <td className="px-4 py-3 font-mono font-bold text-emerald-600">{alu.admissionNo}</td>
@@ -2021,6 +1794,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         <StudentDataQualityDiagnosticView
           store={apiStore}
           onUpdateStore={onUpdateStore}
+          onRefreshStudents={refreshStudentsFromApi}
           currentRole={currentRole}
           onClose={() => setActiveTab('directory')}
         />
@@ -2225,228 +1999,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       </>
       )}
 
-      {/* Modal: View Student Profile */}
-      {selectedStudent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md animate-in fade-in duration-150">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl p-6 custom-scrollbar">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800 mb-5">
-              <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-full bg-sky-500 text-white font-bold flex items-center justify-center text-lg overflow-hidden shrink-0">
-                  {selectedStudent.photoUrl ? (
-                    <img
-                      src={selectedStudent.photoUrl}
-                      alt={selectedStudent.firstName || 'Student'}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <span>{selectedStudent?.firstName?.[0] || selectedStudent?.lastName?.[0] || 'S'}</span>
-                  )}
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                    {selectedStudent.firstName} {selectedStudent.lastName}
-                  </h3>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">
-                    Admission No: {selectedStudent.admissionNo} • Class: {selectedStudent.classGrade} (Section: {selectedStudent.section})
-                  </div>
-                </div>
-              </div>
-
-              <button
-                onClick={() => setSelectedStudent(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4 text-xs">
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800">
-                <span className="text-slate-500 dark:text-slate-400 block mb-0.5">Class & Section</span>
-                <span className="font-bold text-slate-900 dark:text-slate-100">
-                  {selectedStudent.classGrade} - Section {selectedStudent.section}
-                </span>
-              </div>
-
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800">
-                <span className="text-slate-500 dark:text-slate-400 block mb-0.5">Day Scholar / Hostel</span>
-                <span className="font-bold text-sky-700 dark:text-sky-400">
-                  {selectedStudent.commuteType === 'Hosteler' ? 'Hosteler (Residential)' : 'Day Scholar'}
-                </span>
-              </div>
-
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800">
-                <span className="text-slate-500 dark:text-slate-400 block mb-0.5">Date of Birth</span>
-                <span className="font-semibold text-slate-900 dark:text-slate-100">{selectedStudent.dob}</span>
-              </div>
-
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800">
-                <span className="text-slate-500 dark:text-slate-400 block mb-0.5">Blood Group & Gender</span>
-                <span className="font-semibold text-slate-900 dark:text-slate-100">
-                  {selectedStudent.bloodGroup} • {selectedStudent.gender}
-                </span>
-              </div>
-
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800">
-                <span className="text-slate-500 dark:text-slate-400 block mb-0.5">Father's Name</span>
-                <span className="font-semibold text-slate-900 dark:text-slate-100">{selectedStudent.fatherName}</span>
-              </div>
-
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800">
-                <span className="text-slate-500 dark:text-slate-400 block mb-0.5">Parent Phone</span>
-                <span className="font-semibold text-slate-900 dark:text-slate-100">{selectedStudent.parentPhone}</span>
-              </div>
-
-              <div className="col-span-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800">
-                <span className="text-slate-500 dark:text-slate-400 block mb-0.5">Residential Address</span>
-                <span className="font-semibold text-slate-900 dark:text-slate-100">
-                  {selectedStudent.address}, {selectedStudent.city}, {selectedStudent.state} -{' '}
-                  {selectedStudent.pincode}
-                </span>
-              </div>
-
-              {/* Digitized Documents & Certificates Gallery Section */}
-              <div className="col-span-2 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <FileCheck2 className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-                    <h4 className="font-bold text-slate-900 dark:text-white text-xs">
-                      Digitized Documents & Certificates ({selectedStudent.documents?.length || 0})
-                    </h4>
-                  </div>
-                  <button
-                    onClick={() => {
-                      setScannerTargetStudent(selectedStudent);
-                      setIsScannerOpen(true);
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-[10.5px] cursor-pointer shadow-xs flex items-center gap-1.5 transition-colors"
-                  >
-                    <Camera className="w-3.5 h-3.5" />
-                    <span>Scan & Attach Document</span>
-                  </button>
-                </div>
-
-                {(!selectedStudent.documents || selectedStudent.documents.length === 0) ? (
-                  <div className="text-center py-4 bg-white dark:bg-slate-900/60 rounded-xl border border-dashed border-slate-200 dark:border-slate-800 space-y-2">
-                    <div className="w-8 h-8 rounded-full bg-purple-500/10 text-purple-500 flex items-center justify-center mx-auto">
-                      <Camera className="w-4 h-4" />
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      No digitized documents scanned for this student yet.
-                    </div>
-                    <button
-                      onClick={() => {
-                        setScannerTargetStudent(selectedStudent);
-                        setIsScannerOpen(true);
-                      }}
-                      className="text-xs text-purple-600 dark:text-purple-400 font-bold hover:underline cursor-pointer"
-                    >
-                      + Digitize Birth Certificate / TC with Camera
-                    </button>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {selectedStudent.documents.map(doc => (
-                      <div
-                        key={doc.id}
-                        className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2 flex flex-col justify-between hover:border-purple-400/50 transition-all shadow-2xs"
-                      >
-                        <div>
-                          <div className="flex items-start justify-between gap-1.5">
-                            <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300">
-                              {doc.category}
-                            </span>
-                            {doc.isVerified && (
-                              <span className="text-[9px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-0.5">
-                                <CheckCircle2 className="w-3 h-3" /> Verified
-                              </span>
-                            )}
-                          </div>
-                          <div className="font-bold text-slate-900 dark:text-white text-xs mt-1.5 leading-snug">
-                            {doc.title}
-                          </div>
-                          <div className="text-[10px] text-slate-400 font-mono mt-0.5">
-                            Reg: {doc.documentNo || 'N/A'} • {doc.uploadDate}
-                          </div>
-                        </div>
-
-                        {/* Thumbnail / Scan Preview snippet */}
-                        {(doc.downloadUrl || doc.url) && (
-                          <div
-                            onClick={() => void handlePreviewDocument(doc, `${selectedStudent.firstName} ${selectedStudent.lastName}`)}
-                            className="h-20 rounded-lg overflow-hidden bg-slate-950/40 relative group cursor-pointer border border-slate-200 dark:border-slate-800 flex items-center justify-center"
-                          >
-                            {(doc.mimeType || doc.fileType || doc.type || '').startsWith('image/') ? (
-                              <img src={doc.downloadUrl || doc.url} alt={doc.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
-                            ) : (
-                              <div className="flex flex-col items-center gap-1 text-slate-400">
-                                <FileText className="w-7 h-7" />
-                                <span className="text-[9px] uppercase">{(doc.mimeType || doc.fileType || doc.type || 'document').split('/').pop()}</span>
-                              </div>
-                            )}
-                            <div className="absolute inset-0 bg-slate-950/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-[11px] font-bold gap-1 transition-opacity">
-                              <ZoomIn className="w-4 h-4" /> Inspect Document
-                            </div>
-                          </div>
-                        )}
-
-                        <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800 text-[10.5px]">
-                          <button
-                            type="button"
-                            onClick={() => setPreviewingDocument({ doc, studentName: `${selectedStudent.firstName} ${selectedStudent.lastName}` })}
-                            className="text-sky-600 dark:text-sky-400 font-bold hover:underline cursor-pointer flex items-center gap-1"
-                          >
-                            <Eye className="w-3 h-3" /> View
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteDocument(selectedStudent.id, doc.id)}
-                            className="text-rose-500 hover:text-rose-700 font-semibold cursor-pointer"
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between pt-5 mt-5 border-t border-slate-200 dark:border-slate-800">
-              <button
-                onClick={() => handleDeleteStudent(selectedStudent.id)}
-                className="text-xs text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300 cursor-pointer"
-              >
-                Delete Student Record
-              </button>
-
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => {
-                    setPrintableStudent(selectedStudent);
-                    setSelectedStudent(null);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold border border-slate-200 dark:border-slate-700 cursor-pointer"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  Print Record
-                </button>
-                <button
-                  onClick={() => {
-                    setEditingStudent(selectedStudent);
-                    setSelectedStudent(null);
-                  }}
-                  className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer"
-                >
-                  Modify / Edit
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Full-screen AdmissionApplicationForm handles both New Admission and Edit Scholar Dossier */}
 
       {/* Student Profile & Complete Lifecycle History Modal */}
@@ -2458,6 +2010,23 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           store={apiStore}
           currentRole={currentRole}
           onUpdateStore={onUpdateStore}
+          onRefreshStudents={refreshStudentsFromApi}
+          onEditStudent={(student) => {
+            setEditingStudent(student);
+            setSelectedStudent(null);
+          }}
+          onDeleteStudent={(student) => {
+            handleDeleteStudent(student.id);
+          }}
+          onPrintStudent={(student) => {
+            setPrintableStudent(student);
+            setSelectedStudent(null);
+          }}
+          onOpenScanner={(student) => {
+            setScannerTargetStudent(student);
+            setIsScannerOpen(true);
+          }}
+          onDeleteDocument={handleDeleteDocument}
         />
       )}
 
@@ -2629,88 +2198,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         />
       )}
 
-      {/* Render High-Res Document Preview / Lightbox Modal */}
-      {previewingDocument && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md animate-in fade-in duration-150">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-4xl max-h-[92vh] overflow-hidden shadow-2xl flex flex-col">
-            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-950/60">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center text-purple-500">
-                  <FileText className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 dark:text-white text-sm">
-                    {previewingDocument.doc.title}
-                  </h3>
-                  <div className="text-[11px] text-slate-500 flex items-center gap-2">
-                    <span>Scholar: <strong>{previewingDocument.studentName}</strong></span>
-                    <span>•</span>
-                    <span>Category: <strong>{previewingDocument.doc.category}</strong></span>
-                    <span>•</span>
-                    <span>Reg No: <strong>{previewingDocument.doc.documentNo || 'N/A'}</strong></span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                {(previewingDocument.doc.downloadUrl || previewingDocument.doc.url) && (
-                  <a
-                    href={previewingDocument.doc.downloadUrl || previewingDocument.doc.url}
-                    download={`DOC_${previewingDocument.doc.category.replace(/[^a-zA-Z0-9]/g, '_')}_${previewingDocument.studentName.replace(/[^a-zA-Z0-9]/g, '_')}.jpg`}
-                    className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer flex items-center gap-1.5 text-xs font-bold"
-                    title="Download Scanned Document Image"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Download</span>
-                  </a>
-                )}
-                <button
-                  onClick={() => setPreviewingDocument(null)}
-                  className="p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            <div className="flex-1 overflow-auto p-4 bg-slate-950/90 flex items-center justify-center min-h-[360px]">
-              {(previewingDocument.doc.downloadUrl || previewingDocument.doc.url) ? (
-                (previewingDocument.doc.mimeType || previewingDocument.doc.fileType || previewingDocument.doc.type || '').startsWith('image/') ? (
-                  <img
-                    src={previewingDocument.doc.downloadUrl || previewingDocument.doc.url}
-                    alt={previewingDocument.doc.title}
-                    className="max-h-[70vh] max-w-full object-contain rounded-xl shadow-2xl border border-slate-800"
-                  />
-                ) : (previewingDocument.doc.mimeType || previewingDocument.doc.fileType || previewingDocument.doc.type) === 'application/pdf' ? (
-                  <iframe
-                    title={previewingDocument.doc.title || 'Student document'}
-                    src={previewingDocument.doc.downloadUrl || previewingDocument.doc.url}
-                    className="w-full h-[70vh] bg-white rounded-xl"
-                  />
-                ) : (
-                  <div className="text-slate-400 text-xs">Preview is not available for this file type. Use Download to open it.</div>
-                )
-              ) : (
-                <div className="text-slate-400 text-xs">No stored document URL is available.</div>
-              )}
-            </div>
-
-            <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 flex items-center justify-between text-xs text-slate-500">
-              <div className="flex items-center gap-3">
-                <span>Verified: {previewingDocument.doc.isVerified ? '✅ Official Original Verified' : '⏳ Pending'}</span>
-                <span>•</span>
-                <span>Issuing Authority: {previewingDocument.doc.issuingAuthority || 'Municipal Registry'}</span>
-              </div>
-              <button
-                onClick={() => setPreviewingDocument(null)}
-                className="px-4 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 font-bold text-slate-800 dark:text-slate-200 cursor-pointer"
-              >
-                Close Preview
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
       {/* Quick Bulk Action Floating Menu */}
       <StudentQuickBulkActionMenu
         selectedStudentIds={selectedStudentIds}
@@ -2721,6 +2208,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         onClearSelection={() => setSelectedStudentIds([])}
         onSelectAllFiltered={() => setSelectedStudentIds(filteredStudents.map(s => s.id))}
         onUpdateStore={onUpdateStore}
+        onRefreshStudents={refreshStudentsFromApi}
         onTriggerSmsBroadcast={(template, targets) => {
           setSmsTargetStudents(targets);
           setSmsInitialTemplate(template);
@@ -2734,6 +2222,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         onClose={() => setIsPromotionModalOpen(false)}
         store={apiStore}
         onUpdateStore={onUpdateStore}
+        onRefreshStudents={refreshStudentsFromApi}
         initialSourceClass={classFilter !== 'All' ? classFilter : undefined}
         initialSourceSection={sectionFilter !== 'All' ? sectionFilter : undefined}
       />

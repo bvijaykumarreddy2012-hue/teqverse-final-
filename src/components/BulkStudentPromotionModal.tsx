@@ -31,6 +31,7 @@ import {
   Student,
   StudentStatus
 } from '../types';
+import { apiClient } from '../services/apiClient';
 
 export interface ExamResultSummary {
   studentId: string;
@@ -45,6 +46,7 @@ interface BulkStudentPromotionModalProps {
   onClose: () => void;
   store: SchoolStoreData;
   onUpdateStore: (updater: (prev: SchoolStoreData) => SchoolStoreData) => void;
+  onRefreshStudents?: () => Promise<any> | void;
   initialSourceClass?: string;
   initialSourceSection?: string;
   examResults?: ExamResultSummary[];
@@ -136,6 +138,7 @@ export const BulkStudentPromotionModal: React.FC<BulkStudentPromotionModalProps>
   onClose,
   store,
   onUpdateStore,
+  onRefreshStudents,
   initialSourceClass,
   initialSourceSection,
   examResults
@@ -160,6 +163,7 @@ export const BulkStudentPromotionModal: React.FC<BulkStudentPromotionModalProps>
   // Working drafts for selected students
   const [drafts, setDrafts] = useState<Record<string, StudentPromotionDraft>>({});
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
+  const [promotionError, setPromotionError] = useState<string | null>(null);
   const [executionResult, setExecutionResult] = useState<{
     promotedCount: number;
     graduatedCount: number;
@@ -172,12 +176,14 @@ export const BulkStudentPromotionModal: React.FC<BulkStudentPromotionModalProps>
     if (store.classes && store.classes.length > 0) {
       return store.classes.map(c => c.name);
     }
-    return Array.from(new Set(store.students.map(s => s.classGrade))).filter(Boolean);
+    return Array.from(new Set(store.students.filter(s => !s.isDeleted).map(s => s.classGrade))).filter(Boolean);
   }, [store.classes, store.students]);
 
   // When opening or changing source class, initialize the drafts
   const initializeDraftsForSource = (sourceClass: string, sourceSection: string) => {
+    setPromotionError(null);
     const candidates = store.students.filter(s => {
+      if (s.isDeleted) return false;
       const matchClass = sourceClass === 'All' || s.classGrade === sourceClass;
       const matchSection = sourceSection === 'All' || s.section === sourceSection;
       return matchClass && matchSection;
@@ -402,76 +408,103 @@ export const BulkStudentPromotionModal: React.FC<BulkStudentPromotionModalProps>
     });
   };
 
-  const handleExecutePromotion = () => {
+  const handleExecutePromotion = async () => {
     const selectedDrafts = Object.values(drafts).filter(d => d.selected);
     if (selectedDrafts.length === 0) {
-      alert('Please select at least one student to promote.');
+      setPromotionError('Please select at least one student to promote.');
       return;
     }
 
     setIsProcessing(true);
+    setPromotionError(null);
 
     const nowIso = new Date().toISOString().split('T')[0];
     const userAdminName = store.profile?.principalName?.split(',')?.[0] || 'Administrator';
 
-    const newHistoryRecords: PromotionHistoryRecord[] = selectedDrafts.map(d => ({
-      id: `prom-${Date.now()}-${d.student.id}`,
-      studentId: d.student.id,
-      studentName: `${d.student.firstName} ${d.student.lastName}`,
-      admissionNo: d.student.admissionNo,
-      fromClass: d.currentClass,
-      fromSection: d.currentSection,
-      toClass: d.targetClass,
-      toSection: d.targetSection,
-      fromAcademicYear: d.student.academicYear || store.profile.academicYear,
-      toAcademicYear: d.targetAcademicYear,
-      action: d.action,
-      promotedDate: nowIso,
-      promotedBy: userAdminName,
-      remarks: d.remarks || 'Annual promotion tool batch process'
-    }));
-
-    // Generate updated students mapping
-    const draftMap = new Map(selectedDrafts.map(d => [d.studentId, d]));
-
-    onUpdateStore(prev => ({
-      ...prev,
-      students: prev.students.map(s => {
-        const draft = draftMap.get(s.id);
-        if (!draft) return s;
-
-        // Auto update roll number prefix if configured
-        let updatedRoll = draft.newRollNo || s.rollNo;
-        if (autoUpdateRollNumbers && draft.action === 'Promoted') {
-          // If rollNo format was like "9A-04", convert to "10A-04"
-          const match = s.rollNo.match(/^(\d+)([A-Z])-(\d+)$/);
-          if (match) {
-            const nextClassNum = parseInt(match[1], 10) + 1;
-            updatedRoll = `${nextClassNum}${draft.targetSection || match[2]}-${match[3]}`;
+    try {
+      const results = await Promise.all(
+        selectedDrafts.map(async d => {
+          const s = d.student;
+          let updatedRoll = d.newRollNo || s.rollNo;
+          if (autoUpdateRollNumbers && d.action === 'Promoted' && s.rollNo) {
+            const match = s.rollNo.match(/^(\d+)([A-Z])-(\d+)$/);
+            if (match) {
+              const nextClassNum = parseInt(match[1], 10) + 1;
+              updatedRoll = `${nextClassNum}${d.targetSection || match[2]}-${match[3]}`;
+            }
           }
-        }
+          const nextClassGrade = d.targetClass === 'Alumni / Graduated' ? s.classGrade : d.targetClass;
+          const res = await apiClient.updateStudent(d.studentId, {
+            classGrade: nextClassGrade,
+            section: d.targetSection,
+            academicYear: d.targetAcademicYear,
+            status: d.targetStatus,
+            rollNo: updatedRoll
+          });
+          return {
+            draft: d,
+            ok: res.status === 200 && Boolean(res.data?.student),
+            error: res.error,
+            updatedStudent: res.data?.student
+          };
+        })
+      );
 
-        return {
-          ...s,
-          classGrade: draft.targetClass === 'Alumni / Graduated' ? s.classGrade : draft.targetClass,
-          section: draft.targetSection,
-          academicYear: draft.targetAcademicYear,
-          status: draft.targetStatus,
-          rollNo: updatedRoll
-        };
-      }),
-      promotionHistory: [...(prev.promotionHistory || []), ...newHistoryRecords]
-    }));
+      const succeeded = results.filter(r => r.ok);
+      const failed = results.filter(r => !r.ok);
 
-    setExecutionResult({
-      promotedCount: stats.willPromote,
-      graduatedCount: stats.willGraduate,
-      retainedCount: stats.willRetain,
-      totalUpdated: selectedDrafts.length
-    });
+      if (succeeded.length === 0) {
+        setPromotionError(failed[0]?.error || 'Failed to save promotion changes to the school server.');
+        setIsProcessing(false);
+        return;
+      }
 
-    setIsProcessing(false);
-    setCurrentStep(3);
+      const newHistoryRecords: PromotionHistoryRecord[] = succeeded.map(({ draft: d }) => ({
+        id: `prom-${Date.now()}-${d.student.id}`,
+        studentId: d.student.id,
+        studentName: `${d.student.firstName} ${d.student.lastName}`,
+        admissionNo: d.student.admissionNo,
+        fromClass: d.currentClass,
+        fromSection: d.currentSection,
+        toClass: d.targetClass,
+        toSection: d.targetSection,
+        fromAcademicYear: d.student.academicYear || store.profile.academicYear,
+        toAcademicYear: d.targetAcademicYear,
+        action: d.action,
+        promotedDate: nowIso,
+        promotedBy: userAdminName,
+        remarks: d.remarks || 'Annual promotion tool batch process'
+      }));
+
+      const updatedMap = new Map(succeeded.map(r => [r.draft.studentId, r.updatedStudent]));
+      onUpdateStore(prev => ({
+        ...prev,
+        students: prev.students.map(s => updatedMap.get(s.id) || s),
+        promotionHistory: [...(prev.promotionHistory || []), ...newHistoryRecords]
+      }));
+
+      if (onRefreshStudents) {
+        await onRefreshStudents();
+      }
+
+      if (failed.length > 0) {
+        setPromotionError(
+          `Updated ${succeeded.length} students on the server, but ${failed.length} failed (${failed[0]?.error || 'server error'}).`
+        );
+      }
+
+      setExecutionResult({
+        promotedCount: succeeded.filter(r => r.draft.action === 'Promoted').length,
+        graduatedCount: succeeded.filter(r => r.draft.action === 'Graduated').length,
+        retainedCount: succeeded.filter(r => r.draft.action === 'Retained').length,
+        totalUpdated: succeeded.length
+      });
+      setCurrentStep(3);
+    } catch (err: any) {
+      setPromotionError(err?.message || 'Failed to execute bulk promotion.');
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   if (!isOpen) return null;
@@ -1109,6 +1142,11 @@ export const BulkStudentPromotionModal: React.FC<BulkStudentPromotionModalProps>
         </div>
 
         {/* Modal Footer Controls */}
+        {promotionError && (
+          <div role="alert" className="mx-6 mb-2 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">
+            {promotionError}
+          </div>
+        )}
         <div className="p-4 px-6 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex items-center justify-between">
           <div>
             {currentStep === 2 && (

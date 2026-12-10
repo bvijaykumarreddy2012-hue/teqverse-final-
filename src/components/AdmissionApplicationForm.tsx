@@ -64,6 +64,7 @@ export interface UploadedDocItem {
   name: string;
   category: string;
   fileSize: string;
+  sizeBytes?: number;
   uploadDate: string;
   verified: boolean;
   notes?: string;
@@ -73,6 +74,24 @@ export interface UploadedDocItem {
   sha256?: string;
 }
 
+const DEFAULT_GRADE_OPTIONS = [
+  'Nursery',
+  'LKG',
+  'UKG',
+  'Grade 1',
+  'Grade 2',
+  'Grade 3',
+  'Grade 4',
+  'Grade 5',
+  'Grade 6',
+  'Grade 7',
+  'Grade 8',
+  'Grade 9',
+  'Grade 10',
+  'Grade 11',
+  'Grade 12'
+];
+
 export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> = ({
   store,
   onBack,
@@ -81,7 +100,19 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
   initialStudent
 }) => {
   const isEditMode = Boolean(initialStudent);
+  const [draftStudentId] = useState<string>(() =>
+    initialStudent?.id || `std-${typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`}`
+  );
   const [activeSection, setActiveSection] = useState<FormSection>('personal');
+
+  const classGradeOptions = useMemo(() => {
+    const names = (store.classes || []).map(c => c.name).filter(Boolean);
+    const list = names.length > 0 ? [...names] : [...DEFAULT_GRADE_OPTIONS];
+    if (initialStudent?.classGrade && !list.includes(initialStudent.classGrade)) {
+      list.unshift(initialStudent.classGrade);
+    }
+    return list;
+  }, [store.classes, initialStudent?.classGrade]);
 
   // Form State (initialized from initialStudent when editing an existing scholar)
   const [formData, setFormData] = useState(() => ({
@@ -105,7 +136,7 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
     fatherName: initialStudent?.fatherName || (initialStudent as any)?.parentName || '',
     fatherOccupation: (initialStudent as any)?.fatherOccupation || '',
     fatherPhone: initialStudent?.fatherPhone || initialStudent?.parentPhone || '',
-    fatherEmail: initialStudent?.parentEmail || '',
+    fatherEmail: (initialStudent as any)?.fatherEmail || initialStudent?.parentEmail || '',
     fatherAadhaar: (initialStudent as any)?.fatherAadhaar || '',
     motherName: initialStudent?.motherName || '',
     motherOccupation: (initialStudent as any)?.motherOccupation || '',
@@ -133,14 +164,18 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
     percentage: (initialStudent as any)?.percentage || '',
     tcNumber: (initialStudent as any)?.tcNumber || '',
     tcDate: (initialStudent as any)?.tcDate || '',
-    appliedClassGrade: initialStudent?.classGrade || store.classes[0]?.name || '',
+    appliedClassGrade: initialStudent?.classGrade || store.classes[0]?.name || 'Grade 1',
     section: initialStudent?.section || 'A',
     rollNo: initialStudent?.rollNo || '',
     status: initialStudent?.status || 'Active',
     scholarRollNo:
       initialStudent?.admissionNo ||
       `TV-2026-${String(store.students.length + 101).padStart(4, '0')}`,
-    commuteType: (initialStudent?.commuteType || 'Day Scholar (Own Transport)') as CommuteType,
+    commuteType: (
+      initialStudent?.commuteType === 'Day Scholar'
+        ? 'Day Scholar (Own Transport)'
+        : (initialStudent?.commuteType || 'Day Scholar (Own Transport)')
+    ) as CommuteType,
     transportOpted: Boolean(initialStudent?.transportOpted || initialStudent?.commuteType?.includes('Bus')),
     busRoute: initialStudent?.busRoute || initialStudent?.busRouteNo || '',
     hostelBlock: initialStudent?.hostelBlock || initialStudent?.hostelRoomNo || ''
@@ -153,11 +188,13 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
       name: d.title,
       category: d.category,
       fileSize: d.fileSizeBytes ? `${Math.round(d.fileSizeBytes / 1024)} KB` : '120 KB',
+      sizeBytes: d.fileSizeBytes || 0,
       uploadDate: d.uploadDate || new Date().toISOString().split('T')[0],
       verified: Boolean(d.isVerified),
       notes: d.documentNo,
-      fileUrl: d.fileUrl,
-      mimeType: d.fileType
+      fileUrl: d.fileUrl || d.downloadUrl || d.url,
+      mimeType: d.fileType || d.mimeType,
+      serverDocId: d.id
     }))
   );
 
@@ -430,8 +467,9 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
         mimeType: selectedFileForUpload.type || 'application/octet-stream',
         contentBase64: dataUrl,
         category,
-        entityType: 'student',
-        accessScope: 'INSTITUTION'
+        entityType: isEditMode ? 'student' : 'admission_draft',
+        entityId: draftStudentId,
+        accessScope: 'PRIVATE'
       });
 
       setUploadProgress(85);
@@ -444,6 +482,7 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
           name: title,
           category,
           fileSize: formatBytes(selectedFileForUpload.size),
+          sizeBytes: selectedFileForUpload.size,
           uploadDate: new Date().toISOString().split('T')[0],
           verified: true,
           notes: uploadNotes.trim() || undefined,
@@ -480,19 +519,33 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
   const commitStudentSave = async () => {
     setSubmissionError('');
     if (!isEditMode && duplicateMatch) {
+      setSubmissionError('Duplicate student record detected. Please inspect the existing student record before continuing.');
       return;
     }
 
     if (!formData.firstName.trim() || !formData.lastName.trim()) {
+      setSubmissionError('Student first name and last name are required.');
+      setActiveSection('personal');
+      return;
+    }
+
+    if (!formData.appliedClassGrade.trim()) {
+      setSubmissionError('Please select a target class / grade before saving.');
+      setActiveSection('academic');
       return;
     }
 
     const dobInput = String(formData.dob || '').trim();
-    const dobMatch = dobInput.match(/^(\d{2})[-/](\d{2})[-/](\d{4})$/);
-    const dobText = dobMatch ? `${dobMatch[3]}-${dobMatch[2]}-${dobMatch[1]}` : '';
+    const isoDobMatch = dobInput.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const dmyDobMatch = dobInput.match(/^(\d{2})[-/](\d{2})[-/](\d{4})$/);
+    const dobText = isoDobMatch
+      ? `${isoDobMatch[1]}-${isoDobMatch[2]}-${isoDobMatch[3]}`
+      : dmyDobMatch
+      ? `${dmyDobMatch[3]}-${dmyDobMatch[2]}-${dmyDobMatch[1]}`
+      : '';
     const parsedDob = dobText ? new Date(`${dobText}T00:00:00.000Z`) : new Date(Number.NaN);
     const todayUtc = new Date().toISOString().slice(0, 10);
-    if (!dobMatch ||
+    if (!dobText ||
         Number.isNaN(parsedDob.getTime()) ||
         parsedDob.toISOString().slice(0, 10) !== dobText) {
       setSubmissionError('Enter date of birth as DD-MM-YYYY (day-month-year).');
@@ -511,9 +564,13 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
       initialStudent?.admissionNo ||
       `TV-2026-${String(store.students.length + 101).padStart(4, '0')}`;
 
-    const savedStudent: Student = {
+    const documentIds = documents
+      .map(d => d.serverDocId || d.id)
+      .filter((id): id is string => Boolean(id));
+
+    const savedStudent: Student & { documentIds?: string[] } = {
       ...(initialStudent || {}),
-      id: initialStudent?.id || `std-${Date.now()}`,
+      id: draftStudentId,
       admissionNo: newAdmissionNo,
       studentId: newStudentId,
       rollNo:
@@ -528,20 +585,37 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
       bloodGroup: formData.bloodGroup,
       aadhaarNo: formData.aadhaarNo.trim() || undefined,
       address: formData.permanentAddress || initialStudent?.address || '',
+      communicationAddress: formData.sameAsPermanent
+        ? (formData.permanentAddress || initialStudent?.address || '')
+        : formData.communicationAddress,
       city: formData.city,
       state: formData.state,
       pincode: formData.pincode,
       fatherName: formData.fatherName || initialStudent?.fatherName || '',
+      fatherOccupation: formData.fatherOccupation || undefined,
       fatherPhone: formData.fatherPhone || initialStudent?.parentPhone || '',
+      fatherEmail: formData.fatherEmail || undefined,
       motherName: formData.motherName || initialStudent?.motherName || '',
+      motherOccupation: formData.motherOccupation || undefined,
       motherPhone: formData.motherPhone || initialStudent?.motherPhone || '',
+      motherEmail: formData.motherEmail || undefined,
+      guardianName: formData.guardianName || undefined,
+      guardianRelation: formData.guardianRelation || undefined,
+      guardianPhone: formData.guardianPhone || undefined,
+      annualFamilyIncome: formData.annualFamilyIncome || undefined,
       parentPhone: formData.fatherPhone || formData.candidateMobile || initialStudent?.parentPhone || '',
       parentEmail: formData.fatherEmail || formData.candidateEmail || initialStudent?.parentEmail || '',
       emergencyContact: formData.emergencyContact || formData.fatherPhone || initialStudent?.emergencyContact || '',
       emergencyContactRelation: formData.emergencyRelation,
       previousSchool: formData.previousSchool || undefined,
+      previousBoard: formData.previousBoard || undefined,
+      previousClass: formData.previousClass || undefined,
+      passingYear: formData.passingYear || undefined,
+      percentage: formData.percentage || undefined,
+      tcNumber: formData.tcNumber || undefined,
+      tcDate: formData.tcDate || undefined,
       admissionDate: initialStudent?.admissionDate || new Date().toISOString().split('T')[0],
-      academicYear: initialStudent?.academicYear || '2026-2027',
+      academicYear: initialStudent?.academicYear || store.profile?.academicYear || '2026-2027',
       classGrade: formData.appliedClassGrade,
       section: formData.section,
       commuteType: formData.commuteType,
@@ -553,6 +627,7 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
       photoUrl: formData.photoUrl,
       status: (formData.status as any) || initialStudent?.status || 'Active',
       version: isEditMode ? ((initialStudent as any)?.version || 1) + 1 : 1,
+      documentIds,
       documents: documents.map(d => ({
         id: d.id,
         title: d.name,
@@ -561,7 +636,7 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
         uploadDate: d.uploadDate,
         isVerified: d.verified,
         documentNo: d.notes,
-        fileSizeBytes: 420000,
+        fileSizeBytes: d.sizeBytes || 0,
         fileUrl: d.fileUrl
       }))
     };
@@ -840,6 +915,7 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
                       onChange={e => setFormData({ ...formData, bloodGroup: e.target.value })}
                       className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-slate-100 focus:border-sky-500 outline-none font-medium cursor-pointer"
                     >
+                      <option value="">Select Blood Group</option>
                       <option value="A+">A+</option>
                       <option value="A-">A-</option>
                       <option value="B+">B+</option>
@@ -1147,6 +1223,7 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
                       onChange={e => setFormData({ ...formData, previousBoard: e.target.value })}
                       className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-slate-100 focus:border-sky-500 outline-none font-medium cursor-pointer"
                     >
+                      <option value="">Select Board</option>
                       <option value="CBSE">CBSE (Central Board of Secondary Education)</option>
                       <option value="ICSE">ICSE / ISC</option>
                       <option value="State Board">State Board</option>
@@ -1189,9 +1266,9 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
                         onChange={e => setFormData({ ...formData, appliedClassGrade: e.target.value })}
                         className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:border-sky-500 outline-none font-bold cursor-pointer"
                       >
-                        {store.classes.map(c => (
-                          <option key={c.id} value={c.name}>
-                            {c.name}
+                        {classGradeOptions.map(grade => (
+                          <option key={grade} value={grade}>
+                            {grade}
                           </option>
                         ))}
                       </select>

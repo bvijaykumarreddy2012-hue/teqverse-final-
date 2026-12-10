@@ -112181,6 +112181,29 @@ ALTER TABLE students ADD COLUMN IF NOT EXISTS bus_route VARCHAR(128);
 ALTER TABLE students ADD COLUMN IF NOT EXISTS bus_route_no VARCHAR(64);
 ALTER TABLE students ADD COLUMN IF NOT EXISTS bus_stop VARCHAR(128);
 ALTER TABLE students ADD COLUMN IF NOT EXISTS medical_alerts TEXT;
+ALTER TABLE students ADD COLUMN IF NOT EXISTS previous_school VARCHAR(256);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS previous_board VARCHAR(128);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS previous_class VARCHAR(64);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS passing_year VARCHAR(16);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS percentage VARCHAR(32);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS tc_number VARCHAR(128);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS tc_date VARCHAR(32);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS admission_date VARCHAR(32);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS academic_year VARCHAR(32);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS transport_opted BOOLEAN DEFAULT FALSE;
+ALTER TABLE students ADD COLUMN IF NOT EXISTS hostel_block VARCHAR(128);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS hostel_room_no VARCHAR(64);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS hostel_bed_no VARCHAR(64);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS father_occupation VARCHAR(128);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS father_email VARCHAR(256);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS mother_occupation VARCHAR(128);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS mother_email VARCHAR(256);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS guardian_name VARCHAR(256);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS guardian_relation VARCHAR(64);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS guardian_phone VARCHAR(64);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS annual_family_income VARCHAR(64);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS communication_address TEXT;
+ALTER TABLE students ADD COLUMN IF NOT EXISTS emergency_contact_relation VARCHAR(64);
 UPDATE students SET student_id = id WHERE student_id IS NULL;
 
 -- 9. Staff
@@ -113676,7 +113699,30 @@ var COLUMN_PATCH_STATEMENTS = [
   "UPDATE audit_logs SET created_at = timestamp WHERE created_at IS NULL AND timestamp IS NOT NULL",
   "CREATE UNIQUE INDEX IF NOT EXISTS uk_meeting_user ON meeting_participants (meeting_id, user_id)",
   ...NEW_TABLE_DDLS,
-  "ALTER TABLE meeting_invites ADD COLUMN IF NOT EXISTS source_entity_id VARCHAR(64)"
+  "ALTER TABLE meeting_invites ADD COLUMN IF NOT EXISTS source_entity_id VARCHAR(64)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS previous_school VARCHAR(256)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS previous_board VARCHAR(128)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS previous_class VARCHAR(64)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS passing_year VARCHAR(16)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS percentage VARCHAR(32)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS tc_number VARCHAR(128)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS tc_date VARCHAR(32)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS admission_date VARCHAR(32)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS academic_year VARCHAR(32)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS transport_opted BOOLEAN DEFAULT FALSE",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS hostel_block VARCHAR(128)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS hostel_room_no VARCHAR(64)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS hostel_bed_no VARCHAR(64)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS father_occupation VARCHAR(128)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS father_email VARCHAR(256)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS mother_occupation VARCHAR(128)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS mother_email VARCHAR(256)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS guardian_name VARCHAR(256)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS guardian_relation VARCHAR(64)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS guardian_phone VARCHAR(64)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS annual_family_income VARCHAR(64)",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS communication_address TEXT",
+  "ALTER TABLE students ADD COLUMN IF NOT EXISTS emergency_contact_relation VARCHAR(64)"
 ];
 async function applyColumnPatches(query) {
   await query(`${COLUMN_PATCH_STATEMENTS.join(";\n")}
@@ -117485,19 +117531,32 @@ router4.post("/push", authenticateToken, async (req, res) => {
               admissionNo = `${admissionNo}-${op2.recordId.slice(-4)}`;
             }
             const isDeletedVal = Boolean(s4.is_deleted ?? s4.isDeleted ?? false);
+            const commuteVal = s4.commute_type || s4.commuteType || "Day Scholar";
+            const transportOptedVal = Boolean(s4.transport_opted ?? s4.transportOpted ?? String(commuteVal).includes("Bus"));
             await db.query(`
               INSERT INTO students (
-                id, institution_id, admission_no, roll_no, first_name, last_name,
+                id, institution_id, admission_no, student_id, roll_no, first_name, middle_name, last_name,
                 class_grade, section, gender, dob, blood_group, parent_name,
-                parent_phone, parent_email, address, commute_type, status, photo_url,
+                parent_phone, parent_email, father_name, father_phone, mother_name, mother_phone,
+                emergency_contact, address, city, state, pincode, commute_type, transport_opted,
+                bus_route, bus_route_no, bus_stop, hostel_block, hostel_room_no, hostel_bed_no,
+                previous_school, admission_date, academic_year, medical_alerts, status, photo_url,
                 fee_balance, is_deleted, version, created_at, updated_at
               ) VALUES (
-                $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, NOW(), NOW()
+                $1, $2, $3, $4, $5, $6, $7, $8,
+                $9, $10, $11, $12, $13, $14,
+                $15, $16, $17, $18, $19, $20,
+                $21, $22, $23, $24, $25, $26, $27,
+                $28, $29, $30, $31, $32, $33,
+                $34, $35, $36, $37, $38, $39,
+                $40, $41, $42, NOW(), NOW()
               )
               ON CONFLICT (id) DO UPDATE SET
                 admission_no = EXCLUDED.admission_no,
+                student_id = COALESCE(EXCLUDED.student_id, students.student_id),
                 roll_no = EXCLUDED.roll_no,
                 first_name = EXCLUDED.first_name,
+                middle_name = COALESCE(EXCLUDED.middle_name, students.middle_name),
                 last_name = EXCLUDED.last_name,
                 class_grade = EXCLUDED.class_grade,
                 section = EXCLUDED.section,
@@ -117507,8 +117566,27 @@ router4.post("/push", authenticateToken, async (req, res) => {
                 parent_name = COALESCE(EXCLUDED.parent_name, students.parent_name),
                 parent_phone = EXCLUDED.parent_phone,
                 parent_email = COALESCE(EXCLUDED.parent_email, students.parent_email),
+                father_name = COALESCE(EXCLUDED.father_name, students.father_name),
+                father_phone = COALESCE(EXCLUDED.father_phone, students.father_phone),
+                mother_name = COALESCE(EXCLUDED.mother_name, students.mother_name),
+                mother_phone = COALESCE(EXCLUDED.mother_phone, students.mother_phone),
+                emergency_contact = COALESCE(EXCLUDED.emergency_contact, students.emergency_contact),
                 address = COALESCE(EXCLUDED.address, students.address),
+                city = COALESCE(EXCLUDED.city, students.city),
+                state = COALESCE(EXCLUDED.state, students.state),
+                pincode = COALESCE(EXCLUDED.pincode, students.pincode),
                 commute_type = COALESCE(EXCLUDED.commute_type, students.commute_type),
+                transport_opted = EXCLUDED.transport_opted,
+                bus_route = COALESCE(EXCLUDED.bus_route, students.bus_route),
+                bus_route_no = COALESCE(EXCLUDED.bus_route_no, students.bus_route_no),
+                bus_stop = COALESCE(EXCLUDED.bus_stop, students.bus_stop),
+                hostel_block = COALESCE(EXCLUDED.hostel_block, students.hostel_block),
+                hostel_room_no = COALESCE(EXCLUDED.hostel_room_no, students.hostel_room_no),
+                hostel_bed_no = COALESCE(EXCLUDED.hostel_bed_no, students.hostel_bed_no),
+                previous_school = COALESCE(EXCLUDED.previous_school, students.previous_school),
+                admission_date = COALESCE(EXCLUDED.admission_date, students.admission_date),
+                academic_year = COALESCE(EXCLUDED.academic_year, students.academic_year),
+                medical_alerts = COALESCE(EXCLUDED.medical_alerts, students.medical_alerts),
                 status = EXCLUDED.status,
                 photo_url = COALESCE(EXCLUDED.photo_url, students.photo_url),
                 fee_balance = EXCLUDED.fee_balance,
@@ -117520,8 +117598,10 @@ router4.post("/push", authenticateToken, async (req, res) => {
               op2.recordId,
               user.institutionId,
               admissionNo,
+              s4.student_id || s4.studentId || op2.recordId,
               s4.roll_no || s4.rollNo || "",
               s4.first_name || s4.firstName || "Student",
+              s4.middle_name || s4.middleName || null,
               s4.last_name || s4.lastName || "Scholar",
               s4.class_grade || s4.classGrade || "10",
               s4.section || "A",
@@ -117531,8 +117611,27 @@ router4.post("/push", authenticateToken, async (req, res) => {
               s4.parent_name || s4.parentName || s4.fatherName || null,
               s4.parent_phone || s4.parentPhone || "+91 98765 00000",
               s4.parent_email || s4.parentEmail || null,
+              s4.father_name || s4.fatherName || s4.parentName || null,
+              s4.father_phone || s4.fatherPhone || s4.parentPhone || null,
+              s4.mother_name || s4.motherName || null,
+              s4.mother_phone || s4.motherPhone || null,
+              s4.emergency_contact || s4.emergencyContact || null,
               s4.address || null,
-              s4.commute_type || s4.commuteType || "Day Scholar",
+              s4.city || null,
+              s4.state || null,
+              s4.pincode || null,
+              commuteVal,
+              transportOptedVal,
+              s4.bus_route || s4.busRoute || null,
+              s4.bus_route_no || s4.busRouteNo || null,
+              s4.bus_stop || s4.busStop || null,
+              s4.hostel_block || s4.hostelBlock || null,
+              s4.hostel_room_no || s4.hostelRoomNo || null,
+              s4.hostel_bed_no || s4.hostelBedNo || null,
+              s4.previous_school || s4.previousSchool || null,
+              s4.admission_date || s4.admissionDate || null,
+              s4.academic_year || s4.academicYear || null,
+              s4.medical_alerts || s4.medicalAlerts || null,
               s4.status || "Active",
               s4.photo_url || s4.photoUrl || null,
               Number(s4.fee_balance !== void 0 ? s4.fee_balance : s4.feeBalance !== void 0 ? s4.feeBalance : 0),
@@ -118135,14 +118234,40 @@ router4.post("/push", authenticateToken, async (req, res) => {
           id: op2.recordId,
           institution_id: user.institutionId,
           admission_no: s4.admission_no || s4.admissionNo || s4.studentId || (idx !== -1 ? state2.students[idx].admission_no : `TV-${op2.recordId.slice(-6)}`),
+          student_id: s4.student_id || s4.studentId || (idx !== -1 ? state2.students[idx].student_id : op2.recordId),
           roll_no: s4.roll_no || s4.rollNo || (idx !== -1 ? state2.students[idx].roll_no : ""),
           first_name: s4.first_name || s4.firstName || (idx !== -1 ? state2.students[idx].first_name : "Student"),
+          middle_name: s4.middle_name ?? s4.middleName ?? (idx !== -1 ? state2.students[idx].middle_name : ""),
           last_name: s4.last_name || s4.lastName || (idx !== -1 ? state2.students[idx].last_name : "Scholar"),
           class_grade: s4.class_grade || s4.classGrade || (idx !== -1 ? state2.students[idx].class_grade : "10"),
           section: s4.section || (idx !== -1 ? state2.students[idx].section : "A"),
           gender: s4.gender || (idx !== -1 ? state2.students[idx].gender : "Other"),
           dob: s4.dob || (idx !== -1 ? state2.students[idx].dob : "2012-05-15"),
+          blood_group: s4.blood_group ?? s4.bloodGroup ?? (idx !== -1 ? state2.students[idx].blood_group : ""),
+          parent_name: s4.parent_name ?? s4.parentName ?? s4.fatherName ?? (idx !== -1 ? state2.students[idx].parent_name : ""),
           parent_phone: s4.parent_phone || s4.parentPhone || (idx !== -1 ? state2.students[idx].parent_phone : "+91 98765 00000"),
+          parent_email: s4.parent_email ?? s4.parentEmail ?? (idx !== -1 ? state2.students[idx].parent_email : ""),
+          father_name: s4.father_name ?? s4.fatherName ?? s4.parentName ?? (idx !== -1 ? state2.students[idx].father_name : ""),
+          father_phone: s4.father_phone ?? s4.fatherPhone ?? s4.parentPhone ?? (idx !== -1 ? state2.students[idx].father_phone : ""),
+          mother_name: s4.mother_name ?? s4.motherName ?? (idx !== -1 ? state2.students[idx].mother_name : ""),
+          mother_phone: s4.mother_phone ?? s4.motherPhone ?? (idx !== -1 ? state2.students[idx].mother_phone : ""),
+          emergency_contact: s4.emergency_contact ?? s4.emergencyContact ?? (idx !== -1 ? state2.students[idx].emergency_contact : ""),
+          address: s4.address ?? (idx !== -1 ? state2.students[idx].address : ""),
+          city: s4.city ?? (idx !== -1 ? state2.students[idx].city : ""),
+          state: s4.state ?? (idx !== -1 ? state2.students[idx].state : ""),
+          pincode: s4.pincode ?? (idx !== -1 ? state2.students[idx].pincode : ""),
+          commute_type: s4.commute_type || s4.commuteType || (idx !== -1 ? state2.students[idx].commute_type : "Day Scholar"),
+          transport_opted: Boolean(s4.transport_opted ?? s4.transportOpted ?? (idx !== -1 ? state2.students[idx].transport_opted : false)),
+          bus_route: s4.bus_route ?? s4.busRoute ?? (idx !== -1 ? state2.students[idx].bus_route : ""),
+          bus_route_no: s4.bus_route_no ?? s4.busRouteNo ?? (idx !== -1 ? state2.students[idx].bus_route_no : ""),
+          bus_stop: s4.bus_stop ?? s4.busStop ?? (idx !== -1 ? state2.students[idx].bus_stop : ""),
+          hostel_block: s4.hostel_block ?? s4.hostelBlock ?? (idx !== -1 ? state2.students[idx].hostel_block : ""),
+          hostel_room_no: s4.hostel_room_no ?? s4.hostelRoomNo ?? (idx !== -1 ? state2.students[idx].hostel_room_no : ""),
+          hostel_bed_no: s4.hostel_bed_no ?? s4.hostelBedNo ?? (idx !== -1 ? state2.students[idx].hostel_bed_no : ""),
+          previous_school: s4.previous_school ?? s4.previousSchool ?? (idx !== -1 ? state2.students[idx].previous_school : ""),
+          academic_year: s4.academic_year ?? s4.academicYear ?? (idx !== -1 ? state2.students[idx].academic_year : ""),
+          photo_url: s4.photo_url ?? s4.photoUrl ?? (idx !== -1 ? state2.students[idx].photo_url : ""),
+          is_deleted: Boolean(s4.is_deleted ?? s4.isDeleted ?? (idx !== -1 ? state2.students[idx].is_deleted : false)),
           fee_balance: Number(
             s4.fee_balance !== void 0 ? s4.fee_balance : s4.feeBalance !== void 0 ? s4.feeBalance : idx !== -1 ? state2.students[idx].fee_balance || 0 : 0
           ),
@@ -118394,6 +118519,7 @@ function mapDeltaStudent(raw) {
   return {
     ...raw,
     id: raw.id,
+    publicId: raw.public_id || raw.publicId || null,
     studentId: raw.student_id || raw.studentId || raw.id,
     firstName: raw.first_name || raw.firstName || "",
     middleName: raw.middle_name || raw.middleName || "",
@@ -118405,10 +118531,31 @@ function mapDeltaStudent(raw) {
     parentPhone: raw.parent_phone || raw.parentPhone || raw.father_phone || raw.fatherPhone || "",
     parentEmail: raw.parent_email || raw.parentEmail || "",
     parentName: raw.parent_name || raw.parentName || raw.father_name || raw.fatherName || "",
+    fatherName: raw.father_name || raw.fatherName || "",
+    fatherPhone: raw.father_phone || raw.fatherPhone || "",
+    motherName: raw.mother_name || raw.motherName || "",
+    motherPhone: raw.mother_phone || raw.motherPhone || "",
+    emergencyContact: raw.emergency_contact || raw.emergencyContact || "",
+    city: raw.city || "",
+    state: raw.state || "",
+    pincode: raw.pincode || "",
     dob: raw.dob ? String(raw.dob).split("T")[0] : "",
     status: raw.status || "Active",
     gender: raw.gender || "Male",
     commuteType: raw.commute_type || raw.commuteType || "Day Scholar",
+    transportOpted: Boolean(raw.transport_opted ?? raw.transportOpted ?? String(raw.commute_type || raw.commuteType || "").includes("Bus")),
+    busRoute: raw.bus_route || raw.busRoute || "",
+    busRouteNo: raw.bus_route_no || raw.busRouteNo || "",
+    busStop: raw.bus_stop || raw.busStop || "",
+    hostelBlock: raw.hostel_block || raw.hostelBlock || "",
+    hostelRoomNo: raw.hostel_room_no || raw.hostelRoomNo || "",
+    hostelBedNo: raw.hostel_bed_no || raw.hostelBedNo || "",
+    previousSchool: raw.previous_school || raw.previousSchool || "",
+    previousBoard: raw.previous_board || raw.previousBoard || "",
+    tcNumber: raw.tc_number || raw.tcNumber || "",
+    admissionDate: raw.admission_date || raw.admissionDate || "",
+    academicYear: raw.academic_year || raw.academicYear || "",
+    medicalAlerts: raw.medical_alerts || raw.medicalAlerts || "",
     bloodGroup: raw.blood_group || raw.bloodGroup || "",
     address: raw.address || "",
     photoUrl: raw.photo_url || raw.photoUrl || "",
@@ -118718,7 +118865,7 @@ router4.get("/pull", authenticateToken, async (req, res) => {
             'schoolEvents', ${agg("school_events", "SELECT * FROM school_events WHERE institution_id = $1 AND updated_at > $2")},
             'campusVouchers', ${agg("campus_vouchers", "SELECT * FROM campus_vouchers WHERE institution_id = $1 AND created_at > $2")},
             'inventoryAssets', ${agg("inventory_assets", "SELECT * FROM inventory_assets WHERE institution_id = $1 AND created_at > $2")},
-            'deletedOps', ${agg("sync_operations_log", "SELECT entity_type, record_id FROM sync_operations_log WHERE institution_id = $1 AND action = 'DELETE' AND processed_at > $2")},
+            'deletedOps', ${agg("sync_operations_log", "SELECT entity_type, record_id, payload FROM sync_operations_log WHERE institution_id = $1 AND action = 'DELETE' AND processed_at > $2")},
             'syncExtRows', ${agg("sync_operations_log", "SELECT entity_type, record_id, payload, processed_at FROM sync_operations_log WHERE institution_id = $1 AND entity_type IN ('permission_settings', 'admission_enquiry', 'homework_assignment', 'support_ticket') AND processed_at > $2 ORDER BY processed_at DESC")},
             'timetableRows', ${has("class_timetables") && has("classes") ? `COALESCE((SELECT json_agg(t) FROM (SELECT ct.id, ct.class_id, c.name AS class_name, ct.section, ct.schedule, ct.updated_at FROM class_timetables ct JOIN classes c ON c.id = ct.class_id AND c.institution_id = ct.institution_id WHERE ct.institution_id = $1 AND ct.updated_at > $2) t), '[]'::json)` : `'[]'::json`},
             'studentCounts', ${has("students") ? `(SELECT json_build_object('total', COUNT(*)::int, 'active', COUNT(*) FILTER (WHERE COALESCE(is_deleted, FALSE) = FALSE AND status = 'Active')::int, 'non_deleted', COUNT(*) FILTER (WHERE COALESCE(is_deleted, FALSE) = FALSE)::int) FROM students WHERE institution_id = $1)` : `json_build_object('total', 0, 'active', 0, 'non_deleted', 0)`}
@@ -118753,8 +118900,17 @@ router4.get("/pull", authenticateToken, async (req, res) => {
       const syncExtRows = Array.isArray(snapshot.syncExtRows) ? snapshot.syncExtRows : [];
       const timetableRows = Array.isArray(snapshot.timetableRows) ? snapshot.timetableRows : [];
       const studentCountObj = snapshot.studentCounts || {};
+      const isPermanentStudentDelete = (d5) => {
+        if (d5.entity_type !== "student") return false;
+        try {
+          const p3 = typeof d5.payload === "string" ? JSON.parse(d5.payload) : d5.payload;
+          if (p3 && p3.permanent === false) return false;
+        } catch {
+        }
+        return true;
+      };
       const deletedIds = {
-        students: deletedOps.filter((d5) => d5.entity_type === "student").map((d5) => d5.record_id),
+        students: deletedOps.filter(isPermanentStudentDelete).map((d5) => d5.record_id),
         staff: deletedOps.filter((d5) => d5.entity_type === "staff").map((d5) => d5.record_id),
         classes: deletedOps.filter((d5) => d5.entity_type === "class").map((d5) => d5.record_id),
         exams: deletedOps.filter((d5) => d5.entity_type === "exam").map((d5) => d5.record_id)
@@ -118864,7 +119020,7 @@ router4.get("/pull", authenticateToken, async (req, res) => {
     homeworkAssignments: filterSince(state2.homework_assignments || []),
     supportTickets: filterSince(state2.support_tickets || []),
     deletedIds: {
-      students: deletedOpsLocal.filter((d5) => d5.entity_type === "student").map((d5) => d5.record_id),
+      students: deletedOpsLocal.filter((d5) => d5.entity_type === "student" && d5.payload?.permanent !== false).map((d5) => d5.record_id),
       staff: deletedOpsLocal.filter((d5) => d5.entity_type === "staff").map((d5) => d5.record_id),
       classes: deletedOpsLocal.filter((d5) => d5.entity_type === "class").map((d5) => d5.record_id),
       exams: deletedOpsLocal.filter((d5) => d5.entity_type === "exam").map((d5) => d5.record_id)
@@ -123375,6 +123531,7 @@ async function evaluateAttendanceAlerts(targetInstitutionId) {
 var router7 = (0, import_express7.Router)();
 function mapPgStudentToClient(raw) {
   if (!raw) return raw;
+  const commuteType = raw.commute_type || raw.commuteType || "Day Scholar";
   return {
     ...raw,
     id: raw.id,
@@ -123392,9 +123549,19 @@ function mapPgStudentToClient(raw) {
     parentName: raw.parent_name || raw.parentName || raw.father_name || raw.fatherName || "",
     fatherName: raw.father_name || raw.fatherName || "",
     fatherPhone: raw.father_phone || raw.fatherPhone || "",
+    fatherOccupation: raw.father_occupation || raw.fatherOccupation || "",
+    fatherEmail: raw.father_email || raw.fatherEmail || "",
     motherName: raw.mother_name || raw.motherName || "",
     motherPhone: raw.mother_phone || raw.motherPhone || "",
+    motherOccupation: raw.mother_occupation || raw.motherOccupation || "",
+    motherEmail: raw.mother_email || raw.motherEmail || "",
+    guardianName: raw.guardian_name || raw.guardianName || "",
+    guardianRelation: raw.guardian_relation || raw.guardianRelation || "",
+    guardianPhone: raw.guardian_phone || raw.guardianPhone || "",
+    annualFamilyIncome: raw.annual_family_income || raw.annualFamilyIncome || "",
     emergencyContact: raw.emergency_contact || raw.emergencyContact || "",
+    emergencyContactRelation: raw.emergency_contact_relation || raw.emergencyContactRelation || "",
+    communicationAddress: raw.communication_address || raw.communicationAddress || "",
     aadhaarLast4: raw.aadhaar_last4 || (String(raw.aadhaar_no || raw.aadhaarNo || "").replace(/\D/g, "").slice(-4) || null),
     aadhaarVerificationStatus: raw.aadhaar_verification_status || "NOT_VERIFIED",
     dob: raw.dob ? String(raw.dob).split("T")[0] : raw.date_of_birth ? String(raw.date_of_birth).split("T")[0] : "",
@@ -123403,10 +123570,23 @@ function mapPgStudentToClient(raw) {
     pincode: raw.pincode || "",
     status: raw.status || "Active",
     gender: raw.gender || "Male",
-    commuteType: raw.commute_type || raw.commuteType || "Self",
+    commuteType,
+    transportOpted: Boolean(raw.transport_opted ?? raw.transportOpted ?? String(commuteType).includes("Bus")),
     busRoute: raw.bus_route || raw.busRoute || "",
     busRouteNo: raw.bus_route_no || raw.busRouteNo || "",
     busStop: raw.bus_stop || raw.busStop || "",
+    hostelBlock: raw.hostel_block || raw.hostelBlock || "",
+    hostelRoomNo: raw.hostel_room_no || raw.hostelRoomNo || "",
+    hostelBedNo: raw.hostel_bed_no || raw.hostelBedNo || "",
+    previousSchool: raw.previous_school || raw.previousSchool || "",
+    previousBoard: raw.previous_board || raw.previousBoard || "",
+    previousClass: raw.previous_class || raw.previousClass || "",
+    passingYear: raw.passing_year || raw.passingYear || "",
+    percentage: raw.percentage || "",
+    tcNumber: raw.tc_number || raw.tcNumber || "",
+    tcDate: raw.tc_date || raw.tcDate || "",
+    admissionDate: raw.admission_date || raw.admissionDate || (raw.created_at ? String(raw.created_at).split("T")[0] : ""),
+    academicYear: raw.academic_year || raw.academicYear || "",
     bloodGroup: raw.blood_group || raw.bloodGroup || "",
     address: raw.address || "",
     medicalAlerts: raw.medical_alerts || raw.medicalAlerts || "",
@@ -123751,6 +123931,35 @@ router7.get("/students", authenticateToken, requirePermission("students", "view"
   );
   res.json({ students, total: students.length, institutionId: user.institutionId });
 });
+router7.get("/students/medical-records", authenticateToken, requirePermission("students", "view"), async (req, res) => {
+  const user = req.user;
+  if (db.engine !== "PostgreSQL") {
+    res.status(503).json({ error: "Student medical records require the authoritative PostgreSQL database.", code: "POSTGRESQL_REQUIRED" });
+    return;
+  }
+  try {
+    const rows = await db.query(
+      `SELECT s.id AS student_id, s.blood_group, smr.record, smr.updated_at
+       FROM students s
+       LEFT JOIN student_medical_records smr
+         ON smr.student_id = s.id AND smr.institution_id = s.institution_id
+       WHERE s.institution_id = $1 AND COALESCE(s.is_deleted, FALSE) = FALSE
+       ORDER BY s.first_name, s.last_name`,
+      [user.institutionId]
+    );
+    const allowedStudentIds = await getAllowedStudentIdsForCaller(user);
+    const records = rows.filter((row) => allowedStudentIds === null || allowedStudentIds.has(String(row.student_id))).map((row) => ({
+      studentId: String(row.student_id),
+      bloodGroup: row.blood_group || "",
+      record: row.record && typeof row.record === "object" ? row.record : {},
+      updatedAt: row.updated_at || null
+    }));
+    res.json({ success: true, records });
+  } catch (err) {
+    console.error("[ERP Routes] Student medical records fetch failed:", err.message);
+    res.status(500).json({ error: "Failed to load student medical records." });
+  }
+});
 router7.get("/students/:id", authenticateToken, async (req, res, next) => {
   const role = String(req.user?.role || "").trim().toLowerCase();
   if (role === "parent" || role === "student") {
@@ -123810,7 +124019,8 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
   const parentPhone = String(studentData.parent_phone || studentData.parentPhone || studentData.phone || "").trim();
   const parentEmail = studentData.parent_email || studentData.parentEmail || studentData.email || "";
   const address = studentData.address || "";
-  const commuteType = studentData.commute_type || studentData.commuteType || "Self";
+  const commuteType = studentData.commute_type || studentData.commuteType || "Day Scholar";
+  const transportOpted = Boolean(studentData.transport_opted ?? studentData.transportOpted ?? String(commuteType).includes("Bus"));
   const status = studentData.status || "Active";
   const photoUrl = studentData.photo_url || studentData.photoUrl || "";
   const biometricEnrolled = Boolean(studentData.biometric_enrolled || studentData.biometricEnrolled);
@@ -123873,9 +124083,18 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
     last_name: lastName,
     father_name: studentData.father_name || studentData.fatherName || parentName,
     father_phone: studentData.father_phone || studentData.fatherPhone || parentPhone,
+    father_occupation: String(studentData.father_occupation || studentData.fatherOccupation || "").trim(),
+    father_email: String(studentData.father_email || studentData.fatherEmail || "").trim(),
     mother_name: studentData.mother_name || studentData.motherName || "",
     mother_phone: studentData.mother_phone || studentData.motherPhone || "",
+    mother_occupation: String(studentData.mother_occupation || studentData.motherOccupation || "").trim(),
+    mother_email: String(studentData.mother_email || studentData.motherEmail || "").trim(),
+    guardian_name: String(studentData.guardian_name || studentData.guardianName || "").trim(),
+    guardian_relation: String(studentData.guardian_relation || studentData.guardianRelation || "").trim(),
+    guardian_phone: String(studentData.guardian_phone || studentData.guardianPhone || "").trim(),
+    annual_family_income: String(studentData.annual_family_income || studentData.annualFamilyIncome || "").trim(),
     emergency_contact: studentData.emergency_contact || studentData.emergencyContact || "",
+    emergency_contact_relation: String(studentData.emergency_contact_relation || studentData.emergencyContactRelation || "").trim(),
     class_grade: classGrade,
     section,
     gender,
@@ -123885,14 +124104,28 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
     parent_phone: parentPhone,
     parent_email: parentEmail,
     address,
+    communication_address: String(studentData.communication_address || studentData.communicationAddress || "").trim(),
     city: String(studentData.city || "").trim(),
     state: String(studentData.state || "").trim(),
     pincode: String(studentData.pincode || "").trim(),
+    previous_school: String(studentData.previous_school || studentData.previousSchool || "").trim(),
+    previous_board: String(studentData.previous_board || studentData.previousBoard || "").trim(),
+    previous_class: String(studentData.previous_class || studentData.previousClass || "").trim(),
+    passing_year: String(studentData.passing_year || studentData.passingYear || "").trim(),
+    percentage: String(studentData.percentage || "").trim(),
+    tc_number: String(studentData.tc_number || studentData.tcNumber || "").trim(),
+    tc_date: String(studentData.tc_date || studentData.tcDate || "").trim(),
+    admission_date: String(studentData.admission_date || studentData.admissionDate || (/* @__PURE__ */ new Date()).toISOString().split("T")[0]).trim(),
+    academic_year: String(studentData.academic_year || studentData.academicYear || "").trim(),
+    commute_type: commuteType,
+    transport_opted: transportOpted,
     bus_route: String(studentData.bus_route || studentData.busRoute || "").trim(),
     bus_route_no: String(studentData.bus_route_no || studentData.busRouteNo || "").trim(),
     bus_stop: String(studentData.bus_stop || studentData.busStop || "").trim(),
+    hostel_block: String(studentData.hostel_block || studentData.hostelBlock || "").trim(),
+    hostel_room_no: String(studentData.hostel_room_no || studentData.hostelRoomNo || "").trim(),
+    hostel_bed_no: String(studentData.hostel_bed_no || studentData.hostelBedNo || "").trim(),
     medical_alerts: String(studentData.medical_alerts || studentData.medicalAlerts || "").trim(),
-    commute_type: commuteType,
     status,
     photo_url: photoUrl,
     biometric_enrolled: biometricEnrolled,
@@ -123957,14 +124190,30 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
         await query(`
         INSERT INTO students (
           id, institution_id, admission_no, student_id, roll_no, first_name, middle_name, last_name,
-          father_name, father_phone, mother_name, mother_phone, emergency_contact,
+          father_name, father_phone, father_occupation, father_email,
+          mother_name, mother_phone, mother_occupation, mother_email,
+          guardian_name, guardian_relation, guardian_phone, annual_family_income,
+          emergency_contact, emergency_contact_relation,
           class_grade, section, gender, dob, blood_group, parent_name,
-          parent_phone, parent_email, address, city, state, pincode, bus_route, bus_route_no, bus_stop, medical_alerts,
-          commute_type, status, photo_url, biometric_enrolled, biometric_template_id, fee_balance, version, created_at, updated_at
+          parent_phone, parent_email, address, communication_address, city, state, pincode,
+          previous_school, previous_board, previous_class, passing_year, percentage, tc_number, tc_date,
+          admission_date, academic_year,
+          bus_route, bus_route_no, bus_stop, transport_opted, hostel_block, hostel_room_no, hostel_bed_no,
+          medical_alerts, commute_type, status, photo_url, biometric_enrolled, biometric_template_id, fee_balance,
+          version, created_at, updated_at
         ) VALUES (
-          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-          $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32,
-          $33, $34, $35, $36, NOW(), NOW()
+          $1, $2, $3, $4, $5, $6, $7, $8,
+          $9, $10, $11, $12,
+          $13, $14, $15, $16,
+          $17, $18, $19, $20,
+          $21, $22,
+          $23, $24, $25, $26, $27, $28,
+          $29, $30, $31, $32, $33, $34, $35,
+          $36, $37, $38, $39, $40, $41, $42,
+          $43, $44,
+          $45, $46, $47, $48, $49, $50, $51,
+          $52, $53, $54, $55, $56, $57, $58,
+          $59, NOW(), NOW()
         )
         ON CONFLICT (id) DO NOTHING
       `, [
@@ -123978,9 +124227,18 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
           lastName,
           newStudent.father_name,
           newStudent.father_phone,
+          newStudent.father_occupation,
+          newStudent.father_email,
           newStudent.mother_name,
           newStudent.mother_phone,
+          newStudent.mother_occupation,
+          newStudent.mother_email,
+          newStudent.guardian_name,
+          newStudent.guardian_relation,
+          newStudent.guardian_phone,
+          newStudent.annual_family_income,
           newStudent.emergency_contact,
+          newStudent.emergency_contact_relation,
           classGrade,
           section,
           gender,
@@ -123990,12 +124248,26 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
           parentPhone,
           parentEmail,
           address,
+          newStudent.communication_address,
           newStudent.city,
           newStudent.state,
           newStudent.pincode,
+          newStudent.previous_school,
+          newStudent.previous_board,
+          newStudent.previous_class,
+          newStudent.passing_year,
+          newStudent.percentage,
+          newStudent.tc_number,
+          newStudent.tc_date,
+          newStudent.admission_date,
+          newStudent.academic_year,
           newStudent.bus_route,
           newStudent.bus_route_no,
           newStudent.bus_stop,
+          newStudent.transport_opted,
+          newStudent.hostel_block,
+          newStudent.hostel_room_no,
+          newStudent.hostel_bed_no,
           newStudent.medical_alerts,
           commuteType,
           status,
@@ -124005,6 +124277,16 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
           feeBalance,
           1
         ]);
+        const draftDocIds = Array.isArray(studentData.documentIds) ? studentData.documentIds.map(String).filter(Boolean) : Array.isArray(studentData.documents) ? studentData.documents.map((d5) => String(d5?.serverDocId || d5?.id || "")).filter(Boolean) : [];
+        if (draftDocIds.length > 0) {
+          await query(
+            `UPDATE documents
+           SET entity_type = 'student', entity_id = $1, owner_type = 'student', owner_id = $1,
+               access_scope = 'PRIVATE', visibility = 'PRIVATE', updated_at = NOW()
+           WHERE institution_id = $2 AND id = ANY($3::text[]) AND entity_type = 'admission_draft'`,
+            [id, user.institutionId, draftDocIds]
+          );
+        }
         const guardianCandidates = [
           { name: String(newStudent.father_name || parentName || "").trim(), phone: String(newStudent.father_phone || parentPhone || "").trim(), relationship: "Father", primary: true },
           { name: String(newStudent.mother_name || "").trim(), phone: String(newStudent.mother_phone || "").trim(), relationship: "Mother", primary: false }
@@ -124304,6 +124586,19 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
       return;
     }
   }
+  const localDraftDocIds = Array.isArray(studentData.documentIds) ? studentData.documentIds.map(String).filter(Boolean) : Array.isArray(studentData.documents) ? studentData.documents.map((d5) => String(d5?.serverDocId || d5?.id || "")).filter(Boolean) : [];
+  if (localDraftDocIds.length > 0 && Array.isArray(state2.documents)) {
+    for (const d5 of state2.documents) {
+      if (d5.institution_id === user.institutionId && localDraftDocIds.includes(String(d5.id)) && d5.entity_type === "admission_draft") {
+        d5.entity_type = "student";
+        d5.entity_id = id;
+        d5.owner_type = "student";
+        d5.owner_id = id;
+        d5.access_scope = "PRIVATE";
+        d5.visibility = "PRIVATE";
+      }
+    }
+  }
   db.saveLocalState();
   broadcastSyncEvent(user.institutionId, {
     type: "RECORD_COMMITTED",
@@ -124317,7 +124612,7 @@ router7.post("/students", authenticateToken, requirePermission("students", "crea
   res.status(201).json({
     id: newStudent.id,
     success: true,
-    student: newStudent,
+    student: mapPgStudentToClient(newStudent),
     provisionedAccount,
     parentAccount
   });
@@ -124355,12 +124650,26 @@ router7.put("/students/:id", authenticateToken, requirePermission("students", "e
       return;
     }
   }
+  const updatedAdmissionNo = String(updateData.admissionNo ?? updateData.admission_no ?? "").trim();
   if (db.engine === "PostgreSQL") {
     try {
       const existing = await db.query("SELECT * FROM students WHERE id = $1 AND institution_id = $2", [id, user.institutionId]);
       if (existing.length === 0) {
         res.status(404).json({ error: "Student not found in this institution" });
         return;
+      }
+      if (updatedAdmissionNo && updatedAdmissionNo !== String(existing[0].admission_no || "")) {
+        const admDup = await db.query(
+          "SELECT id FROM students WHERE institution_id = $1 AND admission_no = $2 AND id <> $3 LIMIT 1",
+          [user.institutionId, updatedAdmissionNo, id]
+        );
+        if (admDup.length > 0) {
+          res.status(409).json({
+            error: "This admission number is already assigned to another student.",
+            code: "DUPLICATE_ADMISSION_NUMBER"
+          });
+          return;
+        }
       }
       const has = (camel, snake) => Object.prototype.hasOwnProperty.call(updateData, camel) || Object.prototype.hasOwnProperty.call(updateData, snake);
       const isDeletedParam = updateData.isDeleted !== void 0 ? Boolean(updateData.isDeleted) : updateData.is_deleted !== void 0 ? Boolean(updateData.is_deleted) : null;
@@ -124383,6 +124692,7 @@ router7.put("/students/:id", authenticateToken, requirePermission("students", "e
           address = CASE WHEN $25 THEN NULLIF($15, '') ELSE address END,
           commute_type = COALESCE($16, commute_type),
           photo_url = CASE WHEN $26 THEN NULLIF($17, '') ELSE photo_url END,
+          admission_no = COALESCE(NULLIF($27, ''), admission_no),
           version = version + 1,
           updated_at = NOW()
         WHERE id = $18 AND institution_id = $19
@@ -124412,7 +124722,8 @@ router7.put("/students/:id", authenticateToken, requirePermission("students", "e
         has("bloodGroup", "blood_group"),
         has("fatherName", "parentName") || Object.prototype.hasOwnProperty.call(updateData, "parent_name"),
         has("address", "address") || Object.prototype.hasOwnProperty.call(updateData, "address"),
-        has("photoUrl", "photo_url")
+        has("photoUrl", "photo_url"),
+        updatedAdmissionNo
       ]);
       await db.query(`
         UPDATE students SET
@@ -124429,19 +124740,42 @@ router7.put("/students/:id", authenticateToken, requirePermission("students", "e
           bus_route = CASE WHEN $20 THEN NULLIF($21, '') ELSE bus_route END,
           bus_route_no = CASE WHEN $22 THEN NULLIF($23, '') ELSE bus_route_no END,
           bus_stop = CASE WHEN $24 THEN NULLIF($25, '') ELSE bus_stop END,
-          medical_alerts = CASE WHEN $26 THEN NULLIF($27, '') ELSE medical_alerts END
+          medical_alerts = CASE WHEN $26 THEN NULLIF($27, '') ELSE medical_alerts END,
+          previous_school = CASE WHEN $30 THEN NULLIF($31, '') ELSE previous_school END,
+          previous_board = CASE WHEN $32 THEN NULLIF($33, '') ELSE previous_board END,
+          previous_class = CASE WHEN $34 THEN NULLIF($35, '') ELSE previous_class END,
+          passing_year = CASE WHEN $36 THEN NULLIF($37, '') ELSE passing_year END,
+          percentage = CASE WHEN $38 THEN NULLIF($39, '') ELSE percentage END,
+          tc_number = CASE WHEN $40 THEN NULLIF($41, '') ELSE tc_number END,
+          tc_date = CASE WHEN $42 THEN NULLIF($43, '') ELSE tc_date END,
+          admission_date = CASE WHEN $44 THEN NULLIF($45, '') ELSE admission_date END,
+          academic_year = CASE WHEN $46 THEN NULLIF($47, '') ELSE academic_year END,
+          transport_opted = COALESCE($48, transport_opted),
+          hostel_block = CASE WHEN $49 THEN NULLIF($50, '') ELSE hostel_block END,
+          hostel_room_no = CASE WHEN $51 THEN NULLIF($52, '') ELSE hostel_room_no END,
+          hostel_bed_no = CASE WHEN $53 THEN NULLIF($54, '') ELSE hostel_bed_no END,
+          father_occupation = CASE WHEN $55 THEN NULLIF($56, '') ELSE father_occupation END,
+          father_email = CASE WHEN $57 THEN NULLIF($58, '') ELSE father_email END,
+          mother_occupation = CASE WHEN $59 THEN NULLIF($60, '') ELSE mother_occupation END,
+          mother_email = CASE WHEN $61 THEN NULLIF($62, '') ELSE mother_email END,
+          guardian_name = CASE WHEN $63 THEN NULLIF($64, '') ELSE guardian_name END,
+          guardian_relation = CASE WHEN $65 THEN NULLIF($66, '') ELSE guardian_relation END,
+          guardian_phone = CASE WHEN $67 THEN NULLIF($68, '') ELSE guardian_phone END,
+          annual_family_income = CASE WHEN $69 THEN NULLIF($70, '') ELSE annual_family_income END,
+          communication_address = CASE WHEN $71 THEN NULLIF($72, '') ELSE communication_address END,
+          emergency_contact_relation = CASE WHEN $73 THEN NULLIF($74, '') ELSE emergency_contact_relation END
         WHERE id = $28 AND institution_id = $29
       `, [
         updateData.studentId ?? updateData.student_id ?? null,
-        Object.prototype.hasOwnProperty.call(updateData, "fatherName") || Object.prototype.hasOwnProperty.call(updateData, "father_name"),
+        has("fatherName", "father_name"),
         updateData.fatherName ?? updateData.father_name ?? "",
-        Object.prototype.hasOwnProperty.call(updateData, "fatherPhone") || Object.prototype.hasOwnProperty.call(updateData, "father_phone"),
+        has("fatherPhone", "father_phone"),
         updateData.fatherPhone ?? updateData.father_phone ?? "",
-        Object.prototype.hasOwnProperty.call(updateData, "motherName") || Object.prototype.hasOwnProperty.call(updateData, "mother_name"),
+        has("motherName", "mother_name"),
         updateData.motherName ?? updateData.mother_name ?? "",
-        Object.prototype.hasOwnProperty.call(updateData, "motherPhone") || Object.prototype.hasOwnProperty.call(updateData, "mother_phone"),
+        has("motherPhone", "mother_phone"),
         updateData.motherPhone ?? updateData.mother_phone ?? "",
-        Object.prototype.hasOwnProperty.call(updateData, "emergencyContact") || Object.prototype.hasOwnProperty.call(updateData, "emergency_contact"),
+        has("emergencyContact", "emergency_contact"),
         updateData.emergencyContact ?? updateData.emergency_contact ?? "",
         has("middleName", "middle_name"),
         updateData.middleName ?? updateData.middle_name ?? "",
@@ -124460,7 +124794,52 @@ router7.put("/students/:id", authenticateToken, requirePermission("students", "e
         has("medicalAlerts", "medical_alerts"),
         updateData.medicalAlerts ?? updateData.medical_alerts ?? "",
         id,
-        user.institutionId
+        user.institutionId,
+        has("previousSchool", "previous_school"),
+        updateData.previousSchool ?? updateData.previous_school ?? "",
+        has("previousBoard", "previous_board"),
+        updateData.previousBoard ?? updateData.previous_board ?? "",
+        has("previousClass", "previous_class"),
+        updateData.previousClass ?? updateData.previous_class ?? "",
+        has("passingYear", "passing_year"),
+        updateData.passingYear ?? updateData.passing_year ?? "",
+        has("percentage", "percentage"),
+        updateData.percentage ?? "",
+        has("tcNumber", "tc_number"),
+        updateData.tcNumber ?? updateData.tc_number ?? "",
+        has("tcDate", "tc_date"),
+        updateData.tcDate ?? updateData.tc_date ?? "",
+        has("admissionDate", "admission_date"),
+        updateData.admissionDate ?? updateData.admission_date ?? "",
+        has("academicYear", "academic_year"),
+        updateData.academicYear ?? updateData.academic_year ?? "",
+        has("transportOpted", "transport_opted") ? Boolean(updateData.transportOpted ?? updateData.transport_opted) : null,
+        has("hostelBlock", "hostel_block"),
+        updateData.hostelBlock ?? updateData.hostel_block ?? "",
+        has("hostelRoomNo", "hostel_room_no"),
+        updateData.hostelRoomNo ?? updateData.hostel_room_no ?? "",
+        has("hostelBedNo", "hostel_bed_no"),
+        updateData.hostelBedNo ?? updateData.hostel_bed_no ?? "",
+        has("fatherOccupation", "father_occupation"),
+        updateData.fatherOccupation ?? updateData.father_occupation ?? "",
+        has("fatherEmail", "father_email"),
+        updateData.fatherEmail ?? updateData.father_email ?? "",
+        has("motherOccupation", "mother_occupation"),
+        updateData.motherOccupation ?? updateData.mother_occupation ?? "",
+        has("motherEmail", "mother_email"),
+        updateData.motherEmail ?? updateData.mother_email ?? "",
+        has("guardianName", "guardian_name"),
+        updateData.guardianName ?? updateData.guardian_name ?? "",
+        has("guardianRelation", "guardian_relation"),
+        updateData.guardianRelation ?? updateData.guardian_relation ?? "",
+        has("guardianPhone", "guardian_phone"),
+        updateData.guardianPhone ?? updateData.guardian_phone ?? "",
+        has("annualFamilyIncome", "annual_family_income"),
+        updateData.annualFamilyIncome ?? updateData.annual_family_income ?? "",
+        has("communicationAddress", "communication_address"),
+        updateData.communicationAddress ?? updateData.communication_address ?? "",
+        has("emergencyContactRelation", "emergency_contact_relation"),
+        updateData.emergencyContactRelation ?? updateData.emergency_contact_relation ?? ""
       ]);
       const updated = await db.query("SELECT * FROM students WHERE id = $1 AND institution_id = $2", [id, user.institutionId]);
       broadcastSyncEvent(user.institutionId, {
@@ -124486,13 +124865,60 @@ router7.put("/students/:id", authenticateToken, requirePermission("students", "e
     res.status(404).json({ error: "Student not found" });
     return;
   }
-  state2.students[idx] = {
-    ...state2.students[idx],
+  if (updatedAdmissionNo && updatedAdmissionNo !== String(state2.students[idx].admission_no || state2.students[idx].admissionNo || "")) {
+    const admDupLocal = state2.students.find(
+      (s4) => s4.id !== id && (s4.institution_id || s4.institutionId) === user.institutionId && String(s4.admission_no || s4.admissionNo || "") === updatedAdmissionNo
+    );
+    if (admDupLocal) {
+      res.status(409).json({ error: "This admission number is already assigned to another student.", code: "DUPLICATE_ADMISSION_NUMBER" });
+      return;
+    }
+  }
+  const existingLocal = state2.students[idx];
+  const mergedLocal = {
+    ...existingLocal,
     ...updateData,
     institution_id: user.institutionId,
-    version: (state2.students[idx].version || 1) + 1,
+    version: (existingLocal.version || 1) + 1,
     updated_at: (/* @__PURE__ */ new Date()).toISOString()
   };
+  if (updateData.firstName !== void 0 || updateData.first_name !== void 0) mergedLocal.first_name = updateData.firstName ?? updateData.first_name;
+  if (updateData.middleName !== void 0 || updateData.middle_name !== void 0) mergedLocal.middle_name = updateData.middleName ?? updateData.middle_name;
+  if (updateData.lastName !== void 0 || updateData.last_name !== void 0) mergedLocal.last_name = updateData.lastName ?? updateData.last_name;
+  if (updateData.admissionNo !== void 0 || updateData.admission_no !== void 0) mergedLocal.admission_no = updateData.admissionNo ?? updateData.admission_no;
+  if (updateData.studentId !== void 0 || updateData.student_id !== void 0) mergedLocal.student_id = updateData.studentId ?? updateData.student_id;
+  if (updateData.classGrade !== void 0 || updateData.class_grade !== void 0) mergedLocal.class_grade = updateData.classGrade ?? updateData.class_grade;
+  if (updateData.rollNo !== void 0 || updateData.roll_no !== void 0) mergedLocal.roll_no = updateData.rollNo ?? updateData.roll_no;
+  if (updateData.parentPhone !== void 0 || updateData.parent_phone !== void 0) mergedLocal.parent_phone = updateData.parentPhone ?? updateData.parent_phone;
+  if (updateData.parentEmail !== void 0 || updateData.parent_email !== void 0) mergedLocal.parent_email = updateData.parentEmail ?? updateData.parent_email;
+  if (updateData.parentName !== void 0 || updateData.parent_name !== void 0) mergedLocal.parent_name = updateData.parentName ?? updateData.parent_name;
+  if (updateData.fatherName !== void 0 || updateData.father_name !== void 0) {
+    mergedLocal.father_name = updateData.fatherName ?? updateData.father_name;
+    if (updateData.parentName === void 0 && updateData.parent_name === void 0) mergedLocal.parent_name = mergedLocal.father_name;
+  }
+  if (updateData.fatherPhone !== void 0 || updateData.father_phone !== void 0) mergedLocal.father_phone = updateData.fatherPhone ?? updateData.father_phone;
+  if (updateData.motherName !== void 0 || updateData.mother_name !== void 0) mergedLocal.mother_name = updateData.motherName ?? updateData.mother_name;
+  if (updateData.motherPhone !== void 0 || updateData.mother_phone !== void 0) mergedLocal.mother_phone = updateData.motherPhone ?? updateData.mother_phone;
+  if (updateData.emergencyContact !== void 0 || updateData.emergency_contact !== void 0) mergedLocal.emergency_contact = updateData.emergencyContact ?? updateData.emergency_contact;
+  if (updateData.bloodGroup !== void 0 || updateData.blood_group !== void 0) mergedLocal.blood_group = updateData.bloodGroup ?? updateData.blood_group;
+  if (updateData.commuteType !== void 0 || updateData.commute_type !== void 0) mergedLocal.commute_type = updateData.commuteType ?? updateData.commute_type;
+  if (updateData.transportOpted !== void 0 || updateData.transport_opted !== void 0) mergedLocal.transport_opted = Boolean(updateData.transportOpted ?? updateData.transport_opted);
+  if (updateData.busRoute !== void 0 || updateData.bus_route !== void 0) mergedLocal.bus_route = updateData.busRoute ?? updateData.bus_route;
+  if (updateData.busRouteNo !== void 0 || updateData.bus_route_no !== void 0) mergedLocal.bus_route_no = updateData.busRouteNo ?? updateData.bus_route_no;
+  if (updateData.busStop !== void 0 || updateData.bus_stop !== void 0) mergedLocal.bus_stop = updateData.busStop ?? updateData.bus_stop;
+  if (updateData.hostelBlock !== void 0 || updateData.hostel_block !== void 0) mergedLocal.hostel_block = updateData.hostelBlock ?? updateData.hostel_block;
+  if (updateData.hostelRoomNo !== void 0 || updateData.hostel_room_no !== void 0) mergedLocal.hostel_room_no = updateData.hostelRoomNo ?? updateData.hostel_room_no;
+  if (updateData.hostelBedNo !== void 0 || updateData.hostel_bed_no !== void 0) mergedLocal.hostel_bed_no = updateData.hostelBedNo ?? updateData.hostel_bed_no;
+  if (updateData.previousSchool !== void 0 || updateData.previous_school !== void 0) mergedLocal.previous_school = updateData.previousSchool ?? updateData.previous_school;
+  if (updateData.previousBoard !== void 0 || updateData.previous_board !== void 0) mergedLocal.previous_board = updateData.previousBoard ?? updateData.previous_board;
+  if (updateData.tcNumber !== void 0 || updateData.tc_number !== void 0) mergedLocal.tc_number = updateData.tcNumber ?? updateData.tc_number;
+  if (updateData.admissionDate !== void 0 || updateData.admission_date !== void 0) mergedLocal.admission_date = updateData.admissionDate ?? updateData.admission_date;
+  if (updateData.academicYear !== void 0 || updateData.academic_year !== void 0) mergedLocal.academic_year = updateData.academicYear ?? updateData.academic_year;
+  if (updateData.medicalAlerts !== void 0 || updateData.medical_alerts !== void 0) mergedLocal.medical_alerts = updateData.medicalAlerts ?? updateData.medical_alerts;
+  if (updateData.photoUrl !== void 0 || updateData.photo_url !== void 0) mergedLocal.photo_url = updateData.photoUrl ?? updateData.photo_url;
+  if (updateData.feeBalance !== void 0 || updateData.fee_balance !== void 0) mergedLocal.fee_balance = Number(updateData.feeBalance ?? updateData.fee_balance);
+  if (updateData.isDeleted !== void 0 || updateData.is_deleted !== void 0) mergedLocal.is_deleted = Boolean(updateData.isDeleted ?? updateData.is_deleted);
+  state2.students[idx] = mergedLocal;
   db.saveLocalState();
   broadcastSyncEvent(user.institutionId, {
     type: "RECORD_COMMITTED",
@@ -124590,7 +125016,7 @@ router7.delete("/students/:id", authenticateToken, requireRole("Super Admin", "S
     client_version: 1,
     server_version: 1,
     status: "COMMITTED",
-    payload: { id, isDeleted: !isPermanent }
+    payload: { id, isDeleted: !isPermanent, permanent: isPermanent }
   });
   broadcastSyncEvent(user.institutionId, {
     type: "RECORD_COMMITTED",
@@ -126978,23 +127404,23 @@ router7.get("/students/:id/lifecycle", authenticateToken, requirePermission("stu
         res.status(403).json({ error: "You are not authorized to view this student lifecycle.", code: "FORBIDDEN_STUDENT_OWNERSHIP" });
         return;
       }
-      let schemes = [];
+      let schemes2 = [];
       try {
-        schemes = await db.query(
+        schemes2 = await db.query(
           `SELECT * FROM student_schemes WHERE student_id = $1 AND institution_id = $2 ORDER BY created_at DESC`,
           [student2.id, user.institutionId]
         );
       } catch {
-        schemes = [];
+        schemes2 = [];
       }
-      let issuedItems = [];
+      let issuedItems2 = [];
       try {
-        issuedItems = await db.query(
+        issuedItems2 = await db.query(
           `SELECT * FROM student_issued_items WHERE student_id = $1 AND institution_id = $2 ORDER BY created_at DESC`,
           [student2.id, user.institutionId]
         );
       } catch {
-        issuedItems = [];
+        issuedItems2 = [];
       }
       let payments2 = [];
       try {
@@ -127017,23 +127443,23 @@ router7.get("/students/:id/lifecycle", authenticateToken, requirePermission("stu
           payments2 = [];
         }
       }
-      let examMarks = [];
+      let examMarks2 = [];
       try {
-        examMarks = await db.query(
+        examMarks2 = await db.query(
           `SELECT * FROM exam_marks WHERE (student_id = $1 OR admission_no = $2) AND institution_id = $3`,
           [student2.id, student2.admissionNo, user.institutionId]
         );
       } catch {
-        examMarks = [];
+        examMarks2 = [];
       }
-      let hallTickets = [];
+      let hallTickets2 = [];
       try {
-        hallTickets = await db.query(
+        hallTickets2 = await db.query(
           `SELECT * FROM hall_tickets WHERE (student_id = $1 OR admission_no = $2) AND institution_id = $3`,
           [student2.id, student2.admissionNo, user.institutionId]
         );
       } catch {
-        hallTickets = [];
+        hallTickets2 = [];
       }
       let certificates2 = [];
       try {
@@ -127044,9 +127470,9 @@ router7.get("/students/:id/lifecycle", authenticateToken, requirePermission("stu
       } catch {
         certificates2 = [];
       }
-      let attendance = [];
+      let attendance2 = [];
       try {
-        attendance = await db.query(
+        attendance2 = await db.query(
           `SELECT * FROM student_attendance 
            WHERE (student_id = $1 OR admission_no = $2) AND institution_id = $3 
            AND date >= $4 AND date <= $5 
@@ -127054,18 +127480,18 @@ router7.get("/students/:id/lifecycle", authenticateToken, requirePermission("stu
           [student2.id, student2.admissionNo, user.institutionId, startDate, endDate]
         );
       } catch {
-        attendance = [];
+        attendance2 = [];
       }
       res.json({
         success: true,
         student: student2,
-        schemes,
-        issuedItems,
+        schemes: schemes2,
+        issuedItems: issuedItems2,
         payments: payments2,
-        examMarks,
-        hallTickets,
+        examMarks: examMarks2,
+        hallTickets: hallTickets2,
         certificates: certificates2,
-        attendance
+        attendance: attendance2
       });
       return;
     } catch (err) {
@@ -127084,22 +127510,37 @@ router7.get("/students/:id/lifecycle", authenticateToken, requirePermission("stu
     res.status(403).json({ error: "You are not authorized to view this student lifecycle.", code: "FORBIDDEN_STUDENT_OWNERSHIP" });
     return;
   }
-  const payments = (state2.payments || []).filter(
-    (p3) => (p3.studentId === student.id || p3.admissionNo === student.admissionNo) && (p3.institutionId || p3.institution_id) === user.institutionId
+  const payments = (state2.fee_payments || state2.payments || []).filter(
+    (p3) => (p3.student_id === student.id || p3.studentId === student.id || p3.admission_no === (student.admission_no || student.admissionNo)) && (p3.institution_id || p3.institutionId) === user.institutionId
   );
   const certificates = (state2.student_certificates || []).filter(
     (record) => record.student_id === student.id && record.institution_id === user.institutionId
   );
+  const schemes = (state2.student_schemes || []).filter(
+    (record) => record.student_id === student.id && record.institution_id === user.institutionId
+  );
+  const issuedItems = (state2.student_issued_items || []).filter(
+    (record) => record.student_id === student.id && record.institution_id === user.institutionId
+  );
+  const attendance = (state2.student_attendance || []).filter(
+    (a5) => (a5.student_id === student.id || a5.studentId === student.id) && (a5.institution_id || a5.institutionId) === user.institutionId && (!a5.date || a5.date >= startDate && a5.date <= endDate)
+  );
+  const examMarks = (state2.exam_marks || []).filter(
+    (m4) => (m4.student_id === student.id || m4.studentId === student.id) && (m4.institution_id || m4.institutionId) === user.institutionId
+  );
+  const hallTickets = (state2.hall_tickets || []).filter(
+    (h6) => (h6.student_id === student.id || h6.studentId === student.id) && (h6.institution_id || h6.institutionId) === user.institutionId
+  );
   res.json({
     success: true,
-    student,
-    schemes: [],
-    issuedItems: [],
+    student: mapPgStudentToClient(student),
+    schemes,
+    issuedItems,
     payments,
-    examMarks: [],
-    hallTickets: [],
+    examMarks,
+    hallTickets,
     certificates,
-    attendance: []
+    attendance
   });
 });
 var behaviourStaffRoles = ["Super Admin", "School Admin", "Principal", "Vice Principal", "Teacher", "Class Teacher"];
@@ -127483,35 +127924,6 @@ router7.delete("/students/:id/counselling-records/:recordId", authenticateToken,
     res.status(500).json({ error: "Failed to archive counselling record." });
   }
 });
-router7.get("/students/medical-records", authenticateToken, requirePermission("students", "view"), async (req, res) => {
-  const user = req.user;
-  if (db.engine !== "PostgreSQL") {
-    res.status(503).json({ error: "Student medical records require the authoritative PostgreSQL database.", code: "POSTGRESQL_REQUIRED" });
-    return;
-  }
-  try {
-    const rows = await db.query(
-      `SELECT s.id AS student_id, s.blood_group, smr.record, smr.updated_at
-       FROM students s
-       LEFT JOIN student_medical_records smr
-         ON smr.student_id = s.id AND smr.institution_id = s.institution_id
-       WHERE s.institution_id = $1 AND COALESCE(s.is_deleted, FALSE) = FALSE
-       ORDER BY s.first_name, s.last_name`,
-      [user.institutionId]
-    );
-    const allowedStudentIds = await getAllowedStudentIdsForCaller(user);
-    const records = rows.filter((row) => allowedStudentIds === null || allowedStudentIds.has(String(row.student_id))).map((row) => ({
-      studentId: String(row.student_id),
-      bloodGroup: row.blood_group || "",
-      record: row.record && typeof row.record === "object" ? row.record : {},
-      updatedAt: row.updated_at || null
-    }));
-    res.json({ success: true, records });
-  } catch (err) {
-    console.error("[ERP Routes] Student medical records fetch failed:", err.message);
-    res.status(500).json({ error: "Failed to load student medical records." });
-  }
-});
 router7.put("/students/:id/medical-record", authenticateToken, requirePermission("students", "edit"), async (req, res) => {
   const user = req.user;
   const studentId = String(req.params.id || "").trim();
@@ -127622,38 +128034,70 @@ router7.put("/students/:id/medical-record", authenticateToken, requirePermission
     res.status(500).json({ error: "Failed to save student medical record." });
   }
 });
-router7.post("/students/:id/schemes", authenticateToken, requireRole("Super Admin", "School Admin", "Principal", "Teacher"), async (req, res) => {
+router7.post("/students/:id/schemes", authenticateToken, requirePermission("students", "edit"), requireRole("Super Admin", "School Admin", "Principal", "Teacher"), async (req, res) => {
   const user = req.user;
-  const studentId = req.params.id;
-  const body = req.body;
+  const studentId = String(req.params.id || "").trim();
+  const body = req.body || {};
+  const schemeName = String(body.schemeName || body.scheme_name || "").trim();
+  if (!schemeName) {
+    res.status(400).json({ error: "Scheme name is required.", code: "SCHEME_NAME_REQUIRED" });
+    return;
+  }
+  const parsedBenefit = body.benefitAmount ?? body.benefit_amount ?? 0;
+  const benefitAmount = Number(parsedBenefit);
+  if (!Number.isFinite(benefitAmount) || benefitAmount < 0) {
+    res.status(400).json({ error: "Benefit amount must be a valid non-negative number.", code: "INVALID_BENEFIT_AMOUNT" });
+    return;
+  }
+  const requiredDocs = Array.isArray(body.requiredDocuments ?? body.required_documents) ? (body.requiredDocuments ?? body.required_documents).map(String) : typeof (body.requiredDocuments ?? body.required_documents) === "string" ? String(body.requiredDocuments ?? body.required_documents).split(",").map((s4) => s4.trim()).filter(Boolean) : [];
+  const schemeId = `sch-${crypto11.randomUUID().slice(0, 8)}`;
+  const applicationNo = String(body.applicationNo || body.application_no || body.applicationRefNo || body.application_ref_no || `SCH-${Date.now().toString().slice(-6)}`).trim();
+  const statusVal = String(body.status || body.eligibilityStatus || body.eligibility_status || "Eligible").trim();
+  const categoryVal = String(body.category || "State Welfare").trim();
+  const appliedDateVal = body.appliedDate || body.applied_date || (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+  const approvalDateVal = body.approvalDate || body.approval_date || null;
+  const effectivePeriodVal = body.effectivePeriod || body.effective_period || "2026-2027";
+  const renewalDateVal = body.renewalDate || body.renewal_date || body.renewalExpiryDate || body.renewal_expiry_date || null;
+  const benefitTypeVal = String(body.benefitType || body.benefit_type || "Tuition Waiver").trim();
+  const verificationNotesVal = String(body.verificationNotes || body.verification_notes || "").trim();
+  const authorizedByVal = String(body.authorizedBy || body.authorized_by || user.fullName || user.username || user.email).trim();
   if (db.engine === "PostgreSQL") {
     try {
-      const id = "sch-" + crypto11.randomUUID().slice(0, 8);
-      await db.query(
+      const studentCheck = await db.query(
+        "SELECT id FROM students WHERE id = $1 AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE LIMIT 1",
+        [studentId, user.institutionId]
+      );
+      if (studentCheck.length === 0) {
+        res.status(404).json({ error: "Student not found in this institution.", code: "STUDENT_NOT_FOUND" });
+        return;
+      }
+      const inserted = await db.query(
         `INSERT INTO student_schemes (
-          id, institution_id, student_id, scheme_name, eligibility_status, application_ref_no,
-          applied_date, approval_date, effective_period, renewal_expiry_date, benefit_type_amount,
-          required_documents, verification_notes, authorized_officer, created_at, updated_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW(), NOW())`,
+          id, institution_id, student_id, scheme_name, category, status, application_no,
+          applied_date, approval_date, effective_period, renewal_date, benefit_type,
+          benefit_amount, required_documents, verification_notes, authorized_by, created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, $15, $16, NOW(), NOW())
+        RETURNING *`,
         [
-          id,
+          schemeId,
           user.institutionId,
           studentId,
-          body.schemeName || body.scheme_name || "Vidya Deevena Welfare Scheme",
-          body.eligibilityStatus || body.eligibility_status || "Eligible",
-          body.applicationRefNo || body.application_ref_no || `SCH-${Date.now().toString().slice(-6)}`,
-          body.appliedDate || body.applied_date || (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
-          body.approvalDate || body.approval_date || null,
-          body.effectivePeriod || body.effective_period || "2025-2026",
-          body.renewalExpiryDate || body.renewal_expiry_date || null,
-          body.benefitTypeAmount || body.benefit_type_amount || "100% Fee Reimbursement",
-          body.requiredDocuments || body.required_documents || "Income Certificate, Aadhaar",
-          body.verificationNotes || body.verification_notes || "Verified against state portal",
-          user.name || user.email
+          schemeName,
+          categoryVal,
+          statusVal,
+          applicationNo,
+          appliedDateVal,
+          approvalDateVal,
+          effectivePeriodVal,
+          renewalDateVal,
+          benefitTypeVal,
+          benefitAmount,
+          JSON.stringify(requiredDocs),
+          verificationNotesVal,
+          authorizedByVal
         ]
       );
-      const rows = await db.query(`SELECT * FROM student_schemes WHERE id = $1`, [id]);
-      res.json({ success: true, scheme: rows[0] });
+      res.status(201).json({ success: true, scheme: inserted[0] });
       return;
     } catch (err) {
       console.error("[ERP Routes] PostgreSQL scheme creation error:", err.message);
@@ -127661,42 +128105,111 @@ router7.post("/students/:id/schemes", authenticateToken, requireRole("Super Admi
       return;
     }
   }
-  res.json({ success: true, scheme: { id: "sch-mem-" + Date.now(), ...body } });
+  const state2 = db.getLocalState();
+  const localStudent = (state2.students || []).find(
+    (s4) => s4.id === studentId && (s4.institution_id || s4.institutionId) === user.institutionId && !s4.is_deleted && !s4.isDeleted
+  );
+  if (!localStudent) {
+    res.status(404).json({ error: "Student not found in this institution.", code: "STUDENT_NOT_FOUND" });
+    return;
+  }
+  const schemeRecord = {
+    id: schemeId,
+    institution_id: user.institutionId,
+    student_id: studentId,
+    scheme_name: schemeName,
+    category: categoryVal,
+    status: statusVal,
+    application_no: applicationNo,
+    applied_date: appliedDateVal,
+    approval_date: approvalDateVal,
+    effective_period: effectivePeriodVal,
+    renewal_date: renewalDateVal,
+    benefit_type: benefitTypeVal,
+    benefit_amount: benefitAmount,
+    required_documents: requiredDocs,
+    verification_notes: verificationNotesVal,
+    authorized_by: authorizedByVal,
+    created_at: (/* @__PURE__ */ new Date()).toISOString(),
+    updated_at: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  if (!Array.isArray(state2.student_schemes)) state2.student_schemes = [];
+  state2.student_schemes.unshift(schemeRecord);
+  db.saveLocalState();
+  res.status(201).json({ success: true, scheme: schemeRecord });
 });
-router7.post("/students/:id/issued-items", authenticateToken, requireRole("Super Admin", "School Admin", "Principal", "Store Manager"), async (req, res) => {
+router7.post("/students/:id/issued-items", authenticateToken, requirePermission("students", "edit"), requireRole("Super Admin", "School Admin", "Principal", "Store Manager"), async (req, res) => {
   const user = req.user;
-  const studentId = req.params.id;
-  const body = req.body;
+  const studentId = String(req.params.id || "").trim();
+  const body = req.body || {};
+  const itemTypeVal = String(body.itemType || body.item_type || "ID Card").trim();
+  const itemNameVal = String(body.itemName || body.item_name || body.itemDescription || body.item_description || "").trim();
+  if (!itemNameVal) {
+    res.status(400).json({ error: "Item name is required.", code: "ITEM_NAME_REQUIRED" });
+    return;
+  }
+  const quantityVal = Math.max(1, Math.floor(Number(body.quantity || 1)));
+  const costVal = Number(body.cost ?? body.costSubsidyAmount ?? body.cost_subsidy_amount ?? 0);
+  const safeCost = Number.isFinite(costVal) && costVal >= 0 ? costVal : 0;
+  const itemId = `itm-${crypto11.randomUUID().slice(0, 8)}`;
+  const descVal = String(body.description || body.itemDescription || body.item_description || "").trim();
+  const sizeVal = String(body.size || body.itemSize || body.item_size || "Standard").trim();
+  const batchVal = String(body.batchNo || body.batch_no || body.batchRefNo || body.batch_ref_no || `BATCH-${Date.now().toString().slice(-4)}`).trim();
+  const statusVal = String(body.status || "Issued").trim();
+  const issuedDateVal = body.issuedDate || body.issued_date || body.issueDateTime || body.issue_date_time || (/* @__PURE__ */ new Date()).toISOString();
+  const issuedByVal = String(body.issuedBy || body.issued_by || user.fullName || user.username || user.email).trim();
+  const acknowledgedByVal = String(body.acknowledgedBy || body.acknowledged_by || body.receivedBy || body.received_by || "Student/Parent").trim();
+  const replacementReasonVal = body.replacementReason || body.replacement_reason || null;
+  const returnDateVal = body.returnDate || body.return_date || null;
+  const remarksVal = String(body.remarks || "").trim();
+  const paymentRefVal = body.paymentRef || body.payment_ref || null;
+  const receiptDocIdVal = body.receiptDocId || body.receipt_doc_id || null;
   if (db.engine === "PostgreSQL") {
     try {
-      const id = "itm-" + crypto11.randomUUID().slice(0, 8);
-      await db.query(
+      const studentCheck = await db.query(
+        "SELECT id FROM students WHERE id = $1 AND institution_id = $2 AND COALESCE(is_deleted, FALSE) = FALSE LIMIT 1",
+        [studentId, user.institutionId]
+      );
+      if (studentCheck.length === 0) {
+        res.status(404).json({ error: "Student not found in this institution.", code: "STUDENT_NOT_FOUND" });
+        return;
+      }
+      const inserted = await db.query(
         `INSERT INTO student_issued_items (
-          id, institution_id, student_id, item_type, item_description, quantity, item_size,
-          batch_ref_no, issue_date_time, issued_by, received_by, status, replacement_reason,
-          return_date, remarks, cost_subsidy_amount, created_at, updated_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW(), NOW())`,
+          id, institution_id, student_id, item_type, item_name, description,
+          quantity, size, batch_no, status, issued_date, issued_by,
+          acknowledged_by, acknowledged_at, replacement_reason, return_date,
+          remarks, cost, payment_ref, receipt_doc_id, created_at, updated_at
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6,
+          $7, $8, $9, $10, $11, $12,
+          $13, NOW(), $14, $15,
+          $16, $17, $18, $19, NOW(), NOW()
+        )
+        RETURNING *`,
         [
-          id,
+          itemId,
           user.institutionId,
           studentId,
-          body.itemType || body.item_type || "ID Card",
-          body.itemDescription || body.item_description || "Smart RFID Student Identity Card",
-          Number(body.quantity || 1),
-          body.itemSize || body.item_size || "Standard",
-          body.batchRefNo || body.batch_ref_no || `BATCH-${Date.now().toString().slice(-4)}`,
-          body.issueDateTime || body.issue_date_time || (/* @__PURE__ */ new Date()).toISOString(),
-          user.name || user.email,
-          body.receivedBy || body.received_by || "Student/Parent",
-          body.status || "Issued",
-          body.replacementReason || body.replacement_reason || null,
-          body.returnDate || body.return_date || null,
-          body.remarks || "Issued in pristine condition",
-          body.costSubsidyAmount || body.cost_subsidy_amount || "Included in Admission Fee"
+          itemTypeVal,
+          itemNameVal,
+          descVal,
+          quantityVal,
+          sizeVal,
+          batchVal,
+          statusVal,
+          issuedDateVal,
+          issuedByVal,
+          acknowledgedByVal,
+          replacementReasonVal,
+          returnDateVal,
+          remarksVal,
+          safeCost,
+          paymentRefVal,
+          receiptDocIdVal
         ]
       );
-      const rows = await db.query(`SELECT * FROM student_issued_items WHERE id = $1`, [id]);
-      res.json({ success: true, item: rows[0] });
+      res.status(201).json({ success: true, item: inserted[0] });
       return;
     } catch (err) {
       console.error("[ERP Routes] PostgreSQL issued item error:", err.message);
@@ -127704,7 +128217,42 @@ router7.post("/students/:id/issued-items", authenticateToken, requireRole("Super
       return;
     }
   }
-  res.json({ success: true, item: { id: "itm-mem-" + Date.now(), ...body } });
+  const state2 = db.getLocalState();
+  const localStudent = (state2.students || []).find(
+    (s4) => s4.id === studentId && (s4.institution_id || s4.institutionId) === user.institutionId && !s4.is_deleted && !s4.isDeleted
+  );
+  if (!localStudent) {
+    res.status(404).json({ error: "Student not found in this institution.", code: "STUDENT_NOT_FOUND" });
+    return;
+  }
+  const issuedRecord = {
+    id: itemId,
+    institution_id: user.institutionId,
+    student_id: studentId,
+    item_type: itemTypeVal,
+    item_name: itemNameVal,
+    description: descVal,
+    quantity: quantityVal,
+    size: sizeVal,
+    batch_no: batchVal,
+    status: statusVal,
+    issued_date: issuedDateVal,
+    issued_by: issuedByVal,
+    acknowledged_by: acknowledgedByVal,
+    acknowledged_at: (/* @__PURE__ */ new Date()).toISOString(),
+    replacement_reason: replacementReasonVal,
+    return_date: returnDateVal,
+    remarks: remarksVal,
+    cost: safeCost,
+    payment_ref: paymentRefVal,
+    receipt_doc_id: receiptDocIdVal,
+    created_at: (/* @__PURE__ */ new Date()).toISOString(),
+    updated_at: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  if (!Array.isArray(state2.student_issued_items)) state2.student_issued_items = [];
+  state2.student_issued_items.unshift(issuedRecord);
+  db.saveLocalState();
+  res.status(201).json({ success: true, item: issuedRecord });
 });
 router7.get("/staff/:id/lifecycle", authenticateToken, async (req, res) => {
   const user = req.user;
@@ -131194,8 +131742,15 @@ router13.post(["/upload", "/"], authenticateToken, async (req, res) => {
     return;
   }
   const normalizedEntityType = String(entityType || "").toLowerCase();
-  const effectiveAccessScope = normalizedEntityType === "student" ? "PRIVATE" : accessScope;
+  const effectiveAccessScope = normalizedEntityType === "student" || normalizedEntityType === "admission_draft" ? "PRIVATE" : accessScope;
   let linkedStudentRecord = null;
+  if (normalizedEntityType === "admission_draft" && (user.role === "Parent" || user.role === "Student")) {
+    res.status(403).json({
+      error: "Admission draft documents can only be uploaded by authorized school staff.",
+      code: "FORBIDDEN_ADMISSION_DRAFT_UPLOAD"
+    });
+    return;
+  }
   if (normalizedEntityType === "student") {
     if (!entityId) {
       res.status(400).json({ error: "entityId is required for student documents.", code: "STUDENT_ID_REQUIRED" });
