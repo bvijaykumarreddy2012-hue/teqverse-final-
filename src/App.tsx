@@ -86,7 +86,6 @@ const UniversalSearchModal = React.lazy(() => import('./components/UniversalSear
 const VoiceAssistantModal = React.lazy(() => import('./components/VoiceAssistantModal').then(module => ({ default: module.VoiceAssistantModal })));
 const TeqverseAiAssistantModal = React.lazy(() => import('./components/TeqverseAiAssistantModal').then(module => ({ default: module.TeqverseAiAssistantModal })));
 const LiveWebSearchAgentModal = React.lazy(() => import('./components/LiveWebSearchAgentModal').then(module => ({ default: module.LiveWebSearchAgentModal })));
-const UniversalOcrIntelligenceModal = React.lazy(() => import('./components/UniversalOcrIntelligenceModal').then(module => ({ default: module.UniversalOcrIntelligenceModal })));
 const AdminAiControlModal = React.lazy(() => import('./components/AdminAiControlModal').then(module => ({ default: module.AdminAiControlModal })));
 const BiometricAttendanceModal = React.lazy(() => import('./components/BiometricAttendanceModal').then(module => ({ default: module.BiometricAttendanceModal })));
 const BulkDataImportExportWizard = React.lazy(() => import('./components/BulkDataImportExportWizard').then(module => ({ default: module.BulkDataImportExportWizard })));
@@ -125,7 +124,6 @@ function AppContent() {
   const [isVoiceModalOpen, setIsVoiceModalOpen] = useState<boolean>(false);
   const [isAiAssistantOpen, setIsAiAssistantOpen] = useState<boolean>(false);
   const [isSearchAgentOpen, setIsSearchAgentOpen] = useState<boolean>(false);
-  const [isOcrModalOpen, setIsOcrModalOpen] = useState<boolean>(false);
   const [isAiControlOpen, setIsAiControlOpen] = useState<boolean>(false);
   const [isBiometricModalOpen, setIsBiometricModalOpen] = useState<boolean>(false);
   const [biometricInitialMode, setBiometricInitialMode] = useState<'UNIFIED' | 'STUDENTS' | 'STAFF'>('UNIFIED');
@@ -387,7 +385,6 @@ function AppContent() {
     },
     onOpenVoiceModal: () => setIsVoiceModalOpen(true),
     onOpenAiAssistant: () => setIsAiAssistantOpen(true),
-    onOpenOcrModal: () => setIsOcrModalOpen(true),
     onOpenAiControl: () => setIsAiControlOpen(true),
     onOpenLicense: () => setCurrentTab('subscription-license'),
     onToggleTheme: (targetTheme) => {
@@ -474,7 +471,6 @@ function AppContent() {
         isSearchOpen ||
         isVoiceModalOpen ||
         isAiAssistantOpen ||
-        isOcrModalOpen ||
         isAiControlOpen ||
         isBiometricModalOpen ||
         isBulkWizardOpen ||
@@ -487,7 +483,6 @@ function AppContent() {
         setIsSearchOpen(false);
         setIsVoiceModalOpen(false);
         setIsAiAssistantOpen(false);
-        setIsOcrModalOpen(false);
         setIsAiControlOpen(false);
         setIsBiometricModalOpen(false);
         setIsBulkWizardOpen(false);
@@ -512,7 +507,6 @@ function AppContent() {
     isSearchOpen,
     isVoiceModalOpen,
     isAiAssistantOpen,
-    isOcrModalOpen,
     isAiControlOpen,
     isBiometricModalOpen,
     isBulkWizardOpen,
@@ -819,7 +813,6 @@ function AppContent() {
       setIsSearchOpen(true);
     };
 
-    const handleOpenOcr = () => setIsOcrModalOpen(true);
     const handleOpenAi = () => setIsAiAssistantOpen(true);
     const handleOpenAiControl = () => setIsAiControlOpen(true);
     const handleOpenAbout = () => setIsAboutModalOpen(true);
@@ -839,7 +832,6 @@ function AppContent() {
 
     window.addEventListener('keydown', handleGlobalKeyDown);
     window.addEventListener('open-universal-search', handleOpenSearch);
-    window.addEventListener('open-ocr-modal', handleOpenOcr);
     window.addEventListener('open-ai-assistant', handleOpenAi);
     window.addEventListener('open-ai-control', handleOpenAiControl);
     window.addEventListener('open-about-modal', handleOpenAbout);
@@ -853,7 +845,6 @@ function AppContent() {
     return () => {
       window.removeEventListener('keydown', handleGlobalKeyDown);
       window.removeEventListener('open-universal-search', handleOpenSearch);
-      window.removeEventListener('open-ocr-modal', handleOpenOcr);
       window.removeEventListener('open-ai-assistant', handleOpenAi);
       window.removeEventListener('open-ai-control', handleOpenAiControl);
       window.removeEventListener('open-about-modal', handleOpenAbout);
@@ -864,7 +855,7 @@ function AppContent() {
       window.removeEventListener('open-apk-download-modal', handleOpenApk);
       window.removeEventListener('open-permissions-settings-modal', handleOpenPermissions);
     };
-  }, [toggleTheme, isSearchOpen, isFirstRunOpen, isAiAssistantOpen, isOcrModalOpen, isAiControlOpen, isAltShortcutsOpen]);
+  }, [toggleTheme, isSearchOpen, isFirstRunOpen, isAiAssistantOpen, isAiControlOpen, isAltShortcutsOpen]);
 
   // Sync state to local storage when changed
   useEffect(() => {
