@@ -46,7 +46,6 @@ import { BulkDataImportExportWizard } from '../components/BulkDataImportExportWi
 import { BiometricAttendanceModal } from '../components/BiometricAttendanceModal';
 import { ExportDataDropdown } from '../components/ExportDataDropdown';
 import { generateStudentDirectoryPdf } from '../utils/studentExportPdf';
-import { StudentDocumentScannerModal } from '../components/StudentDocumentScannerModal';
 import { BulkStudentPromotionModal } from '../components/BulkStudentPromotionModal';
 import { StudentMedicalRecordsSection } from '../components/StudentMedicalRecordsSection';
 import { BulkParentCommunicationModal } from '../components/BulkParentCommunicationModal';
@@ -209,8 +208,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [idCardStudent, setIdCardStudent] = useState<Student | null>(null);
   const [isExportDropdownOpen, setIsExportDropdownOpen] = useState(false);
   const [exportBanner, setExportBanner] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
-  const [isScannerOpen, setIsScannerOpen] = useState(false);
-  const [scannerTargetStudent, setScannerTargetStudent] = useState<Student | null>(null);
   const [isPromotionModalOpen, setIsPromotionModalOpen] = useState(false);
   const [isCommunicationModalOpen, setIsCommunicationModalOpen] = useState(false);
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
@@ -262,7 +259,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
   const canBulkExport = hasFeature('bulkExport', evaluatedPlan);
   const canSms = hasFeature('sms', evaluatedPlan);
-  const canOcr = hasFeature('advancedDocumentProcessing', evaluatedPlan);
 
   const activeCount = countActiveStudents(apiStudents);
   const planLimit = license.studentLimit || 50000;
@@ -2039,10 +2035,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             setPrintableStudent(student);
             setSelectedStudent(null);
           }}
-          onOpenScanner={(student) => {
-            setScannerTargetStudent(student);
-            setIsScannerOpen(true);
-          }}
           onDeleteDocument={handleDeleteDocument}
         />
       )}
@@ -2201,19 +2193,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         initialModule="students"
       />
 
-      {/* Render Document Scanner Modal */}
-      {isScannerOpen && (
-        <StudentDocumentScannerModal
-          isOpen={isScannerOpen}
-          store={apiStore}
-          initialStudent={scannerTargetStudent || selectedStudent}
-          onClose={() => {
-            setIsScannerOpen(false);
-            setScannerTargetStudent(null);
-          }}
-          onSaveDocument={handleSaveDocument}
-        />
-      )}
 
       {/* Quick Bulk Action Floating Menu */}
       <StudentQuickBulkActionMenu
