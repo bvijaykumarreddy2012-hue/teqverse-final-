@@ -1133,39 +1133,38 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
             await db.query(`
               INSERT INTO library_books (
                 id, institution_id, title, author, isbn, accession_no, category,
-                total_copies, available_copies, shelf_location, status, issued_to, due_date, version, created_at, updated_at
-              ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW(), NOW())
+                shelf_no, total_copies, available_copies, status, version, created_at, updated_at
+              ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NOW(), NOW())
               ON CONFLICT (id) DO UPDATE SET
                 title = EXCLUDED.title,
                 author = EXCLUDED.author,
                 isbn = EXCLUDED.isbn,
                 accession_no = EXCLUDED.accession_no,
                 category = EXCLUDED.category,
+                shelf_no = EXCLUDED.shelf_no,
                 total_copies = EXCLUDED.total_copies,
                 available_copies = EXCLUDED.available_copies,
-                shelf_location = EXCLUDED.shelf_location,
                 status = EXCLUDED.status,
-                issued_to = EXCLUDED.issued_to,
-                due_date = EXCLUDED.due_date,
                 version = library_books.version + 1,
                 updated_at = NOW()
               WHERE library_books.institution_id = EXCLUDED.institution_id
             `, [
               op.recordId, user.institutionId,
               b.title || 'Book Title', b.author || 'Author', b.isbn || '', b.accessionNo || b.accession_no || '',
-              b.category || 'Academic', Number(b.totalCopies ?? b.total_copies ?? 1), Number(b.availableCopies ?? b.available_copies ?? 1),
-              b.shelfLocation || b.shelf_location || 'A-1', b.status || 'Available',
-              b.issuedTo || b.issued_to || null, b.dueDate || b.due_date || null, serverVersion
+              b.category || 'Academic', b.shelfNo || b.shelf_no || b.shelfLocation || b.shelf_location || 'A-1',
+              Number(b.totalCopies ?? b.total_copies ?? 1), Number(b.availableCopies ?? b.available_copies ?? 1),
+              b.status || 'Available', serverVersion
             ]);
           } else if (op.entityType === 'library_circulation') {
             const lc = op.payload || {};
             await db.query(`
               INSERT INTO library_circulations (
-                id, institution_id, book_id, book_title, borrower_type, borrower_id, borrower_name,
-                issue_date, due_date, return_date, fine_amount, status, remarks, issued_by, version, created_at, updated_at
-              ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW(), NOW())
+                id, institution_id, book_id, book_title, accession_no, borrower_type, borrower_id,
+                borrower_name, class_or_dept, issue_date, due_date, return_date, renewal_count, fine_amount, status, remarks, version, created_at, updated_at
+              ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, NOW(), NOW())
               ON CONFLICT (id) DO UPDATE SET
                 return_date = EXCLUDED.return_date,
+                renewal_count = EXCLUDED.renewal_count,
                 fine_amount = EXCLUDED.fine_amount,
                 status = EXCLUDED.status,
                 remarks = EXCLUDED.remarks,
@@ -1175,11 +1174,14 @@ router.post('/push', authenticateToken, async (req: AuthenticatedRequest, res: R
             `, [
               op.recordId, user.institutionId,
               lc.bookId || lc.book_id || '', lc.bookTitle || lc.book_title || '',
+              lc.accessionNo || lc.accession_no || '',
               lc.borrowerType || lc.borrower_type || 'Student', lc.borrowerId || lc.borrower_id || '',
-              lc.borrowerName || lc.borrower_name || '', lc.issueDate || lc.issue_date || nowIso.split('T')[0],
+              lc.borrowerName || lc.borrower_name || '', lc.classOrDept || lc.class_or_dept || '',
+              lc.issueDate || lc.issue_date || nowIso.split('T')[0],
               lc.dueDate || lc.due_date || nowIso.split('T')[0], lc.returnDate || lc.return_date || null,
+              Number(lc.renewalCount ?? lc.renewal_count ?? 0),
               Number(lc.fineAmount ?? lc.fine_amount ?? 0), lc.status || 'Issued', lc.remarks || '',
-              lc.issuedBy || lc.issued_by || user.fullName, serverVersion
+              serverVersion
             ]);
           } else if (op.entityType === 'transport_vehicle') {
             const v = op.payload || {};

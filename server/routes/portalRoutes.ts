@@ -222,6 +222,7 @@ router.get('/my-overview', authenticateToken, async (req: AuthenticatedRequest, 
         timetable: [],
         fees: null,
         progressReport: { exams: [], examMarks: [], summary: { totalMarksObtained: 0, totalMaxMarks: 0, averagePercentage: 0, overallGrade: 'N/A', subjectsCount: 0, passedSubjects: 0 } },
+        hallTickets: [],
         attendance: { totalDays: 0, presentDays: 0, absentDays: 0, lateDays: 0, rate: 0, recentRecords: [] },
         homework: [],
         fleet: { commuteType: 'Day Scholar', transportOpted: false, busRoute: '', busRouteNo: '', busStop: '', vehicle: null, hostel: null },
@@ -243,6 +244,7 @@ router.get('/my-overview', authenticateToken, async (req: AuthenticatedRequest, 
     let attendanceRows: any[] = [];
     let examRows: any[] = [];
     let markRows: any[] = [];
+    let hallTicketRows: any[] = [];
     let homeworkRows: any[] = [];
     let vehicleRows: any[] = [];
     let hostelRows: any[] = [];
@@ -259,6 +261,7 @@ router.get('/my-overview', authenticateToken, async (req: AuthenticatedRequest, 
         attRes,
         exRes,
         mkRes,
+        htRes,
         hwRes,
         vehRes,
         hosRes,
@@ -266,13 +269,21 @@ router.get('/my-overview', authenticateToken, async (req: AuthenticatedRequest, 
         nRes,
         evRes
       ] = await Promise.all([
-        db.query(`SELECT id, name, code, phone, email, address, academic_year, logo_url FROM institutions WHERE id = $1 LIMIT 1`, [user.institutionId]).catch(() => []),
+        db.query(`SELECT id, name, code, affiliation_no, board, phone, email, address, city, state, academic_year, logo_url, primary_color, settings FROM institutions WHERE id = $1 LIMIT 1`, [user.institutionId]).catch(() => []),
         db.query(`SELECT id, name, grade_level, room_number, sections, class_teacher_id FROM classes WHERE institution_id = $1`, [user.institutionId]).catch(() => []),
         db.query(`SELECT id, name, role, designation, email, phone, assigned_classes FROM staff WHERE institution_id = $1 AND COALESCE(is_deleted, FALSE) = FALSE`, [user.institutionId]).catch(() => []),
         db.query(`SELECT ct.id, ct.class_id, c.name AS class_name, ct.section, ct.schedule, ct.updated_at FROM class_timetables ct JOIN classes c ON c.id = ct.class_id AND c.institution_id = ct.institution_id WHERE ct.institution_id = $1`, [user.institutionId]).catch(() => []),
         db.query(`SELECT * FROM student_attendance WHERE institution_id = $1 AND student_id = $2 ORDER BY date DESC LIMIT 90`, [user.institutionId, activeStudentId]).catch(() => []),
         db.query(`SELECT * FROM exams WHERE institution_id = $1 ORDER BY start_date DESC`, [user.institutionId]).catch(() => []),
         db.query(`SELECT * FROM exam_marks WHERE institution_id = $1 AND student_id = $2 ORDER BY created_at DESC`, [user.institutionId, activeStudentId]).catch(() => []),
+        db.query(
+          `SELECT ht.*, e.name AS exam_name, e.start_date, e.end_date, e.academic_year
+             FROM hall_tickets ht
+             LEFT JOIN exams e ON e.id = ht.exam_id AND e.institution_id = ht.institution_id
+            WHERE ht.institution_id = $1 AND ht.student_id = $2
+            ORDER BY ht.created_at DESC`,
+          [user.institutionId, activeStudentId]
+        ).catch(() => []),
         db.query(`SELECT * FROM homework_assignments WHERE institution_id = $1 ORDER BY due_date DESC`, [user.institutionId]).catch(() => []),
         db.query(`SELECT * FROM transport_vehicles WHERE institution_id = $1`, [user.institutionId]).catch(() => []),
         db.query(`SELECT * FROM hostel_allocations WHERE institution_id = $1 AND student_id = $2`, [user.institutionId, activeStudentId]).catch(() => []),
@@ -294,6 +305,7 @@ router.get('/my-overview', authenticateToken, async (req: AuthenticatedRequest, 
       attendanceRows = attRes;
       examRows = exRes;
       markRows = mkRes;
+      hallTicketRows = htRes;
       homeworkRows = hwRes;
       vehicleRows = vehRes;
       hostelRows = hosRes;
@@ -317,6 +329,18 @@ router.get('/my-overview', authenticateToken, async (req: AuthenticatedRequest, 
       markRows = instFilter(state.exam_marks || []).filter(
         (m: any) => String(m.student_id || m.studentId) === activeStudentId
       );
+      hallTicketRows = instFilter(state.hall_tickets || [])
+        .filter((ht: any) => String(ht.student_id || ht.studentId) === activeStudentId)
+        .map((ht: any) => {
+          const ex = examRows.find((e: any) => String(e.id) === String(ht.exam_id || ht.examId));
+          return {
+            ...ht,
+            exam_name: ex?.name || ht.exam_name || '',
+            start_date: ex?.start_date || ex?.startDate || '',
+            end_date: ex?.end_date || ex?.endDate || '',
+            academic_year: ex?.academic_year || ex?.academicYear || ''
+          };
+        });
       homeworkRows = instFilter(state.homework_assignments || []);
       vehicleRows = instFilter(state.transport_vehicles || []);
       hostelRows = instFilter(state.hostel_allocations || []).filter(
@@ -570,11 +594,19 @@ router.get('/my-overview', authenticateToken, async (req: AuthenticatedRequest, 
             id: instRow.id,
             name: instRow.name || '',
             code: instRow.code || '',
+            affiliationNo: instRow.affiliation_no || instRow.affiliationNo || '',
+            board: instRow.board || 'CBSE',
             phone: instRow.phone || '',
             email: instRow.email || '',
             address: instRow.address || '',
+            city: instRow.city || '',
+            state: instRow.state || '',
             academicYear: instRow.academic_year || instRow.academicYear || '',
-            logoUrl: instRow.logo_url || instRow.logoUrl || ''
+            logoUrl: instRow.logo_url || instRow.logoUrl || '',
+            primaryColor: instRow.primary_color || instRow.primaryColor || instRow.settings?.primaryColor || '#0ea5e9',
+            tagline: instRow.tagline || instRow.settings?.tagline || '',
+            principalName: instRow.principalName || instRow.settings?.principalName || '',
+            fontFamily: instRow.fontFamily || instRow.settings?.fontFamily || 'Outfit'
           }
         : null,
       classInfo,
@@ -599,6 +631,19 @@ router.get('/my-overview', authenticateToken, async (req: AuthenticatedRequest, 
           passedSubjects
         }
       },
+      hallTickets: hallTicketRows.map((ht: any) => ({
+        id: ht.id,
+        examId: ht.exam_id || ht.examId,
+        examName: ht.exam_name || ht.examName || examById.get(String(ht.exam_id || ht.examId))?.name || 'Examination',
+        academicYear: ht.academic_year || ht.academicYear || classInfo.academicYear,
+        startDate: ht.start_date ? String(ht.start_date).slice(0, 10) : '',
+        endDate: ht.end_date ? String(ht.end_date).slice(0, 10) : '',
+        hallTicketNo: ht.hall_ticket_no || ht.hallTicketNo || '',
+        seatNumber: ht.seat_number || ht.seatNumber || '',
+        examCenter: ht.exam_center || ht.examCenter || 'Campus Main Examination Hall',
+        status: ht.status || 'Generated',
+        generatedBy: ht.generated_by || ht.generatedBy || ''
+      })),
       attendance: {
         totalDays,
         presentDays,

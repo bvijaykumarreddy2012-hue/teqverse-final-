@@ -47,6 +47,7 @@ import { BulkStudentPromotionModal, ExamResultSummary } from '../components/Bulk
 import { ClassResultsPrintModal } from '../components/ClassResultsPrintModal';
 import { ModuleIcon } from '../components/common/ModuleIcon';
 import { getActiveEvaluatedPlan, CanonicalPlan, hasFeature } from '../services/licenseService';
+import { apiClient } from '../services/apiClient';
 
 export type GradingScaleKey = 'cbse-9point' | 'icse-7point' | 'gpa-4point';
 
@@ -166,6 +167,14 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ store, onUpdateStore }) =>
   const [isClassResultsPrintModalOpen, setIsClassResultsPrintModalOpen] = useState<boolean>(false);
   const [editingScheduleItem, setEditingScheduleItem] = useState<ExamScheduleItem | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [isSavingMarks, setIsSavingMarks] = useState<boolean>(false);
+  const [isSavingExam, setIsSavingExam] = useState<boolean>(false);
+  const [confirmAction, setConfirmAction] = useState<{
+    type: 'clear-marks' | 'delete-exam' | 'delete-schedule' | 'delete-paper';
+    targetId?: string;
+    message: string;
+  } | null>(null);
 
   // Form States for Add/Edit Exam Series
   const [newExamForm, setNewExamForm] = useState<{
@@ -233,10 +242,95 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ store, onUpdateStore }) =>
     const nextMap: Record<string, Record<string, number>> = {};
     (store.marks || []).filter(mark => mark.examId === activeExam.id).forEach(mark => {
       if (!nextMap[mark.studentId]) nextMap[mark.studentId] = {};
-      nextMap[mark.studentId][mark.subject] = mark.marksObtained;
+      const subjKey = mark.subject || mark.subjectId || mark.subjectName;
+      if (subjKey) {
+        nextMap[mark.studentId][subjKey] = Number(mark.marksObtained ?? 0);
+      }
     });
     setLocalMarks(nextMap);
   }, [store.marks, activeExam.id]);
+
+  // Hydrate authoritative exams & marks from backend
+  React.useEffect(() => {
+    let cancelled = false;
+    const hydrateExamsAndMarks = async () => {
+      if (!apiClient.getToken() || !onUpdateStore) return;
+      try {
+        const [examsRes, marksRes] = await Promise.all([
+          apiClient.get<{ exams?: any[] }>('/api/v1/exams'),
+          apiClient.get<{ marks?: any[]; examMarks?: any[] }>('/api/v1/exam-marks')
+        ]);
+        if (cancelled) return;
+        const rawExams = Array.isArray(examsRes.data?.exams) ? examsRes.data.exams : null;
+        const rawMarks = Array.isArray(marksRes.data?.marks)
+          ? marksRes.data.marks
+          : Array.isArray(marksRes.data?.examMarks)
+            ? marksRes.data.examMarks
+            : null;
+        if (!rawExams && !rawMarks) return;
+
+        onUpdateStore(prev => ({
+          ...prev,
+          ...(rawExams
+            ? {
+                exams: rawExams.map((ex: any) => ({
+                  ...ex,
+                  id: String(ex.id),
+                  name: ex.name || 'Examination',
+                  academicYear: ex.academic_year || ex.academicYear || '2026-2027',
+                  startDate: ex.start_date ? String(ex.start_date).slice(0, 10) : (ex.startDate || ''),
+                  endDate: ex.end_date ? String(ex.end_date).slice(0, 10) : (ex.endDate || ''),
+                  status: ex.status || 'Upcoming',
+                  applicableClasses: ex.applicable_classes || ex.applicableClasses || []
+                }))
+              }
+            : {}),
+          ...(rawMarks
+            ? {
+                marks: rawMarks.map((m: any) => ({
+                  ...m,
+                  id: String(m.id),
+                  examId: m.exam_id || m.examId,
+                  studentId: m.student_id || m.studentId,
+                  subject: m.subject_id || m.subjectId || m.subject || 'Subject',
+                  subjectId: m.subject_id || m.subjectId || m.subject || 'Subject',
+                  marksObtained: Number(m.marks_obtained ?? m.marksObtained ?? 0),
+                  maxMarks: Number(m.max_marks ?? m.maxMarks ?? 100),
+                  grade: m.grade || '',
+                  teacherRemarks: m.teacher_remarks || m.teacherRemarks || ''
+                }))
+              }
+            : {})
+        }));
+      } catch {
+        // Keep local data when offline
+      }
+    };
+    void hydrateExamsAndMarks();
+    return () => {
+      cancelled = true;
+    };
+  }, [onUpdateStore]);
+
+  const availableClassOptions = useMemo(() => {
+    const names = new Set<string>();
+    (store.classes || []).forEach(c => {
+      if (c?.name) names.add(String(c.name));
+    });
+    (store.students || []).forEach(s => {
+      if (!s.isDeleted && s.classGrade) names.add(String(s.classGrade));
+    });
+    if (names.size === 0) {
+      ['Grade 10', 'Grade 9', 'Grade 8'].forEach(g => names.add(g));
+    }
+    return Array.from(names);
+  }, [store.classes, store.students]);
+
+  React.useEffect(() => {
+    if (selectedClass !== 'All' && availableClassOptions.length > 0 && !availableClassOptions.includes(selectedClass)) {
+      setSelectedClass(availableClassOptions[0]);
+    }
+  }, [availableClassOptions, selectedClass]);
 
   // Scheduled papers for active exam and selected class
   const activePapers = useMemo(() => {
@@ -403,6 +497,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ store, onUpdateStore }) =>
   }, [paperSubjects, activePapers]);
 
   const showToast = (msg: string) => {
+    setErrorBanner(null);
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
   };
@@ -426,8 +521,8 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ store, onUpdateStore }) =>
     });
   };
 
-  // Save All Marks to Store
-  const handleSaveAllMarks = () => {
+  // Save All Marks to Store & Backend Bulk API
+  const handleSaveAllMarks = async () => {
     const newMarkEntries: MarkEntry[] = [];
     Object.entries(localMarks).forEach(([studentId, subjects]) => {
       const student = store.students.find(s => s.id === studentId);
@@ -448,6 +543,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ store, onUpdateStore }) =>
           classGrade: student.classGrade,
           section: student.section,
           subject,
+          subjectId: subject,
           marksObtained,
           maxMarks,
           grade
@@ -455,34 +551,68 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ store, onUpdateStore }) =>
       });
     });
 
-    if (onUpdateStore) {
-      onUpdateStore(prev => {
-        const existing = [...(prev.marks || [])];
-        newMarkEntries.forEach(mark => {
-          const index = existing.findIndex(item => item.id === mark.id);
-          if (index >= 0) existing[index] = { ...existing[index], ...mark };
-          else existing.push(mark);
-        });
-        return { ...prev, marks: existing };
-      });
+    if (newMarkEntries.length === 0) {
+      setErrorBanner('Enter at least one student mark before saving.');
+      return;
     }
 
-    showToast('Marks saved locally and queued for cloud synchronization.');
+    setErrorBanner(null);
+    setIsSavingMarks(true);
+    try {
+      if (apiClient.getToken()) {
+        const res = await apiClient.post<{ success?: boolean; count?: number }>('/api/v1/exam-marks/bulk', {
+          examId: activeExam.id,
+          records: newMarkEntries.map(m => ({
+            id: m.id,
+            studentId: m.studentId,
+            subjectId: m.subject,
+            marksObtained: m.marksObtained,
+            maxMarks: m.maxMarks,
+            grade: m.grade
+          }))
+        });
+        if (res.status < 200 || res.status >= 300) {
+          throw new Error(res.error || 'Failed to save marks to server.');
+        }
+      }
+
+      if (onUpdateStore) {
+        onUpdateStore(prev => {
+          const existing = [...(prev.marks || [])];
+          newMarkEntries.forEach(mark => {
+            const index = existing.findIndex(item => item.id === mark.id);
+            if (index >= 0) existing[index] = { ...existing[index], ...mark };
+            else existing.push(mark);
+          });
+          return { ...prev, marks: existing };
+        });
+      }
+
+      showToast(`Saved ${newMarkEntries.length} mark entries to server & synced across portal.`);
+    } catch (err: any) {
+      setErrorBanner(err?.message || 'Unable to persist exam marks.');
+    } finally {
+      setIsSavingMarks(false);
+    }
   };
 
-
-  // Clear Marks for Class
-  const handleClearMarksForClass = () => {
-    if (confirm(`Clear entered marks for scholars in ${selectedClass}?`)) {
-      setLocalMarks(prev => {
-        const copy = { ...prev };
-        classStudents.forEach(s => {
-          delete copy[s.id];
-        });
-        return copy;
+  // Clear Marks for Class (with inline confirm)
+  const executeClearMarksForClass = () => {
+    setLocalMarks(prev => {
+      const copy = { ...prev };
+      classStudents.forEach(s => {
+        delete copy[s.id];
       });
-      showToast('Cleared marks for selected class scholars.');
-    }
+      return copy;
+    });
+    showToast('Cleared marks for selected class scholars.');
+  };
+
+  const handleClearMarksForClass = () => {
+    setConfirmAction({
+      type: 'clear-marks',
+      message: `Clear entered marks for scholars in ${selectedClass}?`
+    });
   };
 
   // Handle Question Paper Save (Add or Modify)
@@ -506,24 +636,30 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ store, onUpdateStore }) =>
   };
 
   // Handle Delete Question Paper
-  const handleDeleteQuestionPaper = (paperId: string) => {
-    if (confirm('Are you sure you want to delete this Board Examination Question Paper?')) {
-      if (onUpdateStore) {
-        onUpdateStore(prev => ({
-          ...prev,
-          questionPapers: (prev.questionPapers || []).filter(p => p.id !== paperId)
-        }));
-      }
-      showToast('Question paper deleted.');
+  const executeDeleteQuestionPaper = (paperId: string) => {
+    if (onUpdateStore) {
+      onUpdateStore(prev => ({
+        ...prev,
+        questionPapers: (prev.questionPapers || []).filter(p => p.id !== paperId)
+      }));
     }
+    showToast('Question paper deleted.');
+  };
+
+  const handleDeleteQuestionPaper = (paperId: string) => {
+    setConfirmAction({
+      type: 'delete-paper',
+      targetId: paperId,
+      message: 'Delete this Board Examination Question Paper?'
+    });
   };
 
   // Handle Create New Exam Series
-  const handleCreateExam = (e: React.FormEvent) => {
+  const handleCreateExam = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newExamForm.name.trim()) return;
 
-    const newExam: Exam = {
+    const draftExam: Exam = {
       id: `ex-${Date.now()}`,
       name: newExamForm.name.trim(),
       academicYear: newExamForm.academicYear,
@@ -533,25 +669,64 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ store, onUpdateStore }) =>
       applicableClasses: newExamForm.applicableClasses
     };
 
-    if (onUpdateStore) {
-      onUpdateStore(prev => ({
-        ...prev,
-        exams: [newExam, ...prev.exams]
-      }));
-    }
+    setErrorBanner(null);
+    setIsSavingExam(true);
+    try {
+      let savedExam = draftExam;
+      if (apiClient.getToken()) {
+        const res = await apiClient.post<{ success?: boolean; exam?: any }>('/api/v1/exams', {
+          id: draftExam.id,
+          name: draftExam.name,
+          academicYear: draftExam.academicYear,
+          startDate: draftExam.startDate,
+          endDate: draftExam.endDate,
+          status: draftExam.status,
+          applicableClasses: draftExam.applicableClasses
+        });
+        if (res.status < 200 || res.status >= 300) {
+          throw new Error(res.error || 'Failed to create examination series.');
+        }
+        if (res.data?.exam) {
+          const ex = res.data.exam;
+          savedExam = {
+            ...draftExam,
+            id: String(ex.id || draftExam.id),
+            name: ex.name || draftExam.name,
+            academicYear: ex.academic_year || ex.academicYear || draftExam.academicYear,
+            startDate: ex.start_date ? String(ex.start_date).slice(0, 10) : draftExam.startDate,
+            endDate: ex.end_date ? String(ex.end_date).slice(0, 10) : draftExam.endDate,
+            status: ex.status || draftExam.status,
+            applicableClasses: ex.applicable_classes || ex.applicableClasses || draftExam.applicableClasses
+          };
+        }
+      }
 
-    setSelectedExamId(newExam.id);
-    setIsAddExamModalOpen(false);
-    showToast(`Examination series "${newExam.name}" created!`);
+      if (onUpdateStore) {
+        onUpdateStore(prev => ({
+          ...prev,
+          exams: [savedExam, ...(prev.exams || []).filter(ex => ex.id !== savedExam.id)]
+        }));
+      }
+
+      setSelectedExamId(savedExam.id);
+      setIsAddExamModalOpen(false);
+      showToast(`Examination series "${savedExam.name}" saved to server!`);
+    } catch (err: any) {
+      setErrorBanner(err?.message || 'Unable to create examination series.');
+    } finally {
+      setIsSavingExam(false);
+    }
   };
 
   // Handle Delete Exam Series
-  const handleDeleteExam = (examId: string) => {
-    if (store.exams.length <= 1) {
-      alert('Cannot delete the only remaining examination series.');
-      return;
-    }
-    if (confirm('Are you sure you want to delete this examination series and its schedules?')) {
+  const executeDeleteExam = async (examId: string) => {
+    try {
+      if (apiClient.getToken()) {
+        const res = await apiClient.delete(`/api/v1/exams/${encodeURIComponent(examId)}`);
+        if (res.status < 200 || res.status >= 300) {
+          throw new Error(res.error || 'Failed to delete examination series.');
+        }
+      }
       if (onUpdateStore) {
         onUpdateStore(prev => ({
           ...prev,
@@ -561,7 +736,21 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ store, onUpdateStore }) =>
       }
       setSelectedExamId(store.exams.find(e => e.id !== examId)?.id || '');
       showToast('Examination series deleted.');
+    } catch (err: any) {
+      setErrorBanner(err?.message || 'Unable to delete examination series.');
     }
+  };
+
+  const handleDeleteExam = (examId: string) => {
+    if (store.exams.length <= 1) {
+      setErrorBanner('Cannot delete the only remaining examination series.');
+      return;
+    }
+    setConfirmAction({
+      type: 'delete-exam',
+      targetId: examId,
+      message: 'Delete this examination series and its schedules?'
+    });
   };
 
   // Handle Save Paper Schedule
@@ -604,15 +793,36 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ store, onUpdateStore }) =>
   };
 
   // Handle Delete Paper Schedule
+  const executeDeletePaperSchedule = (paperId: string) => {
+    if (onUpdateStore) {
+      onUpdateStore(prev => ({
+        ...prev,
+        examSchedules: prev.examSchedules.filter(s => s.id !== paperId)
+      }));
+    }
+    showToast('Exam paper removed from schedule.');
+  };
+
   const handleDeletePaperSchedule = (paperId: string) => {
-    if (confirm('Delete this scheduled exam paper?')) {
-      if (onUpdateStore) {
-        onUpdateStore(prev => ({
-          ...prev,
-          examSchedules: prev.examSchedules.filter(s => s.id !== paperId)
-        }));
-      }
-      showToast('Exam paper removed from schedule.');
+    setConfirmAction({
+      type: 'delete-schedule',
+      targetId: paperId,
+      message: 'Delete this scheduled exam paper?'
+    });
+  };
+
+  const handleConfirmPendingAction = async () => {
+    if (!confirmAction) return;
+    const action = confirmAction;
+    setConfirmAction(null);
+    if (action.type === 'clear-marks') {
+      executeClearMarksForClass();
+    } else if (action.type === 'delete-exam' && action.targetId) {
+      await executeDeleteExam(action.targetId);
+    } else if (action.type === 'delete-schedule' && action.targetId) {
+      executeDeletePaperSchedule(action.targetId);
+    } else if (action.type === 'delete-paper' && action.targetId) {
+      executeDeleteQuestionPaper(action.targetId);
     }
   };
 
@@ -641,11 +851,12 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ store, onUpdateStore }) =>
     try {
       const candidateName = `${selectedStudentForReport.firstName}_${selectedStudentForReport.lastName}`.replace(/\s+/g, '_');
       const subjects = paperSubjects.map(subj => {
-        const scored = activeResultForSelectedStudent?.entries?.[subj] ?? 85;
+        const scored = activeResultForSelectedStudent?.entries?.[subj];
+        const paper = activePapers.find(p => p.subject === subj);
         return {
           name: subj,
-          theoryMax: 100,
-          theoryObtained: typeof scored === 'number' ? scored : 85,
+          theoryMax: paper?.maxMarks || 100,
+          theoryObtained: typeof scored === 'number' ? scored : 0,
           practicalMax: 0,
           practicalObtained: 0
         };
@@ -787,6 +998,41 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ store, onUpdateStore }) =>
         <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-300 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-xs font-bold flex items-center gap-2 shadow-xs animate-in fade-in duration-150">
           <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
           <span>{toastMessage}</span>
+        </div>
+      )}
+
+      {errorBanner && (
+        <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-300 dark:border-rose-500/30 text-rose-800 dark:text-rose-300 text-xs font-bold flex items-center justify-between gap-2 shadow-xs">
+          <span>{errorBanner}</span>
+          <button
+            type="button"
+            onClick={() => setErrorBanner(null)}
+            className="text-rose-500 hover:text-rose-700 text-xs font-bold cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {confirmAction && (
+        <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs font-bold flex flex-wrap items-center justify-between gap-3 shadow-xs">
+          <span>{confirmAction.message}</span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirmAction(null)}
+              className="px-3 py-1 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleConfirmPendingAction()}
+              className="px-3 py-1 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer"
+            >
+              Confirm
+            </button>
+          </div>
         </div>
       )}
 
@@ -1140,9 +1386,9 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ store, onUpdateStore }) =>
                   onChange={e => setSelectedClass(e.target.value)}
                   className="px-3 py-1.5 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white outline-none cursor-pointer"
                 >
-                  <option value="Grade 10">Grade 10</option>
-                  <option value="Grade 9">Grade 9</option>
-                  <option value="Grade 8">Grade 8</option>
+                  {availableClassOptions.map(cls => (
+                    <option key={cls} value={cls}>{cls}</option>
+                  ))}
                   <option value="All">All Grades</option>
                 </select>
               </div>
@@ -1214,11 +1460,12 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ store, onUpdateStore }) =>
 
               <button
                 type="button"
-                onClick={handleSaveAllMarks}
-                className="px-4 py-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs shadow-md shadow-emerald-600/20 cursor-pointer transition-all flex items-center gap-1.5"
+                onClick={() => void handleSaveAllMarks()}
+                disabled={isSavingMarks}
+                className="px-4 py-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-black text-xs shadow-md shadow-emerald-600/20 cursor-pointer transition-all flex items-center gap-1.5"
               >
                 <Save className="w-4 h-4" />
-                <span>Save & Sync Marks</span>
+                <span>{isSavingMarks ? 'Saving...' : 'Save & Sync Marks'}</span>
               </button>
             </div>
           </div>
@@ -2000,9 +2247,10 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ store, onUpdateStore }) =>
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white font-bold cursor-pointer transition-all shadow-md shadow-sky-600/20"
+                  disabled={isSavingExam}
+                  className="px-5 py-2 rounded-2xl bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-white font-bold cursor-pointer transition-all shadow-md shadow-sky-600/20"
                 >
-                  Create Series
+                  {isSavingExam ? 'Creating...' : 'Create Series'}
                 </button>
               </div>
             </form>
@@ -2039,10 +2287,9 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ store, onUpdateStore }) =>
                     onChange={e => setScheduleForm(p => ({ ...p, classGrade: e.target.value }))}
                     className="w-full px-3 py-2 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-bold focus:outline-none"
                   >
-                    <option value="Grade 10">Grade 10</option>
-                    <option value="Grade 9">Grade 9</option>
-                    <option value="Grade 8">Grade 8</option>
-                    <option value="Grade 7">Grade 7</option>
+                    {availableClassOptions.map(cls => (
+                      <option key={cls} value={cls}>{cls}</option>
+                    ))}
                     <option value="All">All Grades</option>
                   </select>
                 </div>

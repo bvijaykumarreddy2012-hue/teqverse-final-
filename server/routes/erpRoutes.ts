@@ -4877,6 +4877,61 @@ router.get('/audit-logs', authenticateToken, requireRole('Super Admin', 'School 
 // ==========================================
 // 9. INSTITUTION PROFILE & BRANDING
 // ==========================================
+function sanitizeSafeUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('javascript:') || lower.startsWith('vbscript:') || lower.startsWith('data:text/html')) {
+    return undefined;
+  }
+  if (lower.startsWith('data:') && !/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(trimmed)) {
+    return undefined;
+  }
+  return trimmed;
+}
+
+function mapInstitutionProfile(raw: any): any {
+  if (!raw) return null;
+  const settingsObj =
+    raw.settings && typeof raw.settings === 'object'
+      ? raw.settings
+      : typeof raw.settings === 'string'
+        ? (() => { try { return JSON.parse(raw.settings); } catch { return {}; } })()
+        : {};
+  return {
+    ...raw,
+    id: raw.id,
+    code: raw.code || '',
+    name: raw.name || '',
+    affiliationNo: raw.affiliation_no ?? raw.affiliationNo ?? '',
+    affiliation_no: raw.affiliation_no ?? raw.affiliationNo ?? '',
+    board: raw.board || 'CBSE',
+    academicYear: raw.academic_year ?? raw.academicYear ?? '2026-2027',
+    academic_year: raw.academic_year ?? raw.academicYear ?? '2026-2027',
+    email: raw.email || '',
+    phone: raw.phone || '',
+    address: raw.address || '',
+    city: raw.city || '',
+    state: raw.state || '',
+    country: raw.country || 'India',
+    logoUrl: raw.logo_url ?? raw.logoUrl ?? '',
+    logo_url: raw.logo_url ?? raw.logoUrl ?? '',
+    primaryColor: raw.primary_color ?? raw.primaryColor ?? settingsObj.primaryColor ?? '#0ea5e9',
+    primary_color: raw.primary_color ?? raw.primaryColor ?? settingsObj.primaryColor ?? '#0ea5e9',
+    tagline: raw.tagline ?? settingsObj.tagline ?? '',
+    principalName: raw.principalName ?? raw.principal_name ?? settingsObj.principalName ?? '',
+    website: raw.website ?? settingsObj.website ?? '',
+    pincode: raw.pincode ?? settingsObj.pincode ?? '',
+    fontFamily: raw.fontFamily ?? raw.font_family ?? settingsObj.fontFamily ?? 'Outfit',
+    receiptPrefix: raw.receiptPrefix ?? settingsObj.receiptPrefix ?? 'REC-',
+    admissionNoPrefix: raw.admissionNoPrefix ?? settingsObj.admissionNoPrefix ?? 'ADM-',
+    currency: raw.currency ?? settingsObj.currency ?? '₹',
+    establishedYear: raw.establishedYear ?? settingsObj.establishedYear ?? '',
+    settings: settingsObj
+  };
+}
+
 router.get('/institution', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
 
@@ -4887,7 +4942,7 @@ router.get('/institution', authenticateToken, async (req: AuthenticatedRequest, 
         [user.institutionId]
       );
       if (rows.length > 0) {
-        res.json({ institution: rows[0] });
+        res.json({ institution: mapInstitutionProfile(rows[0]) });
         return;
       }
     } catch (err: any) {
@@ -4899,12 +4954,47 @@ router.get('/institution', authenticateToken, async (req: AuthenticatedRequest, 
 
   const state = db.getLocalState();
   const inst = state.institutions.find((i: any) => i.id === user.institutionId) || null;
-  res.json({ institution: inst });
+  res.json({ institution: mapInstitutionProfile(inst) });
 });
 
 router.put('/institution', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal'), requirePermission('school-branding', 'edit'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
-  const update = req.body;
+  const update = req.body || {};
+
+  const safeLogoUrl = sanitizeSafeUrl(update.logo_url ?? update.logoUrl);
+  const rawColor = update.primary_color ?? update.primaryColor;
+  const safePrimaryColor =
+    typeof rawColor === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(rawColor.trim())
+      ? rawColor.trim()
+      : undefined;
+
+  const incomingSettings: Record<string, any> =
+    update.settings && typeof update.settings === 'object' && !Array.isArray(update.settings)
+      ? { ...update.settings }
+      : {};
+
+  const extendedBrandingKeys = [
+    'tagline',
+    'principalName',
+    'website',
+    'pincode',
+    'fontFamily',
+    'receiptPrefix',
+    'admissionNoPrefix',
+    'currency',
+    'establishedYear'
+  ] as const;
+
+  for (const key of extendedBrandingKeys) {
+    if (update[key] !== undefined) {
+      incomingSettings[key] = typeof update[key] === 'string' ? update[key].trim() : update[key];
+    }
+  }
+  if (safePrimaryColor !== undefined) {
+    incomingSettings.primaryColor = safePrimaryColor;
+  }
+
+  const hasSettingsMerge = Object.keys(incomingSettings).length > 0;
 
   if (db.engine === 'PostgreSQL') {
     try {
@@ -4925,23 +5015,36 @@ router.put('/institution', authenticateToken, requireRole('Super Admin', 'School
           updated_at = NOW()
         WHERE id = $13
       `, [
-        update.name,
-        update.affiliation_no || update.affiliationNo,
-        update.board,
-        update.academic_year || update.academicYear,
-        update.email,
-        update.phone,
-        update.address,
-        update.city,
-        update.state,
-        update.logo_url || update.logoUrl,
-        update.primary_color || update.primaryColor,
-        update.settings ? JSON.stringify(update.settings) : null,
+        update.name ?? null,
+        (update.affiliation_no ?? update.affiliationNo) ?? null,
+        update.board ?? null,
+        (update.academic_year ?? update.academicYear) ?? null,
+        update.email ?? null,
+        update.phone ?? null,
+        update.address ?? null,
+        update.city ?? null,
+        update.state ?? null,
+        safeLogoUrl !== undefined ? safeLogoUrl : null,
+        safePrimaryColor ?? null,
+        hasSettingsMerge ? JSON.stringify(incomingSettings) : null,
         user.institutionId
       ]);
 
+      await db.query(
+        `INSERT INTO audit_logs (id, institution_id, action, category, actor_id, actor_name, actor_role, details, timestamp)
+         VALUES ($1, $2, 'INSTITUTION_BRANDING_UPDATED', 'SETTINGS', $3, $4, $5, $6, NOW())`,
+        [
+          `audit-${crypto.randomUUID()}`,
+          user.institutionId,
+          user.id,
+          user.fullName || user.username,
+          user.role,
+          `Updated institution profile & branding (${update.name || 'Institution'})`
+        ]
+      ).catch(() => {});
+
       const rows = await db.query('SELECT * FROM institutions WHERE id = $1', [user.institutionId]);
-      res.json({ success: true, institution: rows[0] });
+      res.json({ success: true, institution: mapInstitutionProfile(rows[0]) });
       return;
     } catch (err: any) {
       console.error('[ERP Routes] PostgreSQL institution update error:', err.message);
@@ -4953,13 +5056,43 @@ router.put('/institution', authenticateToken, requireRole('Super Admin', 'School
   const state = db.getLocalState();
   const idx = state.institutions.findIndex((i: any) => i.id === user.institutionId);
   if (idx !== -1) {
+    const prevInst = state.institutions[idx];
+    const prevSettings = prevInst.settings && typeof prevInst.settings === 'object' ? prevInst.settings : {};
+    const mergedSettings = { ...prevSettings, ...incomingSettings };
     state.institutions[idx] = {
-      ...state.institutions[idx],
-      ...update,
+      ...prevInst,
+      ...(update.name !== undefined ? { name: update.name } : {}),
+      ...(update.affiliation_no !== undefined || update.affiliationNo !== undefined
+        ? { affiliation_no: update.affiliation_no ?? update.affiliationNo, affiliationNo: update.affiliation_no ?? update.affiliationNo }
+        : {}),
+      ...(update.board !== undefined ? { board: update.board } : {}),
+      ...(update.academic_year !== undefined || update.academicYear !== undefined
+        ? { academic_year: update.academic_year ?? update.academicYear, academicYear: update.academic_year ?? update.academicYear }
+        : {}),
+      ...(update.email !== undefined ? { email: update.email } : {}),
+      ...(update.phone !== undefined ? { phone: update.phone } : {}),
+      ...(update.address !== undefined ? { address: update.address } : {}),
+      ...(update.city !== undefined ? { city: update.city } : {}),
+      ...(update.state !== undefined ? { state: update.state } : {}),
+      ...(safeLogoUrl !== undefined ? { logo_url: safeLogoUrl, logoUrl: safeLogoUrl } : {}),
+      ...(safePrimaryColor !== undefined ? { primary_color: safePrimaryColor, primaryColor: safePrimaryColor } : {}),
+      settings: mergedSettings,
       updated_at: new Date().toISOString()
     };
+    state.audit_logs = state.audit_logs || [];
+    state.audit_logs.unshift({
+      id: `audit-${crypto.randomUUID()}`,
+      institution_id: user.institutionId,
+      action: 'INSTITUTION_BRANDING_UPDATED',
+      category: 'SETTINGS',
+      actor_id: user.id,
+      actor_name: user.fullName || user.username,
+      actor_role: user.role,
+      details: `Updated institution profile & branding (${state.institutions[idx].name || 'Institution'})`,
+      timestamp: new Date().toISOString()
+    });
     db.saveLocalState();
-    res.json({ success: true, institution: state.institutions[idx] });
+    res.json({ success: true, institution: mapInstitutionProfile(state.institutions[idx]) });
   } else {
     res.status(404).json({ error: 'Institution not found' });
   }
@@ -7923,6 +8056,360 @@ router.post('/inventory/assets', authenticateToken, requireRole('Super Admin', '
   else state.assets.unshift(asset);
   db.saveLocalState();
   res.status(201).json({ success: true, asset });
+});
+
+// =========================================================================
+// 18. EXAMINATION HALL TICKETS & ADMIT CARDS
+// =========================================================================
+function mapHallTicketRecord(raw: any): any {
+  const fullName = raw.student_name
+    || `${raw.first_name || ''} ${raw.last_name || ''}`.trim()
+    || '';
+  return {
+    id: raw.id,
+    institutionId: raw.institution_id || raw.institutionId,
+    examId: raw.exam_id || raw.examId,
+    examName: raw.exam_name || raw.examName || '',
+    studentId: raw.student_id || raw.studentId,
+    studentName: fullName,
+    admissionNo: raw.admission_no || raw.admissionNo || '',
+    rollNo: raw.roll_no || raw.rollNo || '',
+    classGrade: raw.class_grade || raw.classGrade || '',
+    section: raw.section || '',
+    hallTicketNo: raw.hall_ticket_no || raw.hallTicketNo || '',
+    seatNumber: raw.seat_number || raw.seatNumber || '',
+    examCenter: raw.exam_center || raw.examCenter || 'Campus Main Examination Hall',
+    status: raw.status || 'Generated',
+    generatedBy: raw.generated_by || raw.generatedBy || '',
+    cancelledReason: raw.cancelled_reason || raw.cancelledReason || null,
+    createdAt: raw.created_at || raw.createdAt || '',
+    updatedAt: raw.updated_at || raw.updatedAt || ''
+  };
+}
+
+router.get('/hall-tickets', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const examId = typeof req.query.examId === 'string' ? req.query.examId.trim() : '';
+  const studentId = typeof req.query.studentId === 'string' ? req.query.studentId.trim() : '';
+  const roleLower = String(user.role || '').trim().toLowerCase();
+
+  try {
+    let allowedIds: Set<string> | null = null;
+    if (roleLower === 'parent' || roleLower === 'student') {
+      allowedIds = await getAllowedStudentIdsForCaller(user);
+      if (studentId && !allowedIds?.has(studentId)) {
+        res.status(403).json({ error: 'Access denied to another student\'s hall ticket.', code: 'FORBIDDEN_HALL_TICKET_ACCESS' });
+        return;
+      }
+    } else if (!['super admin', 'school admin', 'principal', 'vice principal', 'teacher', 'class teacher'].includes(roleLower)) {
+      res.status(403).json({ error: 'Not authorized to view hall tickets.', code: 'HALL_TICKET_FORBIDDEN' });
+      return;
+    }
+
+    if (db.engine === 'PostgreSQL') {
+      let sql = `
+        SELECT ht.*, e.name AS exam_name, s.first_name, s.last_name, s.admission_no, s.roll_no, s.class_grade, s.section
+          FROM hall_tickets ht
+          LEFT JOIN exams e ON e.id = ht.exam_id AND e.institution_id = ht.institution_id
+          LEFT JOIN students s ON s.id = ht.student_id AND s.institution_id = ht.institution_id
+         WHERE ht.institution_id = $1
+      `;
+      const params: any[] = [user.institutionId];
+      if (examId) {
+        params.push(examId);
+        sql += ` AND ht.exam_id = $${params.length}`;
+      }
+      if (studentId) {
+        params.push(studentId);
+        sql += ` AND ht.student_id = $${params.length}`;
+      } else if (allowedIds !== null) {
+        const allowArr = Array.from(allowedIds);
+        if (allowArr.length === 0) {
+          res.json({ success: true, tickets: [] });
+          return;
+        }
+        params.push(allowArr);
+        sql += ` AND ht.student_id = ANY($${params.length}::varchar[])`;
+      }
+      sql += ` ORDER BY ht.created_at DESC`;
+      const rows = await db.query(sql, params);
+      res.json({ success: true, tickets: rows.map(mapHallTicketRecord) });
+      return;
+    }
+
+    const state = db.getLocalState();
+    const examsById = new Map<string, any>((state.exams || []).map((ex: any) => [String(ex.id), ex]));
+    const studentsById = new Map<string, any>((state.students || []).map((st: any) => [String(st.id), st]));
+
+    const tickets = (state.hall_tickets || [])
+      .filter((t: any) => {
+        if ((t.institution_id || t.institutionId) !== user.institutionId) return false;
+        if (examId && String(t.exam_id || t.examId) !== examId) return false;
+        const sid = String(t.student_id || t.studentId);
+        if (studentId && sid !== studentId) return false;
+        if (allowedIds !== null && !allowedIds.has(sid)) return false;
+        return true;
+      })
+      .map((t: any) => {
+        const ex = examsById.get(String(t.exam_id || t.examId));
+        const st = studentsById.get(String(t.student_id || t.studentId));
+        return mapHallTicketRecord({
+          ...t,
+          exam_name: ex?.name || t.exam_name || '',
+          first_name: st?.first_name || st?.firstName || '',
+          last_name: st?.last_name || st?.lastName || '',
+          admission_no: st?.admission_no || st?.admissionNo || '',
+          roll_no: st?.roll_no || st?.rollNo || '',
+          class_grade: st?.class_grade || st?.classGrade || '',
+          section: st?.section || ''
+        });
+      });
+
+    res.json({ success: true, tickets });
+  } catch (err: any) {
+    console.error('[ERP Routes] Hall tickets query error:', err?.message || err);
+    res.status(500).json({ error: 'Failed to load examination hall tickets.' });
+  }
+});
+
+router.post('/hall-tickets', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Vice Principal'), requirePermission('hall-tickets', 'create'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const body = req.body || {};
+  const examId = String(body.examId || body.exam_id || '').trim();
+  const ticketInputs: any[] = Array.isArray(body.tickets) && body.tickets.length > 0
+    ? body.tickets
+    : [{
+        id: body.id,
+        studentId: body.studentId || body.student_id,
+        hallTicketNo: body.hallTicketNo || body.hall_ticket_no,
+        seatNumber: body.seatNumber || body.seat_number,
+        examCenter: body.examCenter || body.exam_center,
+        status: body.status,
+        cancelledReason: body.cancelledReason || body.cancelled_reason
+      }];
+
+  if (!examId) {
+    res.status(400).json({ error: 'examId is required to issue hall tickets.' });
+    return;
+  }
+
+  const normalizedInputs = ticketInputs
+    .map((item, idx) => ({
+      id: String(item.id || `ht-${crypto.randomUUID()}`),
+      studentId: String(item.studentId || item.student_id || '').trim(),
+      hallTicketNo: String(item.hallTicketNo || item.hall_ticket_no || '').trim(),
+      seatNumber: String(item.seatNumber || item.seat_number || '').trim(),
+      examCenter: String(item.examCenter || item.exam_center || body.examCenter || 'Campus Main Examination Hall').trim(),
+      status: String(item.status || 'Generated').trim(),
+      cancelledReason: item.cancelledReason || item.cancelled_reason || null,
+      seqIndex: idx + 1
+    }))
+    .filter((item) => item.studentId);
+
+  if (normalizedInputs.length === 0) {
+    res.status(400).json({ error: 'At least one studentId is required to generate hall tickets.' });
+    return;
+  }
+
+  try {
+    if (db.engine === 'PostgreSQL') {
+      const examRows = await db.query(
+        'SELECT id, name, academic_year FROM exams WHERE id = $1 AND institution_id = $2 LIMIT 1',
+        [examId, user.institutionId]
+      );
+      if (examRows.length === 0) {
+        res.status(404).json({ error: `Examination '${examId}' was not found in this school.` });
+        return;
+      }
+
+      const studentIds = normalizedInputs.map((i) => i.studentId);
+      const studentRows = await db.query(
+        `SELECT id, first_name, last_name, admission_no, roll_no, class_grade, section
+           FROM students
+          WHERE institution_id = $1 AND id = ANY($2::varchar[]) AND COALESCE(is_deleted, FALSE) = FALSE`,
+        [user.institutionId, studentIds]
+      );
+      const studentMap = new Map<string, any>(studentRows.map((s: any) => [String(s.id), s]));
+      for (const item of normalizedInputs) {
+        if (!studentMap.has(item.studentId)) {
+          res.status(404).json({ error: `Student '${item.studentId}' was not found in this school.` });
+          return;
+        }
+      }
+
+      const savedTickets: any[] = [];
+      await db.withTransaction(async (client: any) => {
+        for (const item of normalizedInputs) {
+          const st = studentMap.get(item.studentId);
+          const ticketNo = item.hallTicketNo || `HT-${String(st.admission_no || item.studentId).replace(/[^A-Za-z0-9-]/g, '').slice(-8)}-${String(examId).slice(-4).toUpperCase()}`;
+          const seatNo = item.seatNumber || (st.roll_no ? `Seat ${st.roll_no}` : `Seat ${item.seqIndex}`);
+          const upserted = await client.query(
+            `INSERT INTO hall_tickets (
+               id, institution_id, exam_id, student_id, hall_ticket_no, seat_number, exam_center, status, generated_by, cancelled_reason, created_at, updated_at
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), NOW())
+             ON CONFLICT (institution_id, exam_id, student_id) DO UPDATE SET
+               hall_ticket_no = EXCLUDED.hall_ticket_no,
+               seat_number = EXCLUDED.seat_number,
+               exam_center = EXCLUDED.exam_center,
+               status = EXCLUDED.status,
+               generated_by = EXCLUDED.generated_by,
+               cancelled_reason = EXCLUDED.cancelled_reason,
+               updated_at = NOW()
+             RETURNING *`,
+            [
+              item.id,
+              user.institutionId,
+              examId,
+              item.studentId,
+              ticketNo,
+              seatNo,
+              item.examCenter,
+              item.status,
+              user.fullName || user.username,
+              item.cancelledReason
+            ]
+          );
+          savedTickets.push(mapHallTicketRecord({
+            ...upserted.rows[0],
+            exam_name: examRows[0].name,
+            first_name: st.first_name,
+            last_name: st.last_name,
+            admission_no: st.admission_no,
+            roll_no: st.roll_no,
+            class_grade: st.class_grade,
+            section: st.section
+          }));
+        }
+
+        await client.query(
+          `INSERT INTO audit_logs (id, institution_id, action, category, actor_id, actor_name, actor_role, details, timestamp)
+           VALUES ($1, $2, 'HALL_TICKET_ISSUED', 'EXAMS', $3, $4, $5, $6, NOW())`,
+          [
+            `audit-${crypto.randomUUID()}`,
+            user.institutionId,
+            user.id,
+            user.fullName || user.username,
+            user.role,
+            `Issued ${savedTickets.length} hall ticket(s) for exam ${examRows[0].name}`
+          ]
+        ).catch(() => {});
+      }, user.institutionId);
+
+      res.status(201).json({ success: true, tickets: savedTickets, ticket: savedTickets[0] });
+      return;
+    }
+
+    const state = db.getLocalState();
+    const localExam = (state.exams || []).find(
+      (ex: any) => String(ex.id) === examId && (ex.institution_id || ex.institutionId) === user.institutionId
+    );
+    if (!localExam) {
+      res.status(404).json({ error: `Examination '${examId}' was not found in this school.` });
+      return;
+    }
+
+    state.hall_tickets = state.hall_tickets || [];
+    const savedTickets: any[] = [];
+    for (const item of normalizedInputs) {
+      const st = (state.students || []).find(
+        (s: any) => String(s.id) === item.studentId && (s.institution_id || s.institutionId) === user.institutionId && !s.is_deleted && !s.isDeleted
+      );
+      if (!st) {
+        res.status(404).json({ error: `Student '${item.studentId}' was not found in this school.` });
+        return;
+      }
+      const ticketNo = item.hallTicketNo || `HT-${String(st.admission_no || st.admissionNo || item.studentId).replace(/[^A-Za-z0-9-]/g, '').slice(-8)}-${String(examId).slice(-4).toUpperCase()}`;
+      const seatNo = item.seatNumber || (st.roll_no || st.rollNo ? `Seat ${st.roll_no || st.rollNo}` : `Seat ${item.seqIndex}`);
+      const nowIso = new Date().toISOString();
+      const existingIdx = state.hall_tickets.findIndex(
+        (t: any) =>
+          (t.institution_id || t.institutionId) === user.institutionId &&
+          String(t.exam_id || t.examId) === examId &&
+          String(t.student_id || t.studentId) === item.studentId
+      );
+      const row = {
+        id: existingIdx !== -1 ? state.hall_tickets[existingIdx].id : item.id,
+        institution_id: user.institutionId,
+        exam_id: examId,
+        student_id: item.studentId,
+        hall_ticket_no: ticketNo,
+        seat_number: seatNo,
+        exam_center: item.examCenter,
+        status: item.status,
+        generated_by: user.fullName || user.username,
+        cancelled_reason: item.cancelledReason,
+        created_at: existingIdx !== -1 ? state.hall_tickets[existingIdx].created_at : nowIso,
+        updated_at: nowIso
+      };
+      if (existingIdx !== -1) state.hall_tickets[existingIdx] = row;
+      else state.hall_tickets.unshift(row);
+
+      savedTickets.push(mapHallTicketRecord({
+        ...row,
+        exam_name: localExam.name,
+        first_name: st.first_name || st.firstName,
+        last_name: st.last_name || st.lastName,
+        admission_no: st.admission_no || st.admissionNo,
+        roll_no: st.roll_no || st.rollNo,
+        class_grade: st.class_grade || st.classGrade,
+        section: st.section
+      }));
+    }
+    state.audit_logs = state.audit_logs || [];
+    state.audit_logs.unshift({
+      id: `audit-${crypto.randomUUID()}`,
+      institution_id: user.institutionId,
+      action: 'HALL_TICKET_ISSUED',
+      category: 'EXAMS',
+      actor_id: user.id,
+      actor_name: user.fullName || user.username,
+      actor_role: user.role,
+      details: `Issued ${savedTickets.length} hall ticket(s) for exam ${localExam.name}`,
+      timestamp: new Date().toISOString()
+    });
+    db.saveLocalState();
+
+    res.status(201).json({ success: true, tickets: savedTickets, ticket: savedTickets[0] });
+  } catch (err: any) {
+    console.error('[ERP Routes] Hall ticket save error:', err?.message || err);
+    res.status(500).json({ error: 'Failed to save hall ticket(s).' });
+  }
+});
+
+router.delete('/hall-tickets/:id', authenticateToken, requireRole('Super Admin', 'School Admin', 'Principal', 'Vice Principal'), requirePermission('hall-tickets', 'create'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const { id } = req.params;
+
+  if (db.engine === 'PostgreSQL') {
+    try {
+      const deleted = await db.query(
+        'DELETE FROM hall_tickets WHERE id = $1 AND institution_id = $2 RETURNING id',
+        [id, user.institutionId]
+      );
+      if (deleted.length === 0) {
+        res.status(404).json({ error: 'Hall ticket not found.' });
+        return;
+      }
+      res.json({ success: true, deletedId: id });
+      return;
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed to delete hall ticket.' });
+      return;
+    }
+  }
+
+  const state = db.getLocalState();
+  state.hall_tickets = state.hall_tickets || [];
+  const before = state.hall_tickets.length;
+  state.hall_tickets = state.hall_tickets.filter(
+    (t: any) => !(t.id === id && (t.institution_id || t.institutionId) === user.institutionId)
+  );
+  if (state.hall_tickets.length === before) {
+    res.status(404).json({ error: 'Hall ticket not found.' });
+    return;
+  }
+  db.saveLocalState();
+  res.json({ success: true, deletedId: id });
 });
 
 // Mount Service Requests, Document Requests, Notifications, Payroll, and Staff Attendance/Leaves

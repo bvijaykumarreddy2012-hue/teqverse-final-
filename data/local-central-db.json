@@ -27,13 +27,7 @@
       "country": "India",
       "logo_url": "/logo.png",
       "primary_color": "#0ea5e9",
-      "created_at": "2026-12-10T13:58:57.384Z"
-    },
-    {
-      "id": "inst-hostinger-mobile-test",
-      "code": "HST-01",
-      "name": "TEQVERSE Active Campus",
-      "academic_year": "2026-2027"
+      "created_at": "2026-12-10T15:59:39.939Z"
     }
   ],
   "users": [
@@ -43,15 +37,15 @@
       "username": "admin.alpha",
       "email": "admin@alpha.edu",
       "phone": "9800000001",
-      "password_hash": "scrypt$9115a6d7b5eb4862d46a4265575b775ace644fba0e6cf37d01b901787303f24de4702ad646ef5dcb156a5959e6a544eff5d89a1015cf8ac4a641f5903670f2c0",
-      "password_salt": "e616e355498df2345982521279873e2c",
+      "password_hash": "scrypt$4709e22cb7efc032e2d4e1a48b53953d2791c1317519443973698fa503537b9b99864aedebc0c43ae94e458038038d727318a383ff5294841784e33215f4319f",
+      "password_salt": "29dc153b70fc90795ecefe2fe136c0a1",
       "full_name": "Alpha School Admin",
       "role": "School Admin",
       "status": "Active",
       "is_active": true,
       "is_locked": false,
       "failed_attempts": 0,
-      "last_login_at": "2026-12-10T13:59:00.096Z"
+      "last_login_at": "2026-12-10T15:59:41.698Z"
     },
     {
       "id": "usr-admin-beta",
@@ -59,15 +53,15 @@
       "username": "admin.beta",
       "email": "admin@beta.edu",
       "phone": "9800000002",
-      "password_hash": "scrypt$9115a6d7b5eb4862d46a4265575b775ace644fba0e6cf37d01b901787303f24de4702ad646ef5dcb156a5959e6a544eff5d89a1015cf8ac4a641f5903670f2c0",
-      "password_salt": "e616e355498df2345982521279873e2c",
+      "password_hash": "scrypt$4709e22cb7efc032e2d4e1a48b53953d2791c1317519443973698fa503537b9b99864aedebc0c43ae94e458038038d727318a383ff5294841784e33215f4319f",
+      "password_salt": "29dc153b70fc90795ecefe2fe136c0a1",
       "full_name": "Beta School Admin",
       "role": "School Admin",
       "status": "Active",
       "is_active": true,
       "is_locked": false,
       "failed_attempts": 0,
-      "last_login_at": "2026-12-10T13:58:57.661Z"
+      "last_login_at": "2026-12-10T15:59:40.236Z"
     },
     {
       "id": "usr-teacher-alpha",
@@ -75,15 +69,15 @@
       "username": "teacher.alpha",
       "email": "teacher@alpha.edu",
       "phone": "9800000003",
-      "password_hash": "scrypt$c6073b2b8156e678b48b37f8ea48c6a0e0f1565daa4c7885632695a2e32c350fb7e3f13fbb0cd257ec744180cdd483b572ecc2f98068cd7e80055c2366d13f11",
-      "password_salt": "d27a126035a2b0195964845517f48247",
+      "password_hash": "scrypt$8626460897078e14b9f7af90db900488f77d44d4e32385a7ab5d6b2125e2572cd245a547e9e336135a55ded76ae7104482c2c4cd1dff054f2cd03d10271276f5",
+      "password_salt": "1095dc40c9eb12bbe92f6b5ea4ba7c7e",
       "full_name": "Alpha Teacher",
       "role": "Teacher",
       "status": "Active",
       "is_active": true,
       "is_locked": false,
       "failed_attempts": 0,
-      "last_login_at": "2026-12-10T13:58:57.746Z"
+      "last_login_at": "2026-12-10T15:59:40.322Z"
     },
     {
       "id": "usr-legacy-pbkdf2",
@@ -91,15 +85,14 @@
       "username": "legacy.pbkdf2",
       "email": "legacy@alpha.edu",
       "phone": "9800000004",
-      "password_hash": "57fbc9b31d63a19288ae8fee15ebbea9a698a0f356398b30c0530e844b9d21648ac770f588703bd10690ea4968ce1e1ec114c4cf68d913a5bcfd2fab53dc7724",
-      "password_salt": "936633090f611cf9bda7950fa7db2ee5",
+      "password_hash": "5e9936722eb4734ed803b3aacaa36aa71b5c4389a31dcb7ab1a6d02a67a53b447c8a975c073d18326da68ce0bf27416ebe663f27b209aaa93a08ce022121ce49",
+      "password_salt": "e8946135e8ec2b33872f99210cdb8b9f",
       "full_name": "Legacy PBKDF2 User",
       "role": "Principal",
       "status": "Active",
       "is_active": true,
       "is_locked": false,
-      "failed_attempts": 0,
-      "last_login_at": "2026-12-10T13:58:59.960Z"
+      "failed_attempts": 0
     },
     {
       "id": "usr-existing-scrypt",
@@ -107,23 +100,22 @@
       "username": "existing.scrypt",
       "email": "scrypt@alpha.edu",
       "phone": "9800000005",
-      "password_hash": "scrypt$141020edad864f9985853071fffa47094cac97e04ad68b0fd1aff22669f7c8d6458bb97dc7fa8b58bf46a2c96786913a2f58470d9a395652cbb5d6e1dc8a931d",
-      "password_salt": "5861744176f766ef1eb7d0e80e0a58ed",
+      "password_hash": "scrypt$6e2ada785c48a95a159b7ae851f192b1575cb3d9b2ecb3039283bb15b253cf2c26d53c8b78580283910a1163dd06ebbaa8b8e0769caf4be69cd42f3dbba79f41",
+      "password_salt": "892242579543fe3c45c1d42a5571e7c8",
       "full_name": "Existing Scrypt User",
       "role": "Super Admin",
       "status": "Active",
       "is_active": true,
       "is_locked": false,
-      "failed_attempts": 0,
-      "last_login_at": "2026-12-10T13:59:00.699Z"
+      "failed_attempts": 0
     },
     {
       "id": "usr-root-admin",
       "institution_id": "inst-teqverse-main",
       "username": "admin",
       "email": "admin@teqverse.in",
-      "password_hash": "scrypt$09bbc4466adc786cf620eb876700cf8f43f0f1f619a83beb0eeae5394598bb6f8bf9e78434e73a303998df8476bb72d5541c0cdcb47fcaab1e58fe15a7646290",
-      "password_salt": "8b6c07e1ea16c4848838d4ca474335b8",
+      "password_hash": "scrypt$6c2f30e1d1a9b895bc04cd89b4ef41ee66277bc3e2764dd4de205cc1b15bce71e2892648772d189bedcb5eb465d58e36eca04a1048735e00ef7c6607038dc109",
+      "password_salt": "9112a7702f6c9ad57908efb1a3660d6d",
       "full_name": "Principal Dr. Rajesh Sharma",
       "role": "Super Admin",
       "phone": "+91 98765 43210",
@@ -131,16 +123,16 @@
       "status": "Active",
       "is_locked": false,
       "failed_attempts": 0,
-      "created_at": "2026-12-10T15:03:45.861Z"
+      "created_at": "2026-12-10T15:59:39.990Z"
     },
     {
-      "id": "usr-3564b886-d7da-47a8-96f6-5c74a345cd08",
+      "id": "usr-0986bab2-644d-4cf3-8d59-b409b5ada15d",
       "public_id": "ALPHA-STU-000001",
       "institution_id": "inst-alpha",
       "username": "aarav.reddy01",
       "email": "",
-      "password_hash": "scrypt$471080a216ada0111fd65bd5f4e6a396cdad4baac9c1d59361eb84b3afa716f68bf7db6b396d339d19beffc9632b44d263481fcbba2e9fb191fb4af79adab54b",
-      "password_salt": "339776815b73bd8c1bce4610a305b342",
+      "password_hash": "scrypt$d4088679aa0e3fdac03960baceeedc4b18d09b805f70073197155e2e6f0572b35f9af1ca6696542ffdbf5b1e13f88db226d2198f55c8f1c9cc2e4c89fc771b3e",
+      "password_salt": "803cbcc5e02c9109042635b33f93c145",
       "full_name": "Aarav Reddy",
       "role": "Student",
       "permissions": [],
@@ -151,42 +143,42 @@
       "is_locked": false,
       "failed_attempts": 0,
       "linked_entity_type": "Student",
-      "linked_entity_id": "stu-fed0ba35-a39b-4800-b11e-966ceb24eaee",
-      "student_id": "stu-fed0ba35-a39b-4800-b11e-966ceb24eaee",
+      "linked_entity_id": "stu-4701e729-27f0-4558-bbd8-b24c16ddf914",
+      "student_id": "stu-4701e729-27f0-4558-bbd8-b24c16ddf914",
       "activation_token": null,
       "activation_expires_at": null,
       "activation_channel": "MOBILE_OTP",
       "must_change_password": true,
       "created_by": "usr-admin-alpha",
-      "created_at": "2026-12-10T13:58:57.833Z",
-      "updated_at": "2026-12-10T13:58:58.909Z",
-      "last_password_reset": "2026-12-10T13:58:58.909Z",
-      "last_login_at": "2026-12-10T13:58:59.084Z"
+      "created_at": "2026-12-10T15:59:40.432Z",
+      "updated_at": "2026-12-10T15:59:41.638Z",
+      "last_password_reset": "2026-12-10T15:59:41.638Z",
+      "last_login_at": "2026-12-10T15:59:41.845Z"
     },
     {
-      "id": "usr-par-073c8611-ea22-4870-bbde-dd13820e15d9",
+      "id": "usr-par-fb10dace-7439-4c6f-8450-cb1ca996daef",
       "public_id": "ALPHA-PAR-000001",
       "institution_id": "inst-alpha",
       "username": "ramesh.reddy.home",
       "email": "ramesh.reddy@family.test",
       "phone": "9811223344",
-      "password_hash": "scrypt$8cc50242fb7887ba198bfd58bb11f3b98b12c6e3adc71c4d9876e0b8246b0239a893f2930d2fc3ac6ff2db489b20b2cb4a62e8d6d59be1158668a956e569aebc",
-      "password_salt": "9affbd6f42cd83fe89a026991cfe1504",
+      "password_hash": "scrypt$e4a997713a9b675211d3eb635cbaef9132bc458b1d13a4bfc61ce4762e9628af8e8987bdde38514d71f1030dbf6d348dbc32c788ec53842054b9a98bd7aac9e0",
+      "password_salt": "0693285bddbbc6d72e4b84410cffd59f",
       "full_name": "Ramesh Reddy",
       "role": "Parent",
       "designation": "Father / Guardian",
       "status": "Active",
       "is_active": true,
       "must_change_password": true,
-      "student_id": "stu-fed0ba35-a39b-4800-b11e-966ceb24eaee",
+      "student_id": "stu-4701e729-27f0-4558-bbd8-b24c16ddf914",
       "linked_student_ids": [
-        "stu-fed0ba35-a39b-4800-b11e-966ceb24eaee",
-        "stu-fe40df49-7e7d-4b46-9167-d67d3ee590cb",
-        "stu-b7dc9b14-2024-4eb5-b086-4aae71ffa1da"
+        "stu-4701e729-27f0-4558-bbd8-b24c16ddf914",
+        "stu-7e2a4e54-1629-4092-bc38-76df8248cad8",
+        "stu-796dc1a7-3d9b-48f8-8602-46521fb06d5f"
       ],
       "linked_children_meta": [
         {
-          "studentId": "stu-fed0ba35-a39b-4800-b11e-966ceb24eaee",
+          "studentId": "stu-4701e729-27f0-4558-bbd8-b24c16ddf914",
           "institutionId": "inst-alpha",
           "studentName": "Aarav Reddy",
           "classGrade": "Grade 6",
@@ -195,7 +187,7 @@
           "publicId": "ALPHA-STU-000001"
         },
         {
-          "studentId": "stu-fe40df49-7e7d-4b46-9167-d67d3ee590cb",
+          "studentId": "stu-7e2a4e54-1629-4092-bc38-76df8248cad8",
           "institutionId": "inst-alpha",
           "studentName": "Ananya Reddy",
           "classGrade": "Grade 3",
@@ -204,7 +196,7 @@
           "publicId": "ALPHA-STU-000002"
         },
         {
-          "studentId": "stu-b7dc9b14-2024-4eb5-b086-4aae71ffa1da",
+          "studentId": "stu-796dc1a7-3d9b-48f8-8602-46521fb06d5f",
           "institutionId": "inst-beta",
           "studentName": "Karthik Reddy",
           "classGrade": "Grade 8",
@@ -214,27 +206,27 @@
         }
       ],
       "linked_entity_type": "Parent",
-      "linked_entity_id": "stu-fed0ba35-a39b-4800-b11e-966ceb24eaee",
+      "linked_entity_id": "stu-4701e729-27f0-4558-bbd8-b24c16ddf914",
       "activation_token": null,
       "activation_expires_at": null,
       "activation_channel": "EMAIL",
       "recovery_channel": "EMAIL",
       "created_by": "usr-admin-alpha",
-      "created_at": "2026-12-10T13:58:57.836Z",
-      "updated_at": "2026-12-10T13:58:59.160Z",
+      "created_at": "2026-12-10T15:59:40.435Z",
+      "updated_at": "2026-12-10T15:59:41.914Z",
       "is_locked": false,
       "failed_attempts": 0,
-      "last_password_reset": "2026-12-10T13:58:58.537Z",
-      "last_login_at": "2026-12-10T13:58:59.224Z"
+      "last_password_reset": "2026-12-10T15:59:41.274Z",
+      "last_login_at": "2026-12-10T15:59:41.993Z"
     },
     {
-      "id": "usr-b0fa4f10-c120-4b78-892f-f3628d6873a9",
+      "id": "usr-3e32ec60-5f6a-4d7e-b2e3-54bf716c3b6d",
       "public_id": "ALPHA-STU-000002",
       "institution_id": "inst-alpha",
-      "username": "stu.ananya.7563",
+      "username": "stu.ananya.1561",
       "email": "",
-      "password_hash": "scrypt$44a5ccf5b91bb56f565fd10fbce6cf6e79de900149b98360bcb0cc976a3253cef781b56845f5c345ada30ede92fb51b1cd1890900dff74b2720a7d06e302c2b1",
-      "password_salt": "d8be65acc73cc8ce6a722a8386ad2b30",
+      "password_hash": "scrypt$93a715c2f81d882985d0cdc8eba6d25bffa28f8f4a6c2ca8d7486b71119fa0005e293e6f524e9e1ccb5997d507b82d973513f1321849fb43e19251bef4de1b20",
+      "password_salt": "71a345769f86f5ec6ddc30f1ec12f68d",
       "full_name": "Ananya Reddy",
       "role": "Student",
       "permissions": [],
@@ -245,24 +237,24 @@
       "is_locked": false,
       "failed_attempts": 0,
       "linked_entity_type": "Student",
-      "linked_entity_id": "stu-fe40df49-7e7d-4b46-9167-d67d3ee590cb",
-      "student_id": "stu-fe40df49-7e7d-4b46-9167-d67d3ee590cb",
-      "activation_token": "act-368cdf7b673da3120907974f5360001e40c2bbed",
-      "activation_expires_at": "2026-12-12T13:58:58.041Z",
+      "linked_entity_id": "stu-7e2a4e54-1629-4092-bc38-76df8248cad8",
+      "student_id": "stu-7e2a4e54-1629-4092-bc38-76df8248cad8",
+      "activation_token": "act-026278256d29783a70792455fa98587fc5026130",
+      "activation_expires_at": "2026-12-12T15:59:40.674Z",
       "activation_channel": "MOBILE_OTP",
       "must_change_password": true,
       "created_by": "usr-admin-alpha",
-      "created_at": "2026-12-10T13:58:58.041Z",
-      "updated_at": "2026-12-10T13:58:58.041Z"
+      "created_at": "2026-12-10T15:59:40.674Z",
+      "updated_at": "2026-12-10T15:59:40.674Z"
     },
     {
-      "id": "usr-5aba3316-6ce2-4dfe-a282-0012ed4b62d3",
+      "id": "usr-2131c2db-8238-4708-9a91-64abe35d4e33",
       "public_id": "BETA-STU-000001",
       "institution_id": "inst-beta",
-      "username": "stu.karthik.5279",
+      "username": "stu.karthik.5345",
       "email": "",
-      "password_hash": "scrypt$3852a8a5066fd2829bdbf5c9127f36005abc11873f0519a2c135a2104383cee2084a813840e62eff94d0aba8cfaf5cc2fd79aa9243a5f017102c59436c940aad",
-      "password_salt": "5b43082a69de69d2c520054f01de9cae",
+      "password_hash": "scrypt$d5878dd53097ea46194cc5221db34b21615820556b81f0d348129cce6cccaf4150853b553abc0a9c86a6f3a5dc76c0cbc0d4bd6d5cb96211eed9f195db5b7dda",
+      "password_salt": "4d9736cd905641d894e3277926b92057",
       "full_name": "Karthik Reddy",
       "role": "Student",
       "permissions": [],
@@ -273,24 +265,24 @@
       "is_locked": false,
       "failed_attempts": 0,
       "linked_entity_type": "Student",
-      "linked_entity_id": "stu-b7dc9b14-2024-4eb5-b086-4aae71ffa1da",
-      "student_id": "stu-b7dc9b14-2024-4eb5-b086-4aae71ffa1da",
-      "activation_token": "act-2573b3fc2fbbaff5e5ca9eeb5547196ab2330ad9",
-      "activation_expires_at": "2026-12-12T13:58:58.225Z",
+      "linked_entity_id": "stu-796dc1a7-3d9b-48f8-8602-46521fb06d5f",
+      "student_id": "stu-796dc1a7-3d9b-48f8-8602-46521fb06d5f",
+      "activation_token": "act-42c23d1659c9f2bfe5622982a126deeaf88793f1",
+      "activation_expires_at": "2026-12-12T15:59:40.884Z",
       "activation_channel": "MOBILE_OTP",
       "must_change_password": true,
       "created_by": "usr-admin-beta",
-      "created_at": "2026-12-10T13:58:58.225Z",
-      "updated_at": "2026-12-10T13:58:58.225Z"
+      "created_at": "2026-12-10T15:59:40.884Z",
+      "updated_at": "2026-12-10T15:59:40.884Z"
     },
     {
-      "id": "usr-ade405f3-da7b-4352-8c2a-693aadb31d4f",
+      "id": "usr-0bae6515-bd83-4a35-980b-fbe6403670b9",
       "public_id": "BETA-STU-000002",
       "institution_id": "inst-beta",
-      "username": "stu.unrelate.2831",
+      "username": "stu.unrelate.7739",
       "email": "",
-      "password_hash": "scrypt$6630e2962c5080d5f7622a6048966b40083ed4fcda664616c41a2c1c6b017f93aa74f85eee0bcc7fe2bd83f79d20b8d6c51ffbc2df0be02fce50938bf095783b",
-      "password_salt": "acfbda18ec8f1f09a7764ef06ede9188",
+      "password_hash": "scrypt$f373157083c0909c3f7d085e2fb26d73c6ddfee1e936f219f517cc5f34347944cd29727ad25e8b032c722721add71f448c4715c1cd1dc421c127472447f726c6",
+      "password_salt": "38711f0a1fccf995ba867df07a7ce9a8",
       "full_name": "Unrelated Scholar",
       "role": "Student",
       "permissions": [],
@@ -301,38 +293,38 @@
       "is_locked": false,
       "failed_attempts": 0,
       "linked_entity_type": "Student",
-      "linked_entity_id": "stu-962bd7ce-5de1-4921-bea5-b3353e1cca59",
-      "student_id": "stu-962bd7ce-5de1-4921-bea5-b3353e1cca59",
-      "activation_token": "act-eb915165d1720be77e069686ee1691b9ff375360",
-      "activation_expires_at": "2026-12-12T13:58:58.409Z",
+      "linked_entity_id": "stu-6dd80312-6d20-4063-8c0b-a73451819e84",
+      "student_id": "stu-6dd80312-6d20-4063-8c0b-a73451819e84",
+      "activation_token": "act-abf7c75c6aba42de0fed79b1c125ec8ff8c85d86",
+      "activation_expires_at": "2026-12-12T15:59:41.143Z",
       "activation_channel": "MOBILE_OTP",
       "must_change_password": true,
       "created_by": "usr-admin-beta",
-      "created_at": "2026-12-10T13:58:58.409Z",
-      "updated_at": "2026-12-10T13:58:58.409Z"
+      "created_at": "2026-12-10T15:59:41.143Z",
+      "updated_at": "2026-12-10T15:59:41.143Z"
     },
     {
-      "id": "usr-par-01b96d2c-b419-4931-9522-80447f97b6af",
+      "id": "usr-par-8363c988-10be-421b-a13d-6ca10bae197a",
       "public_id": "BETA-PAR-000002",
       "institution_id": "inst-beta",
-      "username": "par.otherfam.8164",
+      "username": "par.otherfam.6536",
       "email": "",
       "phone": "9877665544",
-      "password_hash": "scrypt$59757664d65c29d0cfa23b4bb7982f41cdedb96f2fe9ddba28621b0207b3b598c49636ffa3706340b38843edb650de14aaf03678bd6b79b994a1e52feeb91244",
-      "password_salt": "3beb3ba1776ab214e511453f4917a977",
+      "password_hash": "scrypt$c053f2c18037d471829641707700338ff1dad7e9d6ffe706dda8e48e93180417624c953afcccdcf1bf3a42781b3b336b383f55854caf171e0dc8cf14b8781999",
+      "password_salt": "3933f90e64f53b0be41c25d53196f636",
       "full_name": "Other Family",
       "role": "Parent",
       "designation": "Father / Guardian",
       "status": "Pending Activation",
       "is_active": true,
       "must_change_password": false,
-      "student_id": "stu-962bd7ce-5de1-4921-bea5-b3353e1cca59",
+      "student_id": "stu-6dd80312-6d20-4063-8c0b-a73451819e84",
       "linked_student_ids": [
-        "stu-962bd7ce-5de1-4921-bea5-b3353e1cca59"
+        "stu-6dd80312-6d20-4063-8c0b-a73451819e84"
       ],
       "linked_children_meta": [
         {
-          "studentId": "stu-962bd7ce-5de1-4921-bea5-b3353e1cca59",
+          "studentId": "stu-6dd80312-6d20-4063-8c0b-a73451819e84",
           "institutionId": "inst-beta",
           "studentName": "Unrelated Scholar",
           "classGrade": "Grade 8",
@@ -342,23 +334,23 @@
         }
       ],
       "linked_entity_type": "Parent",
-      "linked_entity_id": "stu-962bd7ce-5de1-4921-bea5-b3353e1cca59",
-      "activation_token": "act-07862b1bfb7506114bdcb3a89c4cfbc24a9370ce",
-      "activation_expires_at": "2026-12-12T13:58:58.466Z",
+      "linked_entity_id": "stu-6dd80312-6d20-4063-8c0b-a73451819e84",
+      "activation_token": "act-e1dab8e2ee6916b60d59d5b09ffb551636342451",
+      "activation_expires_at": "2026-12-12T15:59:41.201Z",
       "activation_channel": "MOBILE_OTP",
       "recovery_channel": "MOBILE_OTP",
       "created_by": "usr-admin-beta",
-      "created_at": "2026-12-10T13:58:58.411Z",
-      "updated_at": "2026-12-10T13:58:58.411Z"
+      "created_at": "2026-12-10T15:59:41.145Z",
+      "updated_at": "2026-12-10T15:59:41.145Z"
     },
     {
-      "id": "usr-a60eefc8-08d2-43f8-bc40-662706b56d89",
+      "id": "usr-69e502f4-fc4e-4033-9935-05e5af1c74cd",
       "public_id": "ALPHA-STU-000003",
       "institution_id": "inst-alpha",
-      "username": "stu.diya.5853",
+      "username": "stu.diya.8007",
       "email": "",
-      "password_hash": "scrypt$40c8e18772376326c759e8c6537cfd2f061294c303e9acdd6ad70ae3c0a9b432404c9903748c0890256c0dbe2835612147805e2b5003b9c8821de3035aa42f12",
-      "password_salt": "eb91c804b935b90f3be2ccd60c90a02b",
+      "password_hash": "scrypt$5bdf9c6af02dd1a378a3e9fb5f4e5fc69d89c6be0c1f69e018785583e20daaf60e1160e8d4bcc45755af600741c24a89435d7f15e5c634abeafa0b648e930f92",
+      "password_salt": "e4cdf7e884911ccd46e310ae893c7633",
       "full_name": "Diya Sharma",
       "role": "Student",
       "permissions": [],
@@ -369,38 +361,38 @@
       "is_locked": false,
       "failed_attempts": 0,
       "linked_entity_type": "Student",
-      "linked_entity_id": "stu-39a59eb8-5fb7-45a0-8d85-4e1978339be5",
-      "student_id": "stu-39a59eb8-5fb7-45a0-8d85-4e1978339be5",
-      "activation_token": "act-660e30d8602af34314dc5836c6624dfcbdd9744a",
-      "activation_expires_at": "2026-12-12T13:58:58.623Z",
+      "linked_entity_id": "stu-695d70ae-0ec5-4899-8136-bb9f51d30575",
+      "student_id": "stu-695d70ae-0ec5-4899-8136-bb9f51d30575",
+      "activation_token": "act-ec9dd3a0a54003d460ced4a4679855970d2c102f",
+      "activation_expires_at": "2026-12-12T15:59:41.348Z",
       "activation_channel": "ADMIN_GUARDIAN_HANDOVER",
       "must_change_password": true,
       "created_by": "usr-admin-alpha",
-      "created_at": "2026-12-10T13:58:58.623Z",
-      "updated_at": "2026-12-10T13:58:58.623Z"
+      "created_at": "2026-12-10T15:59:41.348Z",
+      "updated_at": "2026-12-10T15:59:41.348Z"
     },
     {
-      "id": "usr-par-909689e4-20ed-42ae-ad93-8625bcf2a55d",
+      "id": "usr-par-545a6ff4-4954-4871-a226-393b09a18033",
       "public_id": "ALPHA-PAR-000003",
       "institution_id": "inst-alpha",
-      "username": "par.vikramsh.5022",
+      "username": "par.vikramsh.9080",
       "email": "vikram@sharma.test",
       "phone": "9844556677",
-      "password_hash": "scrypt$943cbd5c3ae748570c2ca72dbb6b6552d1feaddb60a1976a560eede388c9da37c5f7460219c9bc275747bc38adad93c898fdf5bf2bb3323ea2ce78d3a59c5f4e",
-      "password_salt": "d0a4b84d9342a0bdef07e6357cc3ca2e",
+      "password_hash": "scrypt$8d682e56a95e12528c92cb09a496c2516f9e1a15177050da09b0ede6b667ff7df07f8671a31d6a62a486878946f339d24b71a6e97b5838bcb659aaddd4bd0e2d",
+      "password_salt": "567043ed0ce20b27d225c5f18d6f63fa",
       "full_name": "Vikram Sharma",
       "role": "Parent",
       "designation": "Father / Guardian",
       "status": "Active",
       "is_active": true,
       "must_change_password": true,
-      "student_id": "stu-39a59eb8-5fb7-45a0-8d85-4e1978339be5",
+      "student_id": "stu-695d70ae-0ec5-4899-8136-bb9f51d30575",
       "linked_student_ids": [
-        "stu-39a59eb8-5fb7-45a0-8d85-4e1978339be5"
+        "stu-695d70ae-0ec5-4899-8136-bb9f51d30575"
       ],
       "linked_children_meta": [
         {
-          "studentId": "stu-39a59eb8-5fb7-45a0-8d85-4e1978339be5",
+          "studentId": "stu-695d70ae-0ec5-4899-8136-bb9f51d30575",
           "institutionId": "inst-alpha",
           "studentName": "Diya Sharma",
           "classGrade": "Grade 5",
@@ -410,37 +402,37 @@
         }
       ],
       "linked_entity_type": "Parent",
-      "linked_entity_id": "stu-39a59eb8-5fb7-45a0-8d85-4e1978339be5",
-      "activation_token": "act-820d33fa5b0c7da025cd88d22c1af5acd9b87208",
-      "activation_expires_at": "2026-12-12T13:58:58.680Z",
+      "linked_entity_id": "stu-695d70ae-0ec5-4899-8136-bb9f51d30575",
+      "activation_token": "act-32d1efdb54fae96615e6f240c444c7afdb63c5fe",
+      "activation_expires_at": "2026-12-12T15:59:41.401Z",
       "activation_channel": "EMAIL",
       "recovery_channel": "EMAIL",
       "created_by": "usr-admin-alpha",
-      "created_at": "2026-12-10T13:58:58.626Z",
-      "updated_at": "2026-12-10T13:58:58.626Z"
+      "created_at": "2026-12-10T15:59:41.350Z",
+      "updated_at": "2026-12-10T15:59:41.350Z"
     },
     {
-      "id": "usr-par-48a346c2-bfb9-4d60-9a0a-75bdb4e36f96",
+      "id": "usr-par-50ba914e-5978-4f9d-8df7-55dff581b91b",
       "public_id": "ALPHA-PAR-000005",
       "institution_id": "inst-alpha",
-      "username": "par.meerasha.3524",
+      "username": "par.meerasha.6123",
       "email": "meera@sharma.test",
       "phone": "9844556688",
-      "password_hash": "scrypt$54939819f635e18f7949bcdd6d974c78bb5ce1cbef522d86a7de16f5933073d3ace4c792eb183d8caaf8186b83b7ac2d1e0cac5ef71787ee8f8fc2c70a316e8c",
-      "password_salt": "63b39e13e293bdd9a2ddc02348dcf79c",
+      "password_hash": "scrypt$6b2d08e23a589deb3cefe489e5e29a0c31fde8e256fb47f91afaa55badf02d50432d8bc032aa08d6db4b61c1729c6011f33758c8399ea927d2f1106ff4550cbb",
+      "password_salt": "c73eba0784c7dbd5c8d793aef1ee0786",
       "full_name": "Meera Sharma",
       "role": "Parent",
       "designation": "Mother / Guardian",
       "status": "Active",
       "is_active": true,
       "must_change_password": true,
-      "student_id": "stu-39a59eb8-5fb7-45a0-8d85-4e1978339be5",
+      "student_id": "stu-695d70ae-0ec5-4899-8136-bb9f51d30575",
       "linked_student_ids": [
-        "stu-39a59eb8-5fb7-45a0-8d85-4e1978339be5"
+        "stu-695d70ae-0ec5-4899-8136-bb9f51d30575"
       ],
       "linked_children_meta": [
         {
-          "studentId": "stu-39a59eb8-5fb7-45a0-8d85-4e1978339be5",
+          "studentId": "stu-695d70ae-0ec5-4899-8136-bb9f51d30575",
           "institutionId": "inst-alpha",
           "studentName": "Diya Sharma",
           "classGrade": "Grade 5",
@@ -450,23 +442,23 @@
         }
       ],
       "linked_entity_type": "Parent",
-      "linked_entity_id": "stu-39a59eb8-5fb7-45a0-8d85-4e1978339be5",
-      "activation_token": "act-30a2e059a116f273cc15cd1ebda21b9cc249169f",
-      "activation_expires_at": "2026-12-12T13:58:58.791Z",
+      "linked_entity_id": "stu-695d70ae-0ec5-4899-8136-bb9f51d30575",
+      "activation_token": "act-b45722d773e9f3c6760649cae297628999e4b180",
+      "activation_expires_at": "2026-12-12T15:59:41.512Z",
       "activation_channel": "EMAIL",
       "recovery_channel": "EMAIL",
       "created_by": "usr-admin-alpha",
-      "created_at": "2026-12-10T13:58:58.740Z",
-      "updated_at": "2026-12-10T13:58:58.740Z"
+      "created_at": "2026-12-10T15:59:41.460Z",
+      "updated_at": "2026-12-10T15:59:41.460Z"
     },
     {
-      "id": "usr-646ff7cc-eeb4-481b-9b72-feb62ee06202",
+      "id": "usr-7db76adf-f15f-46d6-9a7b-edaac0c4ea27",
       "public_id": "ALPHA-STU-000004",
       "institution_id": "inst-alpha",
-      "username": "stu.kabir.8752",
+      "username": "stu.kabir.3491",
       "email": "",
-      "password_hash": "scrypt$7a3bd554b159bc92c5a4202f3261f4777d0df3482a473dd25ac573f9a57a9770095f437bc48ffc1c4be041d6b6a86aba5bc292967abc7a0803f02adf9ea47d5d",
-      "password_salt": "9f0ad94cbee74cbfdd0431cb28829848",
+      "password_hash": "scrypt$a767414c40d1fbe479e6df40ab3b8b1534c3af4220a6765fb74d3fd84e797838feba90135cf1743ba7ac5de42df42cdb4bff51b130715ecce95240fd18f023c0",
+      "password_salt": "1481d98d9cc28e6873e4c3cd30df2007",
       "full_name": "Kabir Patel",
       "role": "Student",
       "permissions": [],
@@ -477,38 +469,38 @@
       "is_locked": false,
       "failed_attempts": 0,
       "linked_entity_type": "Student",
-      "linked_entity_id": "stu-b6f5ef4e-1ab3-4841-92ad-55857c5b3213",
-      "student_id": "stu-b6f5ef4e-1ab3-4841-92ad-55857c5b3213",
-      "activation_token": "act-b57db1a1c8f1e6ba1e429eefc93e52037eb90341",
-      "activation_expires_at": "2026-12-12T13:58:59.291Z",
+      "linked_entity_id": "stu-16f54611-8426-4f09-a0d4-a781dbef405f",
+      "student_id": "stu-16f54611-8426-4f09-a0d4-a781dbef405f",
+      "activation_token": "act-feca54fd38977c0fa3f658efea39d227576a7722",
+      "activation_expires_at": "2026-12-12T15:59:42.081Z",
       "activation_channel": "MOBILE_OTP",
       "must_change_password": true,
       "created_by": "usr-admin-alpha",
-      "created_at": "2026-12-10T13:58:59.291Z",
-      "updated_at": "2026-12-10T13:58:59.291Z"
+      "created_at": "2026-12-10T15:59:42.081Z",
+      "updated_at": "2026-12-10T15:59:42.081Z"
     },
     {
-      "id": "usr-par-036a5420-dac4-4c03-a1ce-5986e9154ec7",
+      "id": "usr-par-424f4e44-df73-488b-9981-5ee643da489f",
       "public_id": "ALPHA-PAR-000007",
       "institution_id": "inst-alpha",
-      "username": "par.sureshpa.5412",
+      "username": "par.sureshpa.9249",
       "email": "",
       "phone": "9855667788",
-      "password_hash": "scrypt$4f7186402d2c147757ae4492683d05a0bba0e833829ab01619accc83da37118b7fa4565712ac639aeccf95b141639974c2a8be7f186b976dc02d204c4509ac96",
-      "password_salt": "5a266ccc145ce236909c0b0552589b51",
+      "password_hash": "scrypt$804da22afcdf55398068724c0dd4c3078efceddf9b92a7f88176b202b5d86e76153d5dc12230ec42db1c37562f5b9428f6f0b4ce373aae335495770c96eb6b62",
+      "password_salt": "3d5561a9727a9048ec056859b4363347",
       "full_name": "Suresh Patel",
       "role": "Parent",
       "designation": "Father / Guardian",
       "status": "Pending Activation",
       "is_active": true,
       "must_change_password": false,
-      "student_id": "stu-b6f5ef4e-1ab3-4841-92ad-55857c5b3213",
+      "student_id": "stu-16f54611-8426-4f09-a0d4-a781dbef405f",
       "linked_student_ids": [
-        "stu-b6f5ef4e-1ab3-4841-92ad-55857c5b3213"
+        "stu-16f54611-8426-4f09-a0d4-a781dbef405f"
       ],
       "linked_children_meta": [
         {
-          "studentId": "stu-b6f5ef4e-1ab3-4841-92ad-55857c5b3213",
+          "studentId": "stu-16f54611-8426-4f09-a0d4-a781dbef405f",
           "institutionId": "inst-alpha",
           "studentName": "Kabir Patel",
           "classGrade": "Grade 7",
@@ -518,23 +510,23 @@
         }
       ],
       "linked_entity_type": "Parent",
-      "linked_entity_id": "stu-b6f5ef4e-1ab3-4841-92ad-55857c5b3213",
-      "activation_token": "act-3cb4fec28420064fff2020eefc4cdfa58d70e13a",
-      "activation_expires_at": "2026-12-12T13:58:59.347Z",
+      "linked_entity_id": "stu-16f54611-8426-4f09-a0d4-a781dbef405f",
+      "activation_token": "act-7255d37835509e19a6cd0a5bc445a9fab82aff6c",
+      "activation_expires_at": "2026-12-12T15:59:42.156Z",
       "activation_channel": "MOBILE_OTP",
       "recovery_channel": "MOBILE_OTP",
       "created_by": "usr-admin-alpha",
-      "created_at": "2026-12-10T13:58:59.293Z",
-      "updated_at": "2026-12-10T13:58:59.293Z"
+      "created_at": "2026-12-10T15:59:42.083Z",
+      "updated_at": "2026-12-10T15:59:42.083Z"
     },
     {
-      "id": "usr-44595869-2eb6-4eca-9ebb-0136eaf74ff6",
+      "id": "usr-e48de5ef-870d-4a2b-b33a-90606089471c",
       "public_id": "ALPHA-STU-000005",
       "institution_id": "inst-alpha",
-      "username": "stu.conc1.3092",
+      "username": "stu.conc1.6939",
       "email": "",
-      "password_hash": "scrypt$63237f1cf9d9b418e89a594b0a06441fed57340125355332d31af41b4baf0930e08316442b9deddcfc3aed9d6bcbb88d7c028609996023b3a72562f9e5459ce3",
-      "password_salt": "af29839e90d86ce5b28df37516e37d65",
+      "password_hash": "scrypt$238740244a78b66abcbcc778de068ed6a36f8e0cb836ed8e2d0eb99f7e5d9572f8f1ca797e0caba861c44bcdf5d60df30447ab74da703e109c5e7806bc4c2f4b",
+      "password_salt": "1753c83ae7079a89707e7cea49269f01",
       "full_name": "Conc1 Scholar",
       "role": "Student",
       "permissions": [],
@@ -545,38 +537,38 @@
       "is_locked": false,
       "failed_attempts": 0,
       "linked_entity_type": "Student",
-      "linked_entity_id": "stu-dcd47244-e2d3-4c95-94d6-cd0e0807da78",
-      "student_id": "stu-dcd47244-e2d3-4c95-94d6-cd0e0807da78",
-      "activation_token": "act-5a9da288959e5d1cb2c37a77a91735779edbc8de",
-      "activation_expires_at": "2026-12-12T13:58:59.423Z",
+      "linked_entity_id": "stu-9decc948-3206-439d-bf9b-68a0ab2f79ca",
+      "student_id": "stu-9decc948-3206-439d-bf9b-68a0ab2f79ca",
+      "activation_token": "act-e342b9bca44c60b7461fd23cdf29b0c8feb9d362",
+      "activation_expires_at": "2026-12-12T15:59:42.282Z",
       "activation_channel": "MOBILE_OTP",
       "must_change_password": true,
       "created_by": "usr-admin-alpha",
-      "created_at": "2026-12-10T13:58:59.423Z",
-      "updated_at": "2026-12-10T13:58:59.423Z"
+      "created_at": "2026-12-10T15:59:42.282Z",
+      "updated_at": "2026-12-10T15:59:42.282Z"
     },
     {
-      "id": "usr-par-347666b6-716b-4331-a24a-2c4c0c843ceb",
+      "id": "usr-par-46cb4d57-9915-4e78-a597-622934ca7193",
       "public_id": "ALPHA-PAR-000009",
       "institution_id": "inst-alpha",
-      "username": "par.parent1.6355",
+      "username": "par.parent1.9957",
       "email": "",
       "phone": "9866000001",
-      "password_hash": "scrypt$656fa9e24e7d47a3935e040bae23a0af60644de63bb338e93b28248f2adf8ad737a719720af18019f6984e25da04fd6634364d01d0a491bf794b39dddef31870",
-      "password_salt": "c0aef5e9524b9e2ce86643ee4122b4af",
+      "password_hash": "scrypt$9b9ca8cf67ed1703470e5508c66a003fa5d4a65f46cac2d1d3be82358ca1fa2c858ecc8ae6ee88e22edd351f5dc4d3b105d5098d65c520ff6bfa8f57fd2d488b",
+      "password_salt": "073911c6b37c8f8054c24223e71a74d0",
       "full_name": "Parent 1",
       "role": "Parent",
       "designation": "Father / Guardian",
       "status": "Pending Activation",
       "is_active": true,
       "must_change_password": false,
-      "student_id": "stu-dcd47244-e2d3-4c95-94d6-cd0e0807da78",
+      "student_id": "stu-9decc948-3206-439d-bf9b-68a0ab2f79ca",
       "linked_student_ids": [
-        "stu-dcd47244-e2d3-4c95-94d6-cd0e0807da78"
+        "stu-9decc948-3206-439d-bf9b-68a0ab2f79ca"
       ],
       "linked_children_meta": [
         {
-          "studentId": "stu-dcd47244-e2d3-4c95-94d6-cd0e0807da78",
+          "studentId": "stu-9decc948-3206-439d-bf9b-68a0ab2f79ca",
           "institutionId": "inst-alpha",
           "studentName": "Conc1 Scholar",
           "classGrade": "Grade 7",
@@ -586,23 +578,23 @@
         }
       ],
       "linked_entity_type": "Parent",
-      "linked_entity_id": "stu-dcd47244-e2d3-4c95-94d6-cd0e0807da78",
-      "activation_token": "act-e706434baae16c860907620a0eff4130086c7846",
-      "activation_expires_at": "2026-12-12T13:58:59.477Z",
+      "linked_entity_id": "stu-9decc948-3206-439d-bf9b-68a0ab2f79ca",
+      "activation_token": "act-55dbae112d4d7c5235b347e11c3dd2bf57ae9140",
+      "activation_expires_at": "2026-12-12T15:59:42.342Z",
       "activation_channel": "MOBILE_OTP",
       "recovery_channel": "MOBILE_OTP",
       "created_by": "usr-admin-alpha",
-      "created_at": "2026-12-10T13:58:59.425Z",
-      "updated_at": "2026-12-10T13:58:59.425Z"
+      "created_at": "2026-12-10T15:59:42.284Z",
+      "updated_at": "2026-12-10T15:59:42.284Z"
     },
     {
-      "id": "usr-85b1053c-ddeb-4e56-aa54-d04e93dea325",
+      "id": "usr-38840659-3a39-4ad3-898f-b9f81939f0f3",
       "public_id": "ALPHA-STU-000006",
       "institution_id": "inst-alpha",
-      "username": "stu.conc2.7827",
+      "username": "stu.conc2.4373",
       "email": "",
-      "password_hash": "scrypt$afa265042597be5d95ac27598b48f2d3490e59b2a1fb82ee76240e272f2f8d857a39790188b5061fcc39e67ffcdcbd97e29525ff2cd117bc3d708022d12ccc4a",
-      "password_salt": "751b27cba116be58f6c365fcbc81b1cb",
+      "password_hash": "scrypt$d65252ebb9d77e9a35e6df8ca0b85513af8c56607754130c8e936fc0f2751af78b49100b87250684b41a2d11af2d031e94d2e59a57df6a2cc1a1fe944d6fe1c8",
+      "password_salt": "ba18556ed77e0f14f2ba34674aae671e",
       "full_name": "Conc2 Scholar",
       "role": "Student",
       "permissions": [],
@@ -613,38 +605,38 @@
       "is_locked": false,
       "failed_attempts": 0,
       "linked_entity_type": "Student",
-      "linked_entity_id": "stu-448113f5-a631-4fb5-82fc-52bebf6722cf",
-      "student_id": "stu-448113f5-a631-4fb5-82fc-52bebf6722cf",
-      "activation_token": "act-96b4fa85d569c76b80af74c41589eb4edbc157b6",
-      "activation_expires_at": "2026-12-12T13:58:59.547Z",
+      "linked_entity_id": "stu-08d203e7-5927-4a98-848b-89aea1bcd825",
+      "student_id": "stu-08d203e7-5927-4a98-848b-89aea1bcd825",
+      "activation_token": "act-0befe9c09f1c7b5ece142c8ad0c7ccbf40bf2f32",
+      "activation_expires_at": "2026-12-12T15:59:42.419Z",
       "activation_channel": "MOBILE_OTP",
       "must_change_password": true,
       "created_by": "usr-admin-alpha",
-      "created_at": "2026-12-10T13:58:59.547Z",
-      "updated_at": "2026-12-10T13:58:59.547Z"
+      "created_at": "2026-12-10T15:59:42.419Z",
+      "updated_at": "2026-12-10T15:59:42.419Z"
     },
     {
-      "id": "usr-par-3aec011c-682a-42cb-b059-3f96af62ed2c",
+      "id": "usr-par-b8abd98d-3cf2-4055-9c48-12c1427039c2",
       "public_id": "ALPHA-PAR-000011",
       "institution_id": "inst-alpha",
-      "username": "par.parent2.5187",
+      "username": "par.parent2.3528",
       "email": "",
       "phone": "9866000002",
-      "password_hash": "scrypt$f33ceef2a058ab98dd66f816e9b1c29febab520a714b58c775c3c84e7f283687c142fc0130acd17d21a05d5e749466636372b3713edfb4a29479c6f9cdf2a713",
-      "password_salt": "af51285c75540bcea97a2e624fc9bedc",
+      "password_hash": "scrypt$37b4dc2e62af68a573eb1d8c7cfe6c13f308c2cd674a7701b5b6bfc21b7a966ac51f9d51acb044e2fa20d64710b259734b660e78d0bc490004118f23a97990ad",
+      "password_salt": "19d6ecfca6e3d46c76aee7b9680f1101",
       "full_name": "Parent 2",
       "role": "Parent",
       "designation": "Father / Guardian",
       "status": "Pending Activation",
       "is_active": true,
       "must_change_password": false,
-      "student_id": "stu-448113f5-a631-4fb5-82fc-52bebf6722cf",
+      "student_id": "stu-08d203e7-5927-4a98-848b-89aea1bcd825",
       "linked_student_ids": [
-        "stu-448113f5-a631-4fb5-82fc-52bebf6722cf"
+        "stu-08d203e7-5927-4a98-848b-89aea1bcd825"
       ],
       "linked_children_meta": [
         {
-          "studentId": "stu-448113f5-a631-4fb5-82fc-52bebf6722cf",
+          "studentId": "stu-08d203e7-5927-4a98-848b-89aea1bcd825",
           "institutionId": "inst-alpha",
           "studentName": "Conc2 Scholar",
           "classGrade": "Grade 7",
@@ -654,23 +646,23 @@
         }
       ],
       "linked_entity_type": "Parent",
-      "linked_entity_id": "stu-448113f5-a631-4fb5-82fc-52bebf6722cf",
-      "activation_token": "act-8874ea6453ab0d999ff2f941346cbfe983802dc8",
-      "activation_expires_at": "2026-12-12T13:58:59.600Z",
+      "linked_entity_id": "stu-08d203e7-5927-4a98-848b-89aea1bcd825",
+      "activation_token": "act-c01e66c2b0f70cf1ebfa1efee23e0dcd77220397",
+      "activation_expires_at": "2026-12-12T15:59:42.481Z",
       "activation_channel": "MOBILE_OTP",
       "recovery_channel": "MOBILE_OTP",
       "created_by": "usr-admin-alpha",
-      "created_at": "2026-12-10T13:58:59.549Z",
-      "updated_at": "2026-12-10T13:58:59.549Z"
+      "created_at": "2026-12-10T15:59:42.422Z",
+      "updated_at": "2026-12-10T15:59:42.422Z"
     },
     {
-      "id": "usr-835ab23d-1160-4f0c-ae66-f957e2ff93a9",
+      "id": "usr-8219dbc6-2c24-45c4-b604-1f0fa1c81199",
       "public_id": "ALPHA-STU-000007",
       "institution_id": "inst-alpha",
-      "username": "stu.conc3.7728",
+      "username": "stu.conc3.6796",
       "email": "",
-      "password_hash": "scrypt$92e830c9b64ea556c284ecae30a46e5a9df430fe8a230a92ea33cc5a6dc64ea573cc087bcf8c29b405798cc7833dc137cafc6734956b4285f9eea80cf2e93f2f",
-      "password_salt": "f1c41f5c5d15ea4036e6606400ca532c",
+      "password_hash": "scrypt$cd32cd1163ddd14ee2f6d39fffe835a9955f5356eab4034c556e8fc986e1dd34597a872e677d852ce25fa98e078a5a62129ac32028f1cbb6ccc657eaea5f7e30",
+      "password_salt": "6b81a7b9789b288657bf3c2f65df5179",
       "full_name": "Conc3 Scholar",
       "role": "Student",
       "permissions": [],
@@ -681,483 +673,127 @@
       "is_locked": false,
       "failed_attempts": 0,
       "linked_entity_type": "Student",
-      "linked_entity_id": "stu-ae0aebce-e410-4f88-a1a1-7f7276ffa627",
-      "student_id": "stu-ae0aebce-e410-4f88-a1a1-7f7276ffa627",
-      "activation_token": "act-1861e75389e90eda0eb9bf8e9b18ecb6690336db",
-      "activation_expires_at": "2026-12-12T13:58:59.677Z",
+      "linked_entity_id": "stu-d3c4f9ed-b1a2-478c-ac83-87148f784532",
+      "student_id": "stu-d3c4f9ed-b1a2-478c-ac83-87148f784532",
+      "activation_token": "act-3550a12b9e0387ab759b7c20d717ecd657ee541a",
+      "activation_expires_at": "2026-12-12T15:59:42.576Z",
       "activation_channel": "MOBILE_OTP",
       "must_change_password": true,
       "created_by": "usr-admin-alpha",
-      "created_at": "2026-12-10T13:58:59.677Z",
-      "updated_at": "2026-12-10T13:58:59.677Z"
-    },
-    {
-      "id": "usr-par-5f38ab07-46ae-438b-80be-405a7e3a4857",
-      "public_id": "ALPHA-PAR-000013",
-      "institution_id": "inst-alpha",
-      "username": "par.parent3.9230",
-      "email": "",
-      "phone": "9866000003",
-      "password_hash": "scrypt$13bfac1074bc8726aa0000ad8a9a9ec01d15dc03c35334fc6c251412d755f56e99fa21ab21ef6e88bcff70cc2bb154b7e504d83211e6141ac006a2333d1f1115",
-      "password_salt": "9f1979a23717ce464733ac7762846484",
-      "full_name": "Parent 3",
-      "role": "Parent",
-      "designation": "Father / Guardian",
-      "status": "Pending Activation",
-      "is_active": true,
-      "must_change_password": false,
-      "student_id": "stu-ae0aebce-e410-4f88-a1a1-7f7276ffa627",
-      "linked_student_ids": [
-        "stu-ae0aebce-e410-4f88-a1a1-7f7276ffa627"
-      ],
-      "linked_children_meta": [
-        {
-          "studentId": "stu-ae0aebce-e410-4f88-a1a1-7f7276ffa627",
-          "institutionId": "inst-alpha",
-          "studentName": "Conc3 Scholar",
-          "classGrade": "Grade 7",
-          "section": "B",
-          "admissionNo": "ALPHA-STU-000007",
-          "publicId": "ALPHA-STU-000007"
-        }
-      ],
-      "linked_entity_type": "Parent",
-      "linked_entity_id": "stu-ae0aebce-e410-4f88-a1a1-7f7276ffa627",
-      "activation_token": "act-6db6f5b8263f24883daa533eb8aba449082828f6",
-      "activation_expires_at": "2026-12-12T13:58:59.734Z",
-      "activation_channel": "MOBILE_OTP",
-      "recovery_channel": "MOBILE_OTP",
-      "created_by": "usr-admin-alpha",
-      "created_at": "2026-12-10T13:58:59.679Z",
-      "updated_at": "2026-12-10T13:58:59.679Z"
-    },
-    {
-      "id": "usr-7132cbdc-6a0d-48cb-8e5b-770b0465c5c4",
-      "institution_id": "inst-alpha",
-      "username": "stu.retry.7832",
-      "email": "",
-      "password_hash": "scrypt$cdfb73c4d58c29321986aaf2b0b672121be6925f0a85e64a9cd861064073e89e351a1bb5ab1047105937689497dc9e1641dcc622a5c34c38dd6a43983f20847e",
-      "password_salt": "1a2ae1862cc56f20c0112323f3cb4d3a",
-      "full_name": "Retry Student",
-      "role": "Student",
-      "designation": "Scholar (Grade 7-C)",
-      "phone": "9866000099",
-      "status": "Pending Activation",
-      "is_active": true,
-      "is_locked": false,
-      "failed_attempts": 0,
-      "linked_entity_type": "Student",
-      "linked_entity_id": "stu-d40c247d-c92f-4b99-a2b6-54be93d37c5a",
-      "student_id": "stu-d40c247d-c92f-4b99-a2b6-54be93d37c5a",
-      "activation_token": "act-00a54d0c01fabc6b9d8fcae3996fa4083e721e69",
-      "activation_expires_at": "2026-12-12T13:58:59.817Z",
-      "activation_channel": "MOBILE_OTP",
-      "recovery_channel": "MOBILE_OTP",
-      "created_by": "usr-admin-alpha",
-      "created_at": "2026-12-10T13:58:59.817Z",
-      "updated_at": "2026-12-10T13:58:59.817Z"
-    },
-    {
-      "id": "usr-par-c2b14102-635f-47d2-8c0f-e893b8d1e548",
-      "public_id": "ALPHA-PAR-000015",
-      "institution_id": "inst-alpha",
-      "username": "par.retrypar.3335",
-      "email": "",
-      "phone": "9866000099",
-      "password_hash": "scrypt$a95d9f9e91d8532fe6c7c97629e27f8cec3f4f5d8664897a598592d58419da1cb0ee353a613bc85d284d041a399d87440b8f8eed3dfd4016887fd71b2a4e0516",
-      "password_salt": "30045e859b8a9620aee4d977d359e959",
-      "full_name": "Retry Parent",
-      "role": "Parent",
-      "designation": "Parent / Guardian",
-      "status": "Pending Activation",
-      "is_active": true,
-      "must_change_password": false,
-      "student_id": "stu-d40c247d-c92f-4b99-a2b6-54be93d37c5a",
-      "linked_student_ids": [
-        "stu-d40c247d-c92f-4b99-a2b6-54be93d37c5a"
-      ],
-      "linked_children_meta": [
-        {
-          "studentId": "stu-d40c247d-c92f-4b99-a2b6-54be93d37c5a",
-          "institutionId": "inst-alpha",
-          "studentName": "Retry Student",
-          "classGrade": "",
-          "section": "",
-          "admissionNo": "",
-          "publicId": null
-        }
-      ],
-      "linked_entity_type": "Parent",
-      "linked_entity_id": "stu-d40c247d-c92f-4b99-a2b6-54be93d37c5a",
-      "activation_token": "act-e996c7aba106829189052919c6f48ac78f17d70f",
-      "activation_expires_at": "2026-12-12T13:58:59.868Z",
-      "activation_channel": "MOBILE_OTP",
-      "recovery_channel": "MOBILE_OTP",
-      "created_by": "usr-admin-alpha",
-      "created_at": "2026-12-10T13:58:59.819Z",
-      "updated_at": "2026-12-10T13:58:59.819Z"
-    },
-    {
-      "id": "usr-hm-superadmin",
-      "institution_id": "inst-hostinger-mobile-test",
-      "username": "hm_superadmin",
-      "email": "superadmin@hostinger-test.teqverse.in",
-      "full_name": "Hostinger Super Admin",
-      "role": "Super Admin",
-      "password_hash": "13ff9a3a2be76ac5ff1e702c25feeebdf6fd25cef58b95a110bd310ec226503dd2e4632d810b65ad92abbaa368c70e1b165488b97ffdfd083a33aa561754d8b0",
-      "password_salt": "c16de441a9069591fe41deaa51b41720",
-      "status": "Active",
-      "is_active": true,
-      "failed_login_attempts": 0,
-      "locked_until": null,
-      "failed_attempts": 0,
-      "last_login_at": "2026-12-10T13:59:04.033Z",
-      "is_locked": false
-    },
-    {
-      "id": "usr-hm-schooladmin",
-      "institution_id": "inst-hostinger-mobile-test",
-      "username": "hm_schooladmin",
-      "email": "principal@hostinger-test.teqverse.in",
-      "full_name": "Hostinger School Admin",
-      "role": "School Admin",
-      "password_hash": "scrypt$074e4b509739ce7178e9491b8e1ad7745288e34b8a650c61e2d6aa51611b822a56a151c01af7d88706e64f2907067692c3be5b114b3f87a35f6161b64a677523",
-      "password_salt": "70d9f555d029b98a58a2ef5c97da4870",
-      "status": "Active",
-      "is_active": true,
-      "failed_login_attempts": 0,
-      "locked_until": null,
-      "failed_attempts": 0,
-      "last_login_at": "2026-12-10T13:59:03.632Z",
-      "is_locked": false
-    },
-    {
-      "id": "usr-hm-teacher",
-      "institution_id": "inst-hostinger-mobile-test",
-      "username": "hm_teacher",
-      "email": "teacher@hostinger-test.teqverse.in",
-      "full_name": "Hostinger Teacher",
-      "role": "Teacher",
-      "password_hash": "scrypt$54724769863ca425d54d42fb2975ebebf6cd5b167247078729f8262a80826e44a606b6346575997e4258b24cd9e214a2cc2bd5397b3678e6e5ff3bf15d1a0fb3",
-      "password_salt": "94550eb814afeafd821f116e20ce4ea4",
-      "status": "Active",
-      "is_active": true,
-      "failed_login_attempts": 0,
-      "locked_until": null,
-      "failed_attempts": 0,
-      "last_login_at": "2026-12-10T13:59:03.742Z",
-      "is_locked": false
-    },
-    {
-      "id": "usr-hm-staff",
-      "institution_id": "inst-hostinger-mobile-test",
-      "username": "hm_staff",
-      "email": "staff@hostinger-test.teqverse.in",
-      "full_name": "Hostinger Staff Member",
-      "role": "Staff",
-      "password_hash": "3347f2dd5c7ef3e235b060c0909904ddb875ba3c22cc15513fd3468d37a828f6bb2da7f23c3b23273a3308d8d0b9684c788760b68e061235765824b4883bcae7",
-      "password_salt": "7537c3aca968cbab47dbe4ab32366d14",
-      "status": "Active",
-      "is_active": true,
-      "failed_login_attempts": 0,
-      "locked_until": null,
-      "failed_attempts": 0,
-      "last_login_at": "2026-12-10T13:59:03.840Z",
-      "is_locked": false
-    },
-    {
-      "id": "usr-hm-parent",
-      "institution_id": "inst-hostinger-mobile-test",
-      "username": "hm_parent",
-      "email": "parent@hostinger-test.teqverse.in",
-      "full_name": "Hostinger Parent",
-      "role": "Parent",
-      "password_hash": "4294ca738dd52def19c9d34efeb2f0caf9369fdc7df7518ba9ca411451615a7729be1218c54b9964d03cfc5c9b13c3a0b69dde6847c23985de387d70b9a1a207",
-      "password_salt": "72423813e28f1a6bcac11e5dcc78f7f7",
-      "status": "Active",
-      "is_active": true,
-      "failed_login_attempts": 0,
-      "locked_until": null,
-      "failed_attempts": 0,
-      "last_login_at": "2026-12-10T13:59:03.936Z",
-      "is_locked": false
+      "created_at": "2026-12-10T15:59:42.576Z",
+      "updated_at": "2026-12-10T15:59:42.576Z"
     }
   ],
   "user_sessions": [
     {
-      "id": "6b3bcc9d-3c90-4076-b922-821770685378",
+      "id": "65dfd254-dfef-4307-ad63-1a9dc58b7f3d",
       "user_id": "usr-admin-alpha",
       "institution_id": "inst-alpha",
-      "token_hash": "0a9994072e5e7fc9e2d85cce81dd71d5d839899a1427ea123afc374e3832329f",
+      "token_hash": "2036c396d49d5767c08905d5dd0da23d437c1a651873570f59eb6d792f469a32",
       "device_info": "node",
       "ip_address": "127.0.0.1",
       "is_revoked": false,
-      "expires_at": "2026-12-11T13:58:57.565Z",
-      "created_at": "2026-12-10T13:58:57.565Z"
+      "expires_at": "2026-12-11T15:59:40.136Z",
+      "created_at": "2026-12-10T15:59:40.137Z"
     },
     {
-      "id": "1b398ee6-42f0-47f1-9595-dcdbb38ec71c",
+      "id": "060c380c-85f3-45d3-83b3-c6ef8471d9cf",
       "user_id": "usr-admin-beta",
       "institution_id": "inst-beta",
-      "token_hash": "5b1ff7f197f0aaba96438e88b7758b93af80d2db822647c3a75773c95d2635b6",
+      "token_hash": "9470c92c6810458b41b1f61848f24f6fb2b437064e4603cd2531a2714d4743ac",
       "device_info": "node",
       "ip_address": "127.0.0.1",
       "is_revoked": false,
-      "expires_at": "2026-12-11T13:58:57.661Z",
-      "created_at": "2026-12-10T13:58:57.661Z"
+      "expires_at": "2026-12-11T15:59:40.236Z",
+      "created_at": "2026-12-10T15:59:40.236Z"
     },
     {
-      "id": "72247e53-b1ec-4629-aa36-9dff2b2d603a",
+      "id": "d391dc6a-4835-43e8-af05-53f3fe78897b",
       "user_id": "usr-teacher-alpha",
       "institution_id": "inst-alpha",
-      "token_hash": "4edb7c58c42a490ae8f1c5af971b089ea38359f60f77ce3b86c87b4575599b0b",
+      "token_hash": "34b4aa0b5651204cf98d2347f2a279d0a5e316caa41d4b2904621421aeee9e13",
       "device_info": "node",
       "ip_address": "127.0.0.1",
       "is_revoked": false,
-      "expires_at": "2026-12-11T13:58:57.746Z",
-      "created_at": "2026-12-10T13:58:57.746Z"
+      "expires_at": "2026-12-11T15:59:40.322Z",
+      "created_at": "2026-12-10T15:59:40.322Z"
     },
     {
-      "id": "7c7a0c61-bd7e-4113-b148-2afdd910dc5f",
-      "user_id": "usr-par-073c8611-ea22-4870-bbde-dd13820e15d9",
+      "id": "f8051c67-97fc-4586-8213-149848d2d3d1",
+      "user_id": "usr-par-fb10dace-7439-4c6f-8450-cb1ca996daef",
       "institution_id": "inst-alpha",
-      "token_hash": "7209588ed9ece40c944a05ee3afbf20b9d7c917b622155d32f9d880a587c9f3f",
+      "token_hash": "e31465a17c0f75c6c186295158318781d77e3098480a57ca004ef58a39044adc",
       "device_info": "node",
       "ip_address": "127.0.0.1",
       "is_revoked": false,
-      "expires_at": "2026-12-11T13:58:58.537Z",
-      "created_at": "2026-12-10T13:58:58.537Z"
+      "expires_at": "2026-12-11T15:59:41.274Z",
+      "created_at": "2026-12-10T15:59:41.274Z"
     },
     {
-      "id": "01e2b031-3581-4390-b53b-315083912596",
-      "user_id": "usr-3564b886-d7da-47a8-96f6-5c74a345cd08",
+      "id": "8b52afdb-152b-4eed-9287-fa982e7d6407",
+      "user_id": "usr-0986bab2-644d-4cf3-8d59-b409b5ada15d",
       "institution_id": "inst-alpha",
-      "token_hash": "33d4ba0c544012f128b8d26e4211703155e2df9c6699f20524b510414245b797",
+      "token_hash": "48659cd49a6f64ae44d722f493f60c72e1b54321aa0406268f356a1107f3d42c",
       "device_info": "node",
       "ip_address": "127.0.0.1",
       "is_revoked": false,
-      "expires_at": "2026-12-11T13:58:58.909Z",
-      "created_at": "2026-12-10T13:58:58.910Z"
+      "expires_at": "2026-12-11T15:59:41.638Z",
+      "created_at": "2026-12-10T15:59:41.639Z"
     },
     {
-      "id": "b1708efa-a4bf-4879-8831-fb9cd2b53c8a",
+      "id": "6fc6bcb9-118c-402a-8766-d7d218b9c46d",
       "user_id": "usr-admin-alpha",
       "institution_id": "inst-alpha",
-      "token_hash": "e1ad53526691b92bc439d822588bbfdd87aa464312f5b3acdc6531eaa29c03a1",
+      "token_hash": "5f53475535c47cdc5fc2a0b0cd837b7958f46cf9b848a62b3aab8acd82ac6b1c",
       "device_info": "node",
       "ip_address": "127.0.0.1",
       "is_revoked": false,
-      "expires_at": "2026-12-11T13:58:58.968Z",
-      "created_at": "2026-12-10T13:58:58.968Z"
+      "expires_at": "2026-12-11T15:59:41.698Z",
+      "created_at": "2026-12-10T15:59:41.698Z"
     },
     {
-      "id": "5a38774e-7dc2-4cc3-b83e-16d81ca62612",
-      "user_id": "usr-par-073c8611-ea22-4870-bbde-dd13820e15d9",
+      "id": "bcb53242-fd0b-41ff-aeb3-53534f2b910b",
+      "user_id": "usr-par-fb10dace-7439-4c6f-8450-cb1ca996daef",
       "institution_id": "inst-alpha",
-      "token_hash": "344b6a1e472e05107c5d2402ce93a238d24d3e09131fe47bd9a161a05bf48d7c",
+      "token_hash": "6faaa49203f1e8bc7d90f401109b38a29157e489f8307609f43a580c4796cd50",
       "device_info": "node",
       "ip_address": "127.0.0.1",
       "is_revoked": false,
-      "expires_at": "2026-12-11T13:58:59.024Z",
-      "created_at": "2026-12-10T13:58:59.024Z"
+      "expires_at": "2026-12-11T15:59:41.766Z",
+      "created_at": "2026-12-10T15:59:41.766Z"
     },
     {
-      "id": "9123b4ee-1a96-41ba-935e-579e67922aa8",
-      "user_id": "usr-3564b886-d7da-47a8-96f6-5c74a345cd08",
+      "id": "1eaf6b5a-a93d-4b82-be58-e8abb8b695a8",
+      "user_id": "usr-0986bab2-644d-4cf3-8d59-b409b5ada15d",
       "institution_id": "inst-alpha",
-      "token_hash": "ebce927be430947e9a091b3fe645691bc3a90b06fd903503bd45e7746ef811ef",
+      "token_hash": "2ef41fd759414886dab54b2ff9347f08a6d586cfe3866bc4b03a925cca81e052",
       "device_info": "node",
       "ip_address": "127.0.0.1",
       "is_revoked": false,
-      "expires_at": "2026-12-11T13:58:59.084Z",
-      "created_at": "2026-12-10T13:58:59.084Z"
+      "expires_at": "2026-12-11T15:59:41.845Z",
+      "created_at": "2026-12-10T15:59:41.845Z"
     },
     {
-      "id": "7a8d73ea-a72d-4592-ab1b-b9c2031b4a71",
-      "user_id": "usr-par-073c8611-ea22-4870-bbde-dd13820e15d9",
+      "id": "4c151bb4-029f-4613-a281-1815febedd81",
+      "user_id": "usr-par-fb10dace-7439-4c6f-8450-cb1ca996daef",
       "institution_id": "inst-alpha",
-      "token_hash": "185b1961ae14ac23d487358bcfc46ac5544e5e8422cafa25eb9234a043df60bc",
+      "token_hash": "b0033fa55f885c725eee02b1284e1f700423e50c537b9afd130095eaf1e16eda",
       "device_info": "node",
       "ip_address": "127.0.0.1",
       "is_revoked": false,
-      "expires_at": "2026-12-11T13:58:59.147Z",
-      "created_at": "2026-12-10T13:58:59.147Z"
+      "expires_at": "2026-12-11T15:59:41.903Z",
+      "created_at": "2026-12-10T15:59:41.903Z"
     },
     {
-      "id": "4a03db9b-1e16-4fde-bd0c-bee0cfdc030d",
-      "user_id": "usr-par-073c8611-ea22-4870-bbde-dd13820e15d9",
+      "id": "2489de10-7fb8-4c12-bffe-87e430e5a3bc",
+      "user_id": "usr-par-fb10dace-7439-4c6f-8450-cb1ca996daef",
       "institution_id": "inst-alpha",
-      "token_hash": "458da3a3f310a1dcd96b9ac4b25bf5e1f8524c6e972b52d3e7540e62952088d7",
+      "token_hash": "683945744a4d11ef2465725b384db85d76995b27effbe73121f7776f05c1dad5",
       "device_info": "node",
       "ip_address": "127.0.0.1",
       "is_revoked": false,
-      "expires_at": "2026-12-11T13:58:59.224Z",
-      "created_at": "2026-12-10T13:58:59.224Z"
-    },
-    {
-      "id": "f337a2fd-6a74-47b5-8e24-b2293ad1de4d",
-      "user_id": "usr-legacy-pbkdf2",
-      "institution_id": "inst-alpha",
-      "token_hash": "a4b8bdc1766963ed322f21b2c7b62a4958b0747b60a1693d136bc52267a2f777",
-      "device_info": "node",
-      "ip_address": "10.88.0.1",
-      "is_revoked": false,
-      "expires_at": "2026-12-11T13:58:59.959Z",
-      "created_at": "2026-12-10T13:58:59.960Z"
-    },
-    {
-      "id": "675afb40-a752-499f-ab90-dfeb03517244",
-      "user_id": "usr-existing-scrypt",
-      "institution_id": "inst-alpha",
-      "token_hash": "79d46457f3a1043a5c411038d7704d7f428b5a3177543be9690c77ec81cbb1e6",
-      "device_info": "node",
-      "ip_address": "10.88.0.2",
-      "is_revoked": false,
-      "expires_at": "2026-12-11T13:59:00.029Z",
-      "created_at": "2026-12-10T13:59:00.030Z"
-    },
-    {
-      "id": "f464ce39-80cc-4d14-94f4-a1b1358336f8",
-      "user_id": "usr-admin-alpha",
-      "institution_id": "inst-alpha",
-      "token_hash": "995a221e718c81d3bf32c990660f740c8a032ec88bb780aa15336cd31af7b820",
-      "device_info": "node",
-      "ip_address": "10.88.0.5",
-      "is_revoked": true,
-      "expires_at": "2026-12-11T13:59:00.096Z",
-      "created_at": "2026-12-10T13:59:00.096Z"
-    },
-    {
-      "id": "e57326bc-07a7-4e75-b028-4c299dc164fe",
-      "user_id": "usr-existing-scrypt",
-      "institution_id": "inst-alpha",
-      "token_hash": "d8d6a07438807d6da8171896896d2c603f9d9647d9b296255fc3d5316cfdedda",
-      "device_info": "node",
-      "ip_address": "10.99.0.10",
-      "is_revoked": false,
-      "expires_at": "2026-12-11T13:59:00.589Z",
-      "created_at": "2026-12-10T13:59:00.589Z"
-    },
-    {
-      "id": "5ceaa29f-e0a3-494f-b3ad-59a8e7a7308e",
-      "user_id": "usr-existing-scrypt",
-      "institution_id": "inst-alpha",
-      "token_hash": "4237d40180061368736e8bc9a7b5ad92a696c2a86878782906f82ba126504705",
-      "device_info": "node",
-      "ip_address": "10.99.0.20",
-      "is_revoked": false,
-      "expires_at": "2026-12-11T13:59:00.648Z",
-      "created_at": "2026-12-10T13:59:00.648Z"
-    },
-    {
-      "id": "ea19c102-cda6-4f93-a421-e5199644039d",
-      "user_id": "usr-existing-scrypt",
-      "institution_id": "inst-alpha",
-      "token_hash": "6ea3f8c0939d9f4075876ca913e2a5be3ba839c8deae100f1d1c4ee285d7eb28",
-      "device_info": "node",
-      "ip_address": "10.99.0.22",
-      "is_revoked": false,
-      "expires_at": "2026-12-11T13:59:00.652Z",
-      "created_at": "2026-12-10T13:59:00.653Z"
-    },
-    {
-      "id": "88c050eb-2e64-4154-be4a-a8c7510daf22",
-      "user_id": "usr-existing-scrypt",
-      "institution_id": "inst-alpha",
-      "token_hash": "49dbad36908f806f0fea6133177b721a8779fd55f905b750397b10869bbbf0a3",
-      "device_info": "node",
-      "ip_address": "10.99.0.21",
-      "is_revoked": false,
-      "expires_at": "2026-12-11T13:59:00.662Z",
-      "created_at": "2026-12-10T13:59:00.662Z"
-    },
-    {
-      "id": "2cfd5094-733a-4b16-8127-f88a28ab3046",
-      "user_id": "usr-existing-scrypt",
-      "institution_id": "inst-alpha",
-      "token_hash": "a71d4d500ff41c0d1fe2368c4162d6a2667d10709333a20c35c51b15b73f50a9",
-      "device_info": "node",
-      "ip_address": "10.99.0.23",
-      "is_revoked": false,
-      "expires_at": "2026-12-11T13:59:00.665Z",
-      "created_at": "2026-12-10T13:59:00.665Z"
-    },
-    {
-      "id": "6c0a5a2e-a5a7-4b42-aebc-87c26bdc6ed5",
-      "user_id": "usr-existing-scrypt",
-      "institution_id": "inst-alpha",
-      "token_hash": "35e7ccb1a99d23d910341efe29c50ea24b2055937d83d3be04a3e22c20c39a69",
-      "device_info": "node",
-      "ip_address": "10.99.0.24",
-      "is_revoked": false,
-      "expires_at": "2026-12-11T13:59:00.699Z",
-      "created_at": "2026-12-10T13:59:00.699Z"
-    },
-    {
-      "id": "32c23d07-9ac9-4157-9a33-e11a96dcf842",
-      "user_id": "usr-hm-superadmin",
-      "institution_id": "inst-hostinger-mobile-test",
-      "token_hash": "1ae4f6be59a0776ba10304c339abc73cee8931431ef8123a490253c10d0fabe8",
-      "device_info": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36",
-      "ip_address": "10.99.1.10",
-      "is_revoked": true,
-      "expires_at": "2026-12-11T13:59:03.521Z",
-      "created_at": "2026-12-10T13:59:03.521Z"
-    },
-    {
-      "id": "b1d85182-04f8-4d06-b687-f97bb523db47",
-      "user_id": "usr-hm-schooladmin",
-      "institution_id": "inst-hostinger-mobile-test",
-      "token_hash": "de0ade98fac3bc22abde56d41404307848b1ba17d37d87a7cff76a55bef55c50",
-      "device_info": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36",
-      "ip_address": "10.99.1.11",
-      "is_revoked": true,
-      "expires_at": "2026-12-11T13:59:03.632Z",
-      "created_at": "2026-12-10T13:59:03.632Z"
-    },
-    {
-      "id": "7c9c353a-878c-4fcd-b09f-82eca7ede1e7",
-      "user_id": "usr-hm-teacher",
-      "institution_id": "inst-hostinger-mobile-test",
-      "token_hash": "ab8ea7ef1ecdd7a93889a267b129d5fa17d600bda842939e696308db588b9e3c",
-      "device_info": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36",
-      "ip_address": "10.99.1.12",
-      "is_revoked": true,
-      "expires_at": "2026-12-11T13:59:03.742Z",
-      "created_at": "2026-12-10T13:59:03.742Z"
-    },
-    {
-      "id": "4489542e-8b18-4653-b9f0-35613d57b852",
-      "user_id": "usr-hm-staff",
-      "institution_id": "inst-hostinger-mobile-test",
-      "token_hash": "07a0e746c7ef1c94fff83ca403d240bf2add95628deb9b7e6445f5377377baf0",
-      "device_info": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36",
-      "ip_address": "10.99.1.13",
-      "is_revoked": true,
-      "expires_at": "2026-12-11T13:59:03.840Z",
-      "created_at": "2026-12-10T13:59:03.840Z"
-    },
-    {
-      "id": "7da5ab75-14db-4696-adf7-1290d231a356",
-      "user_id": "usr-hm-parent",
-      "institution_id": "inst-hostinger-mobile-test",
-      "token_hash": "91a5eac0a342a3e5cd8bc0022f32133a202475626ae034683e195a31d17848f6",
-      "device_info": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36",
-      "ip_address": "10.99.1.14",
-      "is_revoked": true,
-      "expires_at": "2026-12-11T13:59:03.935Z",
-      "created_at": "2026-12-10T13:59:03.936Z"
-    },
-    {
-      "id": "dfb4c382-65f3-43c2-809c-811a33f6b825",
-      "user_id": "usr-hm-superadmin",
-      "institution_id": "inst-hostinger-mobile-test",
-      "token_hash": "681d980924992624545d7ad2a0124c4a71473840889b70cbdd9b38053d1cb69b",
-      "device_info": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36",
-      "ip_address": "10.99.2.1",
-      "is_revoked": false,
-      "expires_at": "2026-12-11T13:59:04.033Z",
-      "created_at": "2026-12-10T13:59:04.033Z"
+      "expires_at": "2026-12-11T15:59:41.993Z",
+      "created_at": "2026-12-10T15:59:41.994Z"
     }
   ],
   "roles": [
@@ -5606,7 +5242,7 @@
   ],
   "students": [
     {
-      "id": "stu-fed0ba35-a39b-4800-b11e-966ceb24eaee",
+      "id": "stu-4701e729-27f0-4558-bbd8-b24c16ddf914",
       "public_id": "ALPHA-STU-000001",
       "institution_id": "inst-alpha",
       "admission_no": "ALPHA-STU-000001",
@@ -5679,11 +5315,11 @@
       "fee_notes": null,
       "fee_updated_at": null,
       "version": 1,
-      "created_at": "2026-12-10T13:58:57.780Z",
-      "updated_at": "2026-12-10T13:58:57.780Z"
+      "created_at": "2026-12-10T15:59:40.368Z",
+      "updated_at": "2026-12-10T15:59:40.368Z"
     },
     {
-      "id": "stu-fe40df49-7e7d-4b46-9167-d67d3ee590cb",
+      "id": "stu-7e2a4e54-1629-4092-bc38-76df8248cad8",
       "public_id": "ALPHA-STU-000002",
       "institution_id": "inst-alpha",
       "admission_no": "ALPHA-STU-000002",
@@ -5756,11 +5392,11 @@
       "fee_notes": null,
       "fee_updated_at": null,
       "version": 1,
-      "created_at": "2026-12-10T13:58:57.988Z",
-      "updated_at": "2026-12-10T13:58:57.988Z"
+      "created_at": "2026-12-10T15:59:40.618Z",
+      "updated_at": "2026-12-10T15:59:40.618Z"
     },
     {
-      "id": "stu-b7dc9b14-2024-4eb5-b086-4aae71ffa1da",
+      "id": "stu-796dc1a7-3d9b-48f8-8602-46521fb06d5f",
       "public_id": "BETA-STU-000001",
       "institution_id": "inst-beta",
       "admission_no": "BETA-STU-000001",
@@ -5833,11 +5469,11 @@
       "fee_notes": null,
       "fee_updated_at": null,
       "version": 1,
-      "created_at": "2026-12-10T13:58:58.170Z",
-      "updated_at": "2026-12-10T13:58:58.170Z"
+      "created_at": "2026-12-10T15:59:40.812Z",
+      "updated_at": "2026-12-10T15:59:40.812Z"
     },
     {
-      "id": "stu-962bd7ce-5de1-4921-bea5-b3353e1cca59",
+      "id": "stu-6dd80312-6d20-4063-8c0b-a73451819e84",
       "public_id": "BETA-STU-000002",
       "institution_id": "inst-beta",
       "admission_no": "BETA-STU-000002",
@@ -5910,11 +5546,11 @@
       "fee_notes": null,
       "fee_updated_at": null,
       "version": 1,
-      "created_at": "2026-12-10T13:58:58.354Z",
-      "updated_at": "2026-12-10T13:58:58.354Z"
+      "created_at": "2026-12-10T15:59:41.087Z",
+      "updated_at": "2026-12-10T15:59:41.087Z"
     },
     {
-      "id": "stu-39a59eb8-5fb7-45a0-8d85-4e1978339be5",
+      "id": "stu-695d70ae-0ec5-4899-8136-bb9f51d30575",
       "public_id": "ALPHA-STU-000003",
       "institution_id": "inst-alpha",
       "admission_no": "ALPHA-STU-000003",
@@ -5987,11 +5623,11 @@
       "fee_notes": null,
       "fee_updated_at": null,
       "version": 1,
-      "created_at": "2026-12-10T13:58:58.566Z",
-      "updated_at": "2026-12-10T13:58:58.566Z"
+      "created_at": "2026-12-10T15:59:41.295Z",
+      "updated_at": "2026-12-10T15:59:41.295Z"
     },
     {
-      "id": "stu-b6f5ef4e-1ab3-4841-92ad-55857c5b3213",
+      "id": "stu-16f54611-8426-4f09-a0d4-a781dbef405f",
       "public_id": "ALPHA-STU-000004",
       "institution_id": "inst-alpha",
       "admission_no": "ALPHA-STU-000004",
@@ -6051,7 +5687,7 @@
       "aadhaar_verification_ref": null,
       "alt_identity_type": null,
       "alt_identity_ref": null,
-      "idempotency_key": "idem-3ecee569-b31f-48db-a4fe-1b9c6c0cfa14",
+      "idempotency_key": "idem-75ef5647-e377-4149-be21-06a575d681bd",
       "provisioning_status": "PROVISIONED",
       "status": "Active",
       "photo_url": "",
@@ -6064,11 +5700,11 @@
       "fee_notes": null,
       "fee_updated_at": null,
       "version": 1,
-      "created_at": "2026-12-10T13:58:59.237Z",
-      "updated_at": "2026-12-10T13:58:59.237Z"
+      "created_at": "2026-12-10T15:59:42.008Z",
+      "updated_at": "2026-12-10T15:59:42.008Z"
     },
     {
-      "id": "stu-dcd47244-e2d3-4c95-94d6-cd0e0807da78",
+      "id": "stu-9decc948-3206-439d-bf9b-68a0ab2f79ca",
       "public_id": "ALPHA-STU-000005",
       "institution_id": "inst-alpha",
       "admission_no": "ALPHA-STU-000005",
@@ -6141,11 +5777,11 @@
       "fee_notes": null,
       "fee_updated_at": null,
       "version": 1,
-      "created_at": "2026-12-10T13:58:59.369Z",
-      "updated_at": "2026-12-10T13:58:59.369Z"
+      "created_at": "2026-12-10T15:59:42.202Z",
+      "updated_at": "2026-12-10T15:59:42.202Z"
     },
     {
-      "id": "stu-448113f5-a631-4fb5-82fc-52bebf6722cf",
+      "id": "stu-08d203e7-5927-4a98-848b-89aea1bcd825",
       "public_id": "ALPHA-STU-000006",
       "institution_id": "inst-alpha",
       "admission_no": "ALPHA-STU-000006",
@@ -6218,11 +5854,11 @@
       "fee_notes": null,
       "fee_updated_at": null,
       "version": 1,
-      "created_at": "2026-12-10T13:58:59.492Z",
-      "updated_at": "2026-12-10T13:58:59.492Z"
+      "created_at": "2026-12-10T15:59:42.358Z",
+      "updated_at": "2026-12-10T15:59:42.358Z"
     },
     {
-      "id": "stu-ae0aebce-e410-4f88-a1a1-7f7276ffa627",
+      "id": "stu-d3c4f9ed-b1a2-478c-ac83-87148f784532",
       "public_id": "ALPHA-STU-000007",
       "institution_id": "inst-alpha",
       "admission_no": "ALPHA-STU-000007",
@@ -6295,85 +5931,8 @@
       "fee_notes": null,
       "fee_updated_at": null,
       "version": 1,
-      "created_at": "2026-12-10T13:58:59.617Z",
-      "updated_at": "2026-12-10T13:58:59.617Z"
-    },
-    {
-      "id": "stu-d40c247d-c92f-4b99-a2b6-54be93d37c5a",
-      "public_id": "ALPHA-STU-000008",
-      "institution_id": "inst-alpha",
-      "admission_no": "ALPHA-STU-000008",
-      "student_id": "ALPHA-STU-000008",
-      "roll_no": "",
-      "first_name": "Retry",
-      "middle_name": "",
-      "last_name": "Student",
-      "father_name": "Retry Parent",
-      "father_phone": "9866000099",
-      "father_occupation": "",
-      "father_email": "",
-      "mother_name": "",
-      "mother_phone": "",
-      "mother_occupation": "",
-      "mother_email": "",
-      "guardian_name": "",
-      "guardian_relation": "",
-      "guardian_phone": "",
-      "annual_family_income": "",
-      "emergency_contact": "",
-      "emergency_contact_relation": "",
-      "class_grade": "Grade 7",
-      "section": "C",
-      "gender": "Other",
-      "dob": "2013-02-18",
-      "blood_group": "",
-      "parent_name": "Retry Parent",
-      "parent_phone": "9866000099",
-      "parent_email": "",
-      "address": "",
-      "communication_address": "",
-      "city": "",
-      "state": "",
-      "pincode": "",
-      "previous_school": "",
-      "previous_board": "",
-      "previous_class": "",
-      "passing_year": "",
-      "percentage": "",
-      "tc_number": "",
-      "tc_date": "",
-      "admission_date": "2026-12-10",
-      "academic_year": "",
-      "commute_type": "Day Scholar",
-      "transport_opted": false,
-      "bus_route": "",
-      "bus_route_no": "",
-      "bus_stop": "",
-      "hostel_block": "",
-      "hostel_room_no": "",
-      "hostel_bed_no": "",
-      "medical_alerts": "",
-      "aadhaar_hmac": "8be7e5d92a50420754b690887c0abdc892ef705385b853a341773769de88c8f6",
-      "aadhaar_last4": "6512",
-      "aadhaar_verification_status": "RECORDED_UNVERIFIED",
-      "aadhaar_verification_ref": null,
-      "alt_identity_type": null,
-      "alt_identity_ref": null,
-      "idempotency_key": null,
-      "provisioning_status": "PROVISIONED",
-      "status": "Active",
-      "photo_url": "",
-      "biometric_enrolled": false,
-      "biometric_template_id": null,
-      "fee_balance": 0,
-      "fee_total_assigned": null,
-      "fee_concession": 0,
-      "fee_breakdown": {},
-      "fee_notes": null,
-      "fee_updated_at": null,
-      "version": 1,
-      "created_at": "2026-12-10T13:58:59.756Z",
-      "updated_at": "2026-12-10T13:58:59.756Z"
+      "created_at": "2026-12-10T15:59:42.509Z",
+      "updated_at": "2026-12-10T15:59:42.509Z"
     }
   ],
   "staff": [],
@@ -6897,7 +6456,7 @@
   ],
   "user_audit_events": [
     {
-      "id": "aud-1796911137565-019316",
+      "id": "aud-1796918380136-aa7f60",
       "institution_id": "inst-alpha",
       "user_id": "usr-admin-alpha",
       "username": "admin.alpha",
@@ -6909,10 +6468,10 @@
         "platform": "node"
       },
       "ip_address": "127.0.0.1",
-      "timestamp": "2026-12-10T13:58:57.565Z"
+      "timestamp": "2026-12-10T15:59:40.137Z"
     },
     {
-      "id": "aud-1796911137661-ebf89f",
+      "id": "aud-1796918380236-699f9c",
       "institution_id": "inst-beta",
       "user_id": "usr-admin-beta",
       "username": "admin.beta",
@@ -6924,10 +6483,10 @@
         "platform": "node"
       },
       "ip_address": "127.0.0.1",
-      "timestamp": "2026-12-10T13:58:57.661Z"
+      "timestamp": "2026-12-10T15:59:40.236Z"
     },
     {
-      "id": "aud-1796911137746-43ddf4",
+      "id": "aud-1796918380322-f94eb1",
       "institution_id": "inst-alpha",
       "user_id": "usr-teacher-alpha",
       "username": "teacher.alpha",
@@ -6939,91 +6498,91 @@
         "platform": "node"
       },
       "ip_address": "127.0.0.1",
-      "timestamp": "2026-12-10T13:58:57.746Z"
+      "timestamp": "2026-12-10T15:59:40.322Z"
     },
     {
-      "id": "aud-1796911137835-8ff0a8",
+      "id": "aud-1796918380434-d4e659",
       "institution_id": "inst-alpha",
-      "user_id": "usr-3564b886-d7da-47a8-96f6-5c74a345cd08",
-      "username": "stu.aarav.5075",
+      "user_id": "usr-0986bab2-644d-4cf3-8d59-b409b5ada15d",
+      "username": "stu.aarav.5364",
       "event_type": "CREATED",
       "actor_id": "usr-admin-alpha",
       "actor_name": "Alpha School Admin",
       "actor_role": "School Admin",
       "details": {
         "autoProvisionedFromAdmission": true,
-        "studentId": "stu-fed0ba35-a39b-4800-b11e-966ceb24eaee",
+        "studentId": "stu-4701e729-27f0-4558-bbd8-b24c16ddf914",
         "admissionNo": "ALPHA-STU-000001",
         "publicId": "ALPHA-STU-000001",
         "activationChannel": "MOBILE_OTP"
       },
       "ip_address": "127.0.0.1",
-      "timestamp": "2026-12-10T13:58:57.835Z"
+      "timestamp": "2026-12-10T15:59:40.434Z"
     },
     {
-      "id": "aud-1796911138043-41118d",
+      "id": "aud-1796918380676-20cd35",
       "institution_id": "inst-alpha",
-      "user_id": "usr-b0fa4f10-c120-4b78-892f-f3628d6873a9",
-      "username": "stu.ananya.7563",
+      "user_id": "usr-3e32ec60-5f6a-4d7e-b2e3-54bf716c3b6d",
+      "username": "stu.ananya.1561",
       "event_type": "CREATED",
       "actor_id": "usr-admin-alpha",
       "actor_name": "Alpha School Admin",
       "actor_role": "School Admin",
       "details": {
         "autoProvisionedFromAdmission": true,
-        "studentId": "stu-fe40df49-7e7d-4b46-9167-d67d3ee590cb",
+        "studentId": "stu-7e2a4e54-1629-4092-bc38-76df8248cad8",
         "admissionNo": "ALPHA-STU-000002",
         "publicId": "ALPHA-STU-000002",
         "activationChannel": "MOBILE_OTP"
       },
       "ip_address": "127.0.0.1",
-      "timestamp": "2026-12-10T13:58:58.043Z"
+      "timestamp": "2026-12-10T15:59:40.676Z"
     },
     {
-      "id": "aud-1796911138227-0b2b44",
+      "id": "aud-1796918380886-45f441",
       "institution_id": "inst-beta",
-      "user_id": "usr-5aba3316-6ce2-4dfe-a282-0012ed4b62d3",
-      "username": "stu.karthik.5279",
+      "user_id": "usr-2131c2db-8238-4708-9a91-64abe35d4e33",
+      "username": "stu.karthik.5345",
       "event_type": "CREATED",
       "actor_id": "usr-admin-beta",
       "actor_name": "Beta School Admin",
       "actor_role": "School Admin",
       "details": {
         "autoProvisionedFromAdmission": true,
-        "studentId": "stu-b7dc9b14-2024-4eb5-b086-4aae71ffa1da",
+        "studentId": "stu-796dc1a7-3d9b-48f8-8602-46521fb06d5f",
         "admissionNo": "BETA-STU-000001",
         "publicId": "BETA-STU-000001",
         "activationChannel": "MOBILE_OTP"
       },
       "ip_address": "127.0.0.1",
-      "timestamp": "2026-12-10T13:58:58.227Z"
+      "timestamp": "2026-12-10T15:59:40.900Z"
     },
     {
-      "id": "aud-1796911138411-52e139",
+      "id": "aud-1796918381144-13a18f",
       "institution_id": "inst-beta",
-      "user_id": "usr-ade405f3-da7b-4352-8c2a-693aadb31d4f",
-      "username": "stu.unrelate.2831",
+      "user_id": "usr-0bae6515-bd83-4a35-980b-fbe6403670b9",
+      "username": "stu.unrelate.7739",
       "event_type": "CREATED",
       "actor_id": "usr-admin-beta",
       "actor_name": "Beta School Admin",
       "actor_role": "School Admin",
       "details": {
         "autoProvisionedFromAdmission": true,
-        "studentId": "stu-962bd7ce-5de1-4921-bea5-b3353e1cca59",
+        "studentId": "stu-6dd80312-6d20-4063-8c0b-a73451819e84",
         "admissionNo": "BETA-STU-000002",
         "publicId": "BETA-STU-000002",
         "activationChannel": "MOBILE_OTP"
       },
       "ip_address": "127.0.0.1",
-      "timestamp": "2026-12-10T13:58:58.411Z"
+      "timestamp": "2026-12-10T15:59:41.145Z"
     },
     {
-      "id": "aud-1796911138537-8b8053",
+      "id": "aud-1796918381274-dab5e0",
       "institution_id": "inst-alpha",
-      "user_id": "usr-par-073c8611-ea22-4870-bbde-dd13820e15d9",
+      "user_id": "usr-par-fb10dace-7439-4c6f-8450-cb1ca996daef",
       "username": "ramesh.family",
       "event_type": "ACTIVATED",
-      "actor_id": "usr-par-073c8611-ea22-4870-bbde-dd13820e15d9",
+      "actor_id": "usr-par-fb10dace-7439-4c6f-8450-cb1ca996daef",
       "actor_name": "Ramesh Reddy",
       "actor_role": "Parent",
       "details": {
@@ -7031,34 +6590,34 @@
         "customUsernameSet": true
       },
       "ip_address": "127.0.0.1",
-      "timestamp": "2026-12-10T13:58:58.537Z"
+      "timestamp": "2026-12-10T15:59:41.274Z"
     },
     {
-      "id": "aud-1796911138625-5dcfd1",
+      "id": "aud-1796918381350-66223a",
       "institution_id": "inst-alpha",
-      "user_id": "usr-a60eefc8-08d2-43f8-bc40-662706b56d89",
-      "username": "stu.diya.5853",
+      "user_id": "usr-69e502f4-fc4e-4033-9935-05e5af1c74cd",
+      "username": "stu.diya.8007",
       "event_type": "CREATED",
       "actor_id": "usr-admin-alpha",
       "actor_name": "Alpha School Admin",
       "actor_role": "School Admin",
       "details": {
         "autoProvisionedFromAdmission": true,
-        "studentId": "stu-39a59eb8-5fb7-45a0-8d85-4e1978339be5",
+        "studentId": "stu-695d70ae-0ec5-4899-8136-bb9f51d30575",
         "admissionNo": "ALPHA-STU-000003",
         "publicId": "ALPHA-STU-000003",
         "activationChannel": "ADMIN_GUARDIAN_HANDOVER"
       },
       "ip_address": "127.0.0.1",
-      "timestamp": "2026-12-10T13:58:58.625Z"
+      "timestamp": "2026-12-10T15:59:41.350Z"
     },
     {
-      "id": "aud-1796911138910-c46748",
+      "id": "aud-1796918381638-8814f0",
       "institution_id": "inst-alpha",
-      "user_id": "usr-3564b886-d7da-47a8-96f6-5c74a345cd08",
+      "user_id": "usr-0986bab2-644d-4cf3-8d59-b409b5ada15d",
       "username": "aarav.reddy01",
       "event_type": "ACTIVATED",
-      "actor_id": "usr-3564b886-d7da-47a8-96f6-5c74a345cd08",
+      "actor_id": "usr-0986bab2-644d-4cf3-8d59-b409b5ada15d",
       "actor_name": "Aarav Reddy",
       "actor_role": "Student",
       "details": {
@@ -7066,10 +6625,10 @@
         "customUsernameSet": true
       },
       "ip_address": "127.0.0.1",
-      "timestamp": "2026-12-10T13:58:58.910Z"
+      "timestamp": "2026-12-10T15:59:41.639Z"
     },
     {
-      "id": "aud-1796911138968-fa26bf",
+      "id": "aud-1796918381698-628144",
       "institution_id": "inst-alpha",
       "user_id": "usr-admin-alpha",
       "username": "admin.alpha",
@@ -7081,60 +6640,60 @@
         "platform": "node"
       },
       "ip_address": "127.0.0.1",
-      "timestamp": "2026-12-10T13:58:58.968Z"
+      "timestamp": "2026-12-10T15:59:41.698Z"
     },
     {
-      "id": "aud-1796911139024-c1c999",
+      "id": "aud-1796918381766-4d3033",
       "institution_id": "inst-alpha",
-      "user_id": "usr-par-073c8611-ea22-4870-bbde-dd13820e15d9",
+      "user_id": "usr-par-fb10dace-7439-4c6f-8450-cb1ca996daef",
       "username": "ramesh.family",
       "event_type": "LOGIN_SUCCESS",
-      "actor_id": "usr-par-073c8611-ea22-4870-bbde-dd13820e15d9",
+      "actor_id": "usr-par-fb10dace-7439-4c6f-8450-cb1ca996daef",
       "actor_name": "Ramesh Reddy",
       "actor_role": "Parent",
       "details": {
         "platform": "node"
       },
       "ip_address": "127.0.0.1",
-      "timestamp": "2026-12-10T13:58:59.024Z"
+      "timestamp": "2026-12-10T15:59:41.766Z"
     },
     {
-      "id": "aud-1796911139084-385ba8",
+      "id": "aud-1796918381845-91e02c",
       "institution_id": "inst-alpha",
-      "user_id": "usr-3564b886-d7da-47a8-96f6-5c74a345cd08",
+      "user_id": "usr-0986bab2-644d-4cf3-8d59-b409b5ada15d",
       "username": "aarav.reddy01",
       "event_type": "LOGIN_SUCCESS",
-      "actor_id": "usr-3564b886-d7da-47a8-96f6-5c74a345cd08",
+      "actor_id": "usr-0986bab2-644d-4cf3-8d59-b409b5ada15d",
       "actor_name": "Aarav Reddy",
       "actor_role": "Student",
       "details": {
         "platform": "node"
       },
       "ip_address": "127.0.0.1",
-      "timestamp": "2026-12-10T13:58:59.084Z"
+      "timestamp": "2026-12-10T15:59:41.845Z"
     },
     {
-      "id": "aud-1796911139147-4014d7",
+      "id": "aud-1796918381903-316330",
       "institution_id": "inst-alpha",
-      "user_id": "usr-par-073c8611-ea22-4870-bbde-dd13820e15d9",
+      "user_id": "usr-par-fb10dace-7439-4c6f-8450-cb1ca996daef",
       "username": "ramesh.family",
       "event_type": "LOGIN_SUCCESS",
-      "actor_id": "usr-par-073c8611-ea22-4870-bbde-dd13820e15d9",
+      "actor_id": "usr-par-fb10dace-7439-4c6f-8450-cb1ca996daef",
       "actor_name": "Ramesh Reddy",
       "actor_role": "Parent",
       "details": {
         "platform": "node"
       },
       "ip_address": "127.0.0.1",
-      "timestamp": "2026-12-10T13:58:59.147Z"
+      "timestamp": "2026-12-10T15:59:41.903Z"
     },
     {
-      "id": "aud-1796911139160-59b023",
+      "id": "aud-1796918381914-cc0357",
       "institution_id": "inst-alpha",
-      "user_id": "usr-par-073c8611-ea22-4870-bbde-dd13820e15d9",
+      "user_id": "usr-par-fb10dace-7439-4c6f-8450-cb1ca996daef",
       "username": "ramesh.reddy.home",
       "event_type": "USERNAME_CHANGED",
-      "actor_id": "usr-par-073c8611-ea22-4870-bbde-dd13820e15d9",
+      "actor_id": "usr-par-fb10dace-7439-4c6f-8450-cb1ca996daef",
       "actor_name": "Ramesh Reddy",
       "actor_role": "Parent",
       "details": {
@@ -7142,323 +6701,79 @@
         "newUsername": "ramesh.reddy.home"
       },
       "ip_address": "127.0.0.1",
-      "timestamp": "2026-12-10T13:58:59.160Z"
+      "timestamp": "2026-12-10T15:59:41.914Z"
     },
     {
-      "id": "aud-1796911139224-302f72",
+      "id": "aud-1796918381993-978dff",
       "institution_id": "inst-alpha",
-      "user_id": "usr-par-073c8611-ea22-4870-bbde-dd13820e15d9",
+      "user_id": "usr-par-fb10dace-7439-4c6f-8450-cb1ca996daef",
       "username": "ramesh.reddy.home",
       "event_type": "LOGIN_SUCCESS",
-      "actor_id": "usr-par-073c8611-ea22-4870-bbde-dd13820e15d9",
+      "actor_id": "usr-par-fb10dace-7439-4c6f-8450-cb1ca996daef",
       "actor_name": "Ramesh Reddy",
       "actor_role": "Parent",
       "details": {
         "platform": "node"
       },
       "ip_address": "127.0.0.1",
-      "timestamp": "2026-12-10T13:58:59.224Z"
+      "timestamp": "2026-12-10T15:59:41.994Z"
     },
     {
-      "id": "aud-1796911139293-9a2fa8",
+      "id": "aud-1796918382083-64dbf1",
       "institution_id": "inst-alpha",
-      "user_id": "usr-646ff7cc-eeb4-481b-9b72-feb62ee06202",
-      "username": "stu.kabir.8752",
+      "user_id": "usr-7db76adf-f15f-46d6-9a7b-edaac0c4ea27",
+      "username": "stu.kabir.3491",
       "event_type": "CREATED",
       "actor_id": "usr-admin-alpha",
       "actor_name": "Alpha School Admin",
       "actor_role": "School Admin",
       "details": {
         "autoProvisionedFromAdmission": true,
-        "studentId": "stu-b6f5ef4e-1ab3-4841-92ad-55857c5b3213",
+        "studentId": "stu-16f54611-8426-4f09-a0d4-a781dbef405f",
         "admissionNo": "ALPHA-STU-000004",
         "publicId": "ALPHA-STU-000004",
         "activationChannel": "MOBILE_OTP"
       },
       "ip_address": "127.0.0.1",
-      "timestamp": "2026-12-10T13:58:59.293Z"
+      "timestamp": "2026-12-10T15:59:42.083Z"
     },
     {
-      "id": "aud-1796911139425-60ad2d",
+      "id": "aud-1796918382284-e87197",
       "institution_id": "inst-alpha",
-      "user_id": "usr-44595869-2eb6-4eca-9ebb-0136eaf74ff6",
-      "username": "stu.conc1.3092",
+      "user_id": "usr-e48de5ef-870d-4a2b-b33a-90606089471c",
+      "username": "stu.conc1.6939",
       "event_type": "CREATED",
       "actor_id": "usr-admin-alpha",
       "actor_name": "Alpha School Admin",
       "actor_role": "School Admin",
       "details": {
         "autoProvisionedFromAdmission": true,
-        "studentId": "stu-dcd47244-e2d3-4c95-94d6-cd0e0807da78",
+        "studentId": "stu-9decc948-3206-439d-bf9b-68a0ab2f79ca",
         "admissionNo": "ALPHA-STU-000005",
         "publicId": "ALPHA-STU-000005",
         "activationChannel": "MOBILE_OTP"
       },
       "ip_address": "127.0.0.1",
-      "timestamp": "2026-12-10T13:58:59.425Z"
+      "timestamp": "2026-12-10T15:59:42.284Z"
     },
     {
-      "id": "aud-1796911139549-f4f269",
+      "id": "aud-1796918382422-0be99b",
       "institution_id": "inst-alpha",
-      "user_id": "usr-85b1053c-ddeb-4e56-aa54-d04e93dea325",
-      "username": "stu.conc2.7827",
+      "user_id": "usr-38840659-3a39-4ad3-898f-b9f81939f0f3",
+      "username": "stu.conc2.4373",
       "event_type": "CREATED",
       "actor_id": "usr-admin-alpha",
       "actor_name": "Alpha School Admin",
       "actor_role": "School Admin",
       "details": {
         "autoProvisionedFromAdmission": true,
-        "studentId": "stu-448113f5-a631-4fb5-82fc-52bebf6722cf",
+        "studentId": "stu-08d203e7-5927-4a98-848b-89aea1bcd825",
         "admissionNo": "ALPHA-STU-000006",
         "publicId": "ALPHA-STU-000006",
         "activationChannel": "MOBILE_OTP"
       },
       "ip_address": "127.0.0.1",
-      "timestamp": "2026-12-10T13:58:59.549Z"
-    },
-    {
-      "id": "aud-1796911139679-c82646",
-      "institution_id": "inst-alpha",
-      "user_id": "usr-835ab23d-1160-4f0c-ae66-f957e2ff93a9",
-      "username": "stu.conc3.7728",
-      "event_type": "CREATED",
-      "actor_id": "usr-admin-alpha",
-      "actor_name": "Alpha School Admin",
-      "actor_role": "School Admin",
-      "details": {
-        "autoProvisionedFromAdmission": true,
-        "studentId": "stu-ae0aebce-e410-4f88-a1a1-7f7276ffa627",
-        "admissionNo": "ALPHA-STU-000007",
-        "publicId": "ALPHA-STU-000007",
-        "activationChannel": "MOBILE_OTP"
-      },
-      "ip_address": "127.0.0.1",
-      "timestamp": "2026-12-10T13:58:59.679Z"
-    },
-    {
-      "id": "aud-1796911139959-77bb5a",
-      "institution_id": "inst-alpha",
-      "user_id": "usr-legacy-pbkdf2",
-      "username": "legacy.pbkdf2",
-      "event_type": "LOGIN_SUCCESS",
-      "actor_id": "usr-legacy-pbkdf2",
-      "actor_name": "Legacy PBKDF2 User",
-      "actor_role": "Principal",
-      "details": {
-        "platform": "node"
-      },
-      "ip_address": "10.88.0.1",
-      "timestamp": "2026-12-10T13:58:59.960Z"
-    },
-    {
-      "id": "aud-1796911140029-b3bf10",
-      "institution_id": "inst-alpha",
-      "user_id": "usr-existing-scrypt",
-      "username": "existing.scrypt",
-      "event_type": "LOGIN_SUCCESS",
-      "actor_id": "usr-existing-scrypt",
-      "actor_name": "Existing Scrypt User",
-      "actor_role": "Super Admin",
-      "details": {
-        "platform": "node"
-      },
-      "ip_address": "10.88.0.2",
-      "timestamp": "2026-12-10T13:59:00.030Z"
-    },
-    {
-      "id": "aud-1796911140096-3b592e",
-      "institution_id": "inst-alpha",
-      "user_id": "usr-admin-alpha",
-      "username": "admin.alpha",
-      "event_type": "LOGIN_SUCCESS",
-      "actor_id": "usr-admin-alpha",
-      "actor_name": "Alpha School Admin",
-      "actor_role": "School Admin",
-      "details": {
-        "platform": "node"
-      },
-      "ip_address": "10.88.0.5",
-      "timestamp": "2026-12-10T13:59:00.096Z"
-    },
-    {
-      "id": "aud-1796911140589-519682",
-      "institution_id": "inst-alpha",
-      "user_id": "usr-existing-scrypt",
-      "username": "existing.scrypt",
-      "event_type": "LOGIN_SUCCESS",
-      "actor_id": "usr-existing-scrypt",
-      "actor_name": "Existing Scrypt User",
-      "actor_role": "Super Admin",
-      "details": {
-        "platform": "node"
-      },
-      "ip_address": "10.99.0.10",
-      "timestamp": "2026-12-10T13:59:00.589Z"
-    },
-    {
-      "id": "aud-1796911140648-4f89cb",
-      "institution_id": "inst-alpha",
-      "user_id": "usr-existing-scrypt",
-      "username": "existing.scrypt",
-      "event_type": "LOGIN_SUCCESS",
-      "actor_id": "usr-existing-scrypt",
-      "actor_name": "Existing Scrypt User",
-      "actor_role": "Super Admin",
-      "details": {
-        "platform": "node"
-      },
-      "ip_address": "10.99.0.20",
-      "timestamp": "2026-12-10T13:59:00.648Z"
-    },
-    {
-      "id": "aud-1796911140653-57c862",
-      "institution_id": "inst-alpha",
-      "user_id": "usr-existing-scrypt",
-      "username": "existing.scrypt",
-      "event_type": "LOGIN_SUCCESS",
-      "actor_id": "usr-existing-scrypt",
-      "actor_name": "Existing Scrypt User",
-      "actor_role": "Super Admin",
-      "details": {
-        "platform": "node"
-      },
-      "ip_address": "10.99.0.22",
-      "timestamp": "2026-12-10T13:59:00.653Z"
-    },
-    {
-      "id": "aud-1796911140662-712478",
-      "institution_id": "inst-alpha",
-      "user_id": "usr-existing-scrypt",
-      "username": "existing.scrypt",
-      "event_type": "LOGIN_SUCCESS",
-      "actor_id": "usr-existing-scrypt",
-      "actor_name": "Existing Scrypt User",
-      "actor_role": "Super Admin",
-      "details": {
-        "platform": "node"
-      },
-      "ip_address": "10.99.0.21",
-      "timestamp": "2026-12-10T13:59:00.662Z"
-    },
-    {
-      "id": "aud-1796911140665-c8ac65",
-      "institution_id": "inst-alpha",
-      "user_id": "usr-existing-scrypt",
-      "username": "existing.scrypt",
-      "event_type": "LOGIN_SUCCESS",
-      "actor_id": "usr-existing-scrypt",
-      "actor_name": "Existing Scrypt User",
-      "actor_role": "Super Admin",
-      "details": {
-        "platform": "node"
-      },
-      "ip_address": "10.99.0.23",
-      "timestamp": "2026-12-10T13:59:00.665Z"
-    },
-    {
-      "id": "aud-1796911140699-37f10a",
-      "institution_id": "inst-alpha",
-      "user_id": "usr-existing-scrypt",
-      "username": "existing.scrypt",
-      "event_type": "LOGIN_SUCCESS",
-      "actor_id": "usr-existing-scrypt",
-      "actor_name": "Existing Scrypt User",
-      "actor_role": "Super Admin",
-      "details": {
-        "platform": "node"
-      },
-      "ip_address": "10.99.0.24",
-      "timestamp": "2026-12-10T13:59:00.699Z"
-    },
-    {
-      "id": "aud-1796911143521-c619c4",
-      "institution_id": "inst-hostinger-mobile-test",
-      "user_id": "usr-hm-superadmin",
-      "username": "hm_superadmin",
-      "event_type": "LOGIN_SUCCESS",
-      "actor_id": "usr-hm-superadmin",
-      "actor_name": "Hostinger Super Admin",
-      "actor_role": "Super Admin",
-      "details": {
-        "platform": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36"
-      },
-      "ip_address": "10.99.1.10",
-      "timestamp": "2026-12-10T13:59:03.521Z"
-    },
-    {
-      "id": "aud-1796911143632-ae5b57",
-      "institution_id": "inst-hostinger-mobile-test",
-      "user_id": "usr-hm-schooladmin",
-      "username": "hm_schooladmin",
-      "event_type": "LOGIN_SUCCESS",
-      "actor_id": "usr-hm-schooladmin",
-      "actor_name": "Hostinger School Admin",
-      "actor_role": "School Admin",
-      "details": {
-        "platform": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36"
-      },
-      "ip_address": "10.99.1.11",
-      "timestamp": "2026-12-10T13:59:03.632Z"
-    },
-    {
-      "id": "aud-1796911143742-aa05da",
-      "institution_id": "inst-hostinger-mobile-test",
-      "user_id": "usr-hm-teacher",
-      "username": "hm_teacher",
-      "event_type": "LOGIN_SUCCESS",
-      "actor_id": "usr-hm-teacher",
-      "actor_name": "Hostinger Teacher",
-      "actor_role": "Teacher",
-      "details": {
-        "platform": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36"
-      },
-      "ip_address": "10.99.1.12",
-      "timestamp": "2026-12-10T13:59:03.742Z"
-    },
-    {
-      "id": "aud-1796911143840-3ed618",
-      "institution_id": "inst-hostinger-mobile-test",
-      "user_id": "usr-hm-staff",
-      "username": "hm_staff",
-      "event_type": "LOGIN_SUCCESS",
-      "actor_id": "usr-hm-staff",
-      "actor_name": "Hostinger Staff Member",
-      "actor_role": "Staff",
-      "details": {
-        "platform": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36"
-      },
-      "ip_address": "10.99.1.13",
-      "timestamp": "2026-12-10T13:59:03.840Z"
-    },
-    {
-      "id": "aud-1796911143936-90904f",
-      "institution_id": "inst-hostinger-mobile-test",
-      "user_id": "usr-hm-parent",
-      "username": "hm_parent",
-      "event_type": "LOGIN_SUCCESS",
-      "actor_id": "usr-hm-parent",
-      "actor_name": "Hostinger Parent",
-      "actor_role": "Parent",
-      "details": {
-        "platform": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36"
-      },
-      "ip_address": "10.99.1.14",
-      "timestamp": "2026-12-10T13:59:03.936Z"
-    },
-    {
-      "id": "aud-1796911144033-d6972f",
-      "institution_id": "inst-hostinger-mobile-test",
-      "user_id": "usr-hm-superadmin",
-      "username": "hm_superadmin",
-      "event_type": "LOGIN_SUCCESS",
-      "actor_id": "usr-hm-superadmin",
-      "actor_name": "Hostinger Super Admin",
-      "actor_role": "Super Admin",
-      "details": {
-        "platform": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36"
-      },
-      "ip_address": "10.99.2.1",
-      "timestamp": "2026-12-10T13:59:04.033Z"
+      "timestamp": "2026-12-10T15:59:42.422Z"
     }
   ],
   "documents": [],

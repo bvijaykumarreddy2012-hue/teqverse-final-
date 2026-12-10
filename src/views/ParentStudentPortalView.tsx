@@ -14,7 +14,8 @@ import {
   Building2,
   Users,
   RefreshCw,
-  CheckCircle2
+  CheckCircle2,
+  IdCard
 } from 'lucide-react';
 import { SchoolStoreData, Student, FeePayment } from '../types';
 import { syncEngine } from '../services/syncEngine';
@@ -228,6 +229,7 @@ export const ParentStudentPortalView: React.FC<ParentStudentPortalViewProps> = (
 
   const notificationsList: any[] = portalOverview?.notifications || [];
   const schoolEventsList: any[] = portalOverview?.schoolEvents || (store.events || []);
+  const hallTicketsList: any[] = Array.isArray(portalOverview?.hallTickets) ? portalOverview.hallTickets : [];
 
   const handleToggleHomeworkStatus = (hwId: string) => {
     const updated = homeworkList.map(h =>
@@ -698,6 +700,60 @@ export const ParentStudentPortalView: React.FC<ParentStudentPortalViewProps> = (
                 )}
               </tbody>
             </table>
+          </div>
+
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <IdCard className="w-4 h-4 text-sky-600" />
+                <h4 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                  Issued Exam Hall Tickets
+                </h4>
+              </div>
+              <span className="text-[11px] font-bold text-slate-500 tabular-nums">
+                {hallTicketsList.length} Issued
+              </span>
+            </div>
+            {hallTicketsList.length === 0 ? (
+              <div className="py-5 text-center text-xs text-slate-500 border border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
+                No examination hall tickets issued yet.
+              </div>
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 dark:bg-slate-950 text-[11px] font-bold uppercase text-slate-500">
+                    <tr>
+                      <th className="py-2.5 px-3">Hall Ticket No</th>
+                      <th className="py-2.5 px-3">Exam</th>
+                      <th className="py-2.5 px-3">Dates</th>
+                      <th className="py-2.5 px-3">Seat</th>
+                      <th className="py-2.5 px-3">Exam Center</th>
+                      <th className="py-2.5 px-3 text-center">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/60 dark:divide-slate-800">
+                    {hallTicketsList.map((ht: any, idx: number) => (
+                      <tr key={ht.id || idx}>
+                        <td className="py-2.5 px-3 font-mono font-bold text-sky-600">
+                          {ht.hallTicketNo || '—'}
+                        </td>
+                        <td className="py-2.5 px-3 font-semibold">{ht.examName || 'Examination'}</td>
+                        <td className="py-2.5 px-3 font-mono text-slate-500">
+                          {ht.startDate ? `${ht.startDate}${ht.endDate ? ` – ${ht.endDate}` : ''}` : '—'}
+                        </td>
+                        <td className="py-2.5 px-3 font-bold">{ht.seatNumber || '—'}</td>
+                        <td className="py-2.5 px-3">{ht.examCenter || '—'}</td>
+                        <td className="py-2.5 px-3 text-center">
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/10 text-emerald-600">
+                            {ht.status || 'Issued'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}

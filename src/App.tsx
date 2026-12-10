@@ -270,7 +270,8 @@ function AppContent() {
           const nextEnq = (next as any).admissionEnquiries as any[] | undefined;
           const prevEnq = (prev as any).admissionEnquiries as any[] | undefined;
           if (nextEnq && nextEnq !== prevEnq) {
-            nextEnq.slice(0, 5).forEach(enq => {
+            nextEnq.forEach(enq => {
+              if (!enq?.id) return;
               const old = (prevEnq || []).find(pe => pe.id === enq.id);
               if (!old) {
                 syncEngine.enqueueOperation('admission_enquiry', 'CREATE', enq.id, enq, 1);
@@ -283,7 +284,8 @@ function AppContent() {
           const nextHw = (next as any).homeworkAssignments as any[] | undefined;
           const prevHw = (prev as any).homeworkAssignments as any[] | undefined;
           if (nextHw && nextHw !== prevHw) {
-            nextHw.slice(0, 5).forEach(hw => {
+            nextHw.forEach(hw => {
+              if (!hw?.id) return;
               const old = (prevHw || []).find(ph => ph.id === hw.id);
               if (!old) {
                 syncEngine.enqueueOperation('homework_assignment', 'CREATE', hw.id, hw, 1);
@@ -296,7 +298,8 @@ function AppContent() {
           const nextTk = (next as any).supportTickets as any[] | undefined;
           const prevTk = (prev as any).supportTickets as any[] | undefined;
           if (nextTk && nextTk !== prevTk) {
-            nextTk.slice(0, 5).forEach(tk => {
+            nextTk.forEach(tk => {
+              if (!tk?.id) return;
               const old = (prevTk || []).find(pt => pt.id === tk.id);
               if (!old) {
                 syncEngine.enqueueOperation('support_ticket', 'CREATE', tk.id, tk, 1);
@@ -306,13 +309,15 @@ function AppContent() {
             });
           }
 
-          // Library Books, Transport Vehicles, Hostel Allocations, Hostel Leaves, Events, Vouchers, Inventory
+          // Classes, Exams, Library Books & Circulations, Transport Vehicles, Hostel Allocations, Hostel Leaves, Events, Vouchers, Inventory
           const syncArrayMutations = (
             nextArr: any[] | undefined,
             prevArr: any[] | undefined,
             entityType:
               | 'class'
+              | 'exam'
               | 'library_book'
+              | 'library_circulation'
               | 'transport_vehicle'
               | 'hostel_allocation'
               | 'hostel_leave'
@@ -322,27 +327,34 @@ function AppContent() {
           ) => {
             if (!nextArr || nextArr === prevArr) return;
             const oldList = prevArr || [];
-            if (nextArr.length > oldList.length) {
-              const added = nextArr.filter(item => item?.id && !oldList.some(o => o.id === item.id));
-              added.slice(0, 10).forEach(item => syncEngine.enqueueOperation(entityType, 'CREATE', item.id, item, 1));
-            } else if (nextArr.length < oldList.length) {
-              const removed = oldList.filter(o => o?.id && !nextArr.some(item => item.id === o.id));
-              removed.slice(0, 10).forEach(o => syncEngine.enqueueOperation(entityType, 'DELETE', o.id, { id: o.id }, 1));
-            } else {
-              const modified = nextArr.filter(item => {
-                const old = oldList.find(o => o.id === item.id);
-                return old && JSON.stringify(old) !== JSON.stringify(item);
-              });
-              modified.slice(0, 10).forEach(item => syncEngine.enqueueOperation(entityType, 'UPDATE', item.id, item, 1));
-            }
+            const oldMap = new Map(oldList.filter(o => o?.id).map(o => [o.id, o]));
+            const nextMap = new Map(nextArr.filter(item => item?.id).map(item => [item.id, item]));
+
+            nextArr.forEach(item => {
+              if (!item?.id) return;
+              const old = oldMap.get(item.id);
+              if (!old) {
+                syncEngine.enqueueOperation(entityType, 'CREATE', item.id, item, Number(item.version || 1));
+              } else if (JSON.stringify(old) !== JSON.stringify(item)) {
+                syncEngine.enqueueOperation(entityType, 'UPDATE', item.id, item, Number(item.version || 1));
+              }
+            });
+
+            oldList.forEach(old => {
+              if (old?.id && !nextMap.has(old.id)) {
+                syncEngine.enqueueOperation(entityType, 'DELETE', old.id, { id: old.id }, Number(old.version || 1));
+              }
+            });
           };
 
-          // Class / Section structure is authoritative academic configuration.
+          // Class / Section structure & Examinations are authoritative academic configuration.
           // Keep CREATE, UPDATE and DELETE operations in the same tenant-scoped
           // outbox as the other modules so changes survive device switches/offline use.
           syncArrayMutations(next.classes, prev.classes, 'class');
+          syncArrayMutations(next.exams, prev.exams, 'exam');
 
           syncArrayMutations(next.books, prev.books, 'library_book');
+          syncArrayMutations(next.bookIssues, prev.bookIssues, 'library_circulation');
           syncArrayMutations(next.vehicles, prev.vehicles, 'transport_vehicle');
           syncArrayMutations(next.hostelStudents, prev.hostelStudents, 'hostel_allocation');
           syncArrayMutations(next.hostelLeaves, prev.hostelLeaves, 'hostel_leave');
@@ -1144,9 +1156,14 @@ function AppContent() {
           }
         }
 
-        // 4. Merge Fee Payments from Cloud
+        // 4. Merge Fee Payments from Cloud (preserving partial balance & fee head fields)
         if (Array.isArray(delta.feePayments) && delta.feePayments.length > 0) {
           for (const p of delta.feePayments) {
+            const paidVal = Number(p.amount_paid ?? p.paidAmount ?? 0);
+            const dueVal = Number(p.due_amount ?? p.dueAmount ?? 0);
+            const totalVal = Number(p.total_fee ?? p.totalAmount ?? (paidVal + dueVal));
+            const rawDate = p.payment_date || p.paymentDate || p.created_at;
+            const isCancelled = Boolean(p.is_cancelled) || String(p.status || '').toUpperCase() === 'CANCELLED';
             const paymentRecord = {
               id: p.id,
               receiptNo: p.receipt_no || p.receiptNo || `REC-${Date.now()}`,
@@ -1155,15 +1172,15 @@ function AppContent() {
               admissionNo: p.admission_no || p.admissionNo || '',
               classGrade: p.class_grade || p.classGrade || '',
               section: p.section || '',
-              date: p.created_at ? String(p.created_at).split('T')[0] : new Date().toISOString().split('T')[0],
-              feeHead: p.fee_head || p.feeHead || 'Tuition Fee',
-              totalAmount: Number(p.amount_paid || p.totalAmount || 0),
-              discount: 0,
-              fine: 0,
-              paidAmount: Number(p.amount_paid || p.paidAmount || 0),
-              dueAmount: 0,
+              date: rawDate ? String(rawDate).split('T')[0] : new Date().toISOString().split('T')[0],
+              feeHead: p.fee_head || p.feeHead || p.category || 'Tuition Fee',
+              totalAmount: totalVal,
+              discount: Number(p.discount ?? 0),
+              fine: Number(p.fine ?? 0),
+              paidAmount: paidVal,
+              dueAmount: dueVal,
               paymentMode: (p.payment_mode || p.paymentMode || 'Cash') as any,
-              status: 'Paid' as const,
+              status: (isCancelled ? 'Cancelled' : dueVal > 0 ? 'Partial' : 'Paid') as 'Paid' | 'Partial' | 'Cancelled',
               collectedBy: p.collected_by || p.collectedBy || 'Cashier'
             };
             const idx = nextPayments.findIndex(item => item.id === p.id);
@@ -1243,10 +1260,11 @@ function AppContent() {
               title: b.title || '',
               author: b.author || '',
               isbn: b.isbn || '',
+              accessionNo: b.accession_no || b.accessionNo || '',
               category: b.category || 'Academic',
               totalCopies: Number(b.total_copies ?? b.totalCopies ?? 1),
               availableCopies: Number(b.available_copies ?? b.availableCopies ?? 1),
-              shelfLocation: b.shelf_location || b.shelfLocation || 'A-1',
+              shelfLocation: b.shelf_no || b.shelf_location || b.shelfLocation || 'A-1',
               status: b.status || 'Available'
             };
             const idx = nextBooks.findIndex((item: any) => item.id === b.id);
@@ -1406,14 +1424,63 @@ function AppContent() {
         }
         const nextModules: Record<string, any[]> = {};
         mergeModule('classes', 'classes');
-        mergeModule('exams', 'exams');
-        mergeModule('marks', 'examMarks');
+        if (Array.isArray(delta.exams) && delta.exams.length > 0) {
+          const normalizedExams = delta.exams.map((ex: any) => ({
+            ...ex,
+            id: ex.id,
+            name: ex.name || 'Examination',
+            academicYear: ex.academic_year || ex.academicYear || '2025-2026',
+            startDate: ex.start_date ? String(ex.start_date).split('T')[0] : (ex.startDate || ''),
+            endDate: ex.end_date ? String(ex.end_date).split('T')[0] : (ex.endDate || ''),
+            status: ex.status || 'Upcoming',
+            applicableClasses: ex.applicable_classes || ex.applicableClasses || []
+          }));
+          nextModules.exams = mergeById(prev.exams || [], normalizedExams);
+          changed = true;
+        }
+        if (Array.isArray(delta.examMarks) && delta.examMarks.length > 0) {
+          const normalizedMarks = delta.examMarks.map((em: any) => ({
+            ...em,
+            id: em.id,
+            examId: em.exam_id || em.examId,
+            studentId: em.student_id || em.studentId,
+            subjectId: em.subject_id || em.subjectId || 'Subject',
+            subjectName: em.subject_name || em.subjectName || em.subject_id || em.subjectId || 'Subject',
+            marksObtained: Number(em.marks_obtained ?? em.marksObtained ?? 0),
+            maxMarks: Number(em.max_marks ?? em.maxMarks ?? 100),
+            grade: em.grade || '',
+            teacherRemarks: em.teacher_remarks || em.teacherRemarks || '',
+            approvedBy: em.approved_by || em.approvedBy || ''
+          }));
+          nextModules.marks = mergeById(prev.marks || [], normalizedMarks);
+          changed = true;
+        }
         mergeModule('documents', 'documents');
         mergeModule('meetings', 'virtualMeetings');
         mergeModule('serviceRequests', 'serviceRequests');
         mergeModule('documentRequests', 'documentRequests');
         mergeModule('payrollRecords', 'payrollRecords');
-        mergeModule('bookIssues', 'libraryCirculations');
+        if (Array.isArray(delta.libraryCirculations) && delta.libraryCirculations.length > 0) {
+          const normalizedCirculations = delta.libraryCirculations.map((lc: any) => ({
+            ...lc,
+            id: lc.id,
+            bookId: lc.book_id || lc.bookId || '',
+            bookTitle: lc.book_title || lc.bookTitle || '',
+            accessionNo: lc.accession_no || lc.accessionNo || '',
+            borrowerType: lc.borrower_type || lc.borrowerType || 'Student',
+            borrowerId: lc.borrower_id || lc.borrowerId || '',
+            borrowerName: lc.borrower_name || lc.borrowerName || '',
+            classOrDept: lc.class_or_dept || lc.classOrDept || '',
+            issueDate: lc.issue_date ? String(lc.issue_date).split('T')[0] : (lc.issueDate || ''),
+            dueDate: lc.due_date ? String(lc.due_date).split('T')[0] : (lc.dueDate || ''),
+            returnDate: lc.return_date ? String(lc.return_date).split('T')[0] : (lc.returnDate || undefined),
+            renewalCount: Number(lc.renewal_count ?? lc.renewalCount ?? 0),
+            fineAmount: Number(lc.fine_amount ?? lc.fineAmount ?? 0),
+            status: lc.status || 'Issued'
+          }));
+          nextModules.bookIssues = mergeById(prev.bookIssues || [], normalizedCirculations);
+          changed = true;
+        }
 
         // Apply authoritative delete tombstones for every entity the pull API reports.
         const deletedKeyMap: Record<string, string> = {
@@ -1642,19 +1709,58 @@ function AppContent() {
     }
     setCurrentTab(targetTab);
 
-    // Read the onboarding flag from the authenticated institution record.
-    // Only newly-created schools carry an explicit false value; legacy schools with
-    // no flag are treated as already onboarded and never see a surprise wizard.
-    if (role === 'School Admin' && apiClient.getToken()) {
+    // Hydrate institution branding profile for all authenticated school users and
+    // check first-run onboarding state for School Admins.
+    if (role !== 'Developer' && apiClient.getToken()) {
       apiClient.get('/api/v1/institution').then(response => {
         if (response.status !== 200) return;
-        const settings = response.data?.institution?.settings;
-        const setupCompleted = settings && typeof settings === 'object'
-          ? settings.schoolSetupCompleted
-          : undefined;
-        setIsFirstRunOpen(setupCompleted === false);
+        const inst = response.data?.institution;
+        if (inst && typeof inst === 'object') {
+          setStore(prev => {
+            const nextStore: SchoolStoreData = {
+              ...prev,
+              profile: {
+                ...prev.profile,
+                id: inst.id || prev.profile.id,
+                schoolId: inst.id || prev.profile.schoolId,
+                name: inst.name || prev.profile.name,
+                code: inst.code || prev.profile.code,
+                affiliationNo: inst.affiliationNo ?? inst.affiliation_no ?? prev.profile.affiliationNo,
+                board: inst.board ?? prev.profile.board,
+                academicYear: inst.academicYear ?? inst.academic_year ?? prev.profile.academicYear,
+                email: inst.email ?? prev.profile.email,
+                phone: inst.phone ?? prev.profile.phone,
+                address: inst.address ?? prev.profile.address,
+                city: inst.city ?? prev.profile.city,
+                state: inst.state ?? prev.profile.state,
+                pincode: inst.pincode ?? prev.profile.pincode,
+                website: inst.website ?? prev.profile.website,
+                logoUrl: inst.logoUrl ?? inst.logo_url ?? prev.profile.logoUrl,
+                primaryColor: inst.primaryColor ?? inst.primary_color ?? prev.profile.primaryColor,
+                tagline: inst.tagline ?? prev.profile.tagline,
+                principalName: inst.principalName ?? prev.profile.principalName,
+                fontFamily: inst.fontFamily ?? prev.profile.fontFamily,
+                receiptPrefix: inst.receiptPrefix ?? prev.profile.receiptPrefix,
+                admissionNoPrefix: inst.admissionNoPrefix ?? prev.profile.admissionNoPrefix,
+                currency: inst.currency ?? prev.profile.currency,
+                establishedYear: inst.establishedYear ?? prev.profile.establishedYear
+              }
+            };
+            saveSchoolStore(nextStore);
+            return nextStore;
+          });
+        }
+        if (role === 'School Admin') {
+          const settings = inst?.settings;
+          const setupCompleted = settings && typeof settings === 'object'
+            ? settings.schoolSetupCompleted
+            : undefined;
+          setIsFirstRunOpen(setupCompleted === false);
+        } else {
+          setIsFirstRunOpen(false);
+        }
       }).catch(error => {
-        console.warn('[School Setup] Could not read server onboarding state:', error);
+        console.warn('[Institution] Could not hydrate school profile/onboarding state:', error);
       });
     } else {
       setIsFirstRunOpen(false);

@@ -418,6 +418,7 @@ export const StudentParentDashboardView: React.FC<Props> = ({
 
   const notificationsList: any[] = portalData?.notifications || [];
   const schoolEventsList: any[] = portalData?.schoolEvents || [];
+  const hallTicketsList: any[] = Array.isArray(portalData?.hallTickets) ? portalData.hallTickets : [];
 
   const handlePortalPayFee = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1194,6 +1195,66 @@ export const StudentParentDashboardView: React.FC<Props> = ({
                 </tbody>
               </table>
             </div>
+          </section>
+
+          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <IdCard className="w-4 h-4 text-sky-600" />
+                <h2 className="text-sm font-black text-slate-900 dark:text-white">
+                  Examination Hall Tickets &amp; Admit Cards
+                </h2>
+              </div>
+              <span className="text-xs font-bold text-slate-500 tabular-nums">
+                {hallTicketsList.length} Issued
+              </span>
+            </div>
+            {hallTicketsList.length === 0 ? (
+              <div className="py-6 text-center text-xs text-slate-500 border border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
+                No examination hall tickets have been issued yet.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {hallTicketsList.map((ht: any, idx: number) => (
+                  <div
+                    key={ht.id || idx}
+                    className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 space-y-2 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-bold text-sky-600">
+                        {displayValue(ht.hallTicketNo)}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/10 text-emerald-600">
+                        {displayValue(ht.status || 'Issued')}
+                      </span>
+                    </div>
+                    <div className="text-sm font-black text-slate-900 dark:text-white">
+                      {displayValue(ht.examName)}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600 dark:text-slate-400">
+                      <div>
+                        <span className="text-slate-400">Seat:</span>{' '}
+                        <span className="font-bold text-slate-800 dark:text-slate-200">
+                          {displayValue(ht.seatNumber)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400">Dates:</span>{' '}
+                        <span className="font-mono">
+                          {ht.startDate ? `${ht.startDate}${ht.endDate ? ` to ${ht.endDate}` : ''}` : '—'}
+                        </span>
+                      </div>
+                      <div className="col-span-2">
+                        <span className="text-slate-400">Exam Center:</span>{' '}
+                        <span className="font-semibold text-slate-800 dark:text-slate-200">
+                          {displayValue(ht.examCenter)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
         </div>
       )}

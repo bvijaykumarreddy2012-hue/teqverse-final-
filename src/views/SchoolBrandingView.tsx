@@ -34,6 +34,7 @@ import {
   GoogleFontOption
 } from '../utils/fontLoader';
 import { exportBrandKitZip } from '../utils/brandKitExport';
+import { apiClient } from '../services/apiClient';
 
 interface SchoolBrandingViewProps {
   store: SchoolStoreData;
@@ -48,9 +49,61 @@ export const SchoolBrandingView: React.FC<SchoolBrandingViewProps> = ({ store, o
   });
 
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [errorNotice, setErrorNotice] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [confirmReset, setConfirmReset] = useState<boolean>(false);
   const [isExportingKit, setIsExportingKit] = useState<boolean>(false);
   const [selectedFontCategory, setSelectedFontCategory] = useState<'All' | 'Serif' | 'Sans-Serif' | 'Display' | 'Slab'>('All');
   const [activePreviewDoc, setActivePreviewDoc] = useState<'idcard' | 'receipt' | 'report' | 'certificate'>('idcard');
+
+  // Hydrate authoritative institution branding from backend on mount
+  useEffect(() => {
+    let cancelled = false;
+    const loadInstitution = async () => {
+      if (!apiClient.getToken()) return;
+      try {
+        const res = await apiClient.get<{ institution?: any }>('/api/v1/institution');
+        if (cancelled || res.status !== 200 || !res.data?.institution) return;
+        const inst = res.data.institution;
+        setProfile(prev => {
+          const merged: SchoolProfile = {
+            ...prev,
+            id: inst.id || prev.id,
+            schoolId: inst.id || prev.schoolId,
+            name: inst.name || prev.name,
+            code: inst.code || prev.code,
+            affiliationNo: inst.affiliationNo ?? inst.affiliation_no ?? prev.affiliationNo,
+            board: inst.board ?? prev.board,
+            academicYear: inst.academicYear ?? inst.academic_year ?? prev.academicYear,
+            email: inst.email ?? prev.email,
+            phone: inst.phone ?? prev.phone,
+            address: inst.address ?? prev.address,
+            city: inst.city ?? prev.city,
+            state: inst.state ?? prev.state,
+            pincode: inst.pincode ?? prev.pincode,
+            website: inst.website ?? prev.website,
+            logoUrl: inst.logoUrl ?? inst.logo_url ?? prev.logoUrl ?? '',
+            primaryColor: inst.primaryColor ?? inst.primary_color ?? prev.primaryColor ?? '#0ea5e9',
+            tagline: inst.tagline ?? prev.tagline,
+            principalName: inst.principalName ?? prev.principalName,
+            fontFamily: inst.fontFamily ?? prev.fontFamily ?? 'Outfit',
+            receiptPrefix: inst.receiptPrefix ?? prev.receiptPrefix,
+            admissionNoPrefix: inst.admissionNoPrefix ?? prev.admissionNoPrefix,
+            currency: inst.currency ?? prev.currency,
+            establishedYear: inst.establishedYear ?? prev.establishedYear
+          };
+          onUpdateStore(s => ({ ...s, profile: merged }));
+          return merged;
+        });
+      } catch {
+        // Keep store profile as fallback if offline
+      }
+    };
+    void loadInstitution();
+    return () => {
+      cancelled = true;
+    };
+  }, [onUpdateStore]);
 
   // Load active font on mount & when changed
   useEffect(() => {
@@ -84,14 +137,37 @@ export const SchoolBrandingView: React.FC<SchoolBrandingViewProps> = ({ store, o
     reader.readAsDataURL(file);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    onUpdateStore(prev => ({
-      ...prev,
-      profile: { ...profile }
-    }));
-    setSavedNotice('School Branding, Colors & Google Fonts successfully saved and applied!');
-    setTimeout(() => setSavedNotice(null), 4000);
+    setErrorNotice(null);
+    setSavedNotice(null);
+    setIsSaving(true);
+    try {
+      let nextProfile: SchoolProfile = { ...profile };
+      if (apiClient.getToken()) {
+        const res = await apiClient.put<{ success?: boolean; institution?: any; error?: string }>(
+          '/api/v1/institution',
+          nextProfile
+        );
+        if (res.status < 200 || res.status >= 300) {
+          throw new Error(res.error || 'Failed to save school branding to server.');
+        }
+        if (res.data?.institution) {
+          nextProfile = { ...nextProfile, ...res.data.institution };
+        }
+      }
+      setProfile(nextProfile);
+      onUpdateStore(prev => ({
+        ...prev,
+        profile: nextProfile
+      }));
+      setSavedNotice('School Branding, Colors & Google Fonts saved to server and applied across all devices!');
+      setTimeout(() => setSavedNotice(null), 4000);
+    } catch (err: any) {
+      setErrorNotice(err?.message || 'Unable to save school branding changes.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleExportBrandKit = async () => {
@@ -104,19 +180,35 @@ export const SchoolBrandingView: React.FC<SchoolBrandingViewProps> = ({ store, o
     }
   };
 
-  const handleResetDefaults = () => {
-    if (confirm('Reset branding to TEQVERSE default settings?')) {
-      const defaultProf: SchoolProfile = {
-        ...store.profile,
-        logoUrl: '',
-        primaryColor: '#0ea5e9',
-        fontFamily: 'Outfit'
-      };
-      setProfile(defaultProf);
-      onUpdateStore(prev => ({ ...prev, profile: defaultProf }));
-      setSavedNotice('Branding reset to default theme.');
-      setTimeout(() => setSavedNotice(null), 3000);
+  const handleResetDefaults = async () => {
+    if (!confirmReset) {
+      setConfirmReset(true);
+      return;
     }
+    setConfirmReset(false);
+    setErrorNotice(null);
+    const defaultProf: SchoolProfile = {
+      ...profile,
+      logoUrl: '',
+      primaryColor: '#0ea5e9',
+      fontFamily: 'Outfit'
+    };
+    setProfile(defaultProf);
+    onUpdateStore(prev => ({ ...prev, profile: defaultProf }));
+    if (apiClient.getToken()) {
+      try {
+        const res = await apiClient.put<{ institution?: any }>('/api/v1/institution', defaultProf);
+        if (res.status >= 200 && res.status < 300 && res.data?.institution) {
+          const synced = { ...defaultProf, ...res.data.institution };
+          setProfile(synced);
+          onUpdateStore(prev => ({ ...prev, profile: synced }));
+        }
+      } catch (err: any) {
+        setErrorNotice(err?.message || 'Reset applied locally, but server sync failed.');
+      }
+    }
+    setSavedNotice('Branding reset to default theme.');
+    setTimeout(() => setSavedNotice(null), 3000);
   };
 
   const filteredFonts = CURATED_GOOGLE_FONTS.filter(f => {
@@ -161,14 +253,34 @@ export const SchoolBrandingView: React.FC<SchoolBrandingViewProps> = ({ store, o
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            onClick={handleResetDefaults}
-            className="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer flex items-center gap-1.5"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Reset Defaults</span>
-          </button>
+          {confirmReset ? (
+            <div className="flex items-center gap-1.5 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 px-2.5 py-1.5 rounded-xl">
+              <span className="text-[11px] font-bold text-rose-700 dark:text-rose-300">Reset theme?</span>
+              <button
+                type="button"
+                onClick={handleResetDefaults}
+                className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold cursor-pointer"
+              >
+                Confirm
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmReset(false)}
+                className="px-2 py-1 rounded-lg bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[11px] font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={handleResetDefaults}
+              className="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer flex items-center gap-1.5"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Reset Defaults</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -182,11 +294,13 @@ export const SchoolBrandingView: React.FC<SchoolBrandingViewProps> = ({ store, o
           </button>
 
           <button
+            type="button"
             onClick={handleSave}
-            className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white font-bold text-xs shadow-lg shadow-sky-600/20 cursor-pointer transition-all flex items-center gap-2"
+            disabled={isSaving}
+            className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 disabled:opacity-60 text-white font-bold text-xs shadow-lg shadow-sky-600/20 cursor-pointer transition-all flex items-center gap-2"
           >
             <Sparkles className="w-4 h-4" />
-            <span>Save & Apply Branding</span>
+            <span>{isSaving ? 'Saving...' : 'Save & Apply Branding'}</span>
           </button>
         </div>
       </div>
@@ -195,6 +309,12 @@ export const SchoolBrandingView: React.FC<SchoolBrandingViewProps> = ({ store, o
         <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-300 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-xs font-bold flex items-center gap-2 shadow-xs animate-in fade-in duration-150">
           <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
           <span>{savedNotice}</span>
+        </div>
+      )}
+
+      {errorNotice && (
+        <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-300 dark:border-rose-500/30 text-rose-800 dark:text-rose-300 text-xs font-bold flex items-center gap-2 shadow-xs">
+          <span>{errorNotice}</span>
         </div>
       )}
 
@@ -610,10 +730,11 @@ export const SchoolBrandingView: React.FC<SchoolBrandingViewProps> = ({ store, o
 
                 <button
                   type="submit"
-                  className="px-6 py-3 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white font-black text-xs shadow-lg shadow-sky-600/20 cursor-pointer transition-all flex items-center gap-2"
+                  disabled={isSaving}
+                  className="px-6 py-3 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 disabled:opacity-60 text-white font-black text-xs shadow-lg shadow-sky-600/20 cursor-pointer transition-all flex items-center gap-2"
                 >
                   <Sparkles className="w-4 h-4" />
-                  <span>Save All Branding Changes</span>
+                  <span>{isSaving ? 'Saving...' : 'Save All Branding Changes'}</span>
                 </button>
               </div>
             </div>

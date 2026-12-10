@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   BookOpen,
   Plus,
@@ -10,10 +10,13 @@ import {
   Calendar,
   X,
   RotateCcw,
-  AlertCircle
+  AlertCircle,
+  Trash2,
+  RefreshCw
 } from 'lucide-react';
 import { Book, SchoolStoreData, Student } from '../types';
 import { useTheme } from '../context/ThemeContext';
+import { apiClient } from '../services/apiClient';
 
 interface LibraryViewProps {
   store: SchoolStoreData;
@@ -25,13 +28,52 @@ interface IssuedBookRecord {
   bookId: string;
   bookTitle: string;
   isbn: string;
+  accessionNo?: string;
+  borrowerId?: string;
   borrowerName: string;
   borrowerType: 'Student' | 'Staff';
   admissionNo?: string;
+  classOrDept?: string;
   issueDate: string;
   dueDate: string;
+  returnDate?: string;
   status: 'Issued' | 'Returned';
 }
+
+const mapServerBook = (b: any): Book => ({
+  id: String(b.id),
+  isbn: b.isbn || '',
+  accessionNo: b.accession_no || b.accessionNo || '',
+  title: b.title || '',
+  author: b.author || 'Unknown',
+  publisher: b.publisher || 'Academic Press',
+  category: b.category || 'General',
+  totalCopies: Number(b.total_copies ?? b.totalCopies ?? 1),
+  availableCopies: Number(b.available_copies ?? b.availableCopies ?? 1),
+  shelfLocation: b.shelf_no || b.shelf_location || b.shelfLocation || 'A-1',
+  status: b.status || 'Available'
+});
+
+const mapServerCirculation = (c: any, booksList: Book[] = []): IssuedBookRecord => {
+  const bId = String(c.book_id || c.bookId || '');
+  const matchedBook = booksList.find(b => b.id === bId);
+  return {
+    id: String(c.id),
+    bookId: bId,
+    bookTitle: c.book_title || c.bookTitle || matchedBook?.title || 'Library Book',
+    isbn: c.isbn || matchedBook?.isbn || '',
+    accessionNo: c.accession_no || c.accessionNo || matchedBook?.accessionNo || '',
+    borrowerId: c.borrower_id || c.borrowerId || '',
+    borrowerName: c.borrower_name || c.borrowerName || '',
+    borrowerType: (c.borrower_type || c.borrowerType || 'Student') as 'Student' | 'Staff',
+    admissionNo: c.admission_no || c.admissionNo || c.class_or_dept || c.classOrDept || '',
+    classOrDept: c.class_or_dept || c.classOrDept || '',
+    issueDate: String(c.issue_date || c.issueDate || '').slice(0, 10),
+    dueDate: String(c.due_date || c.dueDate || '').slice(0, 10),
+    returnDate: c.return_date || c.returnDate ? String(c.return_date || c.returnDate).slice(0, 10) : undefined,
+    status: (c.status === 'Returned' ? 'Returned' : 'Issued') as 'Issued' | 'Returned'
+  };
+};
 
 export const LibraryView: React.FC<LibraryViewProps> = ({ store, onUpdateStore }) => {
   const { theme } = useTheme();
@@ -40,6 +82,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ store, onUpdateStore }
   const [activeTab, setActiveTab] = useState<'catalog' | 'circulation'>('catalog');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
+  const [isSyncingLibrary, setIsSyncingLibrary] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [confirmDeleteBookId, setConfirmDeleteBookId] = useState<string | null>(null);
+  const [noticeBanner, setNoticeBanner] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
 
   // Add Book Modal State
   const [isAddBookOpen, setIsAddBookOpen] = useState(false);
@@ -57,10 +103,57 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ store, onUpdateStore }
   const [selectedStudentId, setSelectedStudentId] = useState(store.students[0]?.id || '');
   const [issueDays, setIssueDays] = useState(14);
 
-  // Real circulation registry synchronized with store
-  const [circulations, setCirculations] = useState<IssuedBookRecord[]>(
-    () => (Array.isArray((store as any).bookCirculations) ? (store as any).bookCirculations : [])
-  );
+  // Real circulation registry synchronized with backend & store
+  const [circulations, setCirculations] = useState<IssuedBookRecord[]>(() => {
+    const raw = Array.isArray(store.bookIssues)
+      ? store.bookIssues
+      : Array.isArray((store as any).bookCirculations)
+        ? (store as any).bookCirculations
+        : [];
+    return raw.map((c: any) => mapServerCirculation(c, store.books || []));
+  });
+
+  const showNotice = useCallback((type: 'success' | 'error', msg: string) => {
+    setNoticeBanner({ type, msg });
+    setTimeout(() => setNoticeBanner(null), 4500);
+  }, []);
+
+  const hydrateLibrary = useCallback(async () => {
+    if (!apiClient.getToken()) return;
+    setIsSyncingLibrary(true);
+    try {
+      const [booksRes, circRes] = await Promise.all([
+        apiClient.get<{ books?: any[] }>('/api/v1/library/books'),
+        apiClient.get<{ circulations?: any[] }>('/api/v1/library/circulations')
+      ]);
+
+      let mappedBooks: Book[] | null = null;
+      if (booksRes.status >= 200 && booksRes.status < 300 && Array.isArray(booksRes.data?.books)) {
+        mappedBooks = booksRes.data.books.map(mapServerBook);
+      }
+      if (circRes.status >= 200 && circRes.status < 300 && Array.isArray(circRes.data?.circulations)) {
+        const mappedCirc = circRes.data.circulations.map((c: any) =>
+          mapServerCirculation(c, mappedBooks || store.books || [])
+        );
+        setCirculations(mappedCirc);
+        onUpdateStore(prev => ({
+          ...prev,
+          ...(mappedBooks ? { books: mappedBooks } : {}),
+          bookIssues: mappedCirc
+        }));
+      } else if (mappedBooks) {
+        onUpdateStore(prev => ({ ...prev, books: mappedBooks! }));
+      }
+    } catch {
+      // Keep local store data when offline
+    } finally {
+      setIsSyncingLibrary(false);
+    }
+  }, [onUpdateStore]);
+
+  useEffect(() => {
+    void hydrateLibrary();
+  }, [hydrateLibrary]);
 
   const filteredBooks = (store.books || []).filter(b => {
     const q = searchTerm.toLowerCase();
@@ -72,12 +165,12 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ store, onUpdateStore }
     return matchesSearch && matchesCategory;
   });
 
-  const handleAddBookSubmit = (e: React.FormEvent) => {
+  const handleAddBookSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim() || !newAuthor.trim()) return;
 
-    const copies = Number(newTotalCopies) || 10;
-    const newBook: Book = {
+    const copies = Math.max(1, Number(newTotalCopies) || 10);
+    const draftBook: Book = {
       id: `bk-${Date.now()}`,
       isbn: newIsbn.trim() || `ISBN-${Date.now()}`,
       title: newTitle.trim(),
@@ -86,79 +179,200 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ store, onUpdateStore }
       category: newCategory,
       totalCopies: copies,
       availableCopies: copies,
-      shelfLocation: newShelf.trim() || 'General'
+      shelfLocation: newShelf.trim() || 'General',
+      shelfNo: newShelf.trim() || 'General'
     };
 
-    onUpdateStore(prev => ({
-      ...prev,
-      books: [newBook, ...prev.books]
-    }));
+    setIsSubmitting(true);
+    try {
+      let savedBook = draftBook;
+      if (apiClient.getToken()) {
+        const res = await apiClient.post<{ success?: boolean; book?: any }>('/api/v1/library/books', {
+          id: draftBook.id,
+          title: draftBook.title,
+          author: draftBook.author,
+          isbn: draftBook.isbn,
+          category: draftBook.category,
+          shelfNo: draftBook.shelfLocation,
+          totalCopies: draftBook.totalCopies,
+          availableCopies: draftBook.availableCopies
+        });
+        if (res.status < 200 || res.status >= 300) {
+          throw new Error(res.error || 'Failed to add book to catalog.');
+        }
+        if (res.data?.book) {
+          savedBook = { ...draftBook, ...mapServerBook(res.data.book) };
+        }
+      }
 
-    setIsAddBookOpen(false);
-    setNewTitle('');
-    setNewAuthor('');
-    setNewPublisher('');
+      onUpdateStore(prev => ({
+        ...prev,
+        books: [savedBook, ...(prev.books || []).filter(b => b.id !== savedBook.id)]
+      }));
+
+      setIsAddBookOpen(false);
+      setNewTitle('');
+      setNewAuthor('');
+      setNewPublisher('');
+      showNotice('success', `"${savedBook.title}" added to the library catalog.`);
+    } catch (err: any) {
+      showNotice('error', err?.message || 'Unable to save book.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleIssueBookSubmit = (e: React.FormEvent) => {
+  const handleDeleteBook = async (book: Book) => {
+    if (confirmDeleteBookId !== book.id) {
+      setConfirmDeleteBookId(book.id);
+      return;
+    }
+    setConfirmDeleteBookId(null);
+    try {
+      if (apiClient.getToken()) {
+        const res = await apiClient.delete(`/api/v1/library/books/${encodeURIComponent(book.id)}`);
+        if (res.status < 200 || res.status >= 300) {
+          throw new Error(res.error || 'Failed to delete book from catalog.');
+        }
+      }
+      onUpdateStore(prev => ({
+        ...prev,
+        books: (prev.books || []).filter(b => b.id !== book.id)
+      }));
+      showNotice('success', `Removed "${book.title}" from catalog.`);
+    } catch (err: any) {
+      showNotice('error', err?.message || 'Unable to delete book.');
+    }
+  };
+
+  const handleIssueBookSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedBookForIssue) return;
 
     if (selectedBookForIssue.availableCopies <= 0) {
-      alert(`No available copies of "${selectedBookForIssue.title}" left in library.`);
+      showNotice('error', `No available copies of "${selectedBookForIssue.title}" left in library.`);
       return;
     }
 
     const student = store.students.find(s => s.id === selectedStudentId);
-    if (!student) return;
+    if (!student) {
+      showNotice('error', 'Please select a valid enrolled student.');
+      return;
+    }
 
     const today = new Date();
     const issueDateStr = today.toISOString().split('T')[0];
     const dueTime = new Date(today.getTime() + issueDays * 24 * 60 * 60 * 1000);
     const dueDateStr = dueTime.toISOString().split('T')[0];
 
-    const newRecord: IssuedBookRecord = {
+    const draftRecord: IssuedBookRecord = {
       id: `iss-${Date.now()}`,
       bookId: selectedBookForIssue.id,
       bookTitle: selectedBookForIssue.title,
       isbn: selectedBookForIssue.isbn,
-      borrowerName: `${student.firstName} ${student.lastName}`,
+      accessionNo: selectedBookForIssue.accessionNo || '',
+      borrowerId: student.id,
+      borrowerName: `${student.firstName} ${student.lastName}`.trim(),
       borrowerType: 'Student',
       admissionNo: student.admissionNo,
+      classOrDept: `${student.classGrade}-${student.section}`,
       issueDate: issueDateStr,
       dueDate: dueDateStr,
       status: 'Issued'
     };
 
-    // Decrement available copies in store
-    onUpdateStore(prev => ({
-      ...prev,
-      books: prev.books.map(b =>
-        b.id === selectedBookForIssue.id
-          ? { ...b, availableCopies: Math.max(0, b.availableCopies - 1) }
-          : b
-      )
-    }));
+    setIsSubmitting(true);
+    try {
+      let savedRecord = draftRecord;
+      if (apiClient.getToken()) {
+        const res = await apiClient.post<{ success?: boolean; circulation?: any }>('/api/v1/library/circulations', {
+          id: draftRecord.id,
+          bookId: draftRecord.bookId,
+          bookTitle: draftRecord.bookTitle,
+          accessionNo: draftRecord.accessionNo,
+          borrowerType: draftRecord.borrowerType,
+          borrowerId: draftRecord.borrowerId,
+          borrowerName: draftRecord.borrowerName,
+          classOrDept: draftRecord.classOrDept,
+          issueDate: draftRecord.issueDate,
+          dueDate: draftRecord.dueDate,
+          status: 'Issued'
+        });
+        if (res.status < 200 || res.status >= 300) {
+          throw new Error(res.error || 'Failed to issue book.');
+        }
+        if (res.data?.circulation) {
+          savedRecord = {
+            ...draftRecord,
+            ...mapServerCirculation(res.data.circulation, store.books || [])
+          };
+        }
+      }
 
-    setCirculations(prev => [newRecord, ...prev]);
-    setIsIssueModalOpen(false);
-    setSelectedBookForIssue(null);
+      const nextCircs = [savedRecord, ...circulations.filter(c => c.id !== savedRecord.id)];
+      setCirculations(nextCircs);
+
+      onUpdateStore(prev => ({
+        ...prev,
+        books: (prev.books || []).map(b =>
+          b.id === selectedBookForIssue.id
+            ? { ...b, availableCopies: Math.max(0, Number(b.availableCopies || 0) - 1) }
+            : b
+        ),
+        bookIssues: nextCircs
+      }));
+
+      setIsIssueModalOpen(false);
+      setSelectedBookForIssue(null);
+      showNotice('success', `Issued "${savedRecord.bookTitle}" to ${savedRecord.borrowerName}.`);
+    } catch (err: any) {
+      showNotice('error', err?.message || 'Unable to issue book.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleReturnBook = (recordId: string, bookId: string) => {
-    setCirculations(prev =>
-      prev.map(c => (c.id === recordId ? { ...c, status: 'Returned' } : c))
-    );
+  const handleReturnBook = async (record: IssuedBookRecord) => {
+    const returnDateStr = new Date().toISOString().split('T')[0];
+    try {
+      if (apiClient.getToken()) {
+        const res = await apiClient.post<{ success?: boolean; circulation?: any }>('/api/v1/library/circulations', {
+          id: record.id,
+          bookId: record.bookId,
+          bookTitle: record.bookTitle,
+          accessionNo: record.accessionNo || '',
+          borrowerType: record.borrowerType,
+          borrowerId: record.borrowerId || '',
+          borrowerName: record.borrowerName,
+          classOrDept: record.classOrDept || record.admissionNo || '',
+          issueDate: record.issueDate,
+          dueDate: record.dueDate,
+          returnDate: returnDateStr,
+          status: 'Returned'
+        });
+        if (res.status < 200 || res.status >= 300) {
+          throw new Error(res.error || 'Failed to record book return.');
+        }
+      }
 
-    // Increment available copies in store
-    onUpdateStore(prev => ({
-      ...prev,
-      books: prev.books.map(b =>
-        b.id === bookId
-          ? { ...b, availableCopies: Math.min(b.totalCopies, b.availableCopies + 1) }
-          : b
-      )
-    }));
+      const nextCircs = circulations.map(c =>
+        c.id === record.id ? { ...c, status: 'Returned' as const, returnDate: returnDateStr } : c
+      );
+      setCirculations(nextCircs);
+
+      onUpdateStore(prev => ({
+        ...prev,
+        books: (prev.books || []).map(b =>
+          b.id === record.bookId
+            ? { ...b, availableCopies: Math.min(Number(b.totalCopies || 1), Number(b.availableCopies || 0) + 1) }
+            : b
+        ),
+        bookIssues: nextCircs
+      }));
+      showNotice('success', `Returned "${record.bookTitle}" back to library stock.`);
+    } catch (err: any) {
+      showNotice('error', err?.message || 'Unable to return book.');
+    }
   };
 
   return (
@@ -208,6 +422,15 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ store, onUpdateStore }
           </div>
 
           <button
+            type="button"
+            onClick={() => void hydrateLibrary()}
+            className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+            title="Sync Library Catalog & Circulations"
+          >
+            <RefreshCw className={`w-4 h-4 ${isSyncingLibrary ? 'animate-spin' : ''}`} />
+          </button>
+
+          <button
             onClick={() => setIsAddBookOpen(true)}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow-md shadow-sky-600/20 cursor-pointer transition-all"
           >
@@ -216,6 +439,23 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ store, onUpdateStore }
           </button>
         </div>
       </div>
+
+      {noticeBanner && (
+        <div
+          className={`p-3.5 rounded-xl border text-xs font-bold flex items-center gap-2 ${
+            noticeBanner.type === 'success'
+              ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-300 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+              : 'bg-rose-50 dark:bg-rose-500/10 border-rose-300 dark:border-rose-500/30 text-rose-700 dark:text-rose-300'
+          }`}
+        >
+          {noticeBanner.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+          ) : (
+            <AlertCircle className="w-4 h-4 shrink-0" />
+          )}
+          <span>{noticeBanner.msg}</span>
+        </div>
+      )}
 
       {/* TAB 1: BOOK CATALOG */}
       {activeTab === 'catalog' && (
@@ -303,16 +543,45 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ store, onUpdateStore }
                         <span className="text-slate-400 font-mono"> / {b.totalCopies}</span>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          onClick={() => {
-                            setSelectedBookForIssue(b);
-                            setIsIssueModalOpen(true);
-                          }}
-                          disabled={b.availableCopies <= 0}
-                          className="px-3 py-1 rounded-lg bg-sky-50 dark:bg-slate-800 hover:bg-sky-100 dark:hover:bg-slate-700 text-sky-700 dark:text-slate-200 text-xs font-semibold cursor-pointer border border-sky-200 dark:border-slate-700 transition-colors disabled:opacity-50"
-                        >
-                          Issue Book
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => {
+                              setSelectedBookForIssue(b);
+                              setIsIssueModalOpen(true);
+                            }}
+                            disabled={b.availableCopies <= 0}
+                            className="px-3 py-1 rounded-lg bg-sky-50 dark:bg-slate-800 hover:bg-sky-100 dark:hover:bg-slate-700 text-sky-700 dark:text-slate-200 text-xs font-semibold cursor-pointer border border-sky-200 dark:border-slate-700 transition-colors disabled:opacity-50"
+                          >
+                            Issue Book
+                          </button>
+                          {confirmDeleteBookId === b.id ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteBook(b)}
+                                className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold cursor-pointer"
+                              >
+                                Delete
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteBookId(null)}
+                                className="px-2 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-semibold cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteBook(b)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer transition-colors"
+                              title="Delete Book from Catalog"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -378,7 +647,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ store, onUpdateStore }
                     <td className="px-4 py-3 text-right">
                       {c.status === 'Issued' && (
                         <button
-                          onClick={() => handleReturnBook(c.id, c.bookId)}
+                          onClick={() => void handleReturnBook(c)}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer transition-colors"
                         >
                           <RotateCcw className="w-3 h-3" />
@@ -528,9 +797,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ store, onUpdateStore }
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold cursor-pointer shadow-md shadow-sky-600/20"
+                  disabled={isSubmitting}
+                  className="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-white font-bold cursor-pointer shadow-md shadow-sky-600/20"
                 >
-                  Add to Catalog
+                  {isSubmitting ? 'Saving...' : 'Add to Catalog'}
                 </button>
               </div>
             </form>
@@ -617,9 +887,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ store, onUpdateStore }
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold cursor-pointer shadow-md shadow-sky-600/20"
+                  disabled={isSubmitting}
+                  className="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-white font-bold cursor-pointer shadow-md shadow-sky-600/20"
                 >
-                  Confirm Issue
+                  {isSubmitting ? 'Issuing...' : 'Confirm Issue'}
                 </button>
               </div>
             </form>
