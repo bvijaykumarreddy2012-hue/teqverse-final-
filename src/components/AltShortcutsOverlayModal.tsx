@@ -284,16 +284,6 @@ export const AltShortcutsOverlayModal: React.FC<AltShortcutsOverlayModalProps> =
       actionType: 'navigate'
     },
 
-    // --- AI & GOVERNANCE ---
-    {
-      id: 'sc-doc',
-      category: 'AI & Governance',
-      keys: ['Ctrl', 'Shift', 'D'],
-      label: 'AI Document Intelligence',
-      description: 'Open AI document vault, marksheets & verification',
-      targetTab: 'ai-intelligence',
-      actionType: 'navigate'
-    },
     {
       id: 'sc-brd',
       category: 'AI & Governance',
