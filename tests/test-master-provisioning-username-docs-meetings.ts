@@ -531,8 +531,8 @@ async function runSuite() {
     record(
       'P4-07',
       'Multi-Identifier Auth',
-      'Ambiguous mobile number shared by Parent and Student accounts returns HTTP 409 AMBIGUOUS_IDENTITY',
-      ambiguousMobileRes.status === 409 && ambiguousMobileRes.data?.code === 'AMBIGUOUS_IDENTITY',
+      'Ambiguous mobile number shared by Parent and Student accounts returns HTTP 409 AMBIGUOUS_MOBILE_IDENTITY',
+      ambiguousMobileRes.status === 409 && ambiguousMobileRes.data?.code === 'AMBIGUOUS_MOBILE_IDENTITY',
       `Status: ${ambiguousMobileRes.status}, Code: ${ambiguousMobileRes.data?.code}`
     );
 
