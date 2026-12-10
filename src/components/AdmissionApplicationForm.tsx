@@ -770,7 +770,7 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
     { key: 'parent', label: '2. Parent / Guardian', icon: Users },
     { key: 'address', label: '3. Address Details', icon: MapPin },
     { key: 'academic', label: '4. Academic & Enrollment', icon: GraduationCap },
-    { key: 'documents', label: '5. Documents & OCR', icon: Sparkles },
+    { key: 'documents', label: '5. Supporting Documents', icon: Sparkles },
     { key: 'review', label: isEditMode ? '6. Review & Save' : '6. Review & Submit', icon: CheckCircle2 }
   ];
 
@@ -803,7 +803,7 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
               <p className="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:block">
                 {isEditMode
                   ? 'Full registration & admission profile editor: Personal, Parent/Guardian, Address, Academic, Transport/Hostel & Documents'
-                  : 'Comprehensive multi-section student onboarding, smart Aadhaar OCR auto-fill & strict duplicate restriction engine'}
+                  : 'Comprehensive multi-section student onboarding with secure document attachments & strict duplicate restriction engine'}
               </p>
             </div>
           </div>
@@ -819,25 +819,7 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
                 <span>Save All Changes</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                if (fileInputRef.current) fileInputRef.current.click();
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-xs transition-colors cursor-pointer shadow-sm shadow-violet-500/20"
-              title="Upload Aadhaar or Certificate to auto-fill form with Smart OCR"
-            >
-              <Sparkles className="w-4 h-4 text-amber-300 animate-pulse" />
-              <span className="hidden md:inline">Smart Aadhaar OCR Scan</span>
-              <span className="md:hidden">OCR Scan</span>
-            </button>
-            <input
-              type="file"
-              ref={fileInputRef}
-              onChange={handleFileUploadForOcr}
-              className="hidden"
-              accept="image/*,application/pdf"
-            />
+
           </div>
         </div>
 
@@ -1608,7 +1590,7 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
                   <div>
                     <h2 className="text-base font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
                       <Sparkles className="w-5 h-5 text-amber-500" />
-                      Section 5: Supporting Documents & Smart OCR Extraction
+                      Section 5: Supporting Documents
                     </h2>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                       Upload certificates to trigger OCR auto-fill, and manage unlimited verification documents.
@@ -1625,39 +1607,6 @@ export const AdmissionApplicationForm: React.FC<AdmissionApplicationFormProps> =
                   </button>
                 </div>
 
-                {/* Smart Aadhaar OCR Upload Box */}
-                <div className="p-5 rounded-2xl bg-gradient-to-r from-violet-500/10 via-sky-500/10 to-transparent border-2 border-dashed border-violet-400/40 dark:border-violet-600/40 text-center relative hover:border-violet-500 transition-colors">
-                  <div className="w-12 h-12 rounded-2xl bg-violet-600 text-white mx-auto flex items-center justify-center shadow-md shadow-violet-600/30 mb-3">
-                    <Sparkles className="w-6 h-6 animate-spin text-amber-300" style={{ animationDuration: '6s' }} />
-                  </div>
-                  <h3 className="font-black text-sm text-slate-900 dark:text-slate-100">
-                    Smart Aadhaar & Certificate OCR Auto-Fill
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto mt-1 mb-4">
-                    Upload an Aadhaar Card, Transfer Certificate, or Marksheet image/PDF. Our OCR engine extracts candidate name, DOB, Aadhaar UID, father name, and address.
-                  </p>
-
-                  <button
-                    type="button"
-                    disabled={isOcrProcessing}
-                    onClick={() => {
-                      if (fileInputRef.current) fileInputRef.current.click();
-                    }}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white font-bold text-xs shadow-lg shadow-violet-600/25 cursor-pointer transition-transform active:scale-95"
-                  >
-                    {isOcrProcessing ? (
-                      <>
-                        <RefreshCw className="w-4 h-4 animate-spin" />
-                        <span>Processing Document OCR...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Upload className="w-4 h-4" />
-                        <span>Select Document for Instant OCR Scan</span>
-                      </>
-                    )}
-                  </button>
-                </div>
 
                 {/* Real Document Management Table */}
                 <div className="space-y-3">
