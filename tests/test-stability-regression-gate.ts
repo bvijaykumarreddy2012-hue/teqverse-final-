@@ -16,7 +16,7 @@
  * 11. Android APK uses canonical production API configuration
  * 12. Production build (dist/) and Android APK assets (assets/public/index.html) match canonical source & SHA-256
  * 13. Database migrations run idempotently and fast against PostgreSQL (< 3000ms)
- * 14. Notifications, payroll, OCR, and serverless bundle polyfills do not regress
+ * 14. Notifications, payroll, disabled OCR routes, and serverless bundle polyfills behave as expected
  */
 
 import assert from 'node:assert';
@@ -575,9 +575,9 @@ async function main() {
     });
 
     // -------------------------------------------------------------------------
-    // GATE 14: Notifications, payroll, OCR, and serverless polyfills do not regress
+    // GATE 14: Notifications, payroll, disabled OCR routes, and serverless polyfills behave as expected
     // -------------------------------------------------------------------------
-    await runGateCheck(14, 'Notifications, Payroll, OCR validation, and Serverless DOMMatrix polyfills operate without regression', async () => {
+    await runGateCheck(14, 'Notifications and Payroll remain available, OCR routes stay unmounted, and serverless DOMMatrix polyfills load', async () => {
       apiClient.setToken(validAdminToken);
       const [notifRes, payrollRes, ocrStatusRes, ocrEmptyRes] = await Promise.all([
         apiClient.request(`${baseUrl}/api/v1/notifications`, { method: 'GET' }),
@@ -601,8 +601,8 @@ async function main() {
       );
       assert.ok(Array.isArray(payrollRes.data?.payroll), 'Payroll records response must include a payroll array');
 
-      assert.strictEqual(ocrStatusRes.status, 200, `OCR status endpoint failed with HTTP ${ocrStatusRes.status}`);
-      assert.strictEqual(ocrEmptyRes.status, 400, `OCR validation should return HTTP 400 on empty payload, got ${ocrEmptyRes.status}`);
+      assert.strictEqual(ocrStatusRes.status, 404, `OCR status route must remain unmounted and return HTTP 404, got ${ocrStatusRes.status}`);
+      assert.strictEqual(ocrEmptyRes.status, 404, `OCR process route must remain unmounted and return HTTP 404, got ${ocrEmptyRes.status}`);
 
       // Verify serverless DOMMatrix polyfill is loaded globally
       assert.strictEqual(typeof (globalThis as any).DOMMatrix, 'function', 'DOMMatrix serverless polyfill must be defined');
