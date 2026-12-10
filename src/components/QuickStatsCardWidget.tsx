@@ -95,7 +95,6 @@ export const QuickStatsCardWidget: React.FC<QuickStatsCardWidgetProps> = ({
   const totalFeesPending = feeSummary?.outstanding ?? 0;
   const totalFeesDemanded = feeSummary?.assessed ?? 0;
   const realizationRate = feeSummary?.realizationRate ?? 0;
-  const pendingDefaultersCount = 0;
   const feeChartData = useMemo(() => [
     { name: 'Collected', value: totalFeesCollected, color: '#10b981' },
     { name: 'Pending Dues', value: totalFeesPending, color: '#f59e0b' }
