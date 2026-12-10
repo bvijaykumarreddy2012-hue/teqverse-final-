@@ -31,7 +31,6 @@ export interface VoiceParsedIntent {
     | 'lan-offline'
     | 'lock'
     | 'ai-assistant'
-    | 'ocr-modal'
     | 'ai-control';
   searchQuery?: string;
   dataPayload?: Record<string, string>;
@@ -55,7 +54,6 @@ export interface VoiceControlOptions {
   onOpenVoiceModal?: () => void;
   onOpenLicense?: () => void;
   onOpenAiAssistant?: () => void;
-  onOpenOcrModal?: () => void;
   onOpenAiControl?: () => void;
   onToggleTheme?: (targetTheme?: 'light' | 'dark') => void;
   onLockSession?: () => void;
@@ -338,51 +336,6 @@ export function useVoiceControl(options: VoiceControlOptions = {}) {
           actionType: 'open_modal',
           modalName: 'ai-assistant',
           feedbackMessage: 'Opening TEQVERSE AI School Assistant',
-          confidence: 0.98,
-          timestamp: nowTime
-        };
-      }
-
-      // Universal OCR & Document Intelligence Engine
-      if (
-        normalized.includes('open ocr') ||
-        normalized.includes('document ocr') ||
-        normalized.includes('ocr scanner') ||
-        normalized.includes('scan document') ||
-        normalized.includes('scan aadhaar') ||
-        normalized.includes('scan marksheet') ||
-        normalized.includes('universal ocr') ||
-        normalized.includes('document scanner') ||
-        normalized.includes('extract document') ||
-        normalized.includes('doc to word') ||
-        normalized.includes('doc to excel') ||
-        normalized.includes('డాక్యుమెంట్ స్కాన్') ||
-        normalized.includes('ఓసీఆర్') ||
-        normalized.includes('दस्तावेज़ स्कैन') ||
-        normalized.includes('ஆவணம் ஸ்கேன்')
-      ) {
-        return {
-          rawTranscript: text,
-          actionType: 'open_modal',
-          modalName: 'ocr-modal',
-          feedbackMessage: 'Opening Universal OCR & Document Intelligence Engine',
-          confidence: 0.98,
-          timestamp: nowTime
-        };
-      }
-
-      // AI Document Hub Workspace
-      if (
-        normalized.includes('ai hub') ||
-        normalized.includes('ai document hub') ||
-        normalized.includes('document hub') ||
-        normalized.includes('document intelligence hub')
-      ) {
-        return {
-          rawTranscript: text,
-          actionType: 'navigate',
-          targetTab: 'ai-intelligence',
-          feedbackMessage: 'Navigating to AI & Document Intelligence Workspace',
           confidence: 0.98,
           timestamp: nowTime
         };
@@ -1249,14 +1202,6 @@ export function useVoiceControl(options: VoiceControlOptions = {}) {
             options.onOpenAiAssistant();
           } else {
             window.dispatchEvent(new CustomEvent('open-ai-assistant'));
-          }
-        } else if (intent.modalName === 'ocr-modal') {
-          recordHistoryItem(intent);
-          speakFeedback(intent.feedbackMessage);
-          if (options.onOpenOcrModal) {
-            options.onOpenOcrModal();
-          } else {
-            window.dispatchEvent(new CustomEvent('open-ocr-modal'));
           }
         } else if (intent.modalName === 'ai-control') {
           recordHistoryItem(intent);

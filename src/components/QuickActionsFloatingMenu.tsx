@@ -120,23 +120,8 @@ export const QuickActionsFloatingMenu: React.FC<QuickActionsFloatingMenuProps> =
         glow: 'shadow-indigo-500/20'
       }
     },
-    // Universal OCR & Document Intelligence
-    {
-      id: 'ocr-doc-intelligence',
-      title: 'Universal OCR & Doc AI',
-      description: 'Scan student documents, marksheets & auto-fill forms',
-      icon: FileText,
-      tab: 'ai-document-intelligence',
-      category: 'Administrative',
-      badge: 'OCR',
-      color: {
-        bg: isDark ? 'bg-purple-500/10' : 'bg-purple-50',
-        text: 'text-purple-400',
-        border: isDark ? 'border-purple-500/30' : 'border-purple-200',
-        hoverBg: isDark ? 'hover:bg-purple-500/20' : 'hover:bg-purple-100',
-        glow: 'shadow-purple-500/20'
-      }
-    },
+
+
     // Daily Operations
     {
       id: 'mark-attendance',
