@@ -789,8 +789,8 @@
       "institution_id": "inst-teqverse-main",
       "username": "admin",
       "email": "admin@teqverse.in",
-      "password_hash": "scrypt$c9b5be433efe3a3ff1cd2787895d6682ca7f0f477afb9135395e0c96f93ee0efcf61d1bc5b7c4b949bf289f1e747bf2ec2acfa51d2ea23c738210d73f110ba32",
-      "password_salt": "54e606f89cb7618d791742f7120150a9",
+      "password_hash": "scrypt$f15a7cb88abe5ae3fab1ca546b4974d4254538eb9ad0ec12731313e8101bb13c769330899582b7ed48ef8d919b65263af734e55efc5da91d75a06e0c51e9f277",
+      "password_salt": "db0c8266380754691a015c79bfd07f46",
       "full_name": "Principal Dr. Rajesh Sharma",
       "role": "Super Admin",
       "phone": "+91 98765 43210",
@@ -798,7 +798,7 @@
       "status": "Active",
       "is_locked": false,
       "failed_attempts": 0,
-      "created_at": "2026-12-10T04:40:53.376Z",
+      "created_at": "2026-12-10T05:58:18.558Z",
       "last_login_at": "2026-11-05T01:00:28.914Z"
     },
     {
@@ -2139,6 +2139,78 @@
       "is_revoked": false,
       "expires_at": "2026-12-11T04:29:40.443Z",
       "created_at": "2026-12-10T04:29:40.443Z"
+    },
+    {
+      "id": "856ee97c-d57c-4e0e-b894-15a1b9cb5a9a",
+      "user_id": "usr-vid-host-a",
+      "institution_id": "INST-VIDEO-A",
+      "token_hash": "8829d8fa68a462ed85e7614ecbe25779cf999bd584d7ea0f9252391c97e76f1f",
+      "is_revoked": false,
+      "expires_at": "2026-12-11T05:25:54.805Z",
+      "created_at": "2026-12-10T05:25:54.805Z"
+    },
+    {
+      "id": "7bc502ee-9f58-4401-aea3-dce3b3f33381",
+      "user_id": "usr-vid-stu-10a",
+      "institution_id": "INST-VIDEO-A",
+      "token_hash": "2b22c9ad0f883f50f6029b65fd359cbffec61330530e3b30e09bbb23f3e6ff72",
+      "is_revoked": true,
+      "expires_at": "2026-12-11T05:25:54.805Z",
+      "created_at": "2026-12-10T05:25:54.805Z"
+    },
+    {
+      "id": "1eb918c5-1a85-4b15-8bcd-f7146a499c26",
+      "user_id": "usr-vid-stu-8b",
+      "institution_id": "INST-VIDEO-A",
+      "token_hash": "af80ea0c5707ddbd76c4d2b0d07e5e101690a68f7565c4207b337fe3b3d65c52",
+      "is_revoked": false,
+      "expires_at": "2026-12-11T05:25:54.805Z",
+      "created_at": "2026-12-10T05:25:54.805Z"
+    },
+    {
+      "id": "dbbc445e-1cf4-4976-a1b3-e701f3baa2a5",
+      "user_id": "usr-vid-host-b",
+      "institution_id": "INST-VIDEO-B",
+      "token_hash": "ea53d37d98b03c1656ee8ab99044480819e3e8098dca50fdb2b29c3f15308511",
+      "is_revoked": false,
+      "expires_at": "2026-12-11T05:25:54.805Z",
+      "created_at": "2026-12-10T05:25:54.805Z"
+    },
+    {
+      "id": "8b788845-0a0f-4aec-986d-72619968f908",
+      "user_id": "usr-vid-host-a",
+      "institution_id": "INST-VIDEO-A",
+      "token_hash": "75b31e96bac685768587f7e55c4c6ad4c2adb2a129da71752b58b07b5956e070",
+      "is_revoked": false,
+      "expires_at": "2026-12-11T05:58:18.427Z",
+      "created_at": "2026-12-10T05:58:18.427Z"
+    },
+    {
+      "id": "45484735-c884-4a20-9e7c-91298692269b",
+      "user_id": "usr-vid-stu-10a",
+      "institution_id": "INST-VIDEO-A",
+      "token_hash": "c17c69fdf3920e75b935db5d9af89146c570f06f5ef56efbc70b177bc7cb1af4",
+      "is_revoked": true,
+      "expires_at": "2026-12-11T05:58:18.427Z",
+      "created_at": "2026-12-10T05:58:18.427Z"
+    },
+    {
+      "id": "6f2fd16e-3151-4fb2-ad35-e43c9e97662f",
+      "user_id": "usr-vid-stu-8b",
+      "institution_id": "INST-VIDEO-A",
+      "token_hash": "f4db86950176c731f844394438ae4f77a990fdffa3e8eff2c1e685e20eddab78",
+      "is_revoked": false,
+      "expires_at": "2026-12-11T05:58:18.427Z",
+      "created_at": "2026-12-10T05:58:18.427Z"
+    },
+    {
+      "id": "1b7901fd-e76c-4647-aa78-f7f89945b127",
+      "user_id": "usr-vid-host-b",
+      "institution_id": "INST-VIDEO-B",
+      "token_hash": "d91a55caf7450000acf43c799cf3df6a5eb8f72c793935b481e7193e840686ac",
+      "is_revoked": false,
+      "expires_at": "2026-12-11T05:58:18.427Z",
+      "created_at": "2026-12-10T05:58:18.427Z"
     }
   ],
   "roles": [
@@ -13194,6 +13266,114 @@
       "status": "COMMITTED",
       "payload": {
         "id": "std-test-del-1796877695721",
+        "isDeleted": false
+      }
+    },
+    {
+      "operation_id": "op-del-0a1954f3-667a-429d-9d48-6409efd4c053",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1796880361848-DELETE-1796880361981",
+      "entity_type": "student",
+      "record_id": "std-test-del-1796880361848",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-12-10T05:26:01.981Z",
+      "processed_at": "2026-12-10T05:26:01.981Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1796880361848",
+        "isDeleted": true
+      }
+    },
+    {
+      "operation_id": "op-del-2125c605-80fe-4ffe-999d-b2dd32672a78",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1796880361848-DELETE-1796880362005",
+      "entity_type": "student",
+      "record_id": "std-test-del-1796880361848",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-12-10T05:26:02.005Z",
+      "processed_at": "2026-12-10T05:26:02.005Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1796880361848",
+        "isDeleted": true
+      }
+    },
+    {
+      "operation_id": "op-del-27f75cea-b96b-4ab4-9638-0a1470a0b56d",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1796880361848-DELETE-1796880362051",
+      "entity_type": "student",
+      "record_id": "std-test-del-1796880361848",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-12-10T05:26:02.051Z",
+      "processed_at": "2026-12-10T05:26:02.051Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1796880361848",
+        "isDeleted": false
+      }
+    },
+    {
+      "operation_id": "op-del-be2a834e-0cdd-4d9e-a27e-56cb60a9215f",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1796882305456-DELETE-1796882305589",
+      "entity_type": "student",
+      "record_id": "std-test-del-1796882305456",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-12-10T05:58:25.589Z",
+      "processed_at": "2026-12-10T05:58:25.589Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1796882305456",
+        "isDeleted": true
+      }
+    },
+    {
+      "operation_id": "op-del-c3d881f5-b748-4b96-ac2f-c41b2665e631",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1796882305456-DELETE-1796882305612",
+      "entity_type": "student",
+      "record_id": "std-test-del-1796882305456",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-12-10T05:58:25.612Z",
+      "processed_at": "2026-12-10T05:58:25.612Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1796882305456",
+        "isDeleted": true
+      }
+    },
+    {
+      "operation_id": "op-del-7270722b-b669-4dd5-9885-8a415871a583",
+      "institution_id": "inst-001",
+      "idempotency_key": "idemp-student-std-test-del-1796882305456-DELETE-1796882305655",
+      "entity_type": "student",
+      "record_id": "std-test-del-1796882305456",
+      "action": "DELETE",
+      "actor_id": "usr-superadmin-test",
+      "client_timestamp": "2026-12-10T05:58:25.655Z",
+      "processed_at": "2026-12-10T05:58:25.655Z",
+      "client_version": 1,
+      "server_version": 1,
+      "status": "COMMITTED",
+      "payload": {
+        "id": "std-test-del-1796882305456",
         "isDeleted": false
       }
     }
@@ -26694,6 +26874,40 @@
       },
       "ip_address": "127.0.0.1",
       "timestamp": "2026-12-10T04:41:36.144Z"
+    },
+    {
+      "id": "aud-1796880362280-a6d206",
+      "institution_id": "inst-001",
+      "user_id": "usr-03cdfa31-bafa-40d0-8973-6dd5e3bb78ed",
+      "username": "stu.optional.6364",
+      "event_type": "CREATED",
+      "actor_id": "usr-superadmin-test",
+      "actor_name": "Master Super Admin",
+      "actor_role": "Super Admin",
+      "details": {
+        "autoProvisionedFromAdmission": true,
+        "studentId": "std-api-regression-1796880362148",
+        "admissionNo": "TV-API-1796880362148"
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-12-10T05:26:02.280Z"
+    },
+    {
+      "id": "aud-1796882305851-f17ec4",
+      "institution_id": "inst-001",
+      "user_id": "usr-d319c6d4-2abf-4978-becf-72abebaf6f9b",
+      "username": "stu.optional.7296",
+      "event_type": "CREATED",
+      "actor_id": "usr-superadmin-test",
+      "actor_name": "Master Super Admin",
+      "actor_role": "Super Admin",
+      "details": {
+        "autoProvisionedFromAdmission": true,
+        "studentId": "std-api-regression-1796882305738",
+        "admissionNo": "TV-API-1796882305738"
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-12-10T05:58:25.851Z"
     }
   ],
   "documents": [
@@ -27100,6 +27314,62 @@
   ],
   "virtual_meetings": [
     {
+      "id": "vmeet-f2bdf77d-055c-4089-83c9-d0f31c715544",
+      "institution_id": "INST-VIDEO-A",
+      "title": "Grade 10-A Physics Live Class",
+      "meeting_type": "LIVE_CLASS",
+      "meeting_scope": "Class",
+      "subject": "General Academics",
+      "class_grade": "Grade 10",
+      "section": "A",
+      "student_id": null,
+      "host_user_id": "usr-vid-host-a",
+      "host_name": "Host A",
+      "host_role": "Teacher",
+      "provider": "TEQVERSE_WEBRTC_JITSI",
+      "room_name": "teqverse-instvideoa-f31c715544",
+      "scheduled_date": "2026-12-10",
+      "scheduled_time": "10:00 AM - 11:00 AM",
+      "duration_minutes": 45,
+      "status": "ENDED",
+      "agenda": "",
+      "recording_url": null,
+      "attachment_doc_ids": [],
+      "started_at": "2026-12-10T05:58:18.654Z",
+      "ended_at": "2026-12-10T05:58:18.732Z",
+      "version": 1,
+      "created_at": "2026-12-10T05:58:18.616Z",
+      "updated_at": "2026-12-10T05:58:18.732Z"
+    },
+    {
+      "id": "vmeet-0eaa52d6-9553-4707-92c8-560125b31075",
+      "institution_id": "INST-VIDEO-A",
+      "title": "Grade 10-A Physics Live Class",
+      "meeting_type": "LIVE_CLASS",
+      "meeting_scope": "Class",
+      "subject": "General Academics",
+      "class_grade": "Grade 10",
+      "section": "A",
+      "student_id": null,
+      "host_user_id": "usr-vid-host-a",
+      "host_name": "Host A",
+      "host_role": "Teacher",
+      "provider": "TEQVERSE_WEBRTC_JITSI",
+      "room_name": "teqverse-instvideoa-0125b31075",
+      "scheduled_date": "2026-12-10",
+      "scheduled_time": "10:00 AM - 11:00 AM",
+      "duration_minutes": 45,
+      "status": "ENDED",
+      "agenda": "",
+      "recording_url": null,
+      "attachment_doc_ids": [],
+      "started_at": "2026-12-10T05:25:55.034Z",
+      "ended_at": "2026-12-10T05:25:55.118Z",
+      "version": 1,
+      "created_at": "2026-12-10T05:25:54.997Z",
+      "updated_at": "2026-12-10T05:25:55.118Z"
+    },
+    {
       "id": "vmeet-09eb6581-8326-439e-acac-599431d063e3",
       "institution_id": "INST-VIDEO-A",
       "title": "Grade 10-A Physics Live Class",
@@ -27345,6 +27615,66 @@
       "attendance_status": "PRESENT",
       "created_at": "2026-12-10T04:29:40.702Z",
       "updated_at": "2026-12-10T04:29:40.702Z"
+    },
+    {
+      "id": "mp-31d20155efdf33e0e677798e6237b9ce",
+      "institution_id": "INST-VIDEO-A",
+      "meeting_id": "vmeet-0eaa52d6-9553-4707-92c8-560125b31075",
+      "user_id": "usr-vid-host-a",
+      "user_name": "Host A",
+      "user_role": "Teacher",
+      "participant_role": "HOST",
+      "joined_at": "2026-12-10T05:25:55.034Z",
+      "left_at": null,
+      "duration_seconds": 0,
+      "attendance_status": "PRESENT",
+      "created_at": "2026-12-10T05:25:55.034Z",
+      "updated_at": "2026-12-10T05:25:55.034Z"
+    },
+    {
+      "id": "mp-555511840c3b2d02279451d1e591914d",
+      "institution_id": "INST-VIDEO-A",
+      "meeting_id": "vmeet-0eaa52d6-9553-4707-92c8-560125b31075",
+      "user_id": "usr-vid-stu-10a",
+      "user_name": "Student 10A",
+      "user_role": "Student",
+      "participant_role": "PARTICIPANT",
+      "joined_at": "2026-12-10T05:25:55.065Z",
+      "left_at": null,
+      "duration_seconds": 0,
+      "attendance_status": "PRESENT",
+      "created_at": "2026-12-10T05:25:55.065Z",
+      "updated_at": "2026-12-10T05:25:55.065Z"
+    },
+    {
+      "id": "mp-d307e5ad3b3a9980ba2fc5e1ba48f1b3",
+      "institution_id": "INST-VIDEO-A",
+      "meeting_id": "vmeet-f2bdf77d-055c-4089-83c9-d0f31c715544",
+      "user_id": "usr-vid-host-a",
+      "user_name": "Host A",
+      "user_role": "Teacher",
+      "participant_role": "HOST",
+      "joined_at": "2026-12-10T05:58:18.654Z",
+      "left_at": null,
+      "duration_seconds": 0,
+      "attendance_status": "PRESENT",
+      "created_at": "2026-12-10T05:58:18.654Z",
+      "updated_at": "2026-12-10T05:58:18.654Z"
+    },
+    {
+      "id": "mp-d56f43267913187def7828b985774898",
+      "institution_id": "INST-VIDEO-A",
+      "meeting_id": "vmeet-f2bdf77d-055c-4089-83c9-d0f31c715544",
+      "user_id": "usr-vid-stu-10a",
+      "user_name": "Student 10A",
+      "user_role": "Student",
+      "participant_role": "PARTICIPANT",
+      "joined_at": "2026-12-10T05:58:18.691Z",
+      "left_at": null,
+      "duration_seconds": 0,
+      "attendance_status": "PRESENT",
+      "created_at": "2026-12-10T05:58:18.691Z",
+      "updated_at": "2026-12-10T05:58:18.691Z"
     }
   ],
   "meeting_invites": [],
@@ -27394,28 +27724,5 @@
   "hostel_leaves": [],
   "admission_enquiries": [],
   "homework_assignments": [],
-  "school_events": [],
-  "notifications": [
-    {
-      "id": "notif-4830d039-b9cc-4395-8d91-b22a6e0d6503",
-      "institution_id": "inst-001",
-      "recipient_user_id": "usr-7777976c-03fd-42c2-90d6-36288ff5e97e",
-      "recipient_role": "Student",
-      "title": "Your student account invitation is ready",
-      "body": "Your TEQVERSE student login for Optional Fields has been created. Use the activation email to verify your account and set your password.",
-      "category": "INVITATION",
-      "priority": "NORMAL",
-      "data_payload": {
-        "accountUserId": "usr-7777976c-03fd-42c2-90d6-36288ff5e97e",
-        "role": "Student",
-        "username": "stu.optional.9814",
-        "invitationSent": false
-      },
-      "action_url": "/?activate-account=true",
-      "is_read": false,
-      "push_status": "SKIPPED",
-      "created_at": "2026-12-10T04:41:36.125Z"
-    }
-  ],
-  "student_certificates": []
+  "school_events": []
 }

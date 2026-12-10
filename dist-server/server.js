@@ -114080,61 +114080,38 @@ function hashPassword(password) {
   const derivedKey = crypto2.scryptSync(password, salt, 64, SCRYPT_PARAMS).toString("hex");
   return { salt, hash: `scrypt$${derivedKey}` };
 }
+function isValid64ByteHex(value) {
+  return value.length === 128 && /^[0-9a-fA-F]{128}$/.test(value);
+}
 function verifyPassword(password, salt, storedHash) {
-  if (typeof password !== "string" || password.length === 0 || typeof storedHash !== "string") return false;
+  if (typeof password !== "string" || password.length === 0) return false;
+  if (typeof salt !== "string" || typeof storedHash !== "string") return false;
   const trimmedHash = storedHash.trim();
-  const trimmedSalt = typeof salt === "string" ? salt.trim() : "";
-  if (!trimmedHash) return false;
+  const trimmedSalt = salt.trim();
+  if (!trimmedHash || !trimmedSalt) return false;
+  const saltCandidates = salt === trimmedSalt ? [salt] : [salt, trimmedSalt];
   try {
     if (trimmedHash.startsWith("scrypt$")) {
-      const parts = trimmedHash.split("$");
-      let effectiveSalt = trimmedSalt;
-      let hexHash = "";
-      if (parts.length === 2) {
-        hexHash = parts[1].trim();
-      } else if (parts.length === 3 && parts[1] && parts[2]) {
-        effectiveSalt = parts[1].trim();
-        hexHash = parts[2].trim();
-      } else {
-        return false;
-      }
-      if (!effectiveSalt || !hexHash || hexHash.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(hexHash)) {
-        return false;
-      }
+      const hexHash = trimmedHash.slice(7).trim();
+      if (!isValid64ByteHex(hexHash)) return false;
       const storedBuf2 = Buffer.from(hexHash, "hex");
-      if (storedBuf2.length === 0) return false;
-      const derivedKey = crypto2.scryptSync(password, effectiveSalt, storedBuf2.length, SCRYPT_PARAMS);
-      if (derivedKey.length !== storedBuf2.length) return false;
-      return crypto2.timingSafeEqual(derivedKey, storedBuf2);
-    }
-    if (trimmedHash.startsWith("pbkdf2$")) {
-      const parts = trimmedHash.split("$");
-      let iterations = 1e5;
-      let hexHash = "";
-      if (parts.length === 2) {
-        hexHash = parts[1].trim();
-      } else if (parts.length === 3) {
-        iterations = Number.parseInt(parts[1], 10);
-        hexHash = parts[2].trim();
-      } else {
-        return false;
+      for (const candidateSalt of saltCandidates) {
+        const derivedKey = crypto2.scryptSync(password, candidateSalt, 64, SCRYPT_PARAMS);
+        if (derivedKey.length === storedBuf2.length && crypto2.timingSafeEqual(derivedKey, storedBuf2)) {
+          return true;
+        }
       }
-      if (!trimmedSalt || !Number.isFinite(iterations) || iterations < 1e4 || iterations > 1e6) {
-        return false;
-      }
-      if (!hexHash || hexHash.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(hexHash)) return false;
-      const storedBuf2 = Buffer.from(hexHash, "hex");
-      if (storedBuf2.length === 0) return false;
-      const hash2 = crypto2.pbkdf2Sync(password, trimmedSalt, iterations, storedBuf2.length, "sha512");
-      if (hash2.length !== storedBuf2.length) return false;
-      return crypto2.timingSafeEqual(hash2, storedBuf2);
+      return false;
     }
-    if (!trimmedSalt || trimmedHash.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(trimmedHash)) return false;
+    if (!isValid64ByteHex(trimmedHash)) return false;
     const storedBuf = Buffer.from(trimmedHash, "hex");
-    if (storedBuf.length !== 64) return false;
-    const hash = crypto2.pbkdf2Sync(password, trimmedSalt, 1e5, 64, "sha512");
-    if (hash.length !== storedBuf.length) return false;
-    return crypto2.timingSafeEqual(hash, storedBuf);
+    for (const candidateSalt of saltCandidates) {
+      const derivedKey = crypto2.pbkdf2Sync(password, candidateSalt, 1e5, 64, "sha512");
+      if (derivedKey.length === storedBuf.length && crypto2.timingSafeEqual(derivedKey, storedBuf)) {
+        return true;
+      }
+    }
+    return false;
   } catch {
     return false;
   }
@@ -114242,10 +114219,16 @@ async function authenticateToken(req, res, next) {
     res.status(401).json({ error: "Session is not active", code: "SESSION_REVOKED" });
     return;
   }
+  const payloadRoleLower = String(payload.role || "").trim().toLowerCase();
+  const isPlatformContextToken = String(payload.institutionId || "") === "teqverse-platform" && (payloadRoleLower === "developer" || payloadRoleLower === "platform owner");
   let dbUser = null;
   if (db.engine === "PostgreSQL") {
     try {
-      const uRows = await db.queryWithTenantContext(
+      const uRows = isPlatformContextToken ? await db.queryWithTenantContext(
+        payload.institutionId,
+        "SELECT * FROM users WHERE id = $1 AND (institution_id = $2 OR institution_id IS NULL OR institution_id = '') LIMIT 1",
+        [payload.id, payload.institutionId]
+      ) : await db.queryWithTenantContext(
         payload.institutionId,
         "SELECT * FROM users WHERE id = $1 AND institution_id = $2 LIMIT 1",
         [payload.id, payload.institutionId]
@@ -114257,9 +114240,18 @@ async function authenticateToken(req, res, next) {
       return;
     }
   } else {
-    dbUser = (state2.users || []).find(
-      (u) => String(u.id) === String(payload.id) && String(u.institution_id || u.institutionId || "") === String(payload.institutionId)
-    ) || null;
+    dbUser = (state2.users || []).find((u) => {
+      if (String(u.id) !== String(payload.id)) return false;
+      const uInst = String(u.institution_id || u.institutionId || "").trim();
+      if (uInst === String(payload.institutionId)) return true;
+      return isPlatformContextToken && uInst === "";
+    }) || null;
+  }
+  if (dbUser && isPlatformContextToken && !String(dbUser.institution_id || dbUser.institutionId || "").trim()) {
+    const resolvedDbRole = resolveEffectiveUserRole(dbUser, payload.institutionId).toLowerCase();
+    if (resolvedDbRole !== "developer" && resolvedDbRole !== "platform owner") {
+      dbUser = null;
+    }
   }
   if (!dbUser) {
     res.status(401).json({ error: "Account not found in this institution", code: "AUTH_ACCOUNT_NOT_FOUND" });
@@ -114394,13 +114386,21 @@ function requirePermission(moduleKey, action = "view") {
     let userPermissions = [];
     let rolePermissions = [];
     let roleDefinitionFound = false;
+    const roleLower = role.toLowerCase();
+    const isPlatformContextUser = String(req.user.institutionId || "") === "teqverse-platform" && (roleLower === "developer" || roleLower === "platform owner");
     if (db.engine === "PostgreSQL") {
       try {
-        const users = await db.query(
+        const users = isPlatformContextUser ? await db.query(
           `SELECT permissions, role_id
-           FROM users
-           WHERE id = $1 AND institution_id = $2
-           LIMIT 1`,
+               FROM users
+               WHERE id = $1 AND (institution_id = $2 OR institution_id IS NULL OR institution_id = '')
+               LIMIT 1`,
+          [req.user.id, req.user.institutionId]
+        ) : await db.query(
+          `SELECT permissions, role_id
+               FROM users
+               WHERE id = $1 AND institution_id = $2
+               LIMIT 1`,
           [req.user.id, req.user.institutionId]
         );
         if (users.length === 0) {
@@ -114441,9 +114441,12 @@ function requirePermission(moduleKey, action = "view") {
       }
     } else {
       const state2 = db.getLocalState();
-      const user = (state2.users || []).find(
-        (u) => String(u.id) === String(req.user.id) && String(u.institution_id || u.institutionId || "") === String(req.user.institutionId)
-      );
+      const user = (state2.users || []).find((u) => {
+        if (String(u.id) !== String(req.user.id)) return false;
+        const uInst = String(u.institution_id || u.institutionId || "").trim();
+        if (uInst === String(req.user.institutionId)) return true;
+        return isPlatformContextUser && uInst === "";
+      });
       if (!user) {
         res.status(401).json({ error: "Account not found in this institution", code: "AUTH_ACCOUNT_NOT_FOUND" });
         return;
@@ -114808,7 +114811,8 @@ async function ensureConfiguredPlatformOwner(identifier) {
   if (existing.length) {
     const priorOwner = existing.length === 1 && String(existing[0].email || "").toLowerCase() === ownerEmail && String(existing[0].username || "").toLowerCase() === ownerUsername && String(existing[0].designation || "").toLowerCase() === "teqverse platform owner" && existing[0].is_platform_root === true;
     if (priorOwner) {
-      await db.query(
+      await db.queryWithTenantContext(
+        existing[0].institution_id,
         `UPDATE users SET role='Platform Owner', status='Active', is_active=TRUE, updated_at=CURRENT_TIMESTAMP
           WHERE id=$1 AND institution_id=$2 AND LOWER(COALESCE(role,''))='super admin'`,
         [existing[0].id, existing[0].institution_id]
@@ -115177,18 +115181,26 @@ router.post("/login", loginLimiter, async (req, res) => {
         }
         if (candidateRows.length === 1) {
           targetUser = candidateRows[0];
-          if (!targetUser.resolved_institution_id) {
+          const resolvedRoleLower = resolveEffectiveUserRole(targetUser, targetUser.institution_id).toLowerCase();
+          const isPlatformScopedRole = resolvedRoleLower === "developer" || resolvedRoleLower === "platform owner";
+          if (!targetUser.resolved_institution_id && !isPlatformScopedRole) {
             res.status(403).json({
               error: "Your account is linked to an institution record that could not be found. Contact School Administration or TEQVERSE support.",
               code: "INSTITUTION_NOT_FOUND"
             });
             return;
           }
-          targetInstitution = {
-            id: targetUser.institution_id,
+          const effectiveInstId = String(targetUser.institution_id || "").trim() || (isPlatformScopedRole ? "teqverse-platform" : "");
+          targetInstitution = targetUser.resolved_institution_id ? {
+            id: effectiveInstId,
             name: targetUser.institution_name,
             code: targetUser.institution_code,
             academic_year: targetUser.academic_year
+          } : {
+            id: effectiveInstId,
+            name: "TEQVERSE Platform",
+            code: "TEQVERSE-PLATFORM",
+            academic_year: "2026-2027"
           };
         }
       } catch (pgErr) {
@@ -115262,17 +115274,24 @@ router.post("/login", loginLimiter, async (req, res) => {
       }
       if (candidateLocal.length === 1) {
         targetUser = candidateLocal[0];
-        const userInstId = targetUser.institution_id || targetUser.institutionId;
-        targetInstitution = (state2.institutions || []).find((i6) => i6.id === userInstId) || null;
-        if (!targetInstitution && userInstId) {
+        const userInstId = targetUser.institution_id || targetUser.institutionId || null;
+        const resolvedRoleLower = resolveEffectiveUserRole(targetUser, userInstId || "").toLowerCase();
+        const isPlatformScopedRole = resolvedRoleLower === "developer" || resolvedRoleLower === "platform owner";
+        targetInstitution = userInstId ? (state2.institutions || []).find((i6) => i6.id === userInstId) || null : null;
+        if (!targetInstitution && !isPlatformScopedRole) {
           res.status(403).json({
             error: "Your account is linked to an institution record that could not be found. Contact School Administration or TEQVERSE support.",
             code: "INSTITUTION_NOT_FOUND"
           });
           return;
         }
-        if (!targetInstitution) {
-          targetInstitution = state2.institutions?.[0] || null;
+        if (!targetInstitution && isPlatformScopedRole) {
+          targetInstitution = {
+            id: userInstId || "teqverse-platform",
+            name: "TEQVERSE Platform",
+            code: "TEQVERSE-PLATFORM",
+            academic_year: "2026-2027"
+          };
         }
       }
     }
@@ -115345,9 +115364,12 @@ router.post("/login", loginLimiter, async (req, res) => {
       res.status(403).json({ error: "Account is temporarily locked due to excessive failed attempts. Contact Super Admin.", code: "ACCOUNT_LOCKED" });
       return;
     }
+    const storedInstitutionId = String(targetUser.institution_id || targetUser.institutionId || "").trim();
+    const effectiveInstitutionId = storedInstitutionId || String(targetInstitution?.id || "teqverse-platform");
+    const isNullInstitutionPlatformUser = !storedInstitutionId && effectiveInstitutionId === "teqverse-platform";
     const isValid = verifyPassword(password, targetUser.password_salt, targetUser.password_hash);
     if (!isValid) {
-      await recordLoginSecurityAlert(req, rawIdentifier, targetUser.institution_id || null, "INVALID_PASSWORD");
+      await recordLoginSecurityAlert(req, rawIdentifier, storedInstitutionId || null, "INVALID_PASSWORD");
       targetUser.failed_attempts = (targetUser.failed_attempts || 0) + 1;
       if (targetUser.failed_attempts >= 5 && !isRootRecoveryAdmin) {
         targetUser.is_locked = true;
@@ -115359,26 +115381,33 @@ router.post("/login", loginLimiter, async (req, res) => {
       if (db.engine === "PostgreSQL") {
         try {
           await db.withTransaction(async (client) => {
-            await client.query(
-              `UPDATE users SET failed_attempts = $1, is_locked = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3 AND institution_id = $4`,
-              [targetUser.failed_attempts, targetUser.is_locked, targetUser.id, targetUser.institution_id]
-            );
+            if (isNullInstitutionPlatformUser) {
+              await client.query(
+                `UPDATE users SET failed_attempts = $1, is_locked = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3 AND (institution_id IS NULL OR institution_id = '')`,
+                [targetUser.failed_attempts, targetUser.is_locked, targetUser.id]
+              );
+            } else {
+              await client.query(
+                `UPDATE users SET failed_attempts = $1, is_locked = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3 AND institution_id = $4`,
+                [targetUser.failed_attempts, targetUser.is_locked, targetUser.id, effectiveInstitutionId]
+              );
+            }
             await client.query(
               `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
               [
                 auditId,
-                targetUser.institution_id,
+                effectiveInstitutionId,
                 targetUser.id,
                 eventType,
                 targetUser.id,
-                targetUser.full_name,
-                targetUser.role,
+                String(targetUser.full_name || targetUser.username || "User").slice(0, 128),
+                String(targetUser.role || "User").slice(0, 64),
                 JSON.stringify({ reason: "Incorrect password", failedAttempts: targetUser.failed_attempts }),
-                getClientIp(req)
+                String(getClientIp(req) || "").slice(0, 64)
               ]
             );
-          }, targetUser.institution_id);
+          }, effectiveInstitutionId);
         } catch (pgLockErr) {
           console.warn("[PostgreSQL Lockout Update Warning]:", pgLockErr.message);
         }
@@ -115391,12 +115420,12 @@ router.post("/login", loginLimiter, async (req, res) => {
       state2.user_audit_events = state2.user_audit_events || [];
       state2.user_audit_events.push({
         id: auditId,
-        institution_id: targetUser.institution_id,
+        institution_id: effectiveInstitutionId,
         user_id: targetUser.id,
         username: targetUser.username,
         event_type: eventType,
         actor_id: targetUser.id,
-        actor_name: targetUser.full_name,
+        actor_name: targetUser.full_name || targetUser.username || "User",
         actor_role: targetUser.role,
         details: { reason: "Incorrect password", failedAttempts: targetUser.failed_attempts },
         ip_address: getClientIp(req),
@@ -115406,56 +115435,41 @@ router.post("/login", loginLimiter, async (req, res) => {
       res.status(401).json({ error: "Invalid username, email, or password", code: "INVALID_CREDENTIALS" });
       return;
     }
-    let upgradedSalt = targetUser.password_salt;
-    let upgradedHash = targetUser.password_hash;
-    if (typeof targetUser.password_hash === "string" && !targetUser.password_hash.trim().startsWith("scrypt$")) {
-      const upgraded = hashPassword(password);
-      upgradedSalt = upgraded.salt;
-      upgradedHash = upgraded.hash;
-      targetUser.password_salt = upgradedSalt;
-      targetUser.password_hash = upgradedHash;
-    }
-    const effectiveRole = resolveEffectiveUserRole(targetUser, targetUser.institution_id);
+    const effectiveRole = resolveEffectiveUserRole(targetUser, effectiveInstitutionId);
+    const displayFullName = targetUser.full_name || targetUser.username || "User";
     const { token, sessionId, expiresAt } = generateToken({
       id: targetUser.id,
-      institutionId: targetUser.institution_id,
+      institutionId: effectiveInstitutionId,
       username: targetUser.username,
       email: targetUser.email || "",
-      fullName: targetUser.full_name,
+      fullName: displayFullName,
       role: effectiveRole
     });
     const tokenHash = crypto3.createHash("sha256").update(token).digest("hex");
-    const deviceInfo = req.headers["user-agent"] || "Client Workstation";
-    const clientIp = getClientIp(req);
+    const deviceInfo = String(req.headers["user-agent"] || "Client Workstation").slice(0, 250);
+    const clientIp = String(getClientIp(req) || "").slice(0, 64);
     const loginAuditId = `aud-${Date.now()}-${crypto3.randomBytes(3).toString("hex")}`;
     if (db.engine === "PostgreSQL") {
       try {
         await db.withTransaction(async (client) => {
-          await client.query(
-            `UPDATE users SET failed_attempts = 0, is_locked = FALSE, password_salt = $1, password_hash = $2, last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $3 AND institution_id = $4`,
-            [upgradedSalt, upgradedHash, targetUser.id, targetUser.institution_id]
-          );
+          if (isNullInstitutionPlatformUser) {
+            await client.query(
+              `UPDATE users SET failed_attempts = 0, is_locked = FALSE, last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND (institution_id IS NULL OR institution_id = '')`,
+              [targetUser.id]
+            );
+          } else {
+            await client.query(
+              `UPDATE users SET failed_attempts = 0, is_locked = FALSE, last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND institution_id = $2`,
+              [targetUser.id, effectiveInstitutionId]
+            );
+          }
           await client.query(
             `INSERT INTO user_sessions (id, user_id, institution_id, token_hash, device_info, ip_address, is_revoked, expires_at)
              VALUES ($1, $2, $3, $4, $5, $6, FALSE, $7)
              ON CONFLICT (id) DO NOTHING`,
-            [sessionId, targetUser.id, targetUser.institution_id, tokenHash, deviceInfo, clientIp, expiresAt.toISOString()]
+            [sessionId, targetUser.id, effectiveInstitutionId, tokenHash, deviceInfo, clientIp, expiresAt.toISOString()]
           );
-          await client.query(
-            `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
-             VALUES ($1, $2, $3, 'LOGIN_SUCCESS', $4, $5, $6, $7, $8)`,
-            [
-              loginAuditId,
-              targetUser.institution_id,
-              targetUser.id,
-              targetUser.id,
-              targetUser.full_name,
-              effectiveRole,
-              JSON.stringify({ platform: deviceInfo }),
-              clientIp
-            ]
-          );
-        }, targetUser.institution_id);
+        }, effectiveInstitutionId);
       } catch (pgLogErr) {
         console.error("[PostgreSQL Session Logging Failure]:", pgLogErr?.message || pgLogErr);
         res.status(503).json({
@@ -115464,6 +115478,25 @@ router.post("/login", loginLimiter, async (req, res) => {
         });
         return;
       }
+      try {
+        await db.queryWithTenantContext(
+          effectiveInstitutionId,
+          `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
+           VALUES ($1, $2, $3, 'LOGIN_SUCCESS', $4, $5, $6, $7, $8)`,
+          [
+            loginAuditId,
+            effectiveInstitutionId,
+            targetUser.id,
+            targetUser.id,
+            String(displayFullName).slice(0, 128),
+            String(effectiveRole || "User").slice(0, 64),
+            JSON.stringify({ platform: deviceInfo }),
+            clientIp
+          ]
+        );
+      } catch (pgAuditErr) {
+        console.warn("[PostgreSQL Login Audit Warning]:", pgAuditErr?.message || pgAuditErr);
+      }
     }
     targetUser.failed_attempts = 0;
     targetUser.last_login_at = (/* @__PURE__ */ new Date()).toISOString();
@@ -115471,15 +115504,13 @@ router.post("/login", loginLimiter, async (req, res) => {
     if (localUsr) {
       localUsr.failed_attempts = 0;
       localUsr.is_locked = false;
-      localUsr.password_salt = upgradedSalt;
-      localUsr.password_hash = upgradedHash;
       localUsr.last_login_at = targetUser.last_login_at;
     }
     state2.user_sessions = state2.user_sessions || [];
     state2.user_sessions.push({
       id: sessionId,
       user_id: targetUser.id,
-      institution_id: targetUser.institution_id,
+      institution_id: effectiveInstitutionId,
       token_hash: tokenHash,
       device_info: deviceInfo,
       ip_address: clientIp,
@@ -115490,7 +115521,7 @@ router.post("/login", loginLimiter, async (req, res) => {
     state2.user_audit_events = state2.user_audit_events || [];
     state2.user_audit_events.push({
       id: loginAuditId,
-      institution_id: targetUser.institution_id,
+      institution_id: effectiveInstitutionId,
       user_id: targetUser.id,
       username: targetUser.username,
       event_type: "LOGIN_SUCCESS",
@@ -115514,7 +115545,7 @@ router.post("/login", loginLimiter, async (req, res) => {
         fullName: targetUser.full_name,
         role: effectiveRole,
         designation: targetUser.designation,
-        institutionId: targetUser.institution_id,
+        institutionId: effectiveInstitutionId,
         institutionName: targetInstitution?.name,
         institutionCode: targetInstitution?.code,
         academicYear: targetInstitution?.academic_year,
@@ -115899,6 +115930,14 @@ router.get("/me", authenticateToken, async (req, res) => {
     }
   } catch (err) {
     console.warn("[Auth /me] Institution metadata lookup warning:", err?.message || err);
+  }
+  if (!institution && req.user?.institutionId === "teqverse-platform" && ["developer", "platform owner"].includes(String(req.user?.role || "").trim().toLowerCase())) {
+    institution = {
+      id: "teqverse-platform",
+      name: "TEQVERSE Platform",
+      code: "TEQVERSE-PLATFORM",
+      academicYear: "2026-2027"
+    };
   }
   res.json({
     authenticated: true,

@@ -437,13 +437,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       if (apiRes && apiRes.data && apiRes.data.token) {
         apiClient.setToken(apiRes.data.token);
         try {
-          localStorage.setItem(
-            'teqverse_active_auth_creds',
-            JSON.stringify({
-              username: username.trim(),
-              password
-            })
-          );
+          localStorage.removeItem('teqverse_active_auth_creds');
         } catch {}
         const serverUser = apiRes.data.user;
         const serverRole = typeof serverUser?.role === 'string' ? serverUser.role.trim() : '';
@@ -578,14 +572,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           }
 
           try {
-            localStorage.setItem(
-              'teqverse_active_auth_creds',
-              JSON.stringify({
-                username: username.trim(),
-                password,
-                institutionCode: schoolId.trim()
-              })
-            );
+            localStorage.removeItem('teqverse_active_auth_creds');
           } catch {}
           apiClient.setToken(null);
           const localRole = typeof targetUser.role === 'string' ? targetUser.role.trim() : '';
@@ -617,14 +604,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
       if (targetUser && validPassword && password === validPassword) {
         try {
-          localStorage.setItem(
-            'teqverse_active_auth_creds',
-            JSON.stringify({
-              username: username.trim(),
-              password,
-              institutionCode: schoolId.trim()
-            })
-          );
+          localStorage.removeItem('teqverse_active_auth_creds');
         } catch {}
         apiClient.setToken(null);
         const assignedRole: UserRole = targetUser.role as UserRole;

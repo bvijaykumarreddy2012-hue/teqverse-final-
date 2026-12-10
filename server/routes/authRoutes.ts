@@ -114,7 +114,8 @@ async function ensureConfiguredPlatformOwner(identifier: string): Promise<void> 
       String(existing[0].designation || '').toLowerCase() === 'teqverse platform owner' &&
       existing[0].is_platform_root === true;
     if (priorOwner) {
-      await db.query(
+      await db.queryWithTenantContext(
+        existing[0].institution_id,
         `UPDATE users SET role='Platform Owner', status='Active', is_active=TRUE, updated_at=CURRENT_TIMESTAMP
           WHERE id=$1 AND institution_id=$2 AND LOWER(COALESCE(role,''))='super admin'`,
         [existing[0].id, existing[0].institution_id]
@@ -527,19 +528,29 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
 
         if (candidateRows.length === 1) {
           targetUser = candidateRows[0];
-          if (!targetUser.resolved_institution_id) {
+          const resolvedRoleLower = resolveEffectiveUserRole(targetUser, targetUser.institution_id).toLowerCase();
+          const isPlatformScopedRole = resolvedRoleLower === 'developer' || resolvedRoleLower === 'platform owner';
+          if (!targetUser.resolved_institution_id && !isPlatformScopedRole) {
             res.status(403).json({
               error: 'Your account is linked to an institution record that could not be found. Contact School Administration or TEQVERSE support.',
               code: 'INSTITUTION_NOT_FOUND'
             });
             return;
           }
-          targetInstitution = {
-            id: targetUser.institution_id,
-            name: targetUser.institution_name,
-            code: targetUser.institution_code,
-            academic_year: targetUser.academic_year
-          };
+          const effectiveInstId = String(targetUser.institution_id || '').trim() || (isPlatformScopedRole ? 'teqverse-platform' : '');
+          targetInstitution = targetUser.resolved_institution_id
+            ? {
+                id: effectiveInstId,
+                name: targetUser.institution_name,
+                code: targetUser.institution_code,
+                academic_year: targetUser.academic_year
+              }
+            : {
+                id: effectiveInstId,
+                name: 'TEQVERSE Platform',
+                code: 'TEQVERSE-PLATFORM',
+                academic_year: '2026-2027'
+              };
         }
       } catch (pgErr: any) {
         console.error('[Auth PG Query Failure]:', pgErr?.message || 'Unknown database query error');
@@ -627,17 +638,26 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
 
       if (candidateLocal.length === 1) {
         targetUser = candidateLocal[0];
-        const userInstId = targetUser.institution_id || targetUser.institutionId;
-        targetInstitution = (state.institutions || []).find((i: any) => i.id === userInstId) || null;
-        if (!targetInstitution && userInstId) {
+        const userInstId = targetUser.institution_id || targetUser.institutionId || null;
+        const resolvedRoleLower = resolveEffectiveUserRole(targetUser, userInstId || '').toLowerCase();
+        const isPlatformScopedRole = resolvedRoleLower === 'developer' || resolvedRoleLower === 'platform owner';
+        targetInstitution = userInstId
+          ? (state.institutions || []).find((i: any) => i.id === userInstId) || null
+          : null;
+        if (!targetInstitution && !isPlatformScopedRole) {
           res.status(403).json({
             error: 'Your account is linked to an institution record that could not be found. Contact School Administration or TEQVERSE support.',
             code: 'INSTITUTION_NOT_FOUND'
           });
           return;
         }
-        if (!targetInstitution) {
-          targetInstitution = state.institutions?.[0] || null;
+        if (!targetInstitution && isPlatformScopedRole) {
+          targetInstitution = {
+            id: userInstId || 'teqverse-platform',
+            name: 'TEQVERSE Platform',
+            code: 'TEQVERSE-PLATFORM',
+            academic_year: '2026-2027'
+          };
         }
       }
     }
@@ -734,9 +754,12 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
     }
 
     // Verify Password
+    const storedInstitutionId = String(targetUser.institution_id || targetUser.institutionId || '').trim();
+    const effectiveInstitutionId = storedInstitutionId || String(targetInstitution?.id || 'teqverse-platform');
+    const isNullInstitutionPlatformUser = !storedInstitutionId && effectiveInstitutionId === 'teqverse-platform';
     const isValid = verifyPassword(password, targetUser.password_salt, targetUser.password_hash);
     if (!isValid) {
-      await recordLoginSecurityAlert(req, rawIdentifier, targetUser.institution_id || null, 'INVALID_PASSWORD');
+      await recordLoginSecurityAlert(req, rawIdentifier, storedInstitutionId || null, 'INVALID_PASSWORD');
       targetUser.failed_attempts = (targetUser.failed_attempts || 0) + 1;
       if (targetUser.failed_attempts >= 5 && !isRootRecoveryAdmin) {
         targetUser.is_locked = true;
@@ -750,26 +773,33 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
       if (db.engine === 'PostgreSQL') {
         try {
           await db.withTransaction(async (client) => {
-            await client.query(
-              `UPDATE users SET failed_attempts = $1, is_locked = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3 AND institution_id = $4`,
-              [targetUser.failed_attempts, targetUser.is_locked, targetUser.id, targetUser.institution_id]
-            );
+            if (isNullInstitutionPlatformUser) {
+              await client.query(
+                `UPDATE users SET failed_attempts = $1, is_locked = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3 AND (institution_id IS NULL OR institution_id = '')`,
+                [targetUser.failed_attempts, targetUser.is_locked, targetUser.id]
+              );
+            } else {
+              await client.query(
+                `UPDATE users SET failed_attempts = $1, is_locked = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3 AND institution_id = $4`,
+                [targetUser.failed_attempts, targetUser.is_locked, targetUser.id, effectiveInstitutionId]
+              );
+            }
             await client.query(
               `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
               [
                 auditId,
-                targetUser.institution_id,
+                effectiveInstitutionId,
                 targetUser.id,
                 eventType,
                 targetUser.id,
-                targetUser.full_name,
-                targetUser.role,
+                String(targetUser.full_name || targetUser.username || 'User').slice(0, 128),
+                String(targetUser.role || 'User').slice(0, 64),
                 JSON.stringify({ reason: 'Incorrect password', failedAttempts: targetUser.failed_attempts }),
-                getClientIp(req)
+                String(getClientIp(req) || '').slice(0, 64)
               ]
             );
-          }, targetUser.institution_id);
+          }, effectiveInstitutionId);
         } catch (pgLockErr: any) {
           console.warn('[PostgreSQL Lockout Update Warning]:', pgLockErr.message);
         }
@@ -784,12 +814,12 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
       state.user_audit_events = state.user_audit_events || [];
       state.user_audit_events.push({
         id: auditId,
-        institution_id: targetUser.institution_id,
+        institution_id: effectiveInstitutionId,
         user_id: targetUser.id,
         username: targetUser.username,
         event_type: eventType,
         actor_id: targetUser.id,
-        actor_name: targetUser.full_name,
+        actor_name: targetUser.full_name || targetUser.username || 'User',
         actor_role: targetUser.role,
         details: { reason: 'Incorrect password', failedAttempts: targetUser.failed_attempts },
         ip_address: getClientIp(req),
@@ -801,60 +831,45 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
       return;
     }
 
-    // Transparently upgrade legacy PBKDF2 hash to scrypt on authenticated login
-    let upgradedSalt = targetUser.password_salt;
-    let upgradedHash = targetUser.password_hash;
-    if (typeof targetUser.password_hash === 'string' && !targetUser.password_hash.trim().startsWith('scrypt$')) {
-      const upgraded = hashPassword(password);
-      upgradedSalt = upgraded.salt;
-      upgradedHash = upgraded.hash;
-      targetUser.password_salt = upgradedSalt;
-      targetUser.password_hash = upgradedHash;
-    }
-
-    const effectiveRole = resolveEffectiveUserRole(targetUser, targetUser.institution_id);
+    // Preserve existing password_hash and password_salt untouched on login.
+    // Legacy PBKDF2 and Scrypt formats are verified natively without mutating stored credentials.
+    const effectiveRole = resolveEffectiveUserRole(targetUser, effectiveInstitutionId);
+    const displayFullName = targetUser.full_name || targetUser.username || 'User';
     const { token, sessionId, expiresAt } = generateToken({
       id: targetUser.id,
-      institutionId: targetUser.institution_id,
+      institutionId: effectiveInstitutionId,
       username: targetUser.username,
       email: targetUser.email || '',
-      fullName: targetUser.full_name,
+      fullName: displayFullName,
       role: effectiveRole
     });
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-    const deviceInfo = req.headers['user-agent'] || 'Client Workstation';
-    const clientIp = getClientIp(req);
+    const deviceInfo = String(req.headers['user-agent'] || 'Client Workstation').slice(0, 250);
+    const clientIp = String(getClientIp(req) || '').slice(0, 64);
     const loginAuditId = `aud-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
 
     // Persist login state to PostgreSQL atomically inside tenant context before issuing session
     if (db.engine === 'PostgreSQL') {
       try {
         await db.withTransaction(async (client) => {
-          await client.query(
-            `UPDATE users SET failed_attempts = 0, is_locked = FALSE, password_salt = $1, password_hash = $2, last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $3 AND institution_id = $4`,
-            [upgradedSalt, upgradedHash, targetUser.id, targetUser.institution_id]
-          );
+          if (isNullInstitutionPlatformUser) {
+            await client.query(
+              `UPDATE users SET failed_attempts = 0, is_locked = FALSE, last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND (institution_id IS NULL OR institution_id = '')`,
+              [targetUser.id]
+            );
+          } else {
+            await client.query(
+              `UPDATE users SET failed_attempts = 0, is_locked = FALSE, last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND institution_id = $2`,
+              [targetUser.id, effectiveInstitutionId]
+            );
+          }
           await client.query(
             `INSERT INTO user_sessions (id, user_id, institution_id, token_hash, device_info, ip_address, is_revoked, expires_at)
              VALUES ($1, $2, $3, $4, $5, $6, FALSE, $7)
              ON CONFLICT (id) DO NOTHING`,
-            [sessionId, targetUser.id, targetUser.institution_id, tokenHash, deviceInfo, clientIp, expiresAt.toISOString()]
+            [sessionId, targetUser.id, effectiveInstitutionId, tokenHash, deviceInfo, clientIp, expiresAt.toISOString()]
           );
-          await client.query(
-            `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
-             VALUES ($1, $2, $3, 'LOGIN_SUCCESS', $4, $5, $6, $7, $8)`,
-            [
-              loginAuditId,
-              targetUser.institution_id,
-              targetUser.id,
-              targetUser.id,
-              targetUser.full_name,
-              effectiveRole,
-              JSON.stringify({ platform: deviceInfo }),
-              clientIp
-            ]
-          );
-        }, targetUser.institution_id);
+        }, effectiveInstitutionId);
       } catch (pgLogErr: any) {
         console.error('[PostgreSQL Session Logging Failure]:', pgLogErr?.message || pgLogErr);
         res.status(503).json({
@@ -863,17 +878,37 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
         });
         return;
       }
+
+      // Record login audit event in a separate non-fatal tenant-scoped write so audit
+      // table constraints can never roll back an otherwise valid authenticated session.
+      try {
+        await db.queryWithTenantContext(
+          effectiveInstitutionId,
+          `INSERT INTO user_audit_events (id, institution_id, user_id, event_type, actor_id, actor_name, actor_role, details, ip_address)
+           VALUES ($1, $2, $3, 'LOGIN_SUCCESS', $4, $5, $6, $7, $8)`,
+          [
+            loginAuditId,
+            effectiveInstitutionId,
+            targetUser.id,
+            targetUser.id,
+            String(displayFullName).slice(0, 128),
+            String(effectiveRole || 'User').slice(0, 64),
+            JSON.stringify({ platform: deviceInfo }),
+            clientIp
+          ]
+        );
+      } catch (pgAuditErr: any) {
+        console.warn('[PostgreSQL Login Audit Warning]:', pgAuditErr?.message || pgAuditErr);
+      }
     }
 
-    // Reset failed attempts & mirror session/audit locally
+    // Reset failed attempts & mirror session/audit locally without modifying stored password hash/salt
     targetUser.failed_attempts = 0;
     targetUser.last_login_at = new Date().toISOString();
     const localUsr = (state.users || []).find((u: any) => u.id === targetUser.id);
     if (localUsr) {
       localUsr.failed_attempts = 0;
       localUsr.is_locked = false;
-      localUsr.password_salt = upgradedSalt;
-      localUsr.password_hash = upgradedHash;
       localUsr.last_login_at = targetUser.last_login_at;
     }
 
@@ -881,7 +916,7 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
     state.user_sessions.push({
       id: sessionId,
       user_id: targetUser.id,
-      institution_id: targetUser.institution_id,
+      institution_id: effectiveInstitutionId,
       token_hash: tokenHash,
       device_info: deviceInfo,
       ip_address: clientIp,
@@ -893,7 +928,7 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
     state.user_audit_events = state.user_audit_events || [];
     state.user_audit_events.push({
       id: loginAuditId,
-      institution_id: targetUser.institution_id,
+      institution_id: effectiveInstitutionId,
       user_id: targetUser.id,
       username: targetUser.username,
       event_type: 'LOGIN_SUCCESS',
@@ -920,7 +955,7 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
         fullName: targetUser.full_name,
         role: effectiveRole,
         designation: targetUser.designation,
-        institutionId: targetUser.institution_id,
+        institutionId: effectiveInstitutionId,
         institutionName: targetInstitution?.name,
         institutionCode: targetInstitution?.code,
         academicYear: targetInstitution?.academic_year,
@@ -1366,6 +1401,19 @@ router.get('/me', authenticateToken, async (req: AuthenticatedRequest, res: Resp
     }
   } catch (err: any) {
     console.warn('[Auth /me] Institution metadata lookup warning:', err?.message || err);
+  }
+
+  if (
+    !institution &&
+    req.user?.institutionId === 'teqverse-platform' &&
+    ['developer', 'platform owner'].includes(String(req.user?.role || '').trim().toLowerCase())
+  ) {
+    institution = {
+      id: 'teqverse-platform',
+      name: 'TEQVERSE Platform',
+      code: 'TEQVERSE-PLATFORM',
+      academicYear: '2026-2027'
+    };
   }
 
   res.json({

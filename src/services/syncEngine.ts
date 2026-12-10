@@ -288,50 +288,39 @@ class SyncEngine {
   }
 
   /**
-   * Ensure valid JWT token for backend sync.
-   * If user logged into the APK while offline or token expired, exchanges stored session credentials
-   * with POST /api/auth/login automatically.
+   * Ensure a valid authenticated session for backend sync without storing
+   * plaintext passwords in browser storage. Validates an active Bearer token
+   * or HttpOnly session cookie via /api/auth/me; expired sessions require
+   * explicit user sign-in.
    */
   public async ensureCloudAuthentication(forceRefresh = false): Promise<boolean> {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(STORAGE_KEY_AUTH_CREDS);
+      }
+    } catch {
+      // Ignored
+    }
+
     const existingToken = apiClient.getToken();
     if (existingToken && !forceRefresh) {
       return true;
     }
 
     try {
-      let creds: { username?: string; password?: string; institutionCode?: string } | null = null;
-      if (typeof localStorage !== 'undefined') {
-        const rawCreds = localStorage.getItem(STORAGE_KEY_AUTH_CREDS);
-        if (rawCreds) {
-          creds = JSON.parse(rawCreds);
+      const res = await apiClient.get('/api/auth/me', 10000);
+      this.lastHttpStatus = res.status;
+      if (res.status === 200 && res.data?.authenticated && res.data?.user) {
+        if (res.data.user.institutionId) {
+          this.institutionId = res.data.user.institutionId;
         }
-      }
-
-      const candidateLogins: Array<{ username: string; password: string; institutionCode: string }> = [];
-      if (creds?.username && creds?.password) {
-        candidateLogins.push({
-          username: creds.username,
-          password: creds.password,
-          institutionCode: creds.institutionCode || 'TV-SCH-2026'
-        });
-      }
-
-      for (const loginPayload of candidateLogins) {
-        const res = await apiClient.post('/api/auth/login', loginPayload);
-        this.lastHttpStatus = res.status;
-        if (res.status === 200 && res.data?.token) {
-          apiClient.setToken(res.data.token);
-          if (res.data?.user?.institutionId) {
-            this.institutionId = res.data.user.institutionId;
-          }
-          return true;
-        }
+        return true;
       }
     } catch (err) {
-      console.warn('[SyncEngine] Auto-authentication handshake notice:', err);
+      console.warn('[SyncEngine] Session verification notice:', err);
     }
 
-    return Boolean(apiClient.getToken());
+    return false;
   }
 
   // =========================================================================

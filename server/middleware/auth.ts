@@ -41,65 +41,52 @@ export function hashPassword(password: string): { salt: string; hash: string } {
   return { salt, hash: `scrypt$${derivedKey}` };
 }
 
+function isValid64ByteHex(value: string): boolean {
+  return value.length === 128 && /^[0-9a-fA-F]{128}$/.test(value);
+}
+
+/**
+ * Verify a plaintext password against the two confirmed TEQVERSE hash formats:
+ * 1. Current Scrypt:  `scrypt$<128-char hex>` (N=16384, r=8, p=1, keylen=64) + password_salt
+ * 2. Legacy PBKDF2:   `<128-char hex>` (PBKDF2-SHA512, 100,000 iterations, keylen=64) + password_salt
+ *
+ * Uses constant-time buffer comparison and never accepts missing hash/salt or unconfirmed formats.
+ */
 export function verifyPassword(password: string, salt: string, storedHash: string): boolean {
-  if (typeof password !== 'string' || password.length === 0 || typeof storedHash !== 'string') return false;
+  if (typeof password !== 'string' || password.length === 0) return false;
+  if (typeof salt !== 'string' || typeof storedHash !== 'string') return false;
+
   const trimmedHash = storedHash.trim();
-  const trimmedSalt = typeof salt === 'string' ? salt.trim() : '';
-  if (!trimmedHash) return false;
+  const trimmedSalt = salt.trim();
+  if (!trimmedHash || !trimmedSalt) return false;
+
+  // Try exact stored salt first; fall back to trimmed salt only if padded with stray whitespace.
+  const saltCandidates = salt === trimmedSalt ? [salt] : [salt, trimmedSalt];
 
   try {
     if (trimmedHash.startsWith('scrypt$')) {
-      const parts = trimmedHash.split('$');
-      let effectiveSalt = trimmedSalt;
-      let hexHash = '';
-      if (parts.length === 2) {
-        hexHash = parts[1].trim();
-      } else if (parts.length === 3 && parts[1] && parts[2]) {
-        effectiveSalt = parts[1].trim();
-        hexHash = parts[2].trim();
-      } else {
-        return false;
-      }
-      if (!effectiveSalt || !hexHash || hexHash.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(hexHash)) {
-        return false;
-      }
+      const hexHash = trimmedHash.slice(7).trim();
+      if (!isValid64ByteHex(hexHash)) return false;
       const storedBuf = Buffer.from(hexHash, 'hex');
-      if (storedBuf.length === 0) return false;
-      const derivedKey = crypto.scryptSync(password, effectiveSalt, storedBuf.length, SCRYPT_PARAMS);
-      if (derivedKey.length !== storedBuf.length) return false;
-      return crypto.timingSafeEqual(derivedKey, storedBuf);
+      for (const candidateSalt of saltCandidates) {
+        const derivedKey = crypto.scryptSync(password, candidateSalt, 64, SCRYPT_PARAMS);
+        if (derivedKey.length === storedBuf.length && crypto.timingSafeEqual(derivedKey, storedBuf)) {
+          return true;
+        }
+      }
+      return false;
     }
 
-    if (trimmedHash.startsWith('pbkdf2$')) {
-      const parts = trimmedHash.split('$');
-      let iterations = 100000;
-      let hexHash = '';
-      if (parts.length === 2) {
-        hexHash = parts[1].trim();
-      } else if (parts.length === 3) {
-        iterations = Number.parseInt(parts[1], 10);
-        hexHash = parts[2].trim();
-      } else {
-        return false;
-      }
-      if (!trimmedSalt || !Number.isFinite(iterations) || iterations < 10000 || iterations > 1000000) {
-        return false;
-      }
-      if (!hexHash || hexHash.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(hexHash)) return false;
-      const storedBuf = Buffer.from(hexHash, 'hex');
-      if (storedBuf.length === 0) return false;
-      const hash = crypto.pbkdf2Sync(password, trimmedSalt, iterations, storedBuf.length, 'sha512');
-      if (hash.length !== storedBuf.length) return false;
-      return crypto.timingSafeEqual(hash, storedBuf);
-    }
-
-    // Legacy PBKDF2-SHA512 fallback for pre-existing records
-    if (!trimmedSalt || trimmedHash.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(trimmedHash)) return false;
+    // Confirmed legacy PBKDF2-SHA512 format (100,000 iterations, 64-byte hex)
+    if (!isValid64ByteHex(trimmedHash)) return false;
     const storedBuf = Buffer.from(trimmedHash, 'hex');
-    if (storedBuf.length !== 64) return false;
-    const hash = crypto.pbkdf2Sync(password, trimmedSalt, 100000, 64, 'sha512');
-    if (hash.length !== storedBuf.length) return false;
-    return crypto.timingSafeEqual(hash, storedBuf);
+    for (const candidateSalt of saltCandidates) {
+      const derivedKey = crypto.pbkdf2Sync(password, candidateSalt, 100000, 64, 'sha512');
+      if (derivedKey.length === storedBuf.length && crypto.timingSafeEqual(derivedKey, storedBuf)) {
+        return true;
+      }
+    }
+    return false;
   } catch {
     return false;
   }
@@ -245,14 +232,25 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
   }
 
   // Load the current account from its tenant-scoped authoritative record.
+  const payloadRoleLower = String(payload.role || '').trim().toLowerCase();
+  const isPlatformContextToken =
+    String(payload.institutionId || '') === 'teqverse-platform' &&
+    (payloadRoleLower === 'developer' || payloadRoleLower === 'platform owner');
+
   let dbUser: any = null;
   if (db.engine === 'PostgreSQL') {
     try {
-      const uRows = await db.queryWithTenantContext(
-        payload.institutionId,
-        'SELECT * FROM users WHERE id = $1 AND institution_id = $2 LIMIT 1',
-        [payload.id, payload.institutionId]
-      );
+      const uRows = isPlatformContextToken
+        ? await db.queryWithTenantContext(
+            payload.institutionId,
+            "SELECT * FROM users WHERE id = $1 AND (institution_id = $2 OR institution_id IS NULL OR institution_id = '') LIMIT 1",
+            [payload.id, payload.institutionId]
+          )
+        : await db.queryWithTenantContext(
+            payload.institutionId,
+            'SELECT * FROM users WHERE id = $1 AND institution_id = $2 LIMIT 1',
+            [payload.id, payload.institutionId]
+          );
       dbUser = uRows[0] || null;
     } catch (error: any) {
       console.error('[AUTH] PostgreSQL user verification failed:', error?.message || error);
@@ -260,10 +258,20 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
       return;
     }
   } else {
-    dbUser = (state.users || []).find((u: any) =>
-      String(u.id) === String(payload.id) &&
-      String(u.institution_id || u.institutionId || '') === String(payload.institutionId)
-    ) || null;
+    dbUser = (state.users || []).find((u: any) => {
+      if (String(u.id) !== String(payload.id)) return false;
+      const uInst = String(u.institution_id || u.institutionId || '').trim();
+      if (uInst === String(payload.institutionId)) return true;
+      return isPlatformContextToken && uInst === '';
+    }) || null;
+  }
+
+  // Ensure an institution-less match is strictly limited to legitimate platform-scoped roles.
+  if (dbUser && isPlatformContextToken && !String(dbUser.institution_id || dbUser.institutionId || '').trim()) {
+    const resolvedDbRole = resolveEffectiveUserRole(dbUser, payload.institutionId).toLowerCase();
+    if (resolvedDbRole !== 'developer' && resolvedDbRole !== 'platform owner') {
+      dbUser = null;
+    }
   }
 
   if (!dbUser) {
@@ -418,15 +426,28 @@ export function requirePermission(moduleKey: string, action: 'view' | 'create' |
     let rolePermissions: any[] = [];
     let roleDefinitionFound = false;
 
+    const roleLower = role.toLowerCase();
+    const isPlatformContextUser =
+      String(req.user.institutionId || '') === 'teqverse-platform' &&
+      (roleLower === 'developer' || roleLower === 'platform owner');
+
     if (db.engine === 'PostgreSQL') {
       try {
-        const users = await db.query(
-          `SELECT permissions, role_id
-           FROM users
-           WHERE id = $1 AND institution_id = $2
-           LIMIT 1`,
-          [req.user.id, req.user.institutionId]
-        );
+        const users = isPlatformContextUser
+          ? await db.query(
+              `SELECT permissions, role_id
+               FROM users
+               WHERE id = $1 AND (institution_id = $2 OR institution_id IS NULL OR institution_id = '')
+               LIMIT 1`,
+              [req.user.id, req.user.institutionId]
+            )
+          : await db.query(
+              `SELECT permissions, role_id
+               FROM users
+               WHERE id = $1 AND institution_id = $2
+               LIMIT 1`,
+              [req.user.id, req.user.institutionId]
+            );
         if (users.length === 0) {
           res.status(401).json({ error: 'Account not found in this institution', code: 'AUTH_ACCOUNT_NOT_FOUND' });
           return;
@@ -472,10 +493,12 @@ export function requirePermission(moduleKey: string, action: 'view' | 'create' |
       }
     } else {
       const state = db.getLocalState();
-      const user = (state.users || []).find((u: any) =>
-        String(u.id) === String(req.user!.id) &&
-        String(u.institution_id || u.institutionId || '') === String(req.user!.institutionId)
-      );
+      const user = (state.users || []).find((u: any) => {
+        if (String(u.id) !== String(req.user!.id)) return false;
+        const uInst = String(u.institution_id || u.institutionId || '').trim();
+        if (uInst === String(req.user!.institutionId)) return true;
+        return isPlatformContextUser && uInst === '';
+      });
       if (!user) {
         res.status(401).json({ error: 'Account not found in this institution', code: 'AUTH_ACCOUNT_NOT_FOUND' });
         return;
