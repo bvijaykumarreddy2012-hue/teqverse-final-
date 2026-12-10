@@ -543,7 +543,6 @@ function AppContent() {
           if (isSearchOpen) setIsSearchOpen(false);
           if (isFirstRunOpen) setIsFirstRunOpen(false);
           if (isAiAssistantOpen) setIsAiAssistantOpen(false);
-          if (isOcrModalOpen) setIsOcrModalOpen(false);
           if (isAiControlOpen) setIsAiControlOpen(false);
           if (isAltShortcutsOpen) setIsAltShortcutsOpen(false);
         }
@@ -798,7 +797,6 @@ function AppContent() {
         if (isSearchOpen) setIsSearchOpen(false);
         if (isFirstRunOpen) setIsFirstRunOpen(false);
         if (isAiAssistantOpen) setIsAiAssistantOpen(false);
-        if (isOcrModalOpen) setIsOcrModalOpen(false);
         if (isAiControlOpen) setIsAiControlOpen(false);
         if (isAltShortcutsOpen) setIsAltShortcutsOpen(false);
       }
@@ -1999,7 +1997,6 @@ function AppContent() {
             store={store}
             onNavigate={tab => setCurrentTab(tab)}
             currentRole={currentRole}
-            onOpenOcrModal={() => setIsOcrModalOpen(true)}
             onOpenAiAssistant={() => setIsAiAssistantOpen(true)}
           />
         );
@@ -2585,7 +2582,6 @@ function AppContent() {
         onOpenVoiceModal={() => setIsVoiceModalOpen(true)}
         onOpenAiAssistant={() => setIsAiAssistantOpen(true)}
         onOpenSearchAgent={() => setIsSearchAgentOpen(true)}
-        onOpenOcrModal={() => setIsOcrModalOpen(true)}
         onOpenAiControl={() => setIsAiControlOpen(true)}
         onOpenApkModal={() => setIsApkModalOpen(true)}
         onOpenPermissionsSettings={() => setIsPermissionsSettingsOpen(true)}
@@ -2614,7 +2610,6 @@ function AppContent() {
           store={store}
           onOpenImport={() => setIsFirstRunOpen(true)}
           onOpenAiAssistant={() => setIsAiAssistantOpen(true)}
-          onOpenOcrModal={() => setIsOcrModalOpen(true)}
           onOpenAiControl={() => setIsAiControlOpen(true)}
           onOpenBiometricModal={() => {
             setBiometricInitialMode('UNIFIED');
@@ -2766,18 +2761,7 @@ function AppContent() {
         isDark={theme === 'dark'}
       />
       )}
-
-      {/* Universal Document OCR & Document Intelligence Modal */}
-      {isOcrModalOpen && (
-      <UniversalOcrIntelligenceModal
-        isOpen={isOcrModalOpen}
-        onClose={() => setIsOcrModalOpen(false)}
-        store={store}
-        onUpdateStore={handleUpdateStore}
-      />
-      )}
-
-      {/* Administrator AI & Document Governance Control Modal */}
+{/* Administrator AI & Document Governance Control Modal */}
       {isAiControlOpen && (
       <AdminAiControlModal
         isOpen={isAiControlOpen}
