@@ -1484,6 +1484,63 @@ function AppContent() {
     }
   }, []);
 
+  // Fetch the complete tenant-scoped class roster after authentication.
+  // The sync pull is delta-based, so an unchanged class list may not be included
+  // in a delta even when the browser store starts empty on a new device.
+  useEffect(() => {
+    if (!isAuthenticated || !apiClient.getToken()) return;
+    let active = true;
+
+    const loadAuthoritativeClasses = async () => {
+      try {
+        const response = await apiClient.get('/api/v1/classes');
+        if (!active || response.status !== 200 || !Array.isArray(response.data?.classes)) return;
+
+        const cloudClasses = response.data.classes
+          .filter((row: any) => row && row.id && String(row.name || row.class_name || '').trim())
+          .map((row: any) => {
+            let sections = row.sections ?? row.section_names ?? [];
+            if (typeof sections === 'string') {
+              try { sections = JSON.parse(sections); } catch { sections = sections.split(','); }
+            }
+            if (!Array.isArray(sections)) sections = sections ? [sections] : [];
+            return {
+              ...row,
+              id: String(row.id),
+              name: String(row.name || row.class_name).trim(),
+              gradeLevel: Number(row.grade_level ?? row.gradeLevel ?? 0),
+              roomNumber: row.room_number || row.roomNumber || '',
+              sections: [...new Set(sections.map((value: unknown) => String(value).trim().toUpperCase()).filter(Boolean))],
+              classTeacherId: row.class_teacher_id || row.classTeacherId || '',
+              maxStudents: Number(row.max_students ?? row.maxStudents ?? 40)
+            };
+          });
+
+        if (!active) return;
+        const pendingClassIds = new Set(
+          syncEngine.getOutbox()
+            .filter(op => op.entityType === 'class' && (op.status === 'PENDING' || op.status === 'FAILED'))
+            .map(op => String(op.recordId))
+        );
+
+        setStore(prev => {
+          const unsyncedLocalClasses = (prev.classes || []).filter(
+            (row: any) => pendingClassIds.has(String(row.id)) && !cloudClasses.some((cloud: any) => cloud.id === String(row.id))
+          );
+          const next = { ...prev, classes: [...cloudClasses, ...unsyncedLocalClasses] };
+          saveSchoolStore(next);
+          return next;
+        });
+      } catch (error) {
+        // Keep the existing store intact when the class endpoint is temporarily unavailable.
+        console.warn('[App] Authoritative class roster refresh skipped:', error);
+      }
+    };
+
+    void loadAuthoritativeClasses();
+    return () => { active = false; };
+  }, [isAuthenticated, currentUserIdentity?.institutionId]);
+
   const lastFocusSyncRef = React.useRef<number>(0);
 
   const handlePullRefresh = React.useCallback(async () => {
