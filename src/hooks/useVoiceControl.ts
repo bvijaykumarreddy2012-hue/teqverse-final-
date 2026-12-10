@@ -343,50 +343,6 @@ export function useVoiceControl(options: VoiceControlOptions = {}) {
         };
       }
 
-      // Universal OCR & Document Intelligence Engine
-      if (
-        normalized.includes('open ocr') ||
-        normalized.includes('document ocr') ||
-        normalized.includes('ocr scanner') ||
-        normalized.includes('scan document') ||
-        normalized.includes('scan aadhaar') ||
-        normalized.includes('scan marksheet') ||
-        normalized.includes('universal ocr') ||
-        normalized.includes('document scanner') ||
-        normalized.includes('extract document') ||
-        normalized.includes('doc to word') ||
-        normalized.includes('doc to excel') ||
-        normalized.includes('డాక్యుమెంట్ స్కాన్') ||
-        normalized.includes('ఓసీఆర్') ||
-        normalized.includes('दस्तावेज़ स्कैन') ||
-        normalized.includes('ஆவணம் ஸ்கேன்')
-      ) {
-        return {
-          rawTranscript: text,
-          actionType: 'open_modal',
-          modalName: 'ocr-modal',
-          feedbackMessage: 'Opening Universal OCR & Document Intelligence Engine',
-          confidence: 0.98,
-          timestamp: nowTime
-        };
-      }
-
-      // AI Document Hub Workspace
-      if (
-        normalized.includes('ai hub') ||
-        normalized.includes('ai document hub') ||
-        normalized.includes('document hub') ||
-        normalized.includes('document intelligence hub')
-      ) {
-        return {
-          rawTranscript: text,
-          actionType: 'navigate',
-          targetTab: 'ai-intelligence',
-          feedbackMessage: 'Navigating to AI & Document Intelligence Workspace',
-          confidence: 0.98,
-          timestamp: nowTime
-        };
-      }
 
       // Admin AI Control Panel
       if (
