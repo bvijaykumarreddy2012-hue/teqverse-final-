@@ -2156,7 +2156,7 @@ function AppContent() {
         );
 
       case 'ai-reports':
-        return <BasicReportsView store={store} onNavigate={tab => setCurrentTab(tab)} />;
+        return <ReportsHubView store={store} mode="basic" />;
 
       case 'sms':
         if (!canAccess('PROFESSIONAL')) {
