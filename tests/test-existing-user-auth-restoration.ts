@@ -239,7 +239,7 @@ async function run(): Promise<void> {
     let alphaToken = '';
     let alphaCookie = '';
 
-    await test('Existing user with legacy PBKDF2 hash logs in via case-insensitive email and upgrades hash to scrypt$', async () => {
+    await test('Existing user with legacy PBKDF2 hash logs in via case-insensitive email without changing stored hash or salt', async () => {
       const res = await fetch(`${baseUrl}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -261,9 +261,10 @@ async function run(): Promise<void> {
       alphaToken = body.token;
       alphaCookie = extractCookiePair(res.headers.get('set-cookie') || undefined);
 
-      // Verify legacy hash was upgraded transparently without changing password
+      // Login must never rewrite an existing user's credential material.
       const updatedUser = state.users.find((u: any) => u.id === 'usr-alpha-legacy');
-      assert.ok(updatedUser.password_hash.startsWith('scrypt$'), 'Legacy hash should transparently upgrade to scrypt$');
+      assert.equal(updatedUser.password_hash, legacyCreds.hash, 'Existing password hash must remain byte-for-byte unchanged');
+      assert.equal(updatedUser.password_salt, legacyCreds.salt, 'Existing password salt must remain byte-for-byte unchanged');
     });
 
     await test('Same existing user logs in by username with original password after hash upgrade', async () => {
