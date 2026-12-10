@@ -3175,15 +3175,23 @@ export const FeesView: React.FC<FeesViewProps> = ({ store, onUpdateStore, initia
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Fee Category *</label>
-                  <select
+                  <input
+                    type="text"
+                    required
+                    list="teqverse-fee-category-options"
                     value={feeStructForm.category}
                     onChange={e => setFeeStructForm(f => ({ ...f, category: e.target.value }))}
+                    placeholder="e.g. Tuition Fee, Tie, Uniform, ID Card"
                     className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 outline-none"
-                  >
-                    {FEE_COLUMNS.map(col => (
-                      <option key={col.key} value={col.category}>{col.category}</option>
-                    ))}
-                  </select>
+                  />
+                  <datalist id="teqverse-fee-category-options">
+                    {FEE_COLUMNS.map(col => <option key={col.key} value={col.category} />)}
+                    <option value="Tie Fee" />
+                    <option value="Uniform Fee" />
+                    <option value="ID Card Fee" />
+                    <option value="Books & Material Fee" />
+                    <option value="Custom Fee" />
+                  </datalist>
                 </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
