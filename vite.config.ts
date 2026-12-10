@@ -72,6 +72,7 @@ export default defineConfig(({ command }) => {
           globPatterns: [
             '**/*.html',
             '**/index-*.{js,css}',
+            '**/vendor-react-*.js',
             '**/pwa-*.png',
             '**/favicon.ico',
             '**/apple-touch-icon.png'
@@ -234,6 +235,41 @@ export default defineConfig(({ command }) => {
       alias: {
         '@': path.resolve(process.cwd(), 'src'),
       },
+    },
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'vendor-react',
+                test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+                priority: 30
+              },
+              {
+                name: 'vendor-icons',
+                test: /node_modules[\\/]lucide-react[\\/]/,
+                priority: 25
+              },
+              {
+                name: 'vendor-motion',
+                test: /node_modules[\\/](motion|framer-motion)[\\/]/,
+                priority: 20
+              },
+              {
+                name: 'vendor-firebase',
+                test: /node_modules[\\/](firebase|@firebase)[\\/]/,
+                priority: 20
+              },
+              {
+                name: 'vendor-capacitor',
+                test: /node_modules[\\/]@capacitor[\\/]/,
+                priority: 15
+              }
+            ]
+          }
+        }
+      }
     },
     server: {
       // Allow the verified TEQVERSE domain and its subdomains on the Vite dev server.

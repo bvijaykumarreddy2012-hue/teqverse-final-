@@ -8,8 +8,26 @@ import { APP_VERSION } from '../../src/version';
 
 const router = Router();
 
-const MEETING_TOKEN_SECRET =
-  process.env.MEETING_TOKEN_SECRET || process.env.JWT_SECRET || 'teqverse-live-classroom-secret-2026';
+const configuredMeetingSecret = String(
+  process.env.MEETING_TOKEN_SECRET || process.env.JWT_SECRET || ''
+).trim();
+if (process.env.NODE_ENV === 'production' && configuredMeetingSecret.length < 32) {
+  throw new Error(
+    'MEETING_TOKEN_SECRET or JWT_SECRET must be configured with at least 32 characters before starting in production.'
+  );
+}
+const MEETING_TOKEN_SECRET = configuredMeetingSecret || 'teqverse-live-classroom-dev-only-secret-2026';
+
+export interface MeetingJoinTokenPayload {
+  meetingId: string;
+  roomName: string;
+  institutionId: string;
+  userId: string;
+  userName: string;
+  role: string;
+  participantRole: 'HOST' | 'PARTICIPANT';
+  expiresAtMs: number;
+}
 
 const HOST_ELIGIBLE_ROLES = [
   'Super Admin',
@@ -27,22 +45,71 @@ function isHostRole(role: string): boolean {
   return HOST_ELIGIBLE_ROLES.includes(role);
 }
 
-function generateMeetingJoinToken(payload: {
-  meetingId: string;
-  roomName: string;
-  institutionId: string;
-  userId: string;
-  userName: string;
-  role: string;
-  participantRole: 'HOST' | 'PARTICIPANT';
-  expiresAtMs: number;
-}): string {
+export function generateMeetingJoinToken(payload: MeetingJoinTokenPayload): string {
   const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const signature = crypto
     .createHmac('sha256', MEETING_TOKEN_SECRET)
     .update(encodedPayload)
     .digest('base64url');
   return `${encodedPayload}.${signature}`;
+}
+
+export function verifyMeetingJoinToken(
+  token: string,
+  expected?: {
+    meetingId?: string;
+    roomName?: string;
+    institutionId?: string;
+    userId?: string;
+    nowMs?: number;
+  }
+): { valid: boolean; payload?: MeetingJoinTokenPayload; code: string; error?: string } {
+  if (!token || typeof token !== 'string') {
+    return { valid: false, code: 'TOKEN_MISSING', error: 'Meeting join token is required.' };
+  }
+  const parts = token.trim().split('.');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) {
+    return { valid: false, code: 'TOKEN_MALFORMED', error: 'Meeting join token format is invalid.' };
+  }
+
+  const [encodedPayload, providedSignature] = parts;
+  const expectedSignature = crypto
+    .createHmac('sha256', MEETING_TOKEN_SECRET)
+    .update(encodedPayload)
+    .digest('base64url');
+
+  const providedBuf = Buffer.from(providedSignature, 'utf8');
+  const expectedBuf = Buffer.from(expectedSignature, 'utf8');
+  if (providedBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(providedBuf, expectedBuf)) {
+    return { valid: false, code: 'TOKEN_INVALID_SIGNATURE', error: 'Meeting join token signature verification failed.' };
+  }
+
+  let payload: MeetingJoinTokenPayload;
+  try {
+    payload = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8'));
+  } catch {
+    return { valid: false, code: 'TOKEN_CORRUPT_PAYLOAD', error: 'Meeting join token payload could not be parsed.' };
+  }
+
+  const nowMs = expected?.nowMs ?? Date.now();
+  if (!payload || typeof payload.expiresAtMs !== 'number' || payload.expiresAtMs <= nowMs) {
+    return { valid: false, code: 'TOKEN_EXPIRED', error: 'Meeting join token has expired.' };
+  }
+
+  if (expected?.institutionId && payload.institutionId !== expected.institutionId) {
+    return { valid: false, code: 'TENANT_ISOLATION_VIOLATION', error: 'Token does not belong to this institution.' };
+  }
+  if (expected?.meetingId && payload.meetingId !== expected.meetingId) {
+    return { valid: false, code: 'TOKEN_MEETING_MISMATCH', error: 'Token does not match the requested meeting.' };
+  }
+  if (expected?.roomName && payload.roomName !== expected.roomName) {
+    return { valid: false, code: 'TOKEN_ROOM_MISMATCH', error: 'Token does not match the meeting room.' };
+  }
+  if (expected?.userId && payload.userId !== expected.userId) {
+    return { valid: false, code: 'TOKEN_USER_MISMATCH', error: 'Token belongs to a different user account.' };
+  }
+
+  return { valid: true, payload, code: 'OK' };
 }
 
 async function fetchMeetingById(meetingId: string): Promise<any | null> {
@@ -1366,6 +1433,61 @@ router.get('/:id/attendance', authenticateToken, async (req: AuthenticatedReques
     status: meeting.status,
     participants,
     totalPresent: participants.length
+  });
+});
+
+// ============================================================================
+// 9. VERIFY ISSUED MEETING JOIN TOKEN (SIGNATURE, EXPIRY, ROOM & TENANT)
+// ============================================================================
+router.post('/:id/verify-token', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const user = req.user!;
+  const meetingId = req.params.id;
+  const meeting = await fetchMeetingById(meetingId);
+
+  if (!meeting) {
+    res.status(404).json({ valid: false, error: 'Meeting not found.', code: 'MEETING_NOT_FOUND' });
+    return;
+  }
+  if (meeting.institution_id !== user.institutionId) {
+    res.status(403).json({ valid: false, error: 'Cross-tenant access denied.', code: 'TENANT_ISOLATION_VIOLATION' });
+    return;
+  }
+
+  const statusUpper = String(meeting.status || 'SCHEDULED').toUpperCase();
+  if (statusUpper === 'ENDED' || statusUpper === 'CANCELLED') {
+    res.status(403).json({
+      valid: false,
+      error: `Meeting is ${statusUpper}; join token is no longer active.`,
+      code: 'MEETING_ENDED_OR_CANCELLED'
+    });
+    return;
+  }
+
+  const joinToken = String(req.body?.joinToken || '').trim();
+  const verification = verifyMeetingJoinToken(joinToken, {
+    meetingId: meeting.id,
+    roomName: meeting.room_name,
+    institutionId: user.institutionId,
+    userId: user.id
+  });
+
+  if (!verification.valid) {
+    const status = verification.code === 'TOKEN_EXPIRED' ? 401 : 403;
+    res.status(status).json({
+      valid: false,
+      code: verification.code,
+      error: verification.error
+    });
+    return;
+  }
+
+  res.json({
+    valid: true,
+    code: 'OK',
+    meetingId: meeting.id,
+    roomName: meeting.room_name,
+    provider: meeting.provider,
+    claims: verification.payload
   });
 });
 

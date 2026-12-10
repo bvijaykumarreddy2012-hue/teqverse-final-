@@ -35,6 +35,7 @@ import { ensurePlatformDataProtectionSchema } from './services/platformDataProte
 dotenv.config();
 
 const app = express();
+app.set('trust proxy', 1);
 const httpServer = http.createServer(app);
 
 let developerBackupCyclePromise: Promise<void> | null = null;

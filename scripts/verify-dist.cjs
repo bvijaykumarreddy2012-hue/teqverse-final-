@@ -29,12 +29,31 @@ function verifyDist() {
     }
   }
 
+  const requiredAssets = [
+    'index.html',
+    'sw.js',
+    'apple-touch-icon.png',
+    'manifest.json',
+    'robots.txt',
+    'sitemap.xml',
+    'favicon.ico',
+    'pwa-192x192.png',
+    'pwa-512x512.png'
+  ];
+  const missingAssets = requiredAssets.filter(
+    (relPath) => !fs.existsSync(path.join(distDir, relPath))
+  );
+  if (missingAssets.length > 0) {
+    console.error(`[VerifyDist ERROR] Missing required production assets in dist/: ${missingAssets.join(', ')}`);
+    process.exit(1);
+  }
+
   walk(distDir);
   if (found) {
     console.error('[VerifyDist] Found dev-mode HMR references in production build! Removing/aborting.');
     process.exit(1);
   } else {
-    console.log('[VerifyDist SUCCESS] Verified: dist/ contains zero references to /@vite/client or /@react-refresh.');
+    console.log('[VerifyDist SUCCESS] Verified: dist/ contains all required static assets (including sw.js and apple-touch-icon.png) and zero dev HMR references.');
   }
 }
 

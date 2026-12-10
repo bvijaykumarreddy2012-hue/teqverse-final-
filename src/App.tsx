@@ -1604,26 +1604,32 @@ function AppContent() {
   };
 
   // Restore a valid server session after browser refresh/reopen.
-  // A missing token means a normal signed-out state; transient API failures must
-  // not erase a still-valid token or force the user to sign in again.
+  // Supports both persisted Bearer tokens and HttpOnly session cookies without
+  // causing unexpected logout on refresh; transient API failures preserve state.
   useEffect(() => {
     let cancelled = false;
     const restoreSession = async () => {
       try {
         const savedToken = apiClient.getToken();
-        if (!savedToken) return;
+        const isFileProtocol = typeof window !== 'undefined' && window.location.protocol === 'file:';
+        if (!savedToken && isFileProtocol) return;
         const response = await apiClient.get('/api/auth/me');
         if (cancelled) return;
         if (response.status === 200 && response.data?.authenticated && response.data?.user) {
           const user = response.data.user;
+          const institution = response.data.institution;
           const role = typeof user.role === 'string' ? user.role.trim() : '';
           const username = user.username || user.email || '';
           if (role && username) {
             handleLogin(
               role as UserRole,
               username,
-              user.institutionId || user.institution_id,
-              undefined,
+              user.institutionId || user.institution_id || institution?.id,
+              {
+                name: user.institutionName || institution?.name,
+                code: user.institutionCode || institution?.code,
+                academicYear: user.academicYear || institution?.academicYear
+              },
               user
             );
             return;
@@ -1631,7 +1637,9 @@ function AppContent() {
         }
         if (response.status === 401) {
           apiClient.setToken(null);
-          setSessionExpiredMessage('Your saved session has expired. Please sign in again.');
+          if (savedToken) {
+            setSessionExpiredMessage('Your saved session has expired. Please sign in again.');
+          }
         }
         // Do not clear the token for 403/5xx or network failures. Those are
         // account/service issues, not proof that the saved session is invalid.

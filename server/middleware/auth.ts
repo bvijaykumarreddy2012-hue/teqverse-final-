@@ -10,6 +10,10 @@ export interface AuthenticatedUser {
   email: string;
   fullName: string;
   role: string;
+  designation?: string;
+  institutionName?: string;
+  institutionCode?: string;
+  academicYear?: string;
   sessionId: string;
   linkedEntityId?: string;
   linkedEntityType?: string;
@@ -38,23 +42,82 @@ export function hashPassword(password: string): { salt: string; hash: string } {
 }
 
 export function verifyPassword(password: string, salt: string, storedHash: string): boolean {
-  if (!password || !salt || !storedHash) return false;
+  if (typeof password !== 'string' || password.length === 0 || typeof storedHash !== 'string') return false;
+  const trimmedHash = storedHash.trim();
+  const trimmedSalt = typeof salt === 'string' ? salt.trim() : '';
+  if (!trimmedHash) return false;
+
   try {
-    if (storedHash.startsWith('scrypt$')) {
-      const hexHash = storedHash.slice(7);
-      const derivedKey = crypto.scryptSync(password, salt, 64, SCRYPT_PARAMS);
+    if (trimmedHash.startsWith('scrypt$')) {
+      const parts = trimmedHash.split('$');
+      let effectiveSalt = trimmedSalt;
+      let hexHash = '';
+      if (parts.length === 2) {
+        hexHash = parts[1].trim();
+      } else if (parts.length === 3 && parts[1] && parts[2]) {
+        effectiveSalt = parts[1].trim();
+        hexHash = parts[2].trim();
+      } else {
+        return false;
+      }
+      if (!effectiveSalt || !hexHash || hexHash.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(hexHash)) {
+        return false;
+      }
       const storedBuf = Buffer.from(hexHash, 'hex');
+      if (storedBuf.length === 0) return false;
+      const derivedKey = crypto.scryptSync(password, effectiveSalt, storedBuf.length, SCRYPT_PARAMS);
       if (derivedKey.length !== storedBuf.length) return false;
       return crypto.timingSafeEqual(derivedKey, storedBuf);
     }
+
+    if (trimmedHash.startsWith('pbkdf2$')) {
+      const parts = trimmedHash.split('$');
+      let iterations = 100000;
+      let hexHash = '';
+      if (parts.length === 2) {
+        hexHash = parts[1].trim();
+      } else if (parts.length === 3) {
+        iterations = Number.parseInt(parts[1], 10);
+        hexHash = parts[2].trim();
+      } else {
+        return false;
+      }
+      if (!trimmedSalt || !Number.isFinite(iterations) || iterations < 10000 || iterations > 1000000) {
+        return false;
+      }
+      if (!hexHash || hexHash.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(hexHash)) return false;
+      const storedBuf = Buffer.from(hexHash, 'hex');
+      if (storedBuf.length === 0) return false;
+      const hash = crypto.pbkdf2Sync(password, trimmedSalt, iterations, storedBuf.length, 'sha512');
+      if (hash.length !== storedBuf.length) return false;
+      return crypto.timingSafeEqual(hash, storedBuf);
+    }
+
     // Legacy PBKDF2-SHA512 fallback for pre-existing records
-    const hash = crypto.pbkdf2Sync(password, salt, 100000, 64, 'sha512');
-    const storedBuf = Buffer.from(storedHash, 'hex');
+    if (!trimmedSalt || trimmedHash.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(trimmedHash)) return false;
+    const storedBuf = Buffer.from(trimmedHash, 'hex');
+    if (storedBuf.length !== 64) return false;
+    const hash = crypto.pbkdf2Sync(password, trimmedSalt, 100000, 64, 'sha512');
     if (hash.length !== storedBuf.length) return false;
     return crypto.timingSafeEqual(hash, storedBuf);
   } catch {
     return false;
   }
+}
+
+export function resolveEffectiveUserRole(dbUser: any, institutionId?: string): string {
+  const effectiveInstId = String(institutionId ?? dbUser?.institution_id ?? dbUser?.institutionId ?? '').trim();
+  const configuredOwnerId = String(process.env.TEQVERSE_PLATFORM_OWNER_USER_ID || '').trim();
+  const isActiveAccount = dbUser?.is_active !== false && String(dbUser?.is_active ?? 'true').toLowerCase() !== 'false';
+  const isPlatformOwner =
+    Boolean(configuredOwnerId) &&
+    configuredOwnerId === String(dbUser?.id || '') &&
+    String(dbUser?.institution_id || dbUser?.institutionId || '').trim() === effectiveInstId &&
+    (effectiveInstId === 'inst-teqverse-main' ||
+      String(process.env.TEQVERSE_PLATFORM_OWNER_INSTITUTION_ID || '').trim() === effectiveInstId) &&
+    isActiveAccount &&
+    String(dbUser?.status || 'active').trim().toLowerCase() === 'active';
+  return isPlatformOwner ? 'Platform Owner' : String(dbUser?.role || '').trim();
 }
 
 // 2. Cryptographic Session Token Generation & Verification
@@ -157,10 +220,14 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
     try {
       const rows = await db.queryWithTenantContext(
         payload.institutionId,
-        'SELECT is_revoked FROM user_sessions WHERE token_hash = $1 AND user_id = $2 AND institution_id = $3 LIMIT 1',
+        'SELECT is_revoked, expires_at FROM user_sessions WHERE token_hash = $1 AND user_id = $2 AND institution_id = $3 LIMIT 1',
         [tokenHash, payload.id, payload.institutionId]
       );
-      if (rows.length === 0 || rows[0].is_revoked) {
+      if (
+        rows.length === 0 ||
+        rows[0].is_revoked ||
+        (rows[0].expires_at && new Date(rows[0].expires_at).getTime() <= Date.now())
+      ) {
         res.status(401).json({ error: 'Session is not active', code: 'SESSION_REVOKED' });
         return;
       }
@@ -169,7 +236,10 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
       res.status(503).json({ error: 'Authentication service temporarily unavailable', code: 'AUTH_SESSION_LOOKUP_FAILED' });
       return;
     }
-  } else if (localSession?.is_revoked) {
+  } else if (
+    localSession &&
+    (localSession.is_revoked || (localSession.expires_at && new Date(localSession.expires_at).getTime() <= Date.now()))
+  ) {
     res.status(401).json({ error: 'Session is not active', code: 'SESSION_REVOKED' });
     return;
   }
@@ -202,15 +272,20 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
   }
 
   if (dbUser) {
-    if (String(dbUser.status || '').toLowerCase() === 'suspended') {
-      res.status(403).json({ error: 'Account has been suspended by School Administration', code: 'ACCOUNT_SUSPENDED' });
-      return;
-    }
-    if (['deactivated', 'inactive'].includes(String(dbUser.status || '').toLowerCase()) || dbUser.is_active === false) {
+    const dbStatusLower = String(dbUser.status || '').trim().toLowerCase();
+    if (Boolean(dbUser.is_deleted || dbUser.deleted_at)) {
       res.status(403).json({ error: 'Account has been deactivated', code: 'ACCOUNT_DEACTIVATED' });
       return;
     }
-    if (String(dbUser.status || '').toLowerCase() === 'pending activation') {
+    if (dbStatusLower === 'suspended') {
+      res.status(403).json({ error: 'Account has been suspended by School Administration', code: 'ACCOUNT_SUSPENDED' });
+      return;
+    }
+    if (['deactivated', 'inactive'].includes(dbStatusLower) || dbUser.is_active === false) {
+      res.status(403).json({ error: 'Account has been deactivated', code: 'ACCOUNT_DEACTIVATED' });
+      return;
+    }
+    if (dbStatusLower === 'pending activation') {
       res.status(403).json({ error: 'Account pending initial activation. Please complete account activation.', code: 'ACCOUNT_PENDING_ACTIVATION' });
       return;
     }
@@ -238,19 +313,13 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
   req.user = {
     id: payload.id,
     institutionId: payload.institutionId,
-    username: payload.username,
-    email: payload.email,
-    fullName: payload.fullName,
+    username: dbUser.username || payload.username,
+    email: dbUser.email ?? payload.email ?? '',
+    fullName: dbUser.full_name || dbUser.fullName || payload.fullName,
+    designation: dbUser.designation || undefined,
     // A single, explicitly configured production account may hold both
     // platform capabilities without changing its school-level users.role.
-    role: (
-      String(process.env.TEQVERSE_PLATFORM_OWNER_USER_ID || '').trim() === String(dbUser.id) &&
-      String(dbUser.institution_id || '') === String(payload.institutionId) &&
-      (String(dbUser.institution_id || '') === 'inst-teqverse-main' ||
-        String(process.env.TEQVERSE_PLATFORM_OWNER_INSTITUTION_ID || '').trim() === String(dbUser.institution_id || '')) &&
-      String(dbUser.is_active) === 'true' &&
-      String(dbUser.status || '').toLowerCase() === 'active'
-    ) ? 'Platform Owner' : String(dbUser.role || '').trim(),
+    role: resolveEffectiveUserRole(dbUser, payload.institutionId),
     sessionId: payload.sessionId,
     linkedEntityId: dbUser.linked_entity_id || dbUser.linkedEntityId || payload.linkedEntityId,
     linkedEntityType: dbUser.linked_entity_type || dbUser.linkedEntityType || payload.linkedEntityType,

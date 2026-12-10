@@ -143,6 +143,7 @@ class ApiClient {
     try {
       const response = await fetch(url, {
         ...options,
+        credentials: options.credentials ?? 'include',
         headers,
         signal: controller.signal
       });
@@ -165,7 +166,7 @@ class ApiClient {
 
       clearTimeout(timeoutId);
 
-      if (response.status === 401) {
+      if (response.status === 401 && !endpoint.includes('/api/auth/login') && !endpoint.includes('/api/auth/me')) {
         // Dispatched session expired event
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('teqverse_auth_expired', { detail: { code: data?.code } }));
