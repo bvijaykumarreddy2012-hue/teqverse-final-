@@ -434,6 +434,12 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
           return exactUsernameMatches;
         }
       }
+      // If historical soft-deleted duplicates share an email/phone with exactly one live
+      // account, resolve the single non-deleted account. Never guess between 2+ live accounts.
+      const nonDeleted = candidates.filter((u: any) => !Boolean(u.is_deleted || u.deleted_at));
+      if (nonDeleted.length === 1) {
+        return nonDeleted;
+      }
       return candidates;
     };
 
@@ -463,17 +469,19 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
 
         if (parsed.type === 'mobile') {
           const digits = parsed.normalized;
+          const tail10 = digits.length >= 10 ? digits.slice(-10) : digits;
           candidateRows = await db.query(
             `SELECT u.*, i.id as resolved_institution_id, i.name as institution_name, i.code as institution_code, i.academic_year
              FROM users u
              LEFT JOIN institutions i ON u.institution_id = i.id
              WHERE ($1::text IS NULL OR u.institution_id = $1)
                AND (
-                 REGEXP_REPLACE(COALESCE(u.phone, ''), '\\D', '', 'g') LIKE '%' || $2
+                 (LENGTH(REGEXP_REPLACE(COALESCE(u.phone, ''), '[^0-9]', '', 'g')) >= 10
+                  AND RIGHT(REGEXP_REPLACE(COALESCE(u.phone, ''), '[^0-9]', '', 'g'), 10) = $2)
                  OR TRIM(COALESCE(u.phone, '')) = $3
                  OR LOWER(TRIM(COALESCE(u.username, ''))) = LOWER($3)
                )`,
-            [targetInstId, digits, rawIdentifier]
+            [targetInstId, tail10, rawIdentifier]
           );
         } else if (parsed.type === 'email' && !isRootAdminAlias) {
           candidateRows = await db.query(
@@ -704,10 +712,7 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
 
     // School registration credentials are not usable until the mailbox owner follows
     // the single-use verification link. Keep this check before any legacy activation path.
-    if (statusLower === 'pending email verification' ||
-        (targetUser.is_active === false &&
-         roleLower === 'school admin' &&
-         statusLower !== 'pending developer approval')) {
+    if (statusLower === 'pending email verification' || statusLower === 'email delivery failed') {
       res.status(403).json({
         error: 'Verify your registered email address using the link sent by TEQVERSE before signing in.',
         code: 'EMAIL_VERIFICATION_REQUIRED'
@@ -746,14 +751,17 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
     }
 
     const isRootRecoveryAdmin =
-      targetUser.id === 'usr-root-admin' || String(targetUser.username || '').trim().toLowerCase() === 'admin';
+      targetUser.id === 'usr-root-admin' ||
+      (String(targetUser.username || '').trim().toLowerCase() === 'admin' &&
+        String(targetUser.institution_id || targetUser.institutionId || '').trim() === 'inst-teqverse-main');
 
     const lockoutMinutes = Math.max(1, Number(process.env.ACCOUNT_LOCKOUT_MINUTES || 15) || 15);
     const lockoutWindowMs = lockoutMinutes * 60 * 1000;
 
     if (targetUser.is_locked && !isRootRecoveryAdmin) {
       const failedAttemptsCount = Number(targetUser.failed_attempts || 0);
-      const lockedTimestampMs = targetUser.updated_at ? new Date(targetUser.updated_at).getTime() : NaN;
+      const rawLockRef = targetUser.updated_at || targetUser.last_login_at || targetUser.created_at;
+      const lockedTimestampMs = rawLockRef ? new Date(rawLockRef).getTime() : NaN;
       const isAutoFailedAttemptLock = failedAttemptsCount >= 5;
       const elapsedLockMs = Number.isFinite(lockedTimestampMs) ? Date.now() - lockedTimestampMs : 0;
       const lockoutExpired = isAutoFailedAttemptLock && Number.isFinite(lockedTimestampMs) && elapsedLockMs >= lockoutWindowMs;

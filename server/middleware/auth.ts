@@ -50,6 +50,87 @@ function isValid64ByteHex(value: string): boolean {
   return value.length === 128 && /^[0-9a-fA-F]{128}$/.test(value);
 }
 
+export type PasswordCredentialFormat =
+  | 'scrypt_current'
+  | 'pbkdf2_sha512_legacy'
+  | 'missing_both'
+  | 'missing_hash'
+  | 'missing_salt'
+  | 'unsupported_format';
+
+export interface PasswordCredentialClassification {
+  format: PasswordCredentialFormat;
+  supported: boolean;
+  /** Safe non-secret structural summary for diagnostics (never contains hash or salt bytes). */
+  shapeSummary: string;
+}
+
+/**
+ * Classifies a stored (password_salt, password_hash) pair without ever returning
+ * or logging any part of the actual secret material.
+ */
+export function classifyPasswordCredentialFormat(
+  salt: unknown,
+  storedHash: unknown
+): PasswordCredentialClassification {
+  const trimmedSalt = typeof salt === 'string' ? salt.trim() : '';
+  const trimmedHash = typeof storedHash === 'string' ? storedHash.trim() : '';
+
+  if (!trimmedHash && !trimmedSalt) {
+    return { format: 'missing_both', supported: false, shapeSummary: 'hash=missing, salt=missing' };
+  }
+  if (!trimmedHash) {
+    return { format: 'missing_hash', supported: false, shapeSummary: `hash=missing, salt_len=${trimmedSalt.length}` };
+  }
+  if (!trimmedSalt) {
+    return { format: 'missing_salt', supported: false, shapeSummary: `hash_len=${trimmedHash.length}, salt=missing` };
+  }
+
+  if (trimmedHash.startsWith('scrypt$')) {
+    const hexPart = trimmedHash.slice(7).trim();
+    if (isValid64ByteHex(hexPart)) {
+      return {
+        format: 'scrypt_current',
+        supported: true,
+        shapeSummary: `scrypt$hex128, salt_len=${trimmedSalt.length}`
+      };
+    }
+    return {
+      format: 'unsupported_format',
+      supported: false,
+      shapeSummary: `scrypt_malformed(payload_len=${hexPart.length}), salt_len=${trimmedSalt.length}`
+    };
+  }
+
+  if (isValid64ByteHex(trimmedHash)) {
+    return {
+      format: 'pbkdf2_sha512_legacy',
+      supported: true,
+      shapeSummary: `hex128_pbkdf2_sha512, salt_len=${trimmedSalt.length}`
+    };
+  }
+
+  // Classify common unsupported/external prefixes structurally without leaking data
+  let family = 'unknown';
+  if (trimmedHash.startsWith('$2a$') || trimmedHash.startsWith('$2b$') || trimmedHash.startsWith('$2y$')) {
+    family = 'bcrypt';
+  } else if (trimmedHash.startsWith('$argon2')) {
+    family = 'argon2';
+  } else if (trimmedHash.startsWith('pbkdf2')) {
+    family = 'prefixed_pbkdf2';
+  } else if (/^[0-9a-fA-F]{64}$/.test(trimmedHash)) {
+    family = 'hex64';
+  } else if (/^[0-9a-fA-F]{32}$/.test(trimmedHash)) {
+    family = 'hex32';
+  }
+
+  return {
+    format: 'unsupported_format',
+    supported: false,
+    shapeSummary: `family=${family}, hash_len=${trimmedHash.length}, salt_len=${trimmedSalt.length}`
+  };
+}
+
 /**
  * Verify a plaintext password against the two confirmed TEQVERSE hash formats:
  * 1. Current Scrypt:  `scrypt$<128-char hex>` (N=16384, r=8, p=1, keylen=64) + password_salt

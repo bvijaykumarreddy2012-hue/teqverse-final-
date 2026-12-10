@@ -1,6 +1,6 @@
 /**
  * Comprehensive Regression Suite for TEQVERSE Existing-User Authentication Restoration.
- * Covers all 20 required verification scenarios:
+ * Covers all 24 required verification scenarios:
  *  1. Existing valid Scrypt (scrypt$<128-hex>) password login
  *  2. Existing valid Legacy PBKDF2-SHA512 (<128-hex>, 100,000 iterations) password login
  *  3. Unconfirmed/malformed hash formats strictly rejected by verifyPassword
@@ -21,6 +21,10 @@
  * 18. RBAC enforcement across all roles + inactive/deactivated rejection + zero plaintext password storage in localStorage
  * 19. Cross-tenant isolation & X-Institution-Id spoofing rejection (403 TENANT_VIOLATION)
  * 20. Byte-for-byte preservation of existing password_hash and password_salt after login (Scrypt & PBKDF2-SHA512)
+ * 21. Pending workflow states, deactivated School Admin (status='Active', is_active=false), and null-timestamp lockout cooldown
+ * 22. Unsupported/malformed credential format rejection at login without 500 or hash/salt mutation
+ * 23. Duplicate active identity (409 AMBIGUOUS_IDENTITY) vs soft-deleted shadow resolution + multi-child parent linkage
+ * 24. Read-only account diagnostic auditor (all 10 categories, auto vs manual lock split, zero secret leakage)
  */
 
 import assert from 'node:assert/strict';
@@ -70,10 +74,11 @@ function extractCookiePair(setCookie: string | string[] | undefined): string {
 }
 
 async function run(): Promise<void> {
-  const [{ default: app }, { db }, { hashPassword, verifyPassword }] = await Promise.all([
+  const [{ default: app }, { db }, { hashPassword, verifyPassword }, { buildAccountAuditReport }] = await Promise.all([
     import('../server/serverApp'),
     import('../server/db/connection'),
-    import('../server/middleware/auth')
+    import('../server/middleware/auth'),
+    import('../scripts/audit-existing-users-auth')
   ]);
 
   const server = http.createServer(app);
@@ -104,6 +109,16 @@ async function run(): Promise<void> {
   const inactiveCreds = hashPassword('InactiveUser@2026!');
   const deactivatedAdminCreds = hashPassword('DeactAdmin@2026!');
   const orphanCreds = hashPassword('OrphanUser@2026!');
+  const pendingActivationCreds = hashPassword('PendingAct@2026!');
+  const pendingEmailCreds = hashPassword('PendingEmail@2026!');
+  const pendingDevApprovalCreds = hashPassword('PendingDev@2026!');
+  const activeFalseSchoolAdminCreds = hashPassword('InactiveSchoolAdmin@2026!');
+  const nullTsLockedCreds = hashPassword('NullTsLocked@2026!');
+  const dupActiveOneCreds = hashPassword('DupOne@2026!');
+  const dupActiveTwoCreds = hashPassword('DupTwo@2026!');
+  const recreatedLiveCreds = hashPassword('RecreatedLive@2026!');
+  const recreatedDeletedCreds = hashPassword('RecreatedDeleted@2026!');
+  const multiChildParentCreds = hashPassword('MultiParent@2026!');
 
   try {
     process.env.TEQVERSE_PLATFORM_OWNER_USER_ID = 'usr-platform-owner-test';
@@ -374,6 +389,168 @@ async function run(): Promise<void> {
         is_active: true,
         is_locked: false,
         failed_attempts: 0
+      },
+      {
+        id: 'usr-alpha-pending-activation',
+        institution_id: instA,
+        username: 'alpha.pending.act',
+        email: 'pending.act@alphaschool.edu',
+        password_salt: pendingActivationCreds.salt,
+        password_hash: pendingActivationCreds.hash,
+        full_name: 'Pending Activation Staff',
+        role: 'Teacher',
+        status: 'Pending Activation',
+        is_active: false,
+        is_locked: false,
+        failed_attempts: 0
+      },
+      {
+        id: 'usr-alpha-pending-email',
+        institution_id: instA,
+        username: 'alpha.pending.email',
+        email: 'pending.email@alphaschool.edu',
+        password_salt: pendingEmailCreds.salt,
+        password_hash: pendingEmailCreds.hash,
+        full_name: 'Pending Email Admin',
+        role: 'School Admin',
+        status: 'Pending Email Verification',
+        is_active: false,
+        is_locked: false,
+        failed_attempts: 0
+      },
+      {
+        id: 'usr-alpha-pending-dev',
+        institution_id: instA,
+        username: 'alpha.pending.dev',
+        email: 'pending.dev@alphaschool.edu',
+        password_salt: pendingDevApprovalCreds.salt,
+        password_hash: pendingDevApprovalCreds.hash,
+        full_name: 'Pending Developer Approval Admin',
+        role: 'School Admin',
+        status: 'Pending Developer Approval',
+        is_active: false,
+        is_locked: false,
+        failed_attempts: 0
+      },
+      {
+        id: 'usr-alpha-active-false-school-admin',
+        institution_id: instA,
+        username: 'alpha.inactive.admin',
+        email: 'inactive.admin@alphaschool.edu',
+        password_salt: activeFalseSchoolAdminCreds.salt,
+        password_hash: activeFalseSchoolAdminCreds.hash,
+        full_name: 'Deactivated School Admin Flag',
+        role: 'School Admin',
+        status: 'Active',
+        is_active: false,
+        is_locked: false,
+        failed_attempts: 0
+      },
+      {
+        id: 'usr-alpha-null-ts-locked',
+        institution_id: instA,
+        username: 'alpha.nullts.locked',
+        email: 'nullts.locked@alphaschool.edu',
+        password_salt: nullTsLockedCreds.salt,
+        password_hash: nullTsLockedCreds.hash,
+        full_name: 'Legacy Null Timestamp Locked User',
+        role: 'Teacher',
+        status: 'Active',
+        is_active: true,
+        is_locked: true,
+        failed_attempts: 5,
+        updated_at: null,
+        last_login_at: null,
+        created_at: new Date(Date.now() - 30 * 60 * 1000).toISOString()
+      },
+      {
+        id: 'usr-alpha-unsupported-format',
+        institution_id: instA,
+        username: 'alpha.unsupported',
+        email: 'unsupported@alphaschool.edu',
+        password_salt: '0123456789abcdef0123456789abcdef',
+        password_hash: '$2b$10$unsupportedLegacyBcryptShapeNotActiveInCodebase0000000',
+        full_name: 'Unsupported Format User',
+        role: 'Teacher',
+        status: 'Active',
+        is_active: true,
+        is_locked: false,
+        failed_attempts: 0
+      },
+      {
+        id: 'usr-alpha-dup-1',
+        institution_id: instA,
+        username: 'alpha.dup.one',
+        email: 'shared@alphaschool.edu',
+        password_salt: dupActiveOneCreds.salt,
+        password_hash: dupActiveOneCreds.hash,
+        full_name: 'Duplicate Active One',
+        role: 'Teacher',
+        status: 'Active',
+        is_active: true,
+        is_locked: false,
+        failed_attempts: 0
+      },
+      {
+        id: 'usr-alpha-dup-2',
+        institution_id: instA,
+        username: 'alpha.dup.two',
+        email: 'SHARED@ALPHASCHOOL.EDU',
+        password_salt: dupActiveTwoCreds.salt,
+        password_hash: dupActiveTwoCreds.hash,
+        full_name: 'Duplicate Active Two',
+        role: 'Staff',
+        status: 'Active',
+        is_active: true,
+        is_locked: false,
+        failed_attempts: 0
+      },
+      {
+        id: 'usr-alpha-recreated-deleted',
+        institution_id: instA,
+        username: 'alpha.recreated.old',
+        email: 'recreated@alphaschool.edu',
+        password_salt: recreatedDeletedCreds.salt,
+        password_hash: recreatedDeletedCreds.hash,
+        full_name: 'Old Soft-Deleted Account',
+        role: 'Teacher',
+        status: 'Inactive',
+        is_active: false,
+        is_deleted: true,
+        deleted_at: new Date(Date.now() - 86_400_000).toISOString(),
+        is_locked: false,
+        failed_attempts: 0
+      },
+      {
+        id: 'usr-alpha-recreated-live',
+        institution_id: instA,
+        username: 'alpha.recreated.live',
+        email: 'recreated@alphaschool.edu',
+        password_salt: recreatedLiveCreds.salt,
+        password_hash: recreatedLiveCreds.hash,
+        full_name: 'Recreated Live Account',
+        role: 'Teacher',
+        status: 'Active',
+        is_active: true,
+        is_deleted: false,
+        is_locked: false,
+        failed_attempts: 0
+      },
+      {
+        id: 'usr-alpha-multichild-parent',
+        institution_id: instA,
+        username: 'alpha.multichild.parent',
+        email: 'multichild@alphaschool.edu',
+        password_salt: multiChildParentCreds.salt,
+        password_hash: multiChildParentCreds.hash,
+        full_name: 'Smt. Lakshmi Devi',
+        role: 'Parent',
+        linked_student_ids: ['stu-alpha-1', 'stu-alpha-2'],
+        student_id: 'stu-alpha-1',
+        status: 'Active',
+        is_active: true,
+        is_locked: false,
+        failed_attempts: 0
       }
     );
 
@@ -386,6 +563,17 @@ async function run(): Promise<void> {
         last_name: 'Reddy',
         class_grade: '10',
         section: 'A',
+        status: 'Active',
+        is_deleted: false
+      },
+      {
+        id: 'stu-alpha-2',
+        institution_id: instA,
+        admission_no: 'ALP-002',
+        first_name: 'Ananya',
+        last_name: 'Reddy',
+        class_grade: '7',
+        section: 'B',
         status: 'Active',
         is_deleted: false
       },
@@ -403,7 +591,7 @@ async function run(): Promise<void> {
     );
     db.saveLocalState();
 
-    console.log('\nRunning TEQVERSE Existing-User Auth Restoration & Security Suite (20 Scenarios)...');
+    console.log('\nRunning TEQVERSE Existing-User Auth Restoration & Security Suite (24 Scenarios)...');
 
     // 1. Existing valid Scrypt password login
     await test('01. Existing valid Scrypt (scrypt$<128-hex>) password login succeeds', async () => {
@@ -937,6 +1125,330 @@ async function run(): Promise<void> {
       assert.equal(Buffer.compare(Buffer.from(scryptAfter.password_salt, 'utf-8'), scryptSaltBefore), 0, 'Scrypt password_salt must remain byte-for-byte identical');
       assert.equal(Buffer.compare(Buffer.from(pbkdf2After.password_hash, 'utf-8'), pbkdf2HashBefore), 0, 'Legacy PBKDF2 password_hash must remain byte-for-byte identical');
       assert.equal(Buffer.compare(Buffer.from(pbkdf2After.password_salt, 'utf-8'), pbkdf2SaltBefore), 0, 'Legacy PBKDF2 password_salt must remain byte-for-byte identical');
+    });
+
+    // 21. Pending workflow states, deactivated School Admin (status='Active', is_active=false), and null-timestamp lockout cooldown
+    await test('21. Pending workflow states return exact status codes, deactivated School Admin returns ACCOUNT_DEACTIVATED, and null-timestamp lockout expires safely', async () => {
+      const pendingActRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': nextTestIp() },
+        body: JSON.stringify({ identifier: 'alpha.pending.act', password: 'PendingAct@2026!' })
+      });
+      assert.equal(pendingActRes.status, 403);
+      assert.equal((await pendingActRes.json()).code, 'ACCOUNT_PENDING_ACTIVATION');
+
+      const pendingEmailRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': nextTestIp() },
+        body: JSON.stringify({ identifier: 'alpha.pending.email', password: 'PendingEmail@2026!' })
+      });
+      assert.equal(pendingEmailRes.status, 403);
+      assert.equal((await pendingEmailRes.json()).code, 'EMAIL_VERIFICATION_REQUIRED');
+
+      const pendingDevRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': nextTestIp() },
+        body: JSON.stringify({ identifier: 'alpha.pending.dev', password: 'PendingDev@2026!' })
+      });
+      assert.equal(pendingDevRes.status, 403);
+      assert.equal((await pendingDevRes.json()).code, 'DEVELOPER_APPROVAL_REQUIRED');
+
+      // School Admin with status='Active' and is_active=false must return ACCOUNT_DEACTIVATED (NOT EMAIL_VERIFICATION_REQUIRED)
+      const inactiveAdminRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': nextTestIp() },
+        body: JSON.stringify({ identifier: 'alpha.inactive.admin', password: 'InactiveSchoolAdmin@2026!' })
+      });
+      const inactiveAdminBody = await inactiveAdminRes.json();
+      assert.equal(inactiveAdminRes.status, 403);
+      assert.equal(inactiveAdminBody.code, 'ACCOUNT_DEACTIVATED');
+
+      // Legacy auto-locked account with updated_at=null & last_login_at=null falls back to created_at for cooldown expiry
+      const nullTsRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': nextTestIp() },
+        body: JSON.stringify({ identifier: 'alpha.nullts.locked', password: 'NullTsLocked@2026!' })
+      });
+      const nullTsBody = await nullTsRes.json();
+      assert.equal(nullTsRes.status, 200, `Expected 200 after null-timestamp cooldown expiry, got ${nullTsRes.status}: ${JSON.stringify(nullTsBody)}`);
+      assert.equal(nullTsBody.user.id, 'usr-alpha-null-ts-locked');
+    });
+
+    // 22. Unsupported / malformed credential format at login
+    await test('22. Unsupported/malformed credential format returns 401 INVALID_CREDENTIALS without 500 and preserves stored hash & salt byte-for-byte', async () => {
+      const before = state.users.find((u: any) => u.id === 'usr-alpha-unsupported-format');
+      const hashBefore = Buffer.from(before.password_hash, 'utf-8');
+      const saltBefore = Buffer.from(before.password_salt, 'utf-8');
+
+      const res = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': nextTestIp() },
+        body: JSON.stringify({ identifier: 'alpha.unsupported', password: 'AnyPassword@2026!' })
+      });
+      const body = await res.json();
+      assert.equal(res.status, 401);
+      assert.equal(body.code, 'INVALID_CREDENTIALS');
+
+      const after = state.users.find((u: any) => u.id === 'usr-alpha-unsupported-format');
+      assert.equal(Buffer.compare(Buffer.from(after.password_hash, 'utf-8'), hashBefore), 0, 'Unsupported password_hash must remain untouched');
+      assert.equal(Buffer.compare(Buffer.from(after.password_salt, 'utf-8'), saltBefore), 0, 'Unsupported password_salt must remain untouched');
+    });
+
+    // 23. Duplicate identity (active conflict vs soft-deleted shadow) & multi-child parent linkage
+    await test('23. Duplicate active email fails closed with 409 AMBIGUOUS_IDENTITY, unique username authenticates exact user, soft-deleted shadow never blocks live user, and multi-child parent preserves all linked students', async () => {
+      // Ambiguous shared email between two active accounts -> 409 AMBIGUOUS_IDENTITY
+      const ambRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': nextTestIp() },
+        body: JSON.stringify({ identifier: 'shared@alphaschool.edu', password: 'DupOne@2026!' })
+      });
+      const ambBody = await ambRes.json();
+      assert.equal(ambRes.status, 409, `Expected 409 AMBIGUOUS_IDENTITY, got ${ambRes.status}: ${JSON.stringify(ambBody)}`);
+      assert.equal(ambBody.code, 'AMBIGUOUS_IDENTITY');
+
+      // Unique usernames resolve each account deterministically
+      const dupOneRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': nextTestIp() },
+        body: JSON.stringify({ identifier: 'alpha.dup.one', password: 'DupOne@2026!' })
+      });
+      assert.equal(dupOneRes.status, 200);
+      assert.equal((await dupOneRes.json()).user.id, 'usr-alpha-dup-1');
+
+      const dupTwoRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': nextTestIp() },
+        body: JSON.stringify({ identifier: 'alpha.dup.two', password: 'DupTwo@2026!' })
+      });
+      assert.equal(dupTwoRes.status, 200);
+      assert.equal((await dupTwoRes.json()).user.id, 'usr-alpha-dup-2');
+
+      // Soft-deleted historical duplicate sharing email does NOT shadow the live active account
+      const liveRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': nextTestIp() },
+        body: JSON.stringify({ identifier: 'recreated@alphaschool.edu', password: 'RecreatedLive@2026!' })
+      });
+      const liveBody = await liveRes.json();
+      assert.equal(liveRes.status, 200, `Expected 200 when only one non-deleted match exists, got ${liveRes.status}: ${JSON.stringify(liveBody)}`);
+      assert.equal(liveBody.user.id, 'usr-alpha-recreated-live');
+
+      // Multi-child parent login returns all linked student IDs
+      const multiParentRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': nextTestIp() },
+        body: JSON.stringify({ identifier: 'multichild@alphaschool.edu', password: 'MultiParent@2026!' })
+      });
+      const multiParentBody = await multiParentRes.json();
+      assert.equal(multiParentRes.status, 200);
+      assert.equal(multiParentBody.user.id, 'usr-alpha-multichild-parent');
+      assert.equal(multiParentBody.user.role, 'Parent');
+      assert.deepEqual(multiParentBody.user.linkedStudentIds, ['stu-alpha-1', 'stu-alpha-2']);
+    });
+
+    // 24. Read-only account diagnostic auditor (all 10 categories + zero secret leakage)
+    await test('24. Read-only account diagnostic auditor classifies all 10 categories accurately and leaks zero raw hashes or salts', async () => {
+      const secretScrypt = hashPassword('AuditScrypt@2026!');
+      const secretPbkdf2 = makeConfirmedLegacyPbkdf2Sha512Hash('AuditLegacy@2026!');
+      const secretUnsupportedHash = '$2b$12$AuditSecretUnsupportedHashSentinelValue123456789012';
+      const secretUnsupportedSalt = 'deadbeefcafebabe9988776655443322';
+
+      const report = buildAccountAuditReport([
+        // Cat 1 + Cat 10: Clean Scrypt active account
+        {
+          id: 'audit-clean-scrypt',
+          institution_id: instA,
+          resolved_institution_id: instA,
+          username: 'clean.scrypt',
+          email: 'clean.scrypt@alpha.edu',
+          role: 'Teacher',
+          status: 'Active',
+          is_active: true,
+          is_locked: false,
+          failed_attempts: 0,
+          password_hash: secretScrypt.hash,
+          password_salt: secretScrypt.salt
+        },
+        // Cat 2 + Cat 10: Clean Legacy PBKDF2-SHA512 active account
+        {
+          id: 'audit-clean-pbkdf2',
+          institution_id: instA,
+          resolved_institution_id: instA,
+          username: 'clean.pbkdf2',
+          email: 'clean.pbkdf2@alpha.edu',
+          role: 'Principal',
+          status: 'Active',
+          is_active: true,
+          is_locked: false,
+          failed_attempts: 0,
+          password_hash: secretPbkdf2.hash,
+          password_salt: secretPbkdf2.salt
+        },
+        // Cat 3: Unsupported hash format
+        {
+          id: 'audit-unsupported',
+          institution_id: instA,
+          resolved_institution_id: instA,
+          username: 'audit.unsupported',
+          email: 'unsupported@alpha.edu',
+          role: 'Staff',
+          status: 'Active',
+          is_active: true,
+          is_locked: false,
+          failed_attempts: 0,
+          password_hash: secretUnsupportedHash,
+          password_salt: secretUnsupportedSalt
+        },
+        // Cat 4 (auto-locked): failed_attempts >= 5
+        {
+          id: 'audit-auto-locked',
+          institution_id: instA,
+          resolved_institution_id: instA,
+          username: 'audit.autolock',
+          email: 'autolock@alpha.edu',
+          role: 'Teacher',
+          status: 'Active',
+          is_active: true,
+          is_locked: true,
+          failed_attempts: 5,
+          password_hash: secretScrypt.hash,
+          password_salt: secretScrypt.salt
+        },
+        // Cat 4 (manual lock): is_locked=true, failed_attempts=0
+        {
+          id: 'audit-manual-locked',
+          institution_id: instA,
+          resolved_institution_id: instA,
+          username: 'audit.manuallock',
+          email: 'manuallock@alpha.edu',
+          role: 'Accountant',
+          status: 'Active',
+          is_active: true,
+          is_locked: true,
+          failed_attempts: 0,
+          password_hash: secretScrypt.hash,
+          password_salt: secretScrypt.salt
+        },
+        // Cat 5: Inactive/deactivated
+        {
+          id: 'audit-inactive',
+          institution_id: instA,
+          resolved_institution_id: instA,
+          username: 'audit.inactive',
+          email: 'inactive@alpha.edu',
+          role: 'School Admin',
+          status: 'Active',
+          is_active: false,
+          is_locked: false,
+          failed_attempts: 0,
+          password_hash: secretScrypt.hash,
+          password_salt: secretScrypt.salt
+        },
+        // Cat 6: Pending activation
+        {
+          id: 'audit-pending',
+          institution_id: instA,
+          resolved_institution_id: instA,
+          username: 'audit.pending',
+          email: 'pending@alpha.edu',
+          role: 'School Admin',
+          status: 'Pending Email Verification',
+          is_active: false,
+          is_locked: false,
+          failed_attempts: 0,
+          password_hash: secretScrypt.hash,
+          password_salt: secretScrypt.salt
+        },
+        // Cat 7: Missing password credentials
+        {
+          id: 'audit-missing-creds',
+          institution_id: instA,
+          resolved_institution_id: instA,
+          username: 'audit.nocreds',
+          email: 'nocreds@alpha.edu',
+          role: 'Teacher',
+          status: 'Active',
+          is_active: true,
+          is_locked: false,
+          failed_attempts: 0,
+          password_hash: null,
+          password_salt: null
+        },
+        // Cat 8: Duplicate identity pair (2 live accounts sharing email)
+        {
+          id: 'audit-dup-a',
+          institution_id: instA,
+          resolved_institution_id: instA,
+          username: 'audit.dup.a',
+          email: 'dup@alpha.edu',
+          role: 'Teacher',
+          status: 'Active',
+          is_active: true,
+          is_locked: false,
+          failed_attempts: 0,
+          password_hash: secretScrypt.hash,
+          password_salt: secretScrypt.salt
+        },
+        {
+          id: 'audit-dup-b',
+          institution_id: instA,
+          resolved_institution_id: instA,
+          username: 'audit.dup.b',
+          email: 'DUP@alpha.edu',
+          role: 'Staff',
+          status: 'Active',
+          is_active: true,
+          is_locked: false,
+          failed_attempts: 0,
+          password_hash: secretScrypt.hash,
+          password_salt: secretScrypt.salt
+        },
+        // Cat 9: Institution relationship missing for school-scoped user
+        {
+          id: 'audit-orphan',
+          institution_id: 'inst-missing',
+          resolved_institution_id: null,
+          username: 'audit.orphan',
+          email: 'orphan@alpha.edu',
+          role: 'Teacher',
+          status: 'Active',
+          is_active: true,
+          is_locked: false,
+          failed_attempts: 0,
+          password_hash: secretScrypt.hash,
+          password_salt: secretScrypt.salt
+        }
+      ]);
+
+      assert.equal(report.readOnlyVerified, true);
+      assert.equal(report.totalAccountsExamined, 11);
+      assert.equal(report.autoLockedByFailedAttempts, 1);
+      assert.equal(report.manuallyLockedAccounts, 1);
+      assert.equal(report.categoryCounts['1_supported_password_format'], 8);
+      assert.equal(report.categoryCounts['2_legacy_hash_format'], 1);
+      assert.equal(report.categoryCounts['3_malformed_or_unsupported_credentials'], 1);
+      assert.equal(report.categoryCounts['4_locked_account'], 2);
+      assert.equal(report.categoryCounts['5_inactive_account'], 1);
+      assert.equal(report.categoryCounts['6_pending_activation'], 1);
+      assert.equal(report.categoryCounts['7_missing_password_credentials'], 1);
+      assert.equal(report.categoryCounts['8_duplicate_identity_conflict'], 2);
+      assert.equal(report.categoryCounts['9_institution_relationship_issue'], 1);
+      assert.equal(report.categoryCounts['10_no_identifiable_issue'], 2);
+      assert.equal(report.duplicateGroups.emails.length, 1);
+      assert.deepEqual(report.duplicateGroups.emails[0].userIds, ['audit-dup-a', 'audit-dup-b']);
+
+      // Critical security assertion: zero raw password_hash or password_salt values anywhere in serialized report
+      const serialized = JSON.stringify(report);
+      for (const secret of [
+        secretScrypt.hash,
+        secretScrypt.salt,
+        secretPbkdf2.hash,
+        secretPbkdf2.salt,
+        secretUnsupportedHash,
+        secretUnsupportedSalt
+      ]) {
+        assert.ok(!serialized.includes(secret), 'Audit report must NEVER expose raw password hashes or salts');
+      }
     });
   } finally {
     if (origOwnerUserId === undefined) delete process.env.TEQVERSE_PLATFORM_OWNER_USER_ID;
