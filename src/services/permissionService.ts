@@ -172,7 +172,6 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     meetings: ['view', 'print'],
     events: ['view', 'print'],
     library: ['view'],
-    payroll: ['view'],
     requests: ['view', 'edit']
   },
   'Class Teacher': {
@@ -191,7 +190,6 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Record<string, string[]>> 
     meetings: ['view', 'create', 'print'],
     events: ['view', 'print'],
     library: ['view'],
-    payroll: ['view'],
     requests: ['view', 'edit']
   },
   'Staff': {

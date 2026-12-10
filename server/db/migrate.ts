@@ -806,6 +806,40 @@ CREATE TABLE IF NOT EXISTS maintenance_requests (
 );
 CREATE INDEX IF NOT EXISTS idx_maintenance_inst_status ON maintenance_requests(institution_id, status);
 
+-- Learning Hub base tables must exist before dependent batch patches.
+-- Keep these bootstrap definitions aligned with server/routes/learningRoutes.ts.
+CREATE TABLE IF NOT EXISTS learning_courses (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  title VARCHAR(200) NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  subject VARCHAR(120),
+  class_grade VARCHAR(80),
+  cover_url TEXT,
+  visibility VARCHAR(20) NOT NULL DEFAULT 'INTERNAL',
+  status VARCHAR(20) NOT NULL DEFAULT 'DRAFT',
+  created_by VARCHAR(64) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  archived_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_learning_courses_tenant ON learning_courses(institution_id, status);
+
+CREATE TABLE IF NOT EXISTS learning_batches (
+  id VARCHAR(64) PRIMARY KEY,
+  institution_id VARCHAR(64) NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  course_id VARCHAR(64) REFERENCES learning_courses(id) ON DELETE SET NULL,
+  name VARCHAR(160) NOT NULL,
+  class_grade VARCHAR(80),
+  section VARCHAR(40),
+  start_date DATE,
+  end_date DATE,
+  status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+  created_by VARCHAR(64) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_learning_batches_tenant ON learning_batches(institution_id, status);
+
 -- Learning Hub batch academic_year, subject & teacher columns
 ALTER TABLE learning_batches ADD COLUMN IF NOT EXISTS academic_year VARCHAR(32);
 ALTER TABLE learning_batches ADD COLUMN IF NOT EXISTS subject VARCHAR(128);
