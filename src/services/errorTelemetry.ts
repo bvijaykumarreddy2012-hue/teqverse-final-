@@ -34,6 +34,8 @@ function reportEndpoint(): string {
     if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
         !parsed.username && !parsed.password &&
         !host.endsWith('.neon.tech') && !host.includes('neonauth') &&
+        host !== 'staging.teqverse.in' &&
+        host !== 'localhost' && host !== '127.0.0.1' && host !== '0.0.0.0' && host !== '::1' &&
         !host.includes('ais-dev-') && !host.includes('ais-pre-')) {
       trustedConfiguredOrigin = parsed.origin;
     }

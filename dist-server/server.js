@@ -164994,11 +164994,11 @@ app.use("/api", (req, res, next) => {
   next();
 });
 var DEFAULT_TRUSTED_ORIGINS = [
+  "https://upward-maroon-snake-73.hostingersite.com",
   "https://teqverse-school-management-software.vercel.app",
   "https://school-management-software-bice.vercel.app",
   "https://teqverse.in",
   "https://www.teqverse.in",
-  "https://staging.teqverse.in",
   "http://localhost:3000",
   "http://localhost:5173",
   "http://127.0.0.1:3000",
@@ -165024,11 +165024,18 @@ function isTrustedOrigin(origin, req) {
   if (!origin) return false;
   const normalizedOrigin = normalizeOriginCandidate(origin);
   if (!normalizedOrigin) return false;
+  try {
+    const parsedCheck = new URL(normalizedOrigin);
+    if (parsedCheck.hostname.toLowerCase() === "staging.teqverse.in") {
+      return false;
+    }
+  } catch {
+    return false;
+  }
   const envList = [
     ...(process.env.ALLOWED_ORIGINS || "").split(","),
     process.env.PUBLIC_APP_URL || "",
-    process.env.PUBLIC_APP_ORIGIN || "",
-    process.env.STAGING_APP_URL || ""
+    process.env.PUBLIC_APP_ORIGIN || ""
   ].map((o3) => normalizeOriginCandidate(o3)).filter((o3) => Boolean(o3));
   const allowlist = /* @__PURE__ */ new Set([...DEFAULT_TRUSTED_ORIGINS, ...envList]);
   if (allowlist.has(normalizedOrigin)) {
@@ -165038,7 +165045,7 @@ function isTrustedOrigin(origin, req) {
     const parsedOrigin = new URL(normalizedOrigin);
     const originHost = parsedOrigin.host.toLowerCase();
     const originHostname = parsedOrigin.hostname.toLowerCase();
-    if (parsedOrigin.protocol === "https:" && /^[a-z0-9-]+\.teqverse\.in$/i.test(originHostname)) {
+    if (parsedOrigin.protocol === "https:" && originHostname !== "staging.teqverse.in" && /^[a-z0-9-]+\.teqverse\.in$/i.test(originHostname)) {
       return true;
     }
     if (req) {
@@ -165389,7 +165396,7 @@ async function startServer() {
       });
       app.use((req, res, next) => {
         const requestPath = req.path;
-        if (requestPath === "/" || requestPath === "/index.html" || requestPath === "/sw.js" || requestPath === "/manifest.json" || requestPath === "/manifest.webmanifest") {
+        if (requestPath === "/" || requestPath === "/index.html" || requestPath === "/sw.js" || requestPath === "/registerSW.js" || requestPath === "/manifest.json" || requestPath === "/manifest.webmanifest") {
           res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
           res.setHeader("Pragma", "no-cache");
           res.setHeader("Expires", "0");
@@ -165398,7 +165405,18 @@ async function startServer() {
         }
         next();
       });
-      app.use(import_express19.default.static(distPath, { index: false, extensions: ["html"] }));
+      app.use(import_express19.default.static(distPath, {
+        index: false,
+        extensions: ["html"],
+        setHeaders: (res, filePath) => {
+          const base = path7.basename(filePath);
+          if (base === "index.html" || base === "sw.js" || base === "registerSW.js" || base === "manifest.json" || base === "manifest.webmanifest") {
+            res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+            res.setHeader("Pragma", "no-cache");
+            res.setHeader("Expires", "0");
+          }
+        }
+      }));
       app.get("/", (_req, res) => {
         res.sendFile(path7.join(distPath, "index.html"));
       });

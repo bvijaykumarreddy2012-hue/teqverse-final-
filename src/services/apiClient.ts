@@ -25,11 +25,12 @@ export function isValidBackendOrigin(
     if (parsed.username || parsed.password) return false;
 
     const host = parsed.hostname.toLowerCase();
-    // Reject database connection URLs, Neon Auth endpoints, or internal preview proxies
+    // Reject database connection URLs, Neon Auth endpoints, deleted staging domain, or internal preview proxies
     if (
       host.endsWith('.neon.tech') ||
       host === 'neon.tech' ||
       host.includes('neonauth') ||
+      host === 'staging.teqverse.in' ||
       host.includes('ais-dev-') ||
       host.includes('ais-pre-')
     ) {
@@ -45,11 +46,6 @@ export function isValidBackendOrigin(
       // Never allow insecure http:// (mixed content blocked by Android Chrome) or localhost targets from a deployed HTTPS origin
       if (parsed.protocol !== 'https:') return false;
       if (isLoopbackHostname(host)) return false;
-
-      // Never allow a staging frontend (e.g. staging.teqverse.in) to silently mix with the production root origin
-      if (pageHost.startsWith('staging.') && (host === 'teqverse.in' || host === 'www.teqverse.in')) {
-        return false;
-      }
     }
 
     return true;
@@ -107,8 +103,8 @@ export function resolveApiBaseUrl(options?: {
       return APP_VERSION.productionOrigin.replace(/\/$/, '');
     }
 
-    // 2. Standard Web Browser (Desktop & Android Chrome on staging.teqverse.in, teqverse.in, Hostinger, Vercel, localhost)
-    // Ignore stale localStorage server overrides on deployed HTTPS web browsers so a cached/dev URL can never break mobile login.
+    // 2. Standard Web Browser (Desktop & Android Chrome on Hostinger, teqverse.in, Vercel, localhost)
+    // Ignore stale localStorage server overrides on standard web browsers so a cached/dev URL can never break mobile login.
     if (isValidBackendOrigin(envUrl, loc)) {
       const normalizedEnvOrigin = new URL(envUrl.trim()).origin;
       if (loc.origin && normalizedEnvOrigin === loc.origin) {
@@ -139,6 +135,30 @@ class ApiClient {
 
   constructor() {
     this.token = this.loadToken();
+    this.purgeStaleWebServerOverride();
+  }
+
+  private purgeStaleWebServerOverride(): void {
+    if (typeof window === 'undefined') return;
+    try {
+      const stored = localStorage.getItem('teqverse_server_url');
+      if (!stored) return;
+      const protocol = String(window.location?.protocol || '').toLowerCase();
+      const hostname = String(window.location?.hostname || '').toLowerCase();
+      const port = String(window.location?.port || '');
+      const isNativeStandalone =
+        protocol === 'file:' ||
+        Boolean((window as any).Capacitor?.isNativePlatform?.()) ||
+        Boolean((window as any).teqverseDesktop?.isElectron) ||
+        (hostname === 'localhost' && protocol === 'https:' && !port);
+      if (!isNativeStandalone && protocol === 'https:' && !isLoopbackHostname(hostname)) {
+        localStorage.removeItem('teqverse_server_url');
+      } else if (!isValidBackendOrigin(stored)) {
+        localStorage.removeItem('teqverse_server_url');
+      }
+    } catch {
+      // Ignored
+    }
   }
 
   private loadToken(): string | null {
@@ -252,7 +272,7 @@ class ApiClient {
       const looksLikeHtml = typeof data === 'string' && /^\s*<!doctype\s+html|^\s*<html[\s>]/i.test(data);
       if (response.ok && isApiEndpoint && looksLikeHtml) {
         return {
-          error: 'The server returned a web page instead of an API response. The staging backend proxy or domain routing may be misconfigured.',
+          error: 'The server returned a web page instead of an API response. Check the backend server or proxy routing.',
           code: 'INVALID_API_RESPONSE',
           status: 502
         };
@@ -281,7 +301,7 @@ class ApiClient {
 
         if (isApiEndpoint && looksLikeHtml && (response.status === 404 || response.status === 403)) {
           return {
-            error: `The API endpoint could not be reached on this host (HTTP ${response.status}). Check staging domain routing to the Node.js backend.`,
+            error: `The API endpoint could not be reached on this host (HTTP ${response.status}). Check Node.js backend routing.`,
             code: 'API_ROUTE_UNAVAILABLE',
             status: response.status
           };

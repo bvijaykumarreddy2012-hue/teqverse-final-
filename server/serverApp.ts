@@ -158,11 +158,11 @@ app.use('/api', (req, res, next) => {
 
 // Explicit Trusted-Origin Allowlist for Credentialed CORS
 const DEFAULT_TRUSTED_ORIGINS = [
+  'https://upward-maroon-snake-73.hostingersite.com',
   'https://teqverse-school-management-software.vercel.app',
   'https://school-management-software-bice.vercel.app',
   'https://teqverse.in',
   'https://www.teqverse.in',
-  'https://staging.teqverse.in',
   'http://localhost:3000',
   'http://localhost:5173',
   'http://127.0.0.1:3000',
@@ -191,11 +191,19 @@ export function isTrustedOrigin(origin: string | undefined, req?: Request): bool
   const normalizedOrigin = normalizeOriginCandidate(origin);
   if (!normalizedOrigin) return false;
 
+  try {
+    const parsedCheck = new URL(normalizedOrigin);
+    if (parsedCheck.hostname.toLowerCase() === 'staging.teqverse.in') {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+
   const envList = [
     ...(process.env.ALLOWED_ORIGINS || '').split(','),
     process.env.PUBLIC_APP_URL || '',
-    process.env.PUBLIC_APP_ORIGIN || '',
-    process.env.STAGING_APP_URL || ''
+    process.env.PUBLIC_APP_ORIGIN || ''
   ]
     .map(o => normalizeOriginCandidate(o))
     .filter((o): o is string => Boolean(o));
@@ -210,9 +218,10 @@ export function isTrustedOrigin(origin: string | undefined, req?: Request): bool
     const originHost = parsedOrigin.host.toLowerCase();
     const originHostname = parsedOrigin.hostname.toLowerCase();
 
-    // Allow verified HTTPS subdomains of teqverse.in (e.g. staging.teqverse.in, app.teqverse.in)
+    // Allow verified HTTPS subdomains of teqverse.in (e.g. app.teqverse.in, portal.teqverse.in)
     if (
       parsedOrigin.protocol === 'https:' &&
+      originHostname !== 'staging.teqverse.in' &&
       /^[a-z0-9-]+\.teqverse\.in$/i.test(originHostname)
     ) {
       return true;
@@ -643,6 +652,7 @@ async function startServer() {
           requestPath === '/' ||
           requestPath === '/index.html' ||
           requestPath === '/sw.js' ||
+          requestPath === '/registerSW.js' ||
           requestPath === '/manifest.json' ||
           requestPath === '/manifest.webmanifest'
         ) {
@@ -658,7 +668,24 @@ async function startServer() {
         next();
       });
 
-      app.use(express.static(distPath, { index: false, extensions: ['html'] }));
+      app.use(express.static(distPath, {
+        index: false,
+        extensions: ['html'],
+        setHeaders: (res, filePath) => {
+          const base = path.basename(filePath);
+          if (
+            base === 'index.html' ||
+            base === 'sw.js' ||
+            base === 'registerSW.js' ||
+            base === 'manifest.json' ||
+            base === 'manifest.webmanifest'
+          ) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+            res.setHeader('Pragma', 'no-cache');
+            res.setHeader('Expires', '0');
+          }
+        }
+      }));
       app.get('/', (_req: Request, res: Response) => {
         res.sendFile(path.join(distPath, 'index.html'));
       });
